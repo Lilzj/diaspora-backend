@@ -41,6 +41,13 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
     /// <summary>The email-change mail sent during a test run.</summary>
     public CapturedEmailChangeMail EmailChangeMail { get; } = new();
 
+    /// <summary>
+    /// Whether this host accepts a service token. True for the suite, which reaches a verified
+    /// member through the Trust endpoint with one; a deployment leaves it off (BSEC-013), and
+    /// <see cref="ServiceTokenRefusingWebApplicationFactory"/> runs that default.
+    /// </summary>
+    protected virtual bool AcceptsServiceTokens => true;
+
     private readonly Lock _schemaLock = new();
 
     private DbConnection? _connection;
@@ -347,6 +354,18 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
 
                 ["ConnectionStrings:DefaultConnection"] = "DataSource=:memory:"
             });
+
+            // BSEC-013. A deployment refuses every service token. The suite turns them on because
+            // it reaches a verified member the way a Trust engine delivering over HTTP would: by
+            // posting to /api/v1/trust/decisions with one. Added only when wanted, so a factory
+            // that declines runs the default rather than a value chosen to make a test pass.
+            if (AcceptsServiceTokens)
+            {
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Identity:Jwt:AcceptServiceTokens"] = "true"
+                });
+            }
         });
 
         builder.ConfigureServices(services =>

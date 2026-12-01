@@ -93,16 +93,16 @@ public static class TrustEngineTokenFactory
     /// <b>Minted here rather than by the platform's issuer, and that is a correction rather than a
     /// shortcut.</b> This used to construct <c>ServiceTokenIssuer</c>, justified as using "the same
     /// issuer the platform uses" so the tests would exercise the real path. The premise was wrong:
-    /// the platform never used it. BSEC-013 found that the issuer had no production caller at all,
-    /// because the Trust &amp; Verification Engine runs outside this process and signs its own
-    /// token with the shared key, by an implementation this repository does not contain. So the
-    /// issuer was never the reference for what actually arrives — minting here models the real
-    /// arrangement, where somebody else signs and this platform only validates.
+    /// the platform never used it. BSEC-013 found that the issuer had no production caller at all.
+    /// A Trust engine delivering over HTTP presents a token from its configuration, signed
+    /// elsewhere, so minting here models that arrangement: somebody else signs and this platform
+    /// only validates — and, since 1 December 2026, only where service tokens are turned on, as
+    /// this suite turns them on (<c>CustomWebApplicationFactory.AcceptsServiceTokens</c>).
     /// </para>
     /// <para>
-    /// <b>Nothing about the validation path changes.</b> What these tests exercise is
-    /// <c>AccessTokenValidationHandler</c>'s service-token branch, which is production code and
-    /// untouched; a token that was shaped wrongly would be refused by it, which is the assertion.
+    /// <b>Nothing about the validation path is bypassed.</b> What these tests exercise is
+    /// <c>AccessTokenValidationHandler</c>'s service-token branch, which is production code; a token
+    /// that was shaped wrongly would be refused by it, which is the assertion.
     /// The claims below are the ones that branch reads: the token-type claim it switches on, the
     /// permission claims the endpoint is gated by, and deliberately no session claim — a service
     /// token carrying one is malformed and the handler refuses it.

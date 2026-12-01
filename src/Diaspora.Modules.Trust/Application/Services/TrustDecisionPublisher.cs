@@ -52,7 +52,15 @@ public enum TrustDecisionDelivery
     /// </summary>
     Loopback = 0,
 
-    /// <summary>Posted to Identity over HTTP, for when B3 is extracted into its own service.</summary>
+    /// <summary>
+    /// Posted to Identity over HTTP, for when B3 is extracted into its own service.
+    /// <para>
+    /// The host serving <c>/api/v1/trust/decisions</c> must set
+    /// <c>Identity:Jwt:AcceptServiceTokens</c>, or it refuses the token and no decision reaches
+    /// Identity (BSEC-013). Setting it reopens what BSEC-013 closed, until service tokens have a
+    /// key of their own.
+    /// </para>
+    /// </summary>
     Http = 1
 }
 

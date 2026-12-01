@@ -142,15 +142,6 @@ public sealed class PrelaunchRemediationArchitectureTests
     private static readonly Dictionary<string, string> StillOpenThoughNamed =
         new(StringComparer.Ordinal)
         {
-            ["BSEC-013"] =
-                "The first of the audit's two alternatives landed on 19 November: the issuer is "
-                + "retired at error level and nothing registers it. The row's second clause is "
-                + "still true though — a service token signed with the member key is accepted "
-                + "and skips every live-state check. Its fix was to arrive with BSEC-008's "
-                + "multi-key validation, keyed by kid, and on 1 December 2026 that was measured "
-                + "rather than built (see BSEC-008), so nothing blocks this row now. What is owed "
-                + "is a decision, and it is the owner's: give service tokens a key of their own, "
-                + "or refuse them outright if no caller outside this process still sends one.",
             ["BSEC-008"] =
                 "Item 3 of the remediation, multi-key validation, was measured rather than built "
                 + "on 1 December 2026: replacing the key signs nobody out, because a refresh token "
