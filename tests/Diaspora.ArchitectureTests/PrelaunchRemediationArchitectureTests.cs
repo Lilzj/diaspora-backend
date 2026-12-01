@@ -143,15 +143,18 @@ public sealed class PrelaunchRemediationArchitectureTests
         new(StringComparer.Ordinal)
         {
             ["BSEC-008"] =
-                "Item 3 of the remediation, multi-key validation, was measured rather than built "
-                + "on 1 December 2026: replacing the key signs nobody out, because a refresh token "
-                + "owes nothing to it (SigningKeyRotationTests), and the rotation this row needs is "
-                + "of an exposed key, which a grace window would keep alive. The procedure is on "
-                + "JwtOptions.SigningKey and beside the secret in fly.toml. Still owed, and all the "
-                + "owner's: rotating the four secret classes, moving them out of the working-tree "
-                + "files into Fly secrets and a secret store, confirming the probe scripts' fixture "
-                + "password works nowhere reachable, and a CI secret scanner, which is a new tool "
-                + "and needs authorising.",
+                "Two of the five remediation items are settled. Item 3, multi-key validation, was "
+                + "measured rather than built on 1 December 2026: replacing the key signs nobody "
+                + "out, because a refresh token owes nothing to it (SigningKeyRotationTests), and "
+                + "the rotation this row needs is of an exposed key, which a grace window would "
+                + "keep alive. The procedure is on JwtOptions.SigningKey and beside the secret in "
+                + "fly.toml. Item 5, a secret scanner, was added the same day: gitleaks reads every "
+                + "commit in the job the branch ruleset requires, and its first run over this "
+                + "history found test values only. Still owed, and all the owner's: rotating the "
+                + "four secret classes, moving them out of the working-tree files into Fly secrets "
+                + "and a secret store, and confirming the probe scripts' fixture password works "
+                + "nowhere reachable. The client repository's runtime-remediation evidence records "
+                + "one password 79 times, and gitleaks does not flag it.",
             ["BARCH-008"] =
                 "The half this repository owns landed on 9 November 2026: a Production host "
                 + "refuses to start with no exporter configured, the alert catalogue is complete, "

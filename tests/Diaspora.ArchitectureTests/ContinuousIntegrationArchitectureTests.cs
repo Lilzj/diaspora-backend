@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Xunit;
 
@@ -36,6 +37,8 @@ public sealed class ContinuousIntegrationArchitectureTests
 
     private const string Invocation = "dotnet test ";
 
+    private const string SecretScanIgnoreFile = ".gitleaksignore";
+
     /// <summary>
     /// <b>Every test project in the repository is run by CI.</b>
     /// </summary>
@@ -52,6 +55,76 @@ public sealed class ContinuousIntegrationArchitectureTests
             ProjectsCiRuns(),
             "a test project CI does not run proves nothing on a pull request, and the way to "
             + "notice a sixth one being added is for this to fail");
+    }
+
+    /// <summary>
+    /// <b>The secret scan runs in the job the branch ruleset requires, over every commit, with a
+    /// binary whose checksum it has checked.</b> BSEC-008 item 5.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The ruleset on master requires this job by its name, so a scan in any other job would be
+    /// advisory. A default checkout is one commit deep, so without <c>fetch-depth: 0</c> the scan
+    /// would read one commit. Without <c>--log-opts=HEAD</c> it would read every ref the checkout
+    /// fetched, branches nobody is merging included: measured on gitleaks 8.30.1, its default is
+    /// every ref.
+    /// </para>
+    /// <para>
+    /// What a file cannot show is one run's output. gitleaks exits 0 when git itself fails, so the
+    /// step fails on a shallow clone, a logged error or a run that reports no commits scanned.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public void The_required_job_scans_every_commit_for_secrets()
+    {
+        var job = Job("build-and-test");
+
+        // Patterns rather than substrings. The command is spelled "$RUNNER_TEMP/gitleaks" git, and
+        // the step's own error message names fetch-depth: 0, which passed a substring check with the
+        // setting deleted. The key has to stand on a line of its own.
+        job.Should().MatchRegex("gitleaks\"? git ", "the scan belongs in the job the branch ruleset requires");
+        job.Should().MatchRegex(@"(?m)^\s*fetch-depth: 0\s*$", "a default checkout is one commit deep");
+        job.Should().Contain("--log-opts=HEAD", "the scan reads master plus the branch, not every ref fetched");
+        job.Should().Contain("sha256sum --check", "the downloaded binary is checked against its published digest");
+    }
+
+    /// <summary>
+    /// <b>Every entry in <c>.gitleaksignore</c> names one line of one commit.</b>
+    /// </summary>
+    /// <remarks>
+    /// gitleaks also accepts an entry without its commit, <c>file:rule:line</c>, and ignores that
+    /// line in every commit, commits not yet written included. Measured on 8.30.1: one such entry
+    /// silenced the signing-key finding in every commit that holds it. An entry of that shape would
+    /// let a real secret through the day somebody pastes one onto a line a test value once held.
+    /// </remarks>
+    [Fact]
+    public void Every_ignored_secret_finding_names_one_line_of_one_commit()
+    {
+        var entries = File.ReadAllLines(Path.Combine(SourceTree.Root.FullName, SecretScanIgnoreFile))
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && !line.StartsWith('#'))
+            .ToList();
+
+        entries.Should().NotBeEmpty("the first scan found thirteen test values, and each is listed");
+        entries
+            .Where(entry => !Regex.IsMatch(
+                entry, @"^[0-9a-f]{40}:[^:\s]+:[a-z0-9-]+:[0-9]+$", RegexOptions.None, TimeSpan.FromSeconds(5)))
+            .Should().BeEmpty(
+                "an entry without its commit ignores that line in every commit, including ones not yet written");
+    }
+
+    /// <summary>One job's lines from the workflow, comment lines dropped.</summary>
+    private static string Job(string key)
+    {
+        var lines = File.ReadAllLines(Path.Combine(SourceTree.Root.FullName, Workflow));
+        var start = Array.IndexOf(lines, $"  {key}:");
+
+        start.Should().BeGreaterThanOrEqualTo(0, $"the workflow defines the job {key}");
+
+        return string.Join('\n', lines
+            .Skip(start + 1)
+            .TakeWhile(line => !Regex.IsMatch(line, @"^  [A-Za-z0-9_-]+:\s*$", RegexOptions.None, TimeSpan.FromSeconds(5)))
+            .Where(line => !line.TrimStart().StartsWith('#')));
     }
 
     /// <summary>Every <c>.csproj</c> under <c>tests/</c>, repository-relative with forward slashes.</summary>
