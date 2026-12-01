@@ -93,4 +93,23 @@ public sealed class JwtOptions
     /// available from <c>GET /access/features</c> and would otherwise ride on every request.
     /// </summary>
     public bool IncludeFeatureClaims { get; set; }
+
+    /// <summary>
+    /// Whether this host accepts a service token at all. Off unless a deployment turns it on, and
+    /// no deployment does (BSEC-013, 1 December 2026).
+    /// <para>
+    /// <b>A service token is the one principal that skips every live-state check</b>: no session,
+    /// no account, no security stamp. It is signed with <see cref="SigningKey"/>, the key a
+    /// member's token is signed with, so whoever holds that key could mint one holding any
+    /// permission. Every deployment applies trust decisions in process
+    /// (<c>Trust:Decisions:Mode</c> is <c>Loopback</c> by default), which needs no token, so
+    /// nothing legitimate presents one, and accepting them was surface for that forgery alone.
+    /// </para>
+    /// <para>
+    /// <b>Turn it on only on the host that serves <c>/api/v1/trust/decisions</c> to a Trust engine
+    /// delivering over HTTP</b> (<c>Trust:Decisions:Mode = Http</c>). Doing so reopens what
+    /// BSEC-013 closed, until service tokens are signed with a key of their own.
+    /// </para>
+    /// </summary>
+    public bool AcceptServiceTokens { get; set; }
 }

@@ -20,8 +20,9 @@ namespace Diaspora.ArchitectureTests;
 /// </para>
 /// <para>
 /// BSEC-013 and BSOLID-007 of the November 2026 pre-launch audit. The issuer they are about is
-/// retired under <c>DSP7001</c>; these are the two properties that outlive it, because the platform
-/// still accepts a service token minted elsewhere.
+/// retired under <c>DSP7001</c>, and every service token is refused unless a deployment sets
+/// <c>Identity:Jwt:AcceptServiceTokens</c>. These are the two properties that outlive both, because
+/// a deployment that does set it accepts a token minted elsewhere.
 /// </para>
 /// </summary>
 public sealed class ServiceAuthorityArchitectureTests

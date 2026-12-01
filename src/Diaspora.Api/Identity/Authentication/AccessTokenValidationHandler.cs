@@ -1,12 +1,14 @@
 using System.Security.Claims;
 using Diaspora.Domain.Identity.Repositories;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Diaspora.Infrastructure.Identity.Options;
 using Diaspora.Infrastructure.Identity.Tokens;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Diaspora.Api.Identity.Authentication;
 
@@ -50,8 +52,19 @@ public static class AccessTokenValidationHandler
         // A trusted service caller has no session and no account, so the member checks
         // below do not apply. Its authority comes from the permission claims the signature
         // covers; the endpoints it can reach are gated on permissions no human role holds.
+        //
+        // And the signature is the member key's, so whoever holds that key can mint one. It is
+        // refused unless this deployment says a Trust engine presents one over HTTP, which no
+        // deployment does (JwtOptions.AcceptServiceTokens, off by default). BSEC-013.
         if (IsServiceToken(principal))
         {
+            if (!services.GetRequiredService<IOptions<JwtOptions>>().Value.AcceptServiceTokens)
+            {
+                logger.LogWarning("Refused a service token: this deployment does not accept them.");
+                context.Fail("This deployment does not accept service tokens.");
+                return;
+            }
+
             if (principal.FindFirst(DiasporaClaimTypes.SessionId) is not null)
             {
                 // A token claiming to be both is malformed, and treating it as either
