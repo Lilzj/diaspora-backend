@@ -21,8 +21,31 @@ public sealed class JwtOptions
     /// <para>
     /// In Development a blank value is replaced by <see cref="DevelopmentSigningKey"/> by
     /// <see cref="JwtDevelopmentSigningKeyResolver"/>, so every consumer — the access token
-    /// issuer, the service token issuer, the bearer validator and the OTP code generator —
-    /// reads one resolved value. Nothing else may substitute a fallback.
+    /// issuer, the service token issuer, the bearer validator, the OTP code generator and the
+    /// email verification and email-change links — reads one resolved value. Nothing else may
+    /// substitute a fallback.
+    /// </para>
+    /// <para>
+    /// <b>Replacing it signs nobody out (BSEC-008, measured 1 December 2026).</b> A host
+    /// restarted on a new key refuses every access token the old one signed, and the client
+    /// answers that 401 by redeeming its refresh token — a random value stored as a hash, which
+    /// owes nothing to this key — so every session goes on. <c>SigningKeyRotationTests</c> proves
+    /// the server's part on two hosts over one database.
+    /// </para>
+    /// <para>
+    /// What a rotation does end is everything else this key signed: email verification links,
+    /// email-change links and one-time codes issued before it, which a member then asks for
+    /// again. Each is pinned by a unit test that redeems under another key:
+    /// <c>A_link_signed_under_another_key_is_refused</c> in <c>EmailVerificationTests</c> and
+    /// <c>EmailChangeTests</c>, and <c>The_hash_is_keyed_so_a_leaked_table_cannot_be_enumerated</c>
+    /// in <c>OtpCodeGeneratorTests</c>.
+    /// </para>
+    /// <para>
+    /// <b>No second key is accepted, and that is deliberate.</b> The audit asked for multi-key
+    /// validation so a rotation would not sign members out. It does not, so a second key has
+    /// nothing to buy, and the rotation BSEC-008 needs is of a key that may have been seen, which
+    /// must stop working the moment its replacement starts. A grace window would keep it alive.
+    /// The procedure is in <c>fly.toml</c>, beside the other secrets.
     /// </para>
     /// </summary>
     public string SigningKey { get; set; } = string.Empty;
