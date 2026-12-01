@@ -146,14 +146,21 @@ public sealed class PrelaunchRemediationArchitectureTests
                 "The first of the audit's two alternatives landed on 19 November: the issuer is "
                 + "retired at error level and nothing registers it. The row's second clause is "
                 + "still true though — a service token signed with the member key is accepted "
-                + "and skips every live-state check — and the fix for that is multi-key "
-                + "validation keyed by kid, which this ledger assigns to BSEC-008. BlockedBy "
-                + "names it.",
+                + "and skips every live-state check. Its fix was to arrive with BSEC-008's "
+                + "multi-key validation, keyed by kid, and on 1 December 2026 that was measured "
+                + "rather than built (see BSEC-008), so nothing blocks this row now. What is owed "
+                + "is a decision, and it is the owner's: give service tokens a key of their own, "
+                + "or refuse them outright if no caller outside this process still sends one.",
             ["BSEC-008"] =
-                "Named once, and as somebody else's cross-reference: BSEC-013's retirement notice "
-                + "records that reviving the service-token issuer would need a kid-scoped signing "
-                + "key, and key material belongs to this row. Nothing here acts on BSEC-008 "
-                + "itself, which is live secrets in a working tree and the rotation of them.",
+                "Item 3 of the remediation, multi-key validation, was measured rather than built "
+                + "on 1 December 2026: replacing the key signs nobody out, because a refresh token "
+                + "owes nothing to it (SigningKeyRotationTests), and the rotation this row needs is "
+                + "of an exposed key, which a grace window would keep alive. The procedure is on "
+                + "JwtOptions.SigningKey and beside the secret in fly.toml. Still owed, and all the "
+                + "owner's: rotating the four secret classes, moving them out of the working-tree "
+                + "files into Fly secrets and a secret store, confirming the probe scripts' fixture "
+                + "password works nowhere reachable, and a CI secret scanner, which is a new tool "
+                + "and needs authorising.",
             ["BARCH-008"] =
                 "The half this repository owns landed on 9 November 2026: a Production host "
                 + "refuses to start with no exporter configured, the alert catalogue is complete, "

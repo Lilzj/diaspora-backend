@@ -35,8 +35,8 @@ namespace Diaspora.Application.Identity.Abstractions;
 /// <b>What would revive it.</b> A decision to run the Trust Engine, or any other service caller,
 /// <em>inside</em> this process. Reviving it should come with the second half of BSEC-013 that is
 /// not fixed here: service tokens are signed with the member signing key, so a separate
-/// <c>kid</c>-scoped key is what stops the member key minting one. That is key material, and it
-/// belongs with BSEC-008.
+/// <c>kid</c>-scoped key is what stops the member key minting one. Whether to add that key or to
+/// refuse service tokens outright is BSEC-013's open decision; BSEC-008 no longer builds one.
 /// </para>
 /// </summary>
 /// <seealso href="../../../../docs/adrs/adr-020-retiring-an-abstraction.md"/>

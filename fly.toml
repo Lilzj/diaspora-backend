@@ -167,6 +167,27 @@ primary_region = 'iad'
   # container contract, and whether stdout reaches somewhere queryable is a Fly-side decision
   # this file cannot make.
 
+  # ── The token signing key, and replacing it ────────────────────────────────
+  #
+  # NOT SET HERE, AND REQUIRED. `Identity__Jwt__SigningKey` is a Fly secret of at least 32
+  # bytes, or `JwtOptionsValidator` refuses to start this app. It signs every access token, and
+  # the email verification links, email-change links and one-time codes are keyed from it.
+  #
+  # Replacing it is one command, and it signs nobody out (BSEC-008):
+  #
+  #   fly secrets set Identity__Jwt__SigningKey="$(openssl rand -base64 48)"
+  #
+  # The machine restarts on the new key. Every access token the old key signed is refused, and
+  # the app answers that 401 by redeeming its refresh token and retrying. A refresh token is a
+  # random value stored as a hash and owes nothing to this key, so sessions carry on;
+  # `SigningKeyRotationTests` proves the server's part on two hosts over one database. What
+  # stops working is whatever else the old key signed: verification links from the last 12
+  # hours, email-change links from the last 2, one-time codes from the last 10 minutes.
+  # Members ask for those again.
+  #
+  # Nothing accepts the old key afterwards, and that is deliberate. A key is replaced because
+  # it may have been seen, and a grace window would keep it working.
+
   # ── Media needs somewhere it may write ─────────────────────────────────────
   #
   # `FilesystemStorageProvider` resolves a relative `FilesystemRoot` against
