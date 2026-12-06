@@ -26,7 +26,8 @@ public interface ICircleResourceCounter
 {
     /// <summary>
     /// The key the count appears under: <c>housing</c>, <c>marketplace</c>, <c>jobs</c>,
-    /// <c>events</c>, <c>updates</c> — the same keys <see cref="ILocationResourceCounter"/> uses.
+    /// <c>events</c>, <c>updates</c>, <c>providers</c> — the same keys
+    /// <see cref="ILocationResourceCounter"/> uses.
     /// </summary>
     string ResourceType { get; }
 

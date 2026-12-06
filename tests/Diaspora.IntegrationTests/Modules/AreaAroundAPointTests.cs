@@ -46,6 +46,13 @@ public sealed class AreaAroundAPointTests : PooledIdentityTestBase
     private const double ThikaLatitude = -1.0333;
     private const double ThikaLongitude = 37.0693;
 
+    // Services are counted in Mauritius, where production's only services were found on 6 Dec 2026
+    // and where no other suite pins a provider. Port Louis is about 9 km from Rose Hill.
+    private const double RoseHillLatitude = -20.2375;
+    private const double RoseHillLongitude = 57.4644;
+    private const double PortLouisLatitude = -20.1609;
+    private const double PortLouisLongitude = 57.5012;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public AreaAroundAPointTests(CustomWebApplicationFactory factory) : base(factory) { }
@@ -103,6 +110,8 @@ public sealed class AreaAroundAPointTests : PooledIdentityTestBase
         // or a marketplace listing, and an absent key would mean "could not ask", not "none".
         counts.TryGetProperty("jobs", out _).Should().BeTrue();
         counts.TryGetProperty("marketplace", out _).Should().BeTrue();
+        counts.TryGetProperty("providers", out _).Should().BeTrue(
+            "services are counted around a point too, so a page opened from a services total can say how many");
 
         // No score is invented for a circle.
         area.GetProperty("overall").ValueKind.Should().Be(JsonValueKind.Null);
@@ -131,6 +140,39 @@ public sealed class AreaAroundAPointTests : PooledIdentityTestBase
         police.GetProperty("isAvailable").GetBoolean().Should().BeFalse();
         police.GetProperty("unavailableReason").GetString().Should().Be("NotPublished");
         police.GetProperty("total").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    /// <summary>
+    /// The page a services total opens can count the services (6 Dec 2026).
+    /// <para>
+    /// Zoomed out, the map drew an orange total over Mauritius, counted by Providers' resource
+    /// counter. Tapping it opened this page, which counts through the circle seam, where Providers
+    /// had nothing: the page could not count one service. Only an active, public provider pinned
+    /// inside the circle is counted: not one 9 km away, not an archived one, not a members-only one.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task An_area_counts_the_active_public_services_pinned_inside_its_circle()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+
+        await SeedProviderAsync(tag, "inside", RoseHillLatitude + 0.004, RoseHillLongitude);
+        await SeedProviderAsync(tag, "far", PortLouisLatitude, PortLouisLongitude);
+        await SeedProviderAsync(tag, "archived", RoseHillLatitude, RoseHillLongitude + 0.003, archive: true);
+        await SeedProviderAsync(tag, "members", RoseHillLatitude - 0.003, RoseHillLongitude, membersOnly: true);
+
+        await SignInAsync();
+
+        var area = await DataAsync(await HttpClient.GetAsync(
+            $"/api/v1/geo/area?latitude={RoseHillLatitude}&longitude={RoseHillLongitude}&countryCode=MU&name=Rose%20Hill"));
+
+        area.GetProperty("unavailableResourceTypes").GetArrayLength().Should().Be(
+            0, "a counter that could not answer is omitted rather than reported as zero");
+
+        area.GetProperty("resourceCounts").GetProperty("providers").GetInt32().Should().Be(
+            1,
+            "one active public service is pinned inside the circle; the others are 9 km away, "
+            + "archived or visible to members only");
     }
 
     [Fact]
@@ -290,6 +332,59 @@ public sealed class AreaAroundAPointTests : PooledIdentityTestBase
             listing.Publish(now).IsSuccess.Should().BeTrue();
 
             dbContext.Set<HousingListing>().Add(listing);
+
+            return Task.CompletedTask;
+        });
+
+    /// <summary>A published provider pinned at a point, as <c>GeospatialViewportTests</c> seeds them.</summary>
+    private Task SeedProviderAsync(
+        string tag, string label, double latitude, double longitude, bool archive = false, bool membersOnly = false) =>
+        WithDbAsync(dbContext =>
+        {
+            var now = DateTimeOffset.UtcNow;
+
+            var provider = global::Diaspora.Modules.Providers.Domain.Providers.Provider.Register(
+                global::Diaspora.Modules.Providers.Domain.Identifiers.ProviderId.New(),
+                global::Diaspora.Modules.Providers.Domain.ValueObjects.ProviderName
+                    .Create($"Rose Hill {label} {tag}").Value,
+                global::Diaspora.Modules.Providers.Domain.ValueObjects.ProviderSlug
+                    .Create($"area-point-{tag}-{label}").Value,
+                global::Diaspora.Modules.Providers.Domain.Enums.ProviderType.Individual,
+                global::Diaspora.Modules.Providers.Domain.Identifiers.ServiceCategoryId.New(),
+                UserId.New(),
+                global::Diaspora.Modules.Providers.Domain.Identifiers.ProviderProfileId.New(),
+                global::Diaspora.Modules.Providers.Domain.Identifiers.ProviderMembershipId.New(),
+                now,
+                global::Diaspora.Modules.Providers.Domain.ValueObjects.ProviderLocationContext
+                    .Create(
+                        countryCode: "MU",
+                        cityName: "Rose Hill",
+                        latitude: latitude,
+                        longitude: longitude)).Value;
+
+            // A provider with no way to be contacted is not publishable.
+            provider.AddContactMethod(
+                global::Diaspora.Modules.Providers.Domain.Providers.ProviderContactMethod.Create(
+                    global::Diaspora.Modules.Providers.Domain.Identifiers.ProviderContactMethodId.New(),
+                    global::Diaspora.Modules.Providers.Domain.Enums.ContactMethodKind.Phone,
+                    "+2304001234",
+                    isPrimary: true).Value).IsSuccess.Should().BeTrue();
+
+            provider.Publish(now).IsSuccess.Should().BeTrue();
+
+            if (membersOnly)
+            {
+                provider.SetVisibility(
+                    global::Diaspora.Modules.Providers.Domain.ValueObjects.ProviderVisibility.Members)
+                    .IsSuccess.Should().BeTrue();
+            }
+
+            if (archive)
+            {
+                provider.Archive(now).IsSuccess.Should().BeTrue();
+            }
+
+            dbContext.Set<global::Diaspora.Modules.Providers.Domain.Providers.Provider>().Add(provider);
 
             return Task.CompletedTask;
         });

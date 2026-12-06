@@ -41,7 +41,7 @@ public sealed class GeographicScopeResolver : IGeographicScopeResolver
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var radius = SearchRadius.FromClientValue(request.RadiusKm);
+        var radius = RadiusFor(request);
 
         if (radius.IsFailure)
         {
@@ -158,7 +158,7 @@ public sealed class GeographicScopeResolver : IGeographicScopeResolver
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var radius = SearchRadius.FromClientValue(request.RadiusKm);
+        var radius = RadiusFor(request);
 
         if (radius.IsFailure)
         {
@@ -677,6 +677,27 @@ public sealed class GeographicScopeResolver : IGeographicScopeResolver
             Path = HierarchyPath.ForRoot(active.CountryCode.Value),
             Radius = effectiveRadius
         };
+    }
+
+    /// <summary>
+    /// The radius a request carries, and what a viewport makes of it (6 Dec 2026).
+    /// <para>
+    /// A viewport is its box, and no adapter bounds a viewport search by distance. The map sends
+    /// the box's enclosing circle alongside it, so that a route reading only a radius still
+    /// answers, and a wide view's circle is larger than <see cref="SearchRadius.MaxKilometers"/>.
+    /// Refusing that radius refused the whole search for a box nobody had asked to bound by
+    /// distance; the app, which settles each category on its own, then showed an empty map with no
+    /// error. A radius sent without a box is still checked, and still refused when it is out of
+    /// range.
+    /// </para>
+    /// </summary>
+    private static Result<SearchRadius> RadiusFor(GeographicScopeRequest request)
+    {
+        var radius = SearchRadius.FromClientValue(request.RadiusKm);
+
+        return radius.IsFailure && !string.IsNullOrWhiteSpace(request.Bounds)
+            ? Result.Success(SearchRadius.Default)
+            : radius;
     }
 
     private static CountryCode? ParseCountry(string? value) =>
