@@ -151,6 +151,54 @@ public sealed class GeospatialViewportTests : PooledIdentityTestBase
             [$"east-of-the-line {run}", $"west-of-the-line {run}"]);
     }
 
+    /// <summary>
+    /// <b>A view wider than the largest radius still answers (6 Dec 2026).</b> The map sends its box
+    /// and the box's enclosing circle together, and once the view was wider than about 950 km that
+    /// circle passed <c>SearchRadius.MaxKilometers</c>. The resolver checked the radius first and
+    /// refused the whole search with a validation error, although a viewport is its box and no
+    /// adapter bounds one by distance. The app settles each category on its own, so a member saw
+    /// "0 results" and "Nothing here yet" over services that were there.
+    /// </summary>
+    [Fact]
+    public async Task A_provider_viewport_wider_than_the_largest_radius_still_answers()
+    {
+        var run = await SeedProvidersAsync(("in-view", -17.8d, 178.4d));
+
+        var (_, auth) = await RegisterVerifiedMemberAsync();
+        Api.Authenticate(auth.Tokens.AccessToken);
+
+        // What the map sends for a wide view: the box, its centre, and a circle of about 1,500 km.
+        var response = await HttpClient.GetAsync(
+            $"/api/v1/providers?limit=50&query={run}&bounds=0,-35,179.9,160"
+            + "&latitude=-17.5&longitude=170&radiusKm=1500");
+
+        response.StatusCode.Should().Be(
+            System.Net.HttpStatusCode.OK,
+            "the box decides a viewport search, so a radius larger than the largest allowed is not a reason to refuse it");
+
+        var page = await ReadDataAsync<ProviderPageDto>(response);
+
+        page.Items.Select(item => item.Name).Should().Contain($"in-view {run}");
+    }
+
+    /// <summary>
+    /// The other half of the rule above: a radius sent on its own is what bounds the search, so it
+    /// is still checked, and one larger than the largest allowed is still refused.
+    /// </summary>
+    [Fact]
+    public async Task A_radius_larger_than_the_largest_allowed_is_still_refused_without_a_box()
+    {
+        var (_, auth) = await RegisterVerifiedMemberAsync();
+        Api.Authenticate(auth.Tokens.AccessToken);
+
+        var response = await HttpClient.GetAsync(
+            "/api/v1/providers?latitude=-17.5&longitude=170&radiusKm=1500");
+
+        response.StatusCode.Should().Be(
+            System.Net.HttpStatusCode.BadRequest,
+            "without a box the radius bounds the search, and 1,500 km is over the maximum");
+    }
+
     // ── Verticals that took a pin on 14 Oct 2026 ────────────────────────────────────────────
 
     /// <summary>
