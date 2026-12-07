@@ -110,8 +110,11 @@ public sealed class RefreshTokenCommandHandler : ICommandHandler<RefreshTokenCom
         }
 
         // A session that predates a suspension or lock must not be able to outlive it by
-        // quietly refreshing, so the account state is re-checked on every rotation.
-        var canAuthenticate = user.EnsureCanAuthenticate(now);
+        // quietly refreshing, so the account state is re-checked on every rotation. A failed-login
+        // lockout is not an account state and is not checked here: it used to be, and the refresh
+        // that met one revoked the session, so five wrong passwords from a stranger signed the
+        // member out of every device they used in the next fifteen minutes (7 Dec 2026).
+        var canAuthenticate = user.EnsureCanAuthenticate();
         if (canAuthenticate.IsFailure)
         {
             session.Revoke(SessionRevocationReason.AccountStateChanged, now);

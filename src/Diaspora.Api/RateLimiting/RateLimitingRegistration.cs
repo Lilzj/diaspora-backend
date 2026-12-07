@@ -14,7 +14,10 @@ namespace Diaspora.Api.RateLimiting;
 /// which between them stop one attacker guessing one password and nothing else: password
 /// spraying at one attempt per account never trips a lockout, and an unregistered phone
 /// number has no account to charge an OTP budget to. This closes the transport half of that
-/// gap; <c>ISubjectRateLimiter</c>, applied inside the handlers, closes the other.
+/// gap. This sentence used to end "<c>ISubjectRateLimiter</c>, applied inside the handlers,
+/// closes the other", and for sign-in nothing did: no sign-in handler ever called it. Guessing
+/// one account's password from many addresses is bounded by that account's own lockout, which
+/// since 7 Dec 2026 refuses before it checks a password (<c>LoginCommandHandler</c>).
 /// </para>
 /// <para>
 /// <b>This summary used to begin "the unauthenticated attack surface", and that sentence was

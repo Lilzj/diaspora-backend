@@ -155,11 +155,15 @@ public sealed class RateLimitingOptions
     /// </summary>
     public RateLimitPolicyOptions Upload { get; set; } = new() { PermitLimit = 600, WindowSeconds = 60 };
 
-    /// <summary>
-    /// Per-subject budgets, applied by handlers on top of the per-IP limits above. These
-    /// are what a distributed attack runs into.
-    /// </summary>
-    public SubjectRateLimitOptions Subject { get; set; } = new();
+    // A `Subject` group stood here until 7 Dec 2026: ten sign-ins per phone number per fifteen
+    // minutes and five one-time codes per number per hour, described as "what a distributed attack
+    // runs into". Nothing read either number at any point in this repository's history, which
+    // begins on 20 Aug 2026 — no sign-in handler ever called a per-subject limiter — so the platform
+    // looked defended against guessing from many addresses and was not. What bounds that now is the
+    // account's own lockout, which since the same day refuses before it checks a password
+    // (LoginCommandHandler). Removed rather than wired: a budget keyed on the address a caller types
+    // would have to count addresses nobody registered, and a caller-chosen key is itself a denial of
+    // service (BSEC-002).
 }
 
 public sealed class RateLimitPolicyOptions
@@ -179,30 +183,4 @@ public sealed class RateLimitPolicyOptions
     public int QueueLimit { get; set; }
 
     public TimeSpan Window => TimeSpan.FromSeconds(WindowSeconds);
-}
-
-public sealed class SubjectRateLimitOptions
-{
-    /// <summary>Sign-in attempts against one phone number, from anywhere.</summary>
-    [Range(1, 1_000)]
-    public int SignInPerPhone { get; set; } = 10;
-
-    [Range(1, 86_400)]
-    public int SignInWindowSeconds { get; set; } = 900;
-
-    /// <summary>
-    /// One-time codes sent to one phone number, from anywhere. Deliberately close to the
-    /// per-user budget the OTP service already enforces: this one also catches requests for
-    /// numbers that are not registered, which never reach that budget because there is no
-    /// account to charge them to.
-    /// </summary>
-    [Range(1, 1_000)]
-    public int OneTimeCodePerPhone { get; set; } = 5;
-
-    [Range(1, 86_400)]
-    public int OneTimeCodeWindowSeconds { get; set; } = 3_600;
-
-    public TimeSpan SignInWindow => TimeSpan.FromSeconds(SignInWindowSeconds);
-
-    public TimeSpan OneTimeCodeWindow => TimeSpan.FromSeconds(OneTimeCodeWindowSeconds);
 }

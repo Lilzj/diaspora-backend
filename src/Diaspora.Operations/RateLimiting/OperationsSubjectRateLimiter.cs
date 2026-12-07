@@ -8,8 +8,10 @@ namespace Diaspora.Operations.RateLimiting;
 /// Serves the kernel's <see cref="ISubjectRateLimiter"/> from the platform limiter.
 /// <para>
 /// <b>An adapter rather than a second implementation, and that is the point of B17-R4.</b> Identity's
-/// sign-in, OTP and recovery paths call <c>ISubjectRateLimiter</c> with an explicit limit and window
-/// baked into the call site; the transport limiter, the module limits and this one were three separate
+/// email verification and email change paths, and several modules, call <c>ISubjectRateLimiter</c>
+/// with an explicit limit and window baked into the call site. (This used to name sign-in, OTP and
+/// recovery, and none of the three has ever called it: corrected 7 Dec 2026.) The transport limiter,
+/// the module limits and this one were three separate
 /// pieces of state with three separate sets of numbers. Routing them all through
 /// <see cref="IPlatformRateLimiter"/> means one implementation, one set of partitions, and one metric —
 /// so an operator looking at rate-limit rejections sees every refusal on the platform rather than a

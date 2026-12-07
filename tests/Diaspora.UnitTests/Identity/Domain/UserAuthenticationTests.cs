@@ -1,4 +1,5 @@
 using Diaspora.Domain.Identity.AccessStates;
+using Diaspora.Domain.Identity.Errors;
 using Diaspora.Domain.Identity.Events;
 using Diaspora.Domain.Identity.Policies;
 using Diaspora.SharedKernel.Identity;
@@ -18,7 +19,7 @@ public class UserAuthenticationTests
     {
         var user = IdentityTestData.LimitedAccessUser();
 
-        user.EnsureCanAuthenticate(IdentityTestData.Now).IsSuccess.Should().BeTrue();
+        user.EnsureCanAuthenticate().IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -44,7 +45,28 @@ public class UserAuthenticationTests
         }
 
         user.Security.IsLockedOut(IdentityTestData.Now).Should().BeTrue();
-        user.EnsureCanAuthenticate(IdentityTestData.Now).IsFailure.Should().BeTrue();
+        user.Security.LockoutEndsAt.Should().Be(IdentityTestData.Now.AddMinutes(15));
+    }
+
+    /// <summary>
+    /// <b>A lockout pauses new sign-ins and nothing else</b> (7 Dec 2026). <c>EnsureCanAuthenticate</c>
+    /// is asked on every request a token makes and on every refresh, and while it counted the lockout
+    /// five wrong passwords from a stranger failed every token the member held and the next refresh
+    /// revoked their session.
+    /// </summary>
+    [Fact]
+    public void A_lockout_leaves_an_open_session_alone()
+    {
+        var user = IdentityTestData.LimitedAccessUser();
+
+        for (var i = 0; i < 3; i++)
+        {
+            user.RecordFailedLogin(IdentityTestData.Now, Policy);
+        }
+
+        user.Security.IsLockedOut(IdentityTestData.Now).Should().BeTrue();
+        user.EnsureCanAuthenticate().IsSuccess.Should().BeTrue(
+            "a session that is already open is not a sign-in, and a lockout pauses sign-ins only");
     }
 
     [Fact]
@@ -76,11 +98,16 @@ public class UserAuthenticationTests
         var afterLockout = IdentityTestData.Now.AddMinutes(16);
 
         user.Security.IsLockedOut(afterLockout).Should().BeFalse();
-        user.EnsureCanAuthenticate(afterLockout).IsSuccess.Should().BeTrue();
+        user.EnsureCanAuthenticate().IsSuccess.Should().BeTrue();
     }
 
+    /// <summary>
+    /// <b>Nothing tried during a lockout changes it.</b> Each wrong password used to restart the
+    /// fifteen minutes, so a member trying to remember their password kept pushing the end back, and
+    /// anybody who knew their address could hold it shut with one guess a quarter of an hour.
+    /// </summary>
     [Fact]
-    public void A_lockout_reports_how_long_is_left()
+    public void A_wrong_password_during_a_lockout_changes_nothing()
     {
         var user = IdentityTestData.LimitedAccessUser();
 
@@ -89,10 +116,123 @@ public class UserAuthenticationTests
             user.RecordFailedLogin(IdentityTestData.Now, Policy);
         }
 
-        var result = user.EnsureCanAuthenticate(IdentityTestData.Now.AddMinutes(5));
+        user.ClearDomainEvents();
+        var before = user.Security;
 
-        result.Error.Type.Should().Be(ErrorType.RateLimited);
-        result.Error.Description.Should().Contain("600");
+        user.RecordFailedLogin(IdentityTestData.Now.AddMinutes(10), Policy);
+
+        user.Security.Should().Be(before);
+        user.Security.LockoutEndsAt.Should().Be(IdentityTestData.Now.AddMinutes(15), "the lockout is not extended");
+        user.DomainEvents.Should().BeEmpty("nothing changed, so nothing is announced");
+    }
+
+    /// <summary>
+    /// <b>After a lockout the count starts again.</b> It used to carry on from where it stopped, so a
+    /// single slip after a lockout started another one.
+    /// </summary>
+    [Fact]
+    public void After_a_lockout_ends_the_count_starts_again()
+    {
+        var user = IdentityTestData.LimitedAccessUser();
+
+        for (var i = 0; i < 3; i++)
+        {
+            user.RecordFailedLogin(IdentityTestData.Now, Policy);
+        }
+
+        var afterLockout = IdentityTestData.Now.AddMinutes(16);
+        user.RecordFailedLogin(afterLockout, Policy);
+
+        user.Security.FailedLoginAttempts.Should().Be(1);
+        user.Security.IsLockedOut(afterLockout).Should().BeFalse("one slip after a lockout is one slip");
+    }
+
+    /// <summary>
+    /// <b>A run of wrong passwords is forgotten once it has been quiet for as long as a lockout
+    /// lasts.</b> Two slips a month ago no longer count towards today.
+    /// </summary>
+    [Fact]
+    public void A_quiet_run_of_wrong_passwords_is_forgotten()
+    {
+        var user = IdentityTestData.LimitedAccessUser();
+
+        user.RecordFailedLogin(IdentityTestData.Now, Policy);
+        user.RecordFailedLogin(IdentityTestData.Now, Policy);
+
+        var monthLater = IdentityTestData.Now.AddDays(30);
+        user.RecordFailedLogin(monthLater, Policy);
+
+        user.Security.FailedLoginAttempts.Should().Be(1);
+        user.Security.IsLockedOut(monthLater).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// <b>A run that is still going is not forgotten:</b> wrong passwords a few minutes apart keep
+    /// counting, or a guesser could pace themselves under the budget forever.
+    /// </summary>
+    [Fact]
+    public void Wrong_passwords_minutes_apart_still_count_towards_a_lockout()
+    {
+        var user = IdentityTestData.LimitedAccessUser();
+
+        user.RecordFailedLogin(IdentityTestData.Now, Policy);
+        user.RecordFailedLogin(IdentityTestData.Now.AddMinutes(14), Policy);
+        user.RecordFailedLogin(IdentityTestData.Now.AddMinutes(28), Policy);
+
+        user.Security.IsLockedOut(IdentityTestData.Now.AddMinutes(28)).Should().BeTrue();
+        user.Security.LockoutEndsAt.Should().Be(IdentityTestData.Now.AddMinutes(43));
+    }
+
+    /// <summary>
+    /// <b>The wrong password that starts a lockout says so, once.</b> That is what lets the member be
+    /// told when it happens rather than on every guess.
+    /// </summary>
+    [Fact]
+    public void Only_the_wrong_password_that_starts_a_lockout_announces_it()
+    {
+        var user = IdentityTestData.LimitedAccessUser();
+
+        for (var i = 0; i < 5; i++)
+        {
+            user.RecordFailedLogin(IdentityTestData.Now, Policy);
+        }
+
+        var failures = user.DomainEvents.OfType<UserLoginFailedDomainEvent>().ToList();
+
+        failures.Should().HaveCount(3, "the two tried during the lockout record nothing");
+        failures.Where(failure => failure.LockedOut).Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(new
+            {
+                FailedAttempts = 3,
+                LockoutEndsAt = (DateTimeOffset?)IdentityTestData.Now.AddMinutes(15)
+            });
+        failures.Where(failure => !failure.LockedOut)
+            .Should().OnlyContain(failure => failure.LockoutEndsAt == null);
+    }
+
+    /// <summary>
+    /// <b>One refusal for an unknown address, a wrong password and a lockout, worded from the
+    /// policy.</b> It cannot say which it was, so it states the rule: a member whose right password is
+    /// refused during a lockout has no other way to learn why.
+    /// </summary>
+    [Fact]
+    public void The_sign_in_refusal_states_the_lockout_rule_and_keeps_its_code()
+    {
+        var refusal = UserErrors.SignInRefused(LockoutPolicy.Create(5, TimeSpan.FromMinutes(15)));
+
+        refusal.Code.Should().Be(UserErrors.InvalidCredentials.Code);
+        refusal.Type.Should().Be(ErrorType.Unauthorized);
+        refusal.Description.Should().Be(
+            "Those sign-in details are not right. After 5 wrong passwords in a row, signing in pauses for 15 minutes.");
+    }
+
+    [Fact]
+    public void The_sign_in_refusal_counts_in_the_singular_too()
+    {
+        var refusal = UserErrors.SignInRefused(LockoutPolicy.Create(1, TimeSpan.FromMinutes(1)));
+
+        refusal.Description.Should().Be(
+            "Those sign-in details are not right. After 1 wrong password, signing in pauses for 1 minute.");
     }
 
     [Fact]
@@ -126,7 +266,7 @@ public class UserAuthenticationTests
         var user = IdentityTestData.LimitedAccessUser();
         user.Lock("Suspected compromise", IdentityTestData.Now);
 
-        var result = user.EnsureCanAuthenticate(IdentityTestData.Now);
+        var result = user.EnsureCanAuthenticate();
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Identity.User.AccountLocked");
@@ -138,7 +278,7 @@ public class UserAuthenticationTests
         var user = IdentityTestData.LimitedAccessUser();
         user.Disable("Closed on request", IdentityTestData.Now);
 
-        var result = user.EnsureCanAuthenticate(IdentityTestData.Now);
+        var result = user.EnsureCanAuthenticate();
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Identity.User.AccountDisabled");
@@ -150,7 +290,7 @@ public class UserAuthenticationTests
         var user = IdentityTestData.LimitedAccessUser();
         user.Suspend("Under review", null, IdentityTestData.Now);
 
-        user.EnsureCanAuthenticate(IdentityTestData.Now).IsSuccess.Should().BeTrue();
+        user.EnsureCanAuthenticate().IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -159,7 +299,7 @@ public class UserAuthenticationTests
         var user = IdentityTestData.LimitedAccessUser();
         user.MarkDeleted(IdentityTestData.Now, "admin");
 
-        user.EnsureCanAuthenticate(IdentityTestData.Now).IsFailure.Should().BeTrue();
+        user.EnsureCanAuthenticate().IsFailure.Should().BeTrue();
     }
 
     [Fact]
