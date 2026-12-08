@@ -149,8 +149,11 @@ public class AuthenticationTests : PooledIdentityTestBase
             Password = ValidPassword
         });
 
-        afterLockout.StatusCode.Should().Be(HttpStatusCode.TooManyRequests,
-            "the lockout must hold even against the correct password");
+        // 401, not 429 (7 Dec 2026). The lockout still holds against the correct password, but it
+        // answers as a wrong password does: a 429 here told whoever was guessing that they had it.
+        // SignInLockoutTests pins the rest.
+        afterLockout.StatusCode.Should().Be(HttpStatusCode.Unauthorized,
+            "the lockout must hold even against the correct password, and say nothing about it");
     }
 
     [Fact]

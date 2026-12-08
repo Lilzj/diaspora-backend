@@ -32,7 +32,7 @@ public class UserRegistrationTests
     {
         var user = IdentityTestData.RegisterUser();
 
-        user.EnsureCanAuthenticate(IdentityTestData.Now).IsFailure.Should().BeTrue();
+        user.EnsureCanAuthenticate().IsFailure.Should().BeTrue();
     }
 
     [Fact]

@@ -366,7 +366,7 @@ public sealed class ConfirmEmailChangeCommandHandler
         // be one that may sign in.
         if (!string.Equals(user.Email?.Value ?? string.Empty, claim.FromAddress, StringComparison.Ordinal)
             || user.Security.SecurityStamp != claim.SecurityStamp
-            || user.EnsureCanAuthenticate(now).IsFailure)
+            || user.EnsureCanAuthenticate().IsFailure)
         {
             return Outcome(EmailChangeOutcomes.Invalid);
         }

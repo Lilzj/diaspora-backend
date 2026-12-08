@@ -146,7 +146,9 @@ public static class AccessTokenValidationHandler
             return;
         }
 
-        var canAuthenticate = user.EnsureCanAuthenticate(now);
+        // The account's state, not a failed-login lockout: a lockout pauses new sign-ins and leaves
+        // a session that is already open alone (7 Dec 2026).
+        var canAuthenticate = user.EnsureCanAuthenticate();
         if (canAuthenticate.IsFailure)
         {
             if (logger.IsEnabled(LogLevel.Debug))

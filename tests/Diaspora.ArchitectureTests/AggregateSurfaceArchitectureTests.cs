@@ -64,7 +64,7 @@ public sealed class AggregateSurfaceArchitectureTests
         ("OfficialNotice", 1209),
         ("ModerationItem", 1042),
         ("Campaign", 971),
-        ("User", 912),
+        ("User", 928),
         ("CandidateProfile", 906),
         ("CommunityPost", 851),
         ("EventSeries", 837),

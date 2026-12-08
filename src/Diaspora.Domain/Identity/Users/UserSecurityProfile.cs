@@ -50,19 +50,38 @@ public sealed class UserSecurityProfile : ValueObject
     public static UserSecurityProfile Initial(DateTimeOffset now) =>
         new(0, null, null, now, null, null, false, 1);
 
+    /// <summary>
+    /// Whether signing in is paused. It pauses new sign-ins only: a session already open carries on
+    /// (see <c>User.EnsureCanAuthenticate</c>).
+    /// </summary>
     public bool IsLockedOut(DateTimeOffset now) => LockoutEndsAt is { } ends && ends > now;
 
-    public TimeSpan LockoutRemaining(DateTimeOffset now) =>
-        IsLockedOut(now) ? LockoutEndsAt!.Value - now : TimeSpan.Zero;
-
     /// <summary>
-    /// Records a failed sign-in. Once <paramref name="maxAttempts"/> is reached the
-    /// account enters a temporary lockout of <paramref name="lockoutDuration"/>; the
-    /// access state is untouched.
+    /// Records a wrong password. The <paramref name="maxAttempts"/>-th in a row starts a temporary
+    /// lockout of <paramref name="lockoutDuration"/>; the access state is untouched.
+    /// <para>
+    /// <b>Nothing tried during a lockout changes it</b> (7 Dec 2026). Each wrong password used to
+    /// restart the fifteen minutes, so a member trying to remember their password kept pushing the
+    /// end back without being told, and anybody who knew their address could hold it shut with one
+    /// guess every quarter of an hour. Sign-in no longer checks a password during a lockout, so this
+    /// is reached then only by mistake, and it changes nothing when it is.
+    /// </para>
+    /// <para>
+    /// <b>A run of wrong passwords ends once it has been quiet for as long as a lockout lasts</b> —
+    /// which is also exactly when a lockout it started ends. The count used to survive both, so
+    /// after a lockout one more slip started another, and four slips a month ago counted towards
+    /// today. A successful sign-in still ends a run at once.
+    /// </para>
     /// </summary>
     public UserSecurityProfile RecordFailedLogin(DateTimeOffset now, int maxAttempts, TimeSpan lockoutDuration)
     {
-        var attempts = FailedLoginAttempts + 1;
+        if (IsLockedOut(now))
+        {
+            return this;
+        }
+
+        var runContinues = LastFailedLoginAt is { } last && now - last < lockoutDuration;
+        var attempts = (runContinues ? FailedLoginAttempts : 0) + 1;
         var lockoutEnds = attempts >= maxAttempts ? now.Add(lockoutDuration) : LockoutEndsAt;
 
         return new UserSecurityProfile(

@@ -83,5 +83,30 @@ public sealed class IdentityNotificationRuleContributor : INotificationRuleContr
             // A role given and taken back within the hour is two changes, and the member reads both.
             DeduplicationWindow = null
         };
+
+        // Signing in was paused after repeated wrong passwords (7 Dec 2026). Critical in the
+        // mandatory category, like the other notices about somebody acting on an account: the member
+        // who most needs it is the one whose password is being guessed, and they did not ask for it.
+        yield return new NotificationRuleSeed
+        {
+            Key = "security.sign-in.paused",
+            EventName = typeof(UserSignInPausedIntegrationEvent).FullName!,
+            Audience = "member",
+            TemplateKey = NotificationTemplateKeys.SignInPaused,
+            CategoryKey = NotificationCategoryKeys.Security,
+            Priority = NotificationPriority.Critical,
+            Channels =
+            [
+                NotificationChannelKind.InApp,
+                NotificationChannelKind.Push,
+                NotificationChannelKind.Email
+            ],
+
+            // A day, and the window is the point. Whoever is guessing can start a new lockout every
+            // fifteen minutes; without one that is ninety-six emails a day to the member, and as many
+            // spent from the sending quota the recovery codes share. The first notice tells the
+            // member everything the next ninety-five would.
+            DeduplicationWindow = TimeSpan.FromHours(24)
+        };
     }
 }

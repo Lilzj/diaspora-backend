@@ -201,5 +201,33 @@ public sealed class PlatformNotificationTemplateContributor : INotificationTempl
                 }
             ]
         };
+
+        // Signing in was paused after repeated wrong passwords (7 Dec 2026). The sign-in screen
+        // gives every refusal one answer, so this is where the owner learns what happened — written
+        // for both readers: the member who mistyped, and the member whose password is being guessed.
+        // It names no address and no device, so it is safe on a lock screen.
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.SignInPaused,
+            CategoryKey = NotificationCategoryKeys.Security,
+            Priority = NotificationPriority.Critical,
+            RouteTemplate = "/profile/account-security",
+            Description = "Signing in to an account was paused after repeated wrong passwords.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "attempts", Sample = "5" },
+                new TemplateVariableSeed { Name = "duration", Sample = "15 minutes" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Signing in to your account is paused",
+                    Body = "The wrong password was entered for your Diaspora account {attempts} times in a row, so signing in is paused for {duration}. If that was you, wait and try again, or reset your password with \"Forgot password?\" on the sign-in screen. If it was not you, change your password now: somebody may be trying to get into your account. You stay signed in on your devices.",
+                    ShortBody = "Signing in is paused for {duration} after {attempts} wrong passwords."
+                }
+            ]
+        };
     }
 }

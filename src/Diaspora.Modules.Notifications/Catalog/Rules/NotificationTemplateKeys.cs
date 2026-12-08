@@ -35,6 +35,12 @@ public static class NotificationTemplateKeys
     /// <summary>A member's platform role changed, with the reason given (7 Nov 2026).</summary>
     public const string RoleChanged = "security.role.changed";
 
+    /// <summary>
+    /// Signing in to a member's account was paused after repeated wrong passwords (7 Dec 2026). The
+    /// sign-in screen cannot say so; this is how the owner hears it.
+    /// </summary>
+    public const string SignInPaused = "security.sign-in.paused";
+
     public const string JobApplicationReceived = "jobs.application.received";
 
     /// <summary>The employer side of an application. Possible only since B13.1.</summary>

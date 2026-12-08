@@ -229,11 +229,19 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
     // ─── Authentication ─────────────────────────────────────────────────
 
     /// <summary>
-    /// Whether a credential exchange may even be attempted, checked before the password
-    /// is verified. Returns the same shape of failure for every refusal so the endpoint
-    /// cannot be used to probe account states.
+    /// Whether the account may hold a session at all: not closed, not hard-locked, not disabled,
+    /// and on a rung that allows authentication. Asked at sign-in once the password is proved, on
+    /// every request a token makes, and on every refresh.
+    /// <para>
+    /// <b>A failed-login lockout is deliberately not part of this</b> (7 Dec 2026). It used to be,
+    /// and because this runs on every request it signed members out: five wrong passwords from
+    /// anybody who knew their address failed every token they held, and their next refresh revoked
+    /// the session for good. A lockout pauses new sign-ins only, and sign-in asks
+    /// <see cref="UserSecurityProfile.IsLockedOut"/> itself, before it looks at the password. That
+    /// was also the only check here that depended on the time, so the method no longer takes one.
+    /// </para>
     /// </summary>
-    public Result EnsureCanAuthenticate(DateTimeOffset now)
+    public Result EnsureCanAuthenticate()
     {
         if (IsDeleted)
         {
@@ -255,27 +263,35 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
             return Result.Failure(UserErrors.AuthenticationNotAllowed);
         }
 
-        if (Security.IsLockedOut(now))
-        {
-            return Result.Failure(UserErrors.TemporarilyLockedOut(Security.LockoutRemaining(now)));
-        }
-
         return Result.Success();
     }
 
     /// <summary>
-    /// Records a failed credential exchange, tripping the temporary lockout once the
-    /// policy's attempt budget is spent. The access state is untouched: a forgotten
-    /// password must not push anyone off the progressive access ladder.
+    /// Records a wrong password, starting the temporary lockout once the policy's attempt budget
+    /// is spent. The access state is untouched: a forgotten password must not push anyone off the
+    /// progressive access ladder.
+    /// <para>
+    /// During a lockout it records and raises nothing: nothing tried then changes the lockout (see
+    /// <see cref="UserSecurityProfile.RecordFailedLogin"/>), so there is nothing to announce. The
+    /// event's <c>LockedOut</c> is therefore true exactly once per lockout, on the wrong password
+    /// that started it, which is what lets the member be told once rather than on every guess.
+    /// </para>
     /// </summary>
     public void RecordFailedLogin(DateTimeOffset now, LockoutPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(policy);
 
+        if (Security.IsLockedOut(now))
+        {
+            return;
+        }
+
         Security = Security.RecordFailedLogin(now, policy.MaxFailedAttempts, policy.LockoutDuration);
 
+        var lockedOut = Security.IsLockedOut(now);
+
         RaiseDomainEvent(new UserLoginFailedDomainEvent(
-            Id, Security.FailedLoginAttempts, Security.IsLockedOut(now), now));
+            Id, Security.FailedLoginAttempts, lockedOut, now, lockedOut ? Security.LockoutEndsAt : null));
     }
 
     public void RecordSuccessfulLogin(SessionId sessionId, DateTimeOffset now)

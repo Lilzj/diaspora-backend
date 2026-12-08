@@ -1,4 +1,6 @@
+using System.Globalization;
 using Diaspora.Domain.Identity.AccessStates;
+using Diaspora.Domain.Identity.Policies;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Domain.Identity.Errors;
@@ -6,9 +8,9 @@ namespace Diaspora.Domain.Identity.Errors;
 /// <summary>
 /// Typed failures the <c>User</c> aggregate can return.
 /// <para>
-/// Authentication failures are deliberately coarse: <see cref="InvalidCredentials"/>
-/// is returned for an unknown phone number and for a wrong password alike, so the
-/// API cannot be used to enumerate which numbers are registered.
+/// Authentication failures are deliberately coarse: <see cref="SignInRefused"/> is returned for
+/// an unknown address, a wrong password and a sign-in tried while it is paused alike, so the API
+/// cannot be used to enumerate which addresses are registered or to learn that a guess was right.
 /// </para>
 /// </summary>
 public static class UserErrors
@@ -38,6 +40,35 @@ public static class UserErrors
     /// </summary>
     public static readonly Error InvalidCredentials =
         Error.Unauthorized("Identity.User.InvalidCredentials", "Those sign-in details are not right.");
+
+    /// <summary>
+    /// What password sign-in answers to every refusal: an unknown address, a wrong password, and any
+    /// password at all while signing in is paused.
+    /// <para>
+    /// <b>One answer for all three, and the pause is the reason it is a method</b> (7 Dec 2026). A
+    /// pause used to answer the right password with 429 "Try again in 900 seconds" and a wrong one
+    /// with this, which told whoever was guessing the moment they had it. Now nothing about a refusal
+    /// says which it was — and so it states the rule instead, with the configured numbers, because a
+    /// member whose right password is refused during a pause has no other way to learn why. The
+    /// account's owner is told the specifics privately, by the security notice a pause sends.
+    /// </para>
+    /// <para>
+    /// The code is <see cref="InvalidCredentials"/>'s, unchanged: only the wording grew.
+    /// </para>
+    /// </summary>
+    public static Error SignInRefused(LockoutPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+
+        var attempts = policy.MaxFailedAttempts;
+        var minutes = (int)Math.Ceiling(policy.LockoutDuration.TotalMinutes);
+
+        return Error.Unauthorized(
+            "Identity.User.InvalidCredentials",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Those sign-in details are not right. After {attempts} wrong {(attempts == 1 ? "password" : "passwords in a row")}, signing in pauses for {minutes} {(minutes == 1 ? "minute" : "minutes")}."));
+    }
 
     public static readonly Error PhoneNotVerified =
         Error.Forbidden("Identity.User.PhoneNotVerified", "The phone number on this account has not been verified.");
@@ -88,11 +119,6 @@ public static class UserErrors
         Error.Validation(
             "Identity.User.AuthenticationMethodNotSupported",
             $"'{method}' is not a sign-in method this platform offers.");
-
-    public static Error TemporarilyLockedOut(TimeSpan retryAfter) =>
-        Error.RateLimited(
-            "Identity.User.TemporarilyLockedOut",
-            $"Too many failed sign-in attempts. Try again in {Math.Ceiling(retryAfter.TotalSeconds)} seconds.");
 
     public static Error InvalidStateTransition(AccessState from, AccessState to) =>
         Error.Conflict(
