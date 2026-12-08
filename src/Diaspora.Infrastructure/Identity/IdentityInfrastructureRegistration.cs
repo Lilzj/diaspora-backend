@@ -87,6 +87,10 @@ public static class IdentityInfrastructureRegistration
         services.AddSingleton<IOtpCodeGenerator, SecureOtpCodeGenerator>();
         services.AddSingleton<IIdentityPolicyProvider, IdentityPolicyProvider>();
 
+        // Wrong passwords for addresses with no account count down like an account's, so the count
+        // cannot tell anyone who is registered. Singleton: the count is the process's memory.
+        services.AddSingleton<IUnknownAddressSignInAttempts, InMemoryUnknownAddressSignInAttempts>();
+
         services.AddScoped<IPasswordPolicy, ConfigurablePasswordPolicy>();
         services.AddScoped<IOtpDeliveryService, LoggingOtpDeliveryService>();
 

@@ -286,7 +286,7 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
             return;
         }
 
-        Security = Security.RecordFailedLogin(now, policy.MaxFailedAttempts, policy.LockoutDuration);
+        Security = Security.RecordFailedLogin(now, policy);
 
         var lockedOut = Security.IsLockedOut(now);
 

@@ -1,3 +1,4 @@
+using Diaspora.Domain.Identity.Policies;
 using Diaspora.SharedKernel.Primitives;
 
 namespace Diaspora.Domain.Identity.Users;
@@ -57,37 +58,65 @@ public sealed class UserSecurityProfile : ValueObject
     public bool IsLockedOut(DateTimeOffset now) => LockoutEndsAt is { } ends && ends > now;
 
     /// <summary>
-    /// Records a wrong password. The <paramref name="maxAttempts"/>-th in a row starts a temporary
-    /// lockout of <paramref name="lockoutDuration"/>; the access state is untouched.
+    /// Records a wrong password. The policy's <see cref="LockoutPolicy.MaxFailedAttempts"/>-th in a
+    /// row pauses signing in, and so does every one after it, each for longer (see
+    /// <see cref="LockoutPolicy"/>); the access state is untouched.
     /// <para>
-    /// <b>Nothing tried during a lockout changes it</b> (7 Dec 2026). Each wrong password used to
+    /// <b>Nothing tried during a pause changes it</b> (7 Dec 2026). Each wrong password used to
     /// restart the fifteen minutes, so a member trying to remember their password kept pushing the
-    /// end back without being told, and anybody who knew their address could hold it shut with one
-    /// guess every quarter of an hour. Sign-in no longer checks a password during a lockout, so this
-    /// is reached then only by mistake, and it changes nothing when it is.
+    /// end back without being told. Sign-in no longer checks a password during a pause, so this is
+    /// reached then only by mistake, and it changes nothing when it is.
     /// </para>
     /// <para>
-    /// <b>A run of wrong passwords ends once it has been quiet for as long as a lockout lasts</b> —
-    /// which is also exactly when a lockout it started ends. The count used to survive both, so
-    /// after a lockout one more slip started another, and four slips a month ago counted towards
-    /// today. A successful sign-in still ends a run at once.
+    /// <b>The count carries on past a pause</b> (8 Dec 2026), which is what makes the next pause
+    /// longer, as a phone's does. It is forgotten after the policy's
+    /// <see cref="LockoutPolicy.ForgetFailuresAfter"/> without a wrong password, so four slips a
+    /// month ago do not count towards today; a successful sign-in or a password reset forgets it at
+    /// once.
     /// </para>
     /// </summary>
-    public UserSecurityProfile RecordFailedLogin(DateTimeOffset now, int maxAttempts, TimeSpan lockoutDuration)
+    public UserSecurityProfile RecordFailedLogin(DateTimeOffset now, LockoutPolicy policy)
     {
+        ArgumentNullException.ThrowIfNull(policy);
+
         if (IsLockedOut(now))
         {
             return this;
         }
 
-        var runContinues = LastFailedLoginAt is { } last && now - last < lockoutDuration;
-        var attempts = (runContinues ? FailedLoginAttempts : 0) + 1;
-        var lockoutEnds = attempts >= maxAttempts ? now.Add(lockoutDuration) : LockoutEndsAt;
+        var attempts = CountedFailures(now, policy) + 1;
+        DateTimeOffset? pausedUntil = attempts >= policy.MaxFailedAttempts
+            ? now.Add(policy.PauseAfter(attempts))
+            : null;
 
         return new UserSecurityProfile(
-            attempts, now, lockoutEnds, PasswordChangedAt,
+            attempts, now, pausedUntil, PasswordChangedAt,
             PhoneVerifiedAt, EmailVerifiedAt, RequiresPasswordChange, SecurityStamp);
     }
+
+    /// <summary>
+    /// How many more wrong passwords may be tried before signing in pauses. None during a pause —
+    /// and none after one either, until the run is forgotten: then the next wrong password pauses it
+    /// again, for longer.
+    /// </summary>
+    public int AttemptsRemaining(DateTimeOffset now, LockoutPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+
+        return IsLockedOut(now)
+            ? 0
+            : Math.Max(0, policy.MaxFailedAttempts - CountedFailures(now, policy));
+    }
+
+    /// <summary>How long is left of the current pause; zero when signing in is not paused.</summary>
+    public TimeSpan PauseRemaining(DateTimeOffset now) =>
+        LockoutEndsAt is { } ends && ends > now ? ends - now : TimeSpan.Zero;
+
+    /// <summary>The wrong passwords that still count: none once the run has been forgotten.</summary>
+    private int CountedFailures(DateTimeOffset now, LockoutPolicy policy) =>
+        LastFailedLoginAt is { } last && now - last < policy.ForgetFailuresAfter
+            ? FailedLoginAttempts
+            : 0;
 
     public UserSecurityProfile ClearFailedLogins() =>
         new(0, LastFailedLoginAt, null, PasswordChangedAt,

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Diaspora.Domain.Identity.AccessStates;
-using Diaspora.Domain.Identity.Policies;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Domain.Identity.Errors;
@@ -8,9 +7,10 @@ namespace Diaspora.Domain.Identity.Errors;
 /// <summary>
 /// Typed failures the <c>User</c> aggregate can return.
 /// <para>
-/// Authentication failures are deliberately coarse: <see cref="SignInRefused"/> is returned for
-/// an unknown address, a wrong password and a sign-in tried while it is paused alike, so the API
-/// cannot be used to enumerate which addresses are registered or to learn that a guess was right.
+/// Authentication failures are deliberately coarse: <see cref="WrongSignInDetails"/> answers an
+/// unknown address and a wrong password alike, with the same count of tries left, and
+/// <see cref="SignInPaused"/> answers any password during a pause, so the API cannot be used to
+/// enumerate which addresses are registered or to learn that a guess was right.
 /// </para>
 /// </summary>
 public static class UserErrors
@@ -42,32 +42,43 @@ public static class UserErrors
         Error.Unauthorized("Identity.User.InvalidCredentials", "Those sign-in details are not right.");
 
     /// <summary>
-    /// What password sign-in answers to every refusal: an unknown address, a wrong password, and any
-    /// password at all while signing in is paused.
+    /// The detail on <see cref="WrongSignInDetails"/> that says how many tries are left. The app reads
+    /// it into "You have 4 attempts left."
+    /// </summary>
+    public const string AttemptsRemainingDetail = "attemptsRemaining";
+
+    /// <summary>
+    /// A wrong password, or an address with no account — told apart by nothing (8 Dec 2026).
     /// <para>
-    /// <b>One answer for all three, and the pause is the reason it is a method</b> (7 Dec 2026). A
-    /// pause used to answer the right password with 429 "Try again in 900 seconds" and a wrong one
-    /// with this, which told whoever was guessing the moment they had it. Now nothing about a refusal
-    /// says which it was — and so it states the rule instead, with the configured numbers, because a
-    /// member whose right password is refused during a pause has no other way to learn why. The
-    /// account's owner is told the specifics privately, by the security notice a pause sends.
-    /// </para>
-    /// <para>
-    /// The code is <see cref="InvalidCredentials"/>'s, unchanged: only the wording grew.
+    /// <b>It says how many tries are left before signing in pauses, as a phone does.</b> That count
+    /// is the same for an address nobody registered: sign-in keeps one for those too, so the number
+    /// cannot be used to find out who has an account. The code and the description are
+    /// <see cref="InvalidCredentials"/>'s, so a build of the app older than the count still reads.
     /// </para>
     /// </summary>
-    public static Error SignInRefused(LockoutPolicy policy)
+    public static Error WrongSignInDetails(int attemptsRemaining) =>
+        InvalidCredentials.WithDetail(AttemptsRemainingDetail, attemptsRemaining);
+
+    /// <summary>
+    /// Signing in is paused after too many wrong passwords in a row (8 Dec 2026). A 429 with a
+    /// <c>Retry-After</c>, which the app counts down.
+    /// <para>
+    /// <b>The right password gets this too, so it says nothing about the password.</b> No password is
+    /// checked during a pause, and an address with no account pauses the same way. That is what keeps
+    /// the 429 from being the oracle it was before 7 Dec, when a pause answered only the right
+    /// password with it and a wrong one with a 401.
+    /// </para>
+    /// </summary>
+    public static Error SignInPaused(TimeSpan wait)
     {
-        ArgumentNullException.ThrowIfNull(policy);
+        var minutes = Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes));
 
-        var attempts = policy.MaxFailedAttempts;
-        var minutes = (int)Math.Ceiling(policy.LockoutDuration.TotalMinutes);
-
-        return Error.Unauthorized(
-            "Identity.User.InvalidCredentials",
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Those sign-in details are not right. After {attempts} wrong {(attempts == 1 ? "password" : "passwords in a row")}, signing in pauses for {minutes} {(minutes == 1 ? "minute" : "minutes")}."));
+        return Error.RateLimited(
+                "Identity.User.SignInPaused",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Too many attempts. Try again in {minutes} {(minutes == 1 ? "minute" : "minutes")}."))
+            .WithRetryAfter(wait);
     }
 
     public static readonly Error PhoneNotVerified =
