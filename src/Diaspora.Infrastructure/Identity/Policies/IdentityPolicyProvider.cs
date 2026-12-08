@@ -59,7 +59,8 @@ public sealed class IdentityPolicyProvider : IIdentityPolicyProvider
 
                 Lockout = LockoutPolicy.Create(
                     lockout.MaxFailedAttempts,
-                    TimeSpan.FromMinutes(lockout.LockoutMinutes)),
+                    lockout.Pauses(),
+                    TimeSpan.FromHours(lockout.ForgetFailuresAfterHours)),
 
                 PasswordHistory = password.EnforceHistory
                     ? PasswordHistoryPolicy.Create(password.HistoryDepth, enforced: true)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Diaspora.SharedKernel.Results;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,6 +22,12 @@ public static class PlatformProblem
 
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>The members <see cref="Enrich"/> writes on every problem, and nothing may replace.</summary>
+    private static readonly HashSet<string> StandardMembers = new(StringComparer.Ordinal)
+    {
+        "code", "correlationId", "traceId", "timestamp"
+    };
+
     public static ProblemDetails Create(
         HttpContext context,
         int statusCode,
@@ -42,6 +49,37 @@ public static class PlatformProblem
 
         Enrich(problem, context, code, extensions);
         return problem;
+    }
+
+    /// <summary>
+    /// The problem document for a handler's <see cref="Error"/>: its details become extension
+    /// members, and one that says how long to wait also sets the response's <c>Retry-After</c>.
+    /// <para>
+    /// Shared by the controllers and the minimal-API results so the two cannot disagree about it.
+    /// A detail may not replace a member every problem carries, so those names are skipped.
+    /// </para>
+    /// </summary>
+    public static ProblemDetails FromError(HttpContext context, int statusCode, string title, Error error)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(error);
+
+        Dictionary<string, object?>? extensions = null;
+
+        foreach (var (name, value) in error.Details)
+        {
+            if (!StandardMembers.Contains(name))
+            {
+                (extensions ??= new Dictionary<string, object?>(StringComparer.Ordinal))[name] = value;
+            }
+        }
+
+        if (error.RetryAfterHeaderValue() is { } retryAfter)
+        {
+            context.Response.Headers.RetryAfter = retryAfter;
+        }
+
+        return Create(context, statusCode, error.Code, title, error.Description, extensions);
     }
 
     public static ValidationProblemDetails CreateValidation(

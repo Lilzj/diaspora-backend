@@ -120,7 +120,7 @@ public sealed class SharedDeviceSignalTests
         private static IdentityPolicySet Policies(bool enabled) => new()
         {
             Otp = OtpPolicy.Create(TimeSpan.FromMinutes(5), 5, 3, TimeSpan.FromSeconds(30)),
-            Lockout = LockoutPolicy.Create(5, TimeSpan.FromMinutes(15)),
+            Lockout = LockoutPolicy.Default,
             PasswordHistory = PasswordHistoryPolicy.Disabled,
             RefreshTokenLifetime = TimeSpan.FromDays(30),
             AbsoluteSessionLifetime = TimeSpan.FromDays(90),

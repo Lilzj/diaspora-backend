@@ -67,8 +67,7 @@ public abstract class ApiController : ControllerBase
             _ => StatusCodes.Status500InternalServerError
         };
 
-        var problem = PlatformProblem.Create(
-            HttpContext, statusCode, error.Code, TitleFor(error.Type), error.Description);
+        var problem = PlatformProblem.FromError(HttpContext, statusCode, TitleFor(error.Type), error);
 
         return StatusCode(statusCode, problem);
     }

@@ -6,6 +6,7 @@ using Diaspora.Application.Identity.Validation;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Domain.Identity.Errors;
+using Diaspora.Domain.Identity.Policies;
 using Diaspora.Domain.Identity.Repositories;
 using Diaspora.Domain.Identity.Security;
 using Diaspora.Domain.Identity.Users;
@@ -27,18 +28,26 @@ namespace Diaspora.Application.Identity.Commands.Authentication.Login;
 /// what makes those messages helpful rather than a probing tool.
 /// </para>
 /// <para>
-/// <b>The one thing checked before the password is a failed-login lockout</b> (7 Dec 2026), and
-/// it answers exactly as a wrong password does. Checked after, it was an oracle: during a lockout
-/// a wrong password answered 401 and the right one 429, so whoever was guessing kept going and
-/// waited for the answer to change. Now no password is checked during a lockout and every
-/// refusal is <see cref="UserErrors.SignInRefused"/>, which states the lockout rule rather than
-/// whether it applied. The owner hears the specifics privately: the wrong password that starts a
-/// lockout publishes <c>UserSignInPausedIntegrationEvent</c>, and a security notice follows.
+/// <b>The one thing checked before the password is a pause after wrong passwords</b> (7 Dec 2026).
+/// Checked after, it was an oracle: during a lockout a wrong password answered 401 and the right
+/// one 429, so whoever was guessing kept going and waited for the answer to change. No password
+/// is checked during a pause, so the right one and a wrong one get the same
+/// <see cref="UserErrors.SignInPaused"/>.
+/// </para>
+/// <para>
+/// <b>It counts down like a phone</b> (8 Dec 2026). A wrong password answers
+/// <see cref="UserErrors.WrongSignInDetails"/> with the tries left; the one that uses them up, and
+/// every one after a pause ends, answers <see cref="UserErrors.SignInPaused"/> for longer each
+/// time (<see cref="LockoutPolicy"/>). An address with no account counts down and pauses exactly
+/// the same way (<see cref="IUnknownAddressSignInAttempts"/>), so neither the number nor the pause
+/// says whether an account exists. The owner of a real account also hears privately: a wrong
+/// password that starts a pause publishes <c>UserSignInPausedIntegrationEvent</c>, and a
+/// security notice follows.
 /// </para>
 /// <para>
 /// When no account matches, the request still pays for one password hash against a dummy
 /// value. Sign-in has to take the same time either way; otherwise the response latency
-/// itself answers "is this number registered". A lockout pays for the same dummy hash, for
+/// itself answers "is this number registered". A pause pays for the same dummy hash, for
 /// the same reason.
 /// </para>
 /// </summary>
@@ -54,6 +63,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
     private readonly IAvatarUrlResolver _avatars;
+    private readonly IUnknownAddressSignInAttempts _unknownAddresses;
     private readonly ILogger<LoginCommandHandler> _logger;
 
     public LoginCommandHandler(
@@ -66,6 +76,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
         IRequestContext requestContext,
         IUnitOfWork unitOfWork,
         IAvatarUrlResolver avatars,
+        IUnknownAddressSignInAttempts unknownAddresses,
         IClock clock,
         ILogger<LoginCommandHandler> logger)
     {
@@ -79,6 +90,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
         _unitOfWork = unitOfWork;
         _clock = clock;
         _avatars = avatars;
+        _unknownAddresses = unknownAddresses;
         _logger = logger;
     }
 
@@ -91,23 +103,22 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
         var now = _clock.UtcNow;
         var lockout = _policies.Current.Lockout;
 
-        // Every refusal below is this one error, and it is worded from the policy.
-        var refused = UserErrors.SignInRefused(lockout);
-
         // ── Sign-in is by email address now, not by phone number ──────────────────
         //
         // The one-time code path charged for an SMS on every sign-in. A password costs
         // nothing to deliver, so SMS is now spent only on phone verification — the one
         // thing a message actually proves.
         //
-        // Both refusals below still hash a dummy and return the same generic error, so
-        // "no such address" and "wrong password" remain indistinguishable in both
-        // timing and response. An enumerable sign-in is worse than an expensive one.
+        // Both refusals below still hash a dummy and count down exactly as a wrong password
+        // does, so "no such address" and "wrong password" remain indistinguishable in timing,
+        // in response and in the number of tries left. An enumerable sign-in is worse than an
+        // expensive one.
         if (!EmailAddress.TryCreate(request.Email, out var email) || email is null)
         {
             _passwordHasher.Verify(_passwordHasher.DummyHash, request.Password);
             await RecordFailureAsync(null, "Malformed email address.", cancellationToken);
-            return Result.Failure<AuthenticationResponse>(refused);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return RefuseUnknownAddress(request.Email, now, lockout);
         }
 
         var user = await _users.GetByEmailAsync(email, cancellationToken);
@@ -116,14 +127,14 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
             _passwordHasher.Verify(_passwordHasher.DummyHash, request.Password);
             await RecordFailureAsync(null, "No account for the supplied email address.", cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Failure<AuthenticationResponse>(refused);
+            return RefuseUnknownAddress(email.Value, now, lockout);
         }
 
-        // ── A lockout is checked before the password, and answers like a wrong one ──
+        // ── A pause is checked before the password, and says nothing about it ──────
         //
         // No password is checked while signing in is paused, right or wrong, so no answer can
         // say which it was; the dummy hash keeps the time the same as a real check. Nothing is
-        // recorded against the count either: a lockout is not extended by what is tried during it.
+        // recorded against the count either: a pause is not extended by what is tried during it.
         if (user.Security.IsLockedOut(now))
         {
             _passwordHasher.Verify(_passwordHasher.DummyHash, request.Password);
@@ -137,7 +148,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
             }, cancellationToken);
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Failure<AuthenticationResponse>(refused);
+            return Refusal(user.Security, now, lockout);
         }
 
         var verification = _passwordHasher.Verify(user.PasswordHash, request.Password);
@@ -150,17 +161,19 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
 
             if (user.Security.IsLockedOut(now))
             {
+                var minutes = (int)Math.Ceiling(user.Security.PauseRemaining(now).TotalMinutes);
+
                 await _securityEvents.WriteAsync(new SecurityEventDraft
                 {
                     UserId = user.Id,
                     Type = SecurityEventType.TemporaryLockoutTriggered,
                     Severity = SecurityEventSeverity.Warning,
-                    Description = $"Temporary lockout after {user.Security.FailedLoginAttempts} failed attempts."
+                    Description = $"Signing in paused for {minutes} min after {user.Security.FailedLoginAttempts} wrong passwords in a row."
                 }, cancellationToken);
             }
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Failure<AuthenticationResponse>(refused);
+            return Refusal(user.Security, now, lockout);
         }
 
         // The caller has proved they hold the password; specific refusals are safe now.
@@ -229,6 +242,32 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(TokenMapper.ToAuthenticationResponse(outcome, user, _avatars));
+    }
+
+    /// <summary>
+    /// What a refused sign-in answers, from the state it left: the tries left, or the pause.
+    /// </summary>
+    private static Result<AuthenticationResponse> Refusal(
+        UserSecurityProfile security, DateTimeOffset now, LockoutPolicy lockout) =>
+        Result.Failure<AuthenticationResponse>(security.IsLockedOut(now)
+            ? UserErrors.SignInPaused(security.PauseRemaining(now))
+            : UserErrors.WrongSignInDetails(security.AttemptsRemaining(now, lockout)));
+
+    /// <summary>
+    /// An address with no account counts down and pauses exactly as a wrong password would, so
+    /// the answer cannot say which it was. During its pause nothing is recorded, as for an account.
+    /// </summary>
+    private Result<AuthenticationResponse> RefuseUnknownAddress(
+        string address, DateTimeOffset now, LockoutPolicy lockout)
+    {
+        var security = _unknownAddresses.Current(address, now);
+
+        if (!security.IsLockedOut(now))
+        {
+            security = _unknownAddresses.RecordFailure(address, now, lockout);
+        }
+
+        return Refusal(security, now, lockout);
     }
 
     private Task RecordFailureAsync(

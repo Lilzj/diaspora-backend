@@ -59,8 +59,7 @@ public static class PlatformResults
 
     private static IResult Problem(HttpContext context, Error error)
     {
-        var statusCode = StatusCodeFor(error.Type);
-        var problem = PlatformProblem.Create(context, statusCode, error.Code, TitleFor(error.Type), error.Description);
+        var problem = PlatformProblem.FromError(context, StatusCodeFor(error.Type), TitleFor(error.Type), error);
 
         return Microsoft.AspNetCore.Http.Results.Problem(problem);
     }
