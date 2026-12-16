@@ -20,6 +20,11 @@ public sealed class CapturingOtpDeliveryService : IOtpDeliveryService
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (_captured.IsRefused(request.PhoneNumber))
+        {
+            return Task.FromResult(false);
+        }
+
         _captured.Record(request.PhoneNumber, request.Purpose, request.Code);
         return Task.FromResult(true);
     }

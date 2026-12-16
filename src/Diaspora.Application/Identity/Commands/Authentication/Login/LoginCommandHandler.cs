@@ -5,6 +5,7 @@ using Diaspora.Application.Identity.Models;
 using Diaspora.Application.Identity.Validation;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.Domain.Identity.Errors;
 using Diaspora.Domain.Identity.Policies;
 using Diaspora.Domain.Identity.Repositories;
@@ -190,7 +191,15 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
             }, cancellationToken);
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Failure<AuthenticationResponse>(canAuthenticate.Error);
+
+            // An account whose first code was never sent is still RegistrationStarted
+            // (16 Dec 2026). "Cannot sign in in its current state" left it with nowhere to
+            // go: registering again is refused because the account exists. Naming the
+            // unfinished step lets the client send the member to confirm their phone.
+            return Result.Failure<AuthenticationResponse>(
+                user.AccessState == AccessState.RegistrationStarted
+                    ? UserErrors.PhoneNotConfirmed
+                    : canAuthenticate.Error);
         }
 
         if (verification == PasswordVerificationOutcome.SucceededNeedsRehash)
