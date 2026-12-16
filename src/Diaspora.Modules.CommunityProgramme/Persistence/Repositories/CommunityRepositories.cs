@@ -75,6 +75,15 @@ public sealed class CommunityRepository : ICommunityRepository
             : await FindBySlugAsync(slug.Value, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<CommunityAggregate>> ListPendingAsync(
+        int limit, CancellationToken cancellationToken = default) =>
+        await Communities
+            .AsNoTracking()
+            .Where(community => community.Status == CommunityStatus.Pending)
+            .OrderBy(community => community.CreatedAt)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
     public async Task<bool> IsSlugTakenAsync(
         CommunitySlug slug, CancellationToken cancellationToken = default)
     {

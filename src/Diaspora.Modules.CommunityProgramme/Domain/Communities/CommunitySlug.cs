@@ -61,6 +61,9 @@ public sealed partial class CommunitySlug : ValueObject
         // Mapped 21 Oct 2026 with a community's figures and a member's preferences.
         "compare", "preferences",
 
+        // Mapped 16 Dec 2026 with the review queue for new communities.
+        "pending",
+
         // Declared by the register, not yet mapped. See the summary.
         "suggestions", "directory", "primary",
 
