@@ -241,6 +241,7 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
         var guids = provider.GetRequiredService<IGuidGenerator>();
         var clock = provider.GetRequiredService<IClock>();
         var added = 0;
+        var moved = 0;
 
         foreach (var contributor in provider.GetServices<IMonetizationProductContributor>())
         {
@@ -248,6 +249,11 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
             {
                 if (await repository.ExistsAsync(seed.Code, cancellationToken))
                 {
+                    if (await MoveProductOffRetiredCurrencyAsync(repository, seed, clock, cancellationToken))
+                    {
+                        moved++;
+                    }
+
                     continue;
                 }
 
@@ -288,10 +294,14 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
             }
         }
 
-        if (added > 0)
+        if (added > 0 || moved > 0)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            _logger.LogInformation("Seeded {Count} monetization products.", added);
+            _logger.LogInformation(
+                "Seeded {Count} monetization products; moved {Moved} from {Retired} to their seeded currency.",
+                added,
+                moved,
+                RetiredSeedCurrency);
         }
     }
 
@@ -302,6 +312,7 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
         var guids = provider.GetRequiredService<IGuidGenerator>();
         var clock = provider.GetRequiredService<IClock>();
         var added = 0;
+        var moved = 0;
 
         foreach (var contributor in provider.GetServices<ISubscriptionPlanContributor>())
         {
@@ -309,6 +320,11 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
             {
                 if (await repository.ExistsAsync(seed.Code, cancellationToken))
                 {
+                    if (await MovePlanOffRetiredCurrencyAsync(repository, seed, clock, cancellationToken))
+                    {
+                        moved++;
+                    }
+
                     continue;
                 }
 
@@ -338,11 +354,102 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
             }
         }
 
-        if (added > 0)
+        if (added > 0 || moved > 0)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            _logger.LogInformation("Seeded {Count} subscription plans.", added);
+            _logger.LogInformation(
+                "Seeded {Count} subscription plans; moved {Moved} from {Retired} to their seeded currency.",
+                added,
+                moved,
+                RetiredSeedCurrency);
         }
+    }
+
+    /// <summary>
+    /// The currency the platform's prices were seeded in before they moved to USD (16 Dec 2026).
+    /// <para>
+    /// <b>Why seeding moves a row it did not just create.</b> The owner chose one currency for a global
+    /// app: everybody sees and pays the same price and the card's issuer converts it. The seeded prices
+    /// were GBP, which a member in Mauritius or Nigeria read as somewhere else's price. Seeding creates
+    /// and never overwrites, so a catalogue created before the move would have kept GBP for ever.
+    /// </para>
+    /// <para>
+    /// A row moves only while it holds exactly the price it was seeded with, in GBP: the same figure,
+    /// now in the seed's currency. A row an operator repriced (another figure, or another currency) is
+    /// theirs and is left alone, which keeps "seeding never overwrites an operator" true.
+    /// </para>
+    /// <para>
+    /// Six products named the currency in their words ("£25 credit bundle", "a £25 budget"). A moved
+    /// product's name and description take the seed's new words too, on the same terms: only while
+    /// both are still exactly the GBP-era seed text (<see cref="InRetiredCurrency"/>).
+    /// </para>
+    /// </summary>
+    internal const string RetiredSeedCurrency = "GBP";
+
+    private static async Task<bool> MoveProductOffRetiredCurrencyAsync(
+        IMonetizationProductRepository repository,
+        MonetizationProductSeed seed,
+        IClock clock,
+        CancellationToken cancellationToken)
+    {
+        if (seed.PriceAmount is not { } amount
+            || seed.Currency is not { } currency
+            || string.Equals(currency, RetiredSeedCurrency, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var product = await repository.FindByCodeAsync(seed.Code, cancellationToken);
+
+        if (product?.Price is not { } held || held != Money.FromAmount(amount, RetiredSeedCurrency))
+        {
+            return false;
+        }
+
+        product.SetPrice(Money.FromAmount(amount, currency), product.PricingPolicyKey, clock.UtcNow);
+
+        if (product.Name == InRetiredCurrency(seed.Name) && product.Description == InRetiredCurrency(seed.Description))
+        {
+            product.SetPresentation(seed.Name, seed.Description, product.SortOrder, clock.UtcNow);
+        }
+
+        repository.Update(product);
+
+        return true;
+    }
+
+    /// <summary>
+    /// A seed's words as they read in GBP: the six products that name the currency said "£" and
+    /// "pounds" where they now say "$" and "dollars". Every other seed reads the same either way.
+    /// </summary>
+    private static string InRetiredCurrency(string text) =>
+        text.Replace("$", "£", StringComparison.Ordinal).Replace("dollars", "pounds", StringComparison.Ordinal);
+
+    private static async Task<bool> MovePlanOffRetiredCurrencyAsync(
+        ISubscriptionPlanRepository repository,
+        SubscriptionPlanSeed seed,
+        IClock clock,
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(seed.Currency, RetiredSeedCurrency, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var plan = await repository.FindByCodeAsync(seed.Code, cancellationToken);
+        var seeded = Money.FromAmount(seed.PriceAmount, RetiredSeedCurrency);
+
+        if (plan is null
+            || !string.Equals(plan.Currency, RetiredSeedCurrency, StringComparison.Ordinal)
+            || plan.PriceMinorUnits != seeded.MinorUnits)
+        {
+            return false;
+        }
+
+        plan.Reprice(Money.FromAmount(seed.PriceAmount, seed.Currency), clock.UtcNow);
+        repository.Update(plan);
+
+        return true;
     }
 
     private async Task SeedFundsAsync(IServiceProvider provider, CancellationToken cancellationToken)

@@ -14,9 +14,12 @@ namespace Diaspora.Modules.Financial.Catalog;
 /// structural fact rather than a claim.
 /// </para>
 /// <para>
-/// <b>Prices are in GBP and are starting values.</b> A deployment reprices through the catalogue or
-/// moves a product onto a pricing policy for country overrides; neither is a release. The seeder
-/// creates and never overwrites, so a repricing survives a restart.
+/// <b>Prices are in USD, the platform's one currency, and are starting values.</b> Everybody sees
+/// and pays the same price, wherever they live; the card's issuer converts it (the owner's decision,
+/// 16 Dec 2026, for a global app). They were in GBP, which a member in Mauritius or Nigeria read as
+/// the price of somewhere else; the figures did not change. A deployment reprices through the
+/// catalogue or moves a product onto a pricing policy for country overrides; neither is a release.
+/// The seeder creates and never overwrites, so a repricing survives a restart.
 /// </para>
 /// <para>
 /// <b>Priority weights are deliberately modest.</b> A boost that multiplied a candidate's score by
@@ -27,7 +30,7 @@ namespace Diaspora.Modules.Financial.Catalog;
 /// </summary>
 public sealed class DefaultMonetizationProductContributor : IMonetizationProductContributor
 {
-    private const string Gbp = "GBP";
+    private const string Usd = "USD";
 
     public string Module => FinancialModuleMetadata.Name;
 
@@ -52,11 +55,11 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
         {
             Code = "advertising.campaign.starter.30d",
             Name = "Starter campaign",
-            Description = "A 30-day advertising campaign with a £25 budget.",
+            Description = "A 30-day advertising campaign with a $25 budget.",
             Category = MonetizationProductCategory.Campaign,
             SubjectType = MonetizationSubjectType.Campaign,
             PriceAmount = 25.00m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             SortOrder = 500,
             IsSystem = true
@@ -66,11 +69,11 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
         {
             Code = "advertising.campaign.standard.30d",
             Name = "Standard campaign",
-            Description = "A 30-day advertising campaign with a £50 budget.",
+            Description = "A 30-day advertising campaign with a $50 budget.",
             Category = MonetizationProductCategory.Campaign,
             SubjectType = MonetizationSubjectType.Campaign,
             PriceAmount = 50.00m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             SortOrder = 510,
             IsSystem = true
@@ -80,11 +83,11 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
         {
             Code = "advertising.campaign.growth.30d",
             Name = "Growth campaign",
-            Description = "A 30-day advertising campaign with a £100 budget.",
+            Description = "A 30-day advertising campaign with a $100 budget.",
             Category = MonetizationProductCategory.Campaign,
             SubjectType = MonetizationSubjectType.Campaign,
             PriceAmount = 100.00m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             SortOrder = 520,
             IsSystem = true
@@ -94,11 +97,11 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
         {
             Code = "advertising.campaign.scale.30d",
             Name = "Scale campaign",
-            Description = "A 30-day advertising campaign with a £250 budget.",
+            Description = "A 30-day advertising campaign with a $250 budget.",
             Category = MonetizationProductCategory.Campaign,
             SubjectType = MonetizationSubjectType.Campaign,
             PriceAmount = 250.00m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             SortOrder = 530,
             IsSystem = true
@@ -114,7 +117,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.BoostedListing,
             SubjectType = MonetizationSubjectType.MarketplaceListing,
             PriceAmount = 4.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 7,
             PlacementKind = PlacementKind.Boost,
             PriorityWeight = 1.5m,
@@ -130,7 +133,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.FeaturedListing,
             SubjectType = MonetizationSubjectType.MarketplaceListing,
             PriceAmount = 9.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 7,
             PlacementKind = PlacementKind.Featured,
             PriorityWeight = 2m,
@@ -146,7 +149,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.PremiumListing,
             SubjectType = MonetizationSubjectType.MarketplaceListing,
             PriceAmount = 24.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             PlacementKind = PlacementKind.Premium,
             PriorityWeight = 2.5m,
@@ -164,7 +167,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.BoostedJob,
             SubjectType = MonetizationSubjectType.Job,
             PriceAmount = 19.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 14,
             PlacementKind = PlacementKind.Boost,
             PriorityWeight = 1.8m,
@@ -180,7 +183,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.FeaturedListing,
             SubjectType = MonetizationSubjectType.Job,
             PriceAmount = 49.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             PlacementKind = PlacementKind.Featured,
             PriorityWeight = 2m,
@@ -198,7 +201,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.HousingHighlight,
             SubjectType = MonetizationSubjectType.HousingListing,
             PriceAmount = 14.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 14,
             PlacementKind = PlacementKind.Spotlight,
             PriorityWeight = 1.6m,
@@ -214,7 +217,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.PremiumListing,
             SubjectType = MonetizationSubjectType.HousingListing,
             PriceAmount = 39.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             PlacementKind = PlacementKind.Premium,
             PriorityWeight = 2.2m,
@@ -232,7 +235,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.FeaturedProvider,
             SubjectType = MonetizationSubjectType.Provider,
             PriceAmount = 29.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             PlacementKind = PlacementKind.Featured,
             PriorityWeight = 2m,
@@ -256,7 +259,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.PremiumProvider,
             SubjectType = MonetizationSubjectType.Provider,
             PriceAmount = 79.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 90,
             PlacementKind = PlacementKind.Premium,
             PriorityWeight = 2.5m,
@@ -278,7 +281,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.FeaturedOrganization,
             SubjectType = MonetizationSubjectType.Organization,
             PriceAmount = 19.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             PlacementKind = PlacementKind.Featured,
             PriorityWeight = 1.8m,
@@ -294,7 +297,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.FeaturedEvent,
             SubjectType = MonetizationSubjectType.Event,
             PriceAmount = 9.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 14,
             PlacementKind = PlacementKind.Featured,
             PriorityWeight = 1.8m,
@@ -312,7 +315,7 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
             Category = MonetizationProductCategory.CreatorPromotion,
             SubjectType = MonetizationSubjectType.Guide,
             PriceAmount = 14.99m,
-            Currency = Gbp,
+            Currency = Usd,
             DurationDays = 30,
             PlacementKind = PlacementKind.Boost,
             PriorityWeight = 1.5m,
@@ -325,12 +328,12 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
         yield return new MonetizationProductSeed
         {
             Code = "credit.bundle.25",
-            Name = "£25 credit bundle",
-            Description = "Twenty-five pounds of platform credit, spendable on anything here.",
+            Name = "$25 credit bundle",
+            Description = "Twenty-five dollars of platform credit, spendable on anything here.",
             Category = MonetizationProductCategory.CreditBundle,
             SubjectType = MonetizationSubjectType.Member,
             PriceAmount = 25.00m,
-            Currency = Gbp,
+            Currency = Usd,
             IsRenewable = true,
             SortOrder = 200,
             IsSystem = true
@@ -339,12 +342,12 @@ public sealed class DefaultMonetizationProductContributor : IMonetizationProduct
         yield return new MonetizationProductSeed
         {
             Code = "credit.bundle.100",
-            Name = "£100 credit bundle",
-            Description = "One hundred pounds of platform credit, spendable on anything here.",
+            Name = "$100 credit bundle",
+            Description = "One hundred dollars of platform credit, spendable on anything here.",
             Category = MonetizationProductCategory.CreditBundle,
             SubjectType = MonetizationSubjectType.Member,
             PriceAmount = 100.00m,
-            Currency = Gbp,
+            Currency = Usd,
             IsRenewable = true,
             SortOrder = 210,
             IsSystem = true

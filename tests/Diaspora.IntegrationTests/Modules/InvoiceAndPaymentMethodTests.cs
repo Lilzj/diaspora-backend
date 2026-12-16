@@ -68,7 +68,7 @@ public sealed partial class InvoiceAndPaymentMethodTests : PooledIdentityTestBas
         invoice.PaymentIntentId.Should().Be(paymentId);
 
         var line = invoice.Lines.Should().ContainSingle().Subject;
-        line.Description.Should().Be("£25 credit bundle");
+        line.Description.Should().Be("$25 credit bundle");
         line.Quantity.Should().Be(1);
         line.UnitPrice.MinorUnits.Should().Be(2500);
         line.Total.MinorUnits.Should().Be(2500);
@@ -76,7 +76,7 @@ public sealed partial class InvoiceAndPaymentMethodTests : PooledIdentityTestBas
 
         invoice.Subtotal.MinorUnits.Should().Be(2500);
         invoice.Total.MinorUnits.Should().Be(2500);
-        invoice.Total.Currency.Should().Be("GBP");
+        invoice.Total.Currency.Should().Be("USD");
         invoice.Tax.MinorUnits.Should().Be(0, "no record the invoice is drawn from carries tax");
         invoice.TaxLabel.Should().BeNull();
         invoice.TaxLines.Should().BeEmpty();
@@ -110,8 +110,8 @@ public sealed partial class InvoiceAndPaymentMethodTests : PooledIdentityTestBas
         // Newest number first.
         var (newer, older) = (Sequence(invoices[0].Number), Sequence(invoices[1].Number));
         newer.Should().Be(older + 1);
-        invoices[1].Lines.Single().Description.Should().Be("£25 credit bundle");
-        invoices[0].Lines.Single().Description.Should().Be("£100 credit bundle");
+        invoices[1].Lines.Single().Description.Should().Be("$25 credit bundle");
+        invoices[0].Lines.Single().Description.Should().Be("$100 credit bundle");
 
         // A different member's next invoice continues the platform's sequence, not their own.
         await MemberAsync();

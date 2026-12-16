@@ -19,7 +19,8 @@ namespace Diaspora.Modules.Financial.Catalog;
 /// </summary>
 public sealed class DefaultSubscriptionPlanContributor : ISubscriptionPlanContributor
 {
-    private const string Gbp = "GBP";
+    /// <summary>The platform's one currency (16 Dec 2026); the plans were in GBP, at the same figures.</summary>
+    private const string Usd = "USD";
 
     public string Module => FinancialModuleMetadata.Name;
 
@@ -33,7 +34,7 @@ public sealed class DefaultSubscriptionPlanContributor : ISubscriptionPlanContri
             Tier = SubscriptionTier.Free,
             Interval = BillingInterval.Lifetime,
             PriceAmount = 0m,
-            Currency = Gbp,
+            Currency = Usd,
             SortOrder = 10,
             IsSystem = true,
             Entitlements = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -52,7 +53,7 @@ public sealed class DefaultSubscriptionPlanContributor : ISubscriptionPlanContri
             Tier = SubscriptionTier.Premium,
             Interval = BillingInterval.Monthly,
             PriceAmount = 7.99m,
-            Currency = Gbp,
+            Currency = Usd,
             TrialDays = 14,
             SortOrder = 20,
             Entitlements = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -74,7 +75,7 @@ public sealed class DefaultSubscriptionPlanContributor : ISubscriptionPlanContri
             Tier = SubscriptionTier.Professional,
             Interval = BillingInterval.Monthly,
             PriceAmount = 19.99m,
-            Currency = Gbp,
+            Currency = Usd,
             TrialDays = 14,
             SortOrder = 30,
             Entitlements = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -97,7 +98,7 @@ public sealed class DefaultSubscriptionPlanContributor : ISubscriptionPlanContri
             Tier = SubscriptionTier.Provider,
             Interval = BillingInterval.Monthly,
             PriceAmount = 29.99m,
-            Currency = Gbp,
+            Currency = Usd,
             AudienceType = FinancialAccountType.Provider,
             SortOrder = 40,
             Entitlements = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -118,7 +119,7 @@ public sealed class DefaultSubscriptionPlanContributor : ISubscriptionPlanContri
             Tier = SubscriptionTier.Organization,
             Interval = BillingInterval.Yearly,
             PriceAmount = 149.99m,
-            Currency = Gbp,
+            Currency = Usd,
             AudienceType = FinancialAccountType.Organization,
             SortOrder = 50,
             Entitlements = new Dictionary<string, string?>(StringComparer.Ordinal)

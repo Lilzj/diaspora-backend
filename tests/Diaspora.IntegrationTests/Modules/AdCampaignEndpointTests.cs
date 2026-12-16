@@ -440,7 +440,7 @@ public sealed class AdCampaignEndpointTests : IdentityTestBase
                     SubjectId = campaignId,
                     PaidMinorUnits = 5_000,
                     ListMinorUnits = 5_000,
-                    Currency = "GBP",
+                    Currency = "USD",
                     PurchasedAt = DateTimeOffset.UtcNow
                 }),
             CancellationToken.None);
@@ -464,10 +464,11 @@ public sealed class AdCampaignEndpointTests : IdentityTestBase
     private static CreateCampaignDto NewCampaign() => new(
         Name: "Nigerians in London — spring",
         Objective: "Traffic",
-        // The Standard tier: £50, which is what advertising.campaign.standard.30d charges. The
-        // budget has to equal the tier's price or submission refuses — one number, not two.
+        // The Standard tier: $50, which is what advertising.campaign.standard.30d charges (in USD
+        // since 16 Dec 2026). The budget has to equal the tier's price or submission refuses — one
+        // number, not two.
         BudgetMinorUnits: 5_000,
-        Currency: "GBP",
+        Currency: "USD",
         Exponent: 2,
         ProductCode: "advertising.campaign.standard.30d",
         StartsAt: DateTimeOffset.UtcNow.AddDays(1),
