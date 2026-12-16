@@ -46,6 +46,12 @@
     what the note meant. The adapter lives in Integration/Marketplace and the domain knows nothing
     about it.
 
+    Diaspora.Modules.Media (16 Dec 2026), for two classes in Application/Services: the claimer that
+    makes a message's photograph the message's own (Media's published IMediaAttachments), and the
+    read rule that lets the conversation's participants see it (Media's published
+    IMediaAccessPolicy, for MediaOwnerType.Message, which Media has reserved since B5). Housing,
+    Marketplace and Providers reference Media for the same two seams. Media references nothing here.
+
     Housing, Jobs, Providers, Community Life and Organizations are integrated through published
     contracts and context identifiers, with no project reference at all.
   -->
@@ -69,6 +75,7 @@
     <ProjectReference Include="..\Diaspora.Persistence\Diaspora.Persistence.csproj" />
     <ProjectReference Include="..\Diaspora.Modules.Notifications\Diaspora.Modules.Notifications.csproj" />
     <ProjectReference Include="..\Diaspora.Modules.Marketplace\Diaspora.Modules.Marketplace.csproj" />
+    <ProjectReference Include="..\Diaspora.Modules.Media\Diaspora.Modules.Media.csproj" />
     <!--
       Community, for one class: Infrastructure/Community/MessageContentSource.cs.
 
