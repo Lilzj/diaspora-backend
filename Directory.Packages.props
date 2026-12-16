@@ -20,7 +20,7 @@
 
       Rule for this file: one version variable per band, no per-package drift.
     -->
-    <DotnetVersion>10.0.13</DotnetVersion>
+    <DotnetVersion>10.0.16</DotnetVersion>
     <OpenTelemetryVersion>1.17.0</OpenTelemetryVersion>
   </PropertyGroup>
 
@@ -64,6 +64,10 @@
     <!-- Identity, Authentication & Cryptography -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(DotnetVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="$(DotnetVersion)" />
+    <!-- Transitive only, pinned up (16 Dec 2026): 10.0.2 arrived through a dependency, and the .NET
+         advisories GHSA-47j5-f64q-w7xc, GHSA-fq9x-gv3c-8fxr and GHSA-jhxf-6qff-p2jg are patched in 10.0.16.
+         NuGetAudit fails a Release restore on it, so the deploy could not build. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(DotnetVersion)" />
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.21.0" />
     <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.21.0" />
 
@@ -89,7 +93,7 @@
       same major, so the API surface AspNetCore.OpenApi compiles against is unchanged.
       Remove this pin when the ASP.NET Core servicing band moves past it on its own.
     -->
-    <PackageVersion Include="Microsoft.OpenApi" Version="2.12.2" />
+    <PackageVersion Include="Microsoft.OpenApi" Version="2.13.0" />
 
     <!--
       Build-time OpenAPI emission (M1). Tooling only: it contributes MSBuild targets that
@@ -158,10 +162,10 @@
       The native library never reaches a deployed artifact — SQLite is the integration
       suite's database — but a vulnerability that only fails in CI still fails CI.
     -->
-    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
-    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.13" />
-    <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.13" />
-    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.13" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.14" />
 
     <!-- JSON -->
     <PackageVersion Include="System.Text.Json" Version="$(DotnetVersion)" />

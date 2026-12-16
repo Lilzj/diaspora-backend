@@ -118,6 +118,18 @@ public sealed record CommunityIdentityResponse
 /// reads the six fields it needs. Two records would be two things to keep in step.
 /// </para>
 /// </summary>
+/// <summary>A community waiting for a Diaspora administrator to open it, and who proposed it.</summary>
+public sealed record PendingCommunityResponse
+{
+    public required CommunityResponse Community { get; init; }
+
+    /// <summary>The member who proposed it, who is its owner. Null if no owner is on record.</summary>
+    public Guid? OwnerUserId { get; init; }
+
+    /// <summary>Their display name, or null when it cannot be resolved; never the identifier.</summary>
+    public string? OwnerName { get; init; }
+}
+
 public sealed record CommunityResponse
 {
     public required Guid Id { get; init; }

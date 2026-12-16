@@ -97,6 +97,13 @@ public interface ICommunityRepository
     Task<CursorPagedResult<CommunityAggregate>> SearchAsync(
         CommunityDirectoryFilter filter, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The communities waiting for a Diaspora administrator to open them, oldest first. The review
+    /// queue is small by design, so it is capped rather than paged.
+    /// </summary>
+    Task<IReadOnlyList<CommunityAggregate>> ListPendingAsync(
+        int limit, CancellationToken cancellationToken = default);
+
     void Add(CommunityAggregate community);
 }
 

@@ -13797,6 +13797,46 @@
         ]
       }
     },
+    "/api/v1/communities/pending": {
+      "get": {
+        "tags": [
+          "Community Programme"
+        ],
+        "summary": "Communities waiting to be opened, oldest first, with who proposed each. Platform administrators only. The staff console's review queue; opening is POST /{idOrSlug}/open.",
+        "operationId": "ListPendingCommunities",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfIReadOnlyListOfPendingCommunityResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/communities/deletion-requests": {
       "get": {
         "tags": [
@@ -61197,6 +61237,27 @@
           }
         }
       },
+      "ApiResponseOfIReadOnlyListOfPendingCommunityResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PendingCommunityResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
       "ApiResponseOfIReadOnlyListOfPlacementResponse": {
         "required": [
           "data",
@@ -107214,6 +107275,30 @@
             "type": "boolean"
           },
           "identityHint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PendingCommunityResponse": {
+        "required": [
+          "community"
+        ],
+        "type": "object",
+        "properties": {
+          "community": {
+            "$ref": "#/components/schemas/CommunityResponse"
+          },
+          "ownerUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "ownerName": {
             "type": [
               "null",
               "string"

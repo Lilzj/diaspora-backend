@@ -381,6 +381,25 @@ internal static class CommunityEndpoints
                 "What is happening to this community, if anything. Whoever runs it, and Diaspora — "
                 + "not its members, who are told nothing while the wait runs.");
 
+        group.MapGet("/pending", async (
+                int? limit,
+                ISender sender,
+                HttpContext context,
+                CancellationToken cancellationToken) =>
+                PlatformResults.Ok(
+                    context,
+                    await sender.Send(
+                        new ListPendingCommunitiesQuery
+                        {
+                            Limit = limit ?? ListPendingCommunitiesQuery.DefaultLimit
+                        },
+                        cancellationToken)))
+            .RequireAuthorization()
+            .WithName("ListPendingCommunities")
+            .WithSummary(
+                "Communities waiting to be opened, oldest first, with who proposed each. Platform "
+                + "administrators only. The staff console's review queue; opening is POST /{idOrSlug}/open.");
+
         group.MapGet("/deletion-requests", async (
                 string? status,
                 string? cursor,
