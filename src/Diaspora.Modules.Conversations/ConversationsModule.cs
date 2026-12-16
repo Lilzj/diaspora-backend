@@ -104,6 +104,10 @@ public sealed class ConversationsModule : IPlatformModule
 
         // The single translation point where a domain fact becomes a published contract.
         services.AddScoped<ConversationIntegrationEventRelay>();
+
+        // Claims a message's photograph for the message, so Media keeps it and the conversation's
+        // participants may read it. Its read rule, ConversationMessageMediaPolicy, is found by Media itself.
+        services.AddScoped<ConversationMediaClaimer>();
     }
 
     /// <summary>

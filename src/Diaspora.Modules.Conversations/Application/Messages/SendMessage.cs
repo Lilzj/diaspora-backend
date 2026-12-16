@@ -84,6 +84,7 @@ public sealed class SendMessageCommandHandler : ICommandHandler<SendMessageComma
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ConversationMediaClaimer _media;
 
     public SendMessageCommandHandler(
         IConversationRepository conversations,
@@ -95,7 +96,8 @@ public sealed class SendMessageCommandHandler : ICommandHandler<SendMessageComma
         IOptionsMonitor<ConversationOptions> options,
         IGuidGenerator guids,
         IClock clock,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ConversationMediaClaimer media)
     {
         _conversations = conversations;
         _messages = messages;
@@ -107,6 +109,7 @@ public sealed class SendMessageCommandHandler : ICommandHandler<SendMessageComma
         _guids = guids;
         _clock = clock;
         _unitOfWork = unitOfWork;
+        _media = media;
     }
 
     public async Task<Result<MessageResponse>> Handle(
@@ -256,6 +259,15 @@ public sealed class SendMessageCommandHandler : ICommandHandler<SendMessageComma
         _conversations.Update(conversation);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // The photograph is the message's now (16 Dec 2026). Claimed after the commit, so the
+        // owner it names exists; claiming it is what keeps it from the sweeper and what lets the
+        // conversation's participants read it. A failed claim is logged and never fails the send.
+        if (message.Attachment is { } sent)
+        {
+            await _media.ClaimAsync(
+                message.Id.Value, sent.MediaAssetId, sent.ThumbnailMediaId, cancellationToken);
+        }
 
         ConversationTelemetry.MessagesSent.Add(
             1, new KeyValuePair<string, object?>("kind", ConversationWireNames.ToWire(message.Kind)));
