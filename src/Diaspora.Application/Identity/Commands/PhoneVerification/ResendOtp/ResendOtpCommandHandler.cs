@@ -5,9 +5,11 @@ using Diaspora.Application.Identity.Models;
 using Diaspora.Application.Identity.Validation;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.Domain.Identity.Errors;
 using Diaspora.Domain.Identity.Repositories;
 using Diaspora.Domain.Identity.Security;
+using Diaspora.Domain.Identity.Verification;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using Diaspora.SharedKernel.ValueObjects;
@@ -74,6 +76,24 @@ public sealed class ResendOtpCommandHandler : ICommandHandler<ResendOtpCommand, 
         {
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return Result.Failure<OtpChallengeResponse>(challenge.Error);
+        }
+
+        // **The step registration could not take** (16 Dec 2026). Registration moves an account
+        // to PhoneVerificationPending only once its first code is sent; when that text fails the
+        // account is kept, still RegistrationStarted, "so the member can request a code from the
+        // resend endpoint". Nothing ever took the step after that, and RegistrationStarted may
+        // only move to PhoneVerificationPending: the right code was then refused at confirmation,
+        // and sign-in refused the state. A code sent now is the moment the first one should have
+        // been.
+        if (purpose == OtpPurpose.PhoneVerification && user.AccessState == AccessState.RegistrationStarted)
+        {
+            var begun = user.BeginPhoneVerification(_clock.UtcNow);
+            if (begun.IsFailure)
+            {
+                return Result.Failure<OtpChallengeResponse>(begun.Error);
+            }
+
+            _users.Update(user);
         }
 
         await _securityEvents.WriteAsync(new SecurityEventDraft

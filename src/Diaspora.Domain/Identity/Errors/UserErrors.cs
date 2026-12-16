@@ -111,6 +111,15 @@ public static class UserErrors
     public static readonly Error AuthenticationNotAllowed =
         Error.Forbidden("Identity.User.AuthenticationNotAllowed", "This account cannot sign in in its current state.");
 
+    /// <summary>
+    /// The account exists and its phone was never confirmed: the first code was never sent, so
+    /// it is still <c>RegistrationStarted</c> (16 Dec 2026). Answered only once the password is
+    /// proved, so it tells nobody else anything. The member asks for a code
+    /// (<c>POST /auth/resend-otp</c>) and confirms it (<c>POST /auth/verify-phone</c>).
+    /// </summary>
+    public static readonly Error PhoneNotConfirmed =
+        Error.Forbidden("Identity.User.PhoneNotConfirmed", "Confirm your phone number to finish signing up.");
+
     public static readonly Error SamePassword =
         Error.Validation("Identity.User.SamePassword", "The new password must differ from the current password.");
 

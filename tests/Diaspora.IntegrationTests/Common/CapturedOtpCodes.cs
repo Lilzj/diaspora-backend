@@ -27,6 +27,18 @@ public sealed class CapturedOtpCodes
     public bool HasCodeFor(string phoneNumber, OtpPurpose purpose) =>
         _codes.ContainsKey(Key(phoneNumber, purpose));
 
+    private readonly ConcurrentDictionary<string, byte> _refused = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Makes every send to this number fail, as an SMS provider refusing it would, until
+    /// <see cref="Accept"/>. For the account a failed first text leaves behind (16 Dec 2026).
+    /// </summary>
+    public void Refuse(string phoneNumber) => _refused[phoneNumber] = 0;
+
+    public void Accept(string phoneNumber) => _refused.TryRemove(phoneNumber, out _);
+
+    public bool IsRefused(string phoneNumber) => _refused.ContainsKey(phoneNumber);
+
     public void Clear() => _codes.Clear();
 
     private static string Key(string phoneNumber, OtpPurpose purpose) => $"{purpose}:{phoneNumber}";
