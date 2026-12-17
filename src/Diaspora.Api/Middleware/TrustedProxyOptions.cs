@@ -42,18 +42,26 @@ public sealed class TrustedProxyOptions
     public const string SectionName = "ForwardedHeaders";
 
     /// <summary>
-    /// How many forwarded entries the middleware walks, counting from the right. One, because the
-    /// deployment has exactly one trusted hop: anything further left in the header was supplied by
-    /// something this platform does not control.
+    /// How many forwarded entries the middleware walks, counting from the right. One by default:
+    /// one trusted hop, and anything further left in the header was supplied by something this
+    /// platform does not control.
+    /// <para>
+    /// Fly.io needs two, because its proxy appends the app's own public address last (17 Dec 2026:
+    /// every recorded client address was the app's shared IPv4). The walk then reads the ingress
+    /// address, trusted through <see cref="KnownProxies"/>, and the member's address beside it.
+    /// The deployment's <c>fly.toml</c> sets both.
+    /// </para>
     /// </summary>
     [Range(1, 16)]
     public int Limit { get; set; } = 1;
 
     /// <summary>
-    /// Individual ingress addresses to trust. Usable when an ingress has a stable address; on
-    /// Fly.io it does not, because the proxy connects from the host side of the machine's private
-    /// interface and that address moves with the machine. Prefer
-    /// <see cref="KnownIPNetworks"/> there.
+    /// Individual ingress addresses to trust. Usable when an ingress has a stable address. On
+    /// Fly.io the proxy's own peer address does not (it connects from the host side of the
+    /// machine's private interface, and that moves with the machine), so the peer is trusted
+    /// through <see cref="KnownIPNetworks"/>. What is stable there is the app's public ingress
+    /// address, which Fly appends as the last <c>X-Forwarded-For</c> entry; naming it here, with
+    /// <see cref="Limit"/> at two, is what lets the member's own address through.
     /// </summary>
     public string[] KnownProxies { get; set; } = [];
 
