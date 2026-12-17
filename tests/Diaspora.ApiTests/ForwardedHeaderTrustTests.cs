@@ -114,15 +114,103 @@ public class ForwardedHeaderTrustTests
         scheme.Should().Be("https", "Fly terminates TLS and reports it with X-Forwarded-Proto");
     }
 
+    // ─── Fly appends the app's own address (17 Dec 2026) ─────────────────────
+
+    /// <summary>This app's shared public IPv4, from <c>flyctl ips list -a diaspora-api</c>.</summary>
+    private const string FlyIngressV4 = "66.241.124.52";
+
+    /// <summary>This app's dedicated public IPv6.</summary>
+    private const string FlyIngressV6 = "2a09:8280:1::17b:3e56:0";
+
+    private const string Member = "203.0.113.9";
+
+    private static readonly string[] FlyIngress = [FlyIngressV4, FlyIngressV6];
+
+    [Fact]
+    public async Task One_hop_records_the_apps_own_address_because_fly_appends_it_last()
+    {
+        // Fly's documentation: "the last address (rightmost) in this list will be a shared or
+        // dedicated IP address assigned to your app". One hop therefore takes the address the
+        // member connected to, not the member. On 17 Dec 2026 all 318 security events of 6 accounts
+        // in 30 days held 66.241.124.52, and every member shared one rate-limit bucket. Pinned so
+        // the one-hop shape is not restored in the belief that it records the member.
+        var observed = await ObservedClientAddress(
+            TrustedNetwork, FlyProxyPeer, $"{Member}, {FlyIngressV4}");
+
+        observed.Should().Be(IPAddress.Parse(FlyIngressV4));
+    }
+
+    [Theory]
+    [InlineData(FlyIngressV4)]
+    [InlineData(FlyIngressV6)]
+    public async Task Trusting_the_apps_ingress_as_a_second_hop_records_the_member(string ingress)
+    {
+        var observed = await ObservedClientAddress(
+            TrustedNetwork, FlyProxyPeer, $"{Member}, {ingress}", limit: 2, knownProxies: FlyIngress);
+
+        observed.Should().Be(IPAddress.Parse(Member),
+            "the proxy hands over the ingress address and the ingress address hands over the member");
+    }
+
+    [Fact]
+    public async Task A_client_cannot_forge_an_address_beyond_the_two_hops()
+    {
+        // Whatever the client wrote into its own X-Forwarded-For sits further left than the two
+        // entries the walk reads, so it is never reached.
+        var observed = await ObservedClientAddress(
+            TrustedNetwork,
+            FlyProxyPeer,
+            $"{ForgedClient}, {Member}, {FlyIngressV4}",
+            limit: 2,
+            knownProxies: FlyIngress);
+
+        observed.Should().Be(IPAddress.Parse(Member));
+    }
+
+    [Fact]
+    public async Task An_ingress_missing_from_the_list_stops_the_walk_rather_than_trusting_the_client()
+    {
+        // The app is given a new address and fly.toml is not updated: the rightmost entry is not a
+        // known proxy, so the walk stops there and records it, as before this change. A stale list
+        // fails safe. It never lets the client's own entry through.
+        const string unlistedIngress = "192.0.2.200";
+
+        var observed = await ObservedClientAddress(
+            TrustedNetwork,
+            FlyProxyPeer,
+            $"{ForgedClient}, {unlistedIngress}",
+            limit: 2,
+            knownProxies: FlyIngress);
+
+        observed.Should().Be(IPAddress.Parse(unlistedIngress));
+    }
+
+    [Fact]
+    public async Task The_second_hop_is_trusted_only_behind_the_trusted_proxy()
+    {
+        // A request that reaches the app without passing Fly's proxy cannot use the ingress list
+        // to launder an address: its own peer is checked first, and it is not trusted.
+        var observed = await ObservedClientAddress(
+            TrustedNetwork,
+            UntrustedPeer,
+            $"{ForgedClient}, {FlyIngressV4}",
+            limit: 2,
+            knownProxies: FlyIngress);
+
+        observed.Should().Be(IPAddress.Parse(UntrustedPeer));
+    }
+
     // ─── Harness ────────────────────────────────────────────────────────────────────────────
 
     private static async Task<IPAddress?> ObservedClientAddress(
         string? trustedNetwork,
         string peer,
-        string forwardedFor)
+        string forwardedFor,
+        int limit = 1,
+        string[]? knownProxies = null)
     {
         var context = await Send(trustedNetwork, peer, request =>
-            request.Headers["X-Forwarded-For"] = forwardedFor);
+            request.Headers["X-Forwarded-For"] = forwardedFor, limit, knownProxies);
 
         return context.Connection.RemoteIpAddress;
     }
@@ -138,7 +226,9 @@ public class ForwardedHeaderTrustTests
     private static async Task<HttpContext> Send(
         string? trustedNetwork,
         string peer,
-        Action<HttpRequest> configureRequest)
+        Action<HttpRequest> configureRequest,
+        int limit = 1,
+        string[]? knownProxies = null)
     {
         using var host = await new HostBuilder()
             .ConfigureWebHost(web => web
@@ -148,9 +238,14 @@ public class ForwardedHeaderTrustTests
                     // The host's own projection, in TrustedProxyOptions terms.
                     options.ForwardedHeaders =
                         ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-                    options.ForwardLimit = 1;
+                    options.ForwardLimit = limit;
                     options.KnownProxies.Clear();
                     options.KnownIPNetworks.Clear();
+
+                    foreach (var proxy in knownProxies ?? [])
+                    {
+                        options.KnownProxies.Add(IPAddress.Parse(proxy));
+                    }
 
                     if (trustedNetwork is not null)
                     {

@@ -120,6 +120,25 @@ primary_region = 'iad'
   # Measured on .NET 10.0.13. With the validator in place that mistake now refuses to boot.
   ForwardedHeaders__KnownIPNetworks__0 = '172.16.0.0/12'
 
+  # ── The second hop: Fly appends this app's own address (17 Dec 2026) ──────
+  #
+  # Fly's proxy puts the app's own public address last in X-Forwarded-For. Its documentation:
+  # "the last address (rightmost) in this list will be a shared or dedicated IP address assigned
+  # to your app". Walking one entry, the API recorded that address for everyone: all 318 security
+  # events of 6 accounts in the 30 days to 17 Dec 2026 held 66.241.124.52, this app's shared IPv4,
+  # and every member shared one per-IP rate-limit bucket.
+  #
+  # So the walk takes two entries. The proxy, trusted by the network above, hands over the ingress
+  # address; the ingress address, trusted here by name, hands over the member. Anything a client
+  # wrote into its own X-Forwarded-For sits further left and is never reached.
+  #
+  # These are this app's addresses from `flyctl ips list -a diaspora-api`. When they change,
+  # change them here. A stale list fails safe: the walk stops at an ingress it does not know and
+  # records that, as before, and never takes the client's entry.
+  ForwardedHeaders__Limit = '2'
+  ForwardedHeaders__KnownProxies__0 = '66.241.124.52'
+  ForwardedHeaders__KnownProxies__1 = '2a09:8280:1::17b:3e56:0'
+
   # ── The hosts this deployment answers on (BSEC-012) ───────────────────────
   #
   # A request naming any other Host is refused with a bare 400. The host will not start where this
