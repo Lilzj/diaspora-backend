@@ -64,6 +64,12 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         // The reader's today, so a date in this year drops its year as the app's dates do.
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_clock.UtcNow, zone).DateTime);
 
+        // The day the reader sees the message, when the dispatcher knows it. Only then may a
+        // `when` variable say "today" or "tomorrow".
+        DateOnly? readDay = request.ReadAt is { } readAt
+            ? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(readAt, zone).DateTime)
+            : null;
+
         var missing = FindMissingRequired(template, request.Values);
 
         if (missing is not null)
@@ -72,14 +78,14 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         }
 
         var title = Substitute(
-            variant?.Title ?? localization.Title, template, request.Values, culture, zone, today);
+            variant?.Title ?? localization.Title, template, request.Values, culture, zone, today, readDay);
 
         var body = Substitute(
             variant?.Body ?? localization.BodyFor(request.Count),
-            template, request.Values, culture, zone, today);
+            template, request.Values, culture, zone, today, readDay);
 
         var shortBody = localization.ShortBody is { } authored
-            ? Substitute(authored, template, request.Values, culture, zone, today)
+            ? Substitute(authored, template, request.Values, culture, zone, today, readDay)
             : null;
 
         var route = _deepLinks
@@ -94,7 +100,7 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
             Language = localization.Language,
             Format = variant?.Format ?? localization.Format,
             Route = route,
-            Actions = RenderActions(template, request.Values, culture, zone, today)
+            Actions = RenderActions(template, request.Values, culture, zone, today, readDay)
         });
     }
 
@@ -103,7 +109,8 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         IReadOnlyDictionary<string, object?> values,
         CultureInfo culture,
         TimeZoneInfo zone,
-        DateOnly today)
+        DateOnly today,
+        DateOnly? readDay)
     {
         var rendered = new List<RenderedAction>(template.Actions.Count);
 
@@ -112,7 +119,7 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
             rendered.Add(new RenderedAction
             {
                 Key = action.Key,
-                Label = Substitute(action.Label, template, values, culture, zone, today),
+                Label = Substitute(action.Label, template, values, culture, zone, today, readDay),
                 Route = _deepLinks.Resolve(action.RouteTemplate, values)?.Route,
                 Style = action.Style
             });
@@ -164,7 +171,8 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         IReadOnlyDictionary<string, object?> values,
         CultureInfo culture,
         TimeZoneInfo zone,
-        DateOnly today)
+        DateOnly today,
+        DateOnly? readDay)
     {
         if (string.IsNullOrEmpty(text) || !text.Contains('{', StringComparison.Ordinal))
         {
@@ -192,7 +200,7 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
 
             if (character == '}' && inToken)
             {
-                output.Append(Format(token.ToString(), template, values, culture, zone, today));
+                output.Append(Format(token.ToString(), template, values, culture, zone, today, readDay));
                 inToken = false;
                 token.Clear();
                 continue;
@@ -232,7 +240,8 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         IReadOnlyDictionary<string, object?> values,
         CultureInfo culture,
         TimeZoneInfo zone,
-        DateOnly today)
+        DateOnly today,
+        DateOnly? readDay)
     {
         var name = rawToken.Trim().ToLowerInvariant();
 
@@ -250,6 +259,7 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
             TemplateVariable.DateFormat => FormatDate(value, culture, zone, today),
             TemplateVariable.TimeFormat => FormatTime(value, culture, zone),
             TemplateVariable.DateTimeFormat => FormatDateTime(value, culture, zone, today),
+            TemplateVariable.WhenFormat => FormatWhen(value, culture, zone, today, readDay),
             TemplateVariable.CurrencyFormat => FormatCurrency(value, culture),
             TemplateVariable.NumberFormat => FormatNumber(value, culture),
             _ => Convert.ToString(value, culture) ?? string.Empty
@@ -284,6 +294,19 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
             ? Convert.ToString(value, culture) ?? string.Empty
             : InHouseWords(culture)
                 ? DateWords.DateAndTime(local.DateTime, today)
+                : local.ToString("f", culture);
+
+    /// <summary>
+    /// "today at 14:00", "tomorrow at 09:00" or "on Tue 22 Dec at 09:00" for an English reader, the
+    /// day counted from <paramref name="readDay"/> (see <see cref="DateWords.When"/>). A reader of
+    /// another language gets their culture's full date and time, as <c>datetime</c> gives them.
+    /// </summary>
+    private static string FormatWhen(
+        object value, CultureInfo culture, TimeZoneInfo zone, DateOnly today, DateOnly? readDay) =>
+        AsLocal(value, zone) is not { } local
+            ? Convert.ToString(value, culture) ?? string.Empty
+            : InHouseWords(culture)
+                ? DateWords.When(local.DateTime, today, readDay)
                 : local.ToString("f", culture);
 
     /// <summary>

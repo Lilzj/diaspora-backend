@@ -46,6 +46,38 @@ public static class DateWords
         $"{Date(DateOnly.FromDateTime(local), today, weekday)} · {Time(TimeOnly.FromDateTime(local))}";
 
     /// <summary>
+    /// When something happens, inside a sentence: "today at 18:00", "tomorrow at 09:00", or
+    /// "on Wed 23 Dec at 18:00" (19 Dec 2026).
+    /// <para>
+    /// <b>"Today" is the reader's, so only a caller that knows when the sentence is read may say it.</b>
+    /// A notice is written when its event happens and read later: "Viewing today" was written when the
+    /// viewing was booked and arrived the evening before one at 01:00. <paramref name="readDay"/> is the
+    /// day the reader sees it; without one, the day is written as a date. <paramref name="today"/>
+    /// decides only the year, as in <see cref="Date"/>.
+    /// </para>
+    /// </summary>
+    public static string When(DateTime local, DateOnly? today = null, DateOnly? readDay = null)
+    {
+        var day = DateOnly.FromDateTime(local);
+        var time = Time(TimeOnly.FromDateTime(local));
+
+        if (readDay is { } read)
+        {
+            if (day == read)
+            {
+                return $"today at {time}";
+            }
+
+            if (day == read.AddDays(1))
+            {
+                return $"tomorrow at {time}";
+            }
+        }
+
+        return $"on {Date(day, readDay ?? today, weekday: true)} at {time}";
+    }
+
+    /// <summary>
     /// "23–25 Dec 2026", "30 Nov – 2 Dec 2026", "30 Dec 2026 – 2 Jan 2027"; the year dropped when both
     /// ends are in <paramref name="today"/>'s year. One day reads as <see cref="Date"/>.
     /// </summary>

@@ -48,7 +48,13 @@ public static class NotificationTemplateKeys
 
     public const string JobShortlisted = "jobs.application.shortlisted";
     public const string JobInterviewScheduled = "jobs.interview.scheduled";
-    public const string JobInterviewReminder = "jobs.interview.reminder";
+
+    /// <summary>
+    /// The day before an interview, its day counted from the day it is read (19 Dec 2026). A new key,
+    /// because the seeder never updates a template that already exists: v1 said "Interview tomorrow"
+    /// to a member who booked one for later the same day. Its row stays, sent by nothing.
+    /// </summary>
+    public const string JobInterviewReminder = "jobs.interview.reminder.v2";
     public const string JobOfferExtended = "jobs.offer.extended";
     public const string JobOfferReminder = "jobs.offer.reminder";
 
@@ -57,7 +63,13 @@ public static class NotificationTemplateKeys
     public const string MarketplaceReservationConfirmed = "marketplace.reservation.confirmed";
 
     public const string HousingViewingScheduled = "housing.viewing.scheduled";
-    public const string HousingViewingReminder = "housing.viewing.reminder";
+
+    /// <summary>
+    /// Three hours before a viewing, its day counted from the day it is read (19 Dec 2026). A new
+    /// key, because the seeder never updates a template that already exists: v1 said "Viewing today"
+    /// the evening before a viewing at 01:00. Its row stays, sent by nothing.
+    /// </summary>
+    public const string HousingViewingReminder = "housing.viewing.reminder.v2";
     public const string HousingReservationConfirmed = "housing.reservation.confirmed";
     public const string HousingReservationCancelled = "housing.reservation.cancelled";
     public const string HousingLandlordVerified = "housing.landlord.verified";
@@ -87,8 +99,13 @@ public static class NotificationTemplateKeys
     /// <summary>Something material about the event changed — the place, the time, the name.</summary>
     public const string EventUpdated = "events.updated";
 
-    /// <summary>The day before, scheduled against the start the RSVP contract now carries — B13.3.</summary>
-    public const string EventReminder = "events.reminder";
+    /// <summary>
+    /// The day before, scheduled against the start the RSVP contract now carries — B13.3. v2 (19 Dec
+    /// 2026) names the start as a date: v1 said "is tomorrow", which a reply within the day or quiet
+    /// hours past midnight made false. A new key, because the seeder never updates a template that
+    /// already exists; the v1 row stays, sent by nothing.
+    /// </summary>
+    public const string EventReminder = "events.reminder.v2";
 
     /// <summary>A membership lapsed because its renewal window passed.</summary>
     public const string OrganizationMembershipLapsed = "organizations.membership.lapsed";

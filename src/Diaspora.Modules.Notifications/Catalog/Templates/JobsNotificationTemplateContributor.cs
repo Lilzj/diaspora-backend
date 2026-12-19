@@ -150,11 +150,14 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             [
                 new TemplateVariableSeed { Name = "jobtitle", Sample = "Senior React Native Developer" },
                 new TemplateVariableSeed { Name = "employername", Sample = "Kite Labs" },
+
+                // "tomorrow at 14:00", or "today at 17:00" for an interview booked the same morning,
+                // which is sent at once: counted from the day the reminder arrives, not when written.
                 new TemplateVariableSeed
                 {
                     Name = "scheduledat",
-                    Format = TemplateVariable.DateTimeFormat,
-                    Sample = "Thursday 14 March at 14:00"
+                    Format = TemplateVariable.WhenFormat,
+                    Sample = "tomorrow at 14:00"
                 },
                 new TemplateVariableSeed { Name = "jobid", Sample = "8f2c" }
             ],
@@ -163,9 +166,9 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
                 new TemplateLocalizationSeed
                 {
                     Language = "en",
-                    Title = "Interview tomorrow",
-                    Body = "A reminder: your interview with {employername} for {jobtitle} is on {scheduledat}, your local time.",
-                    ShortBody = "Interview tomorrow with {employername}."
+                    Title = "Interview {scheduledat}",
+                    Body = "A reminder: your interview with {employername} for {jobtitle} is {scheduledat}, your local time.",
+                    ShortBody = "With {employername}, for {jobtitle}."
                 }
             ]
         };

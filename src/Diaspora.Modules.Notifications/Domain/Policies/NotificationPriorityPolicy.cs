@@ -38,6 +38,17 @@ public static class NotificationPriorityPolicy
     public static bool CanBeDigested(NotificationPriority priority) =>
         priority is NotificationPriority.Normal or NotificationPriority.Low;
 
+    /// <summary>
+    /// Whether the message reaches the member at the moment it is scheduled for, on every channel.
+    /// <para>
+    /// Only then is the day it will be read known when it is written, which is what lets a reminder
+    /// say "today" or "tomorrow" (19 Dec 2026). Quiet hours can hold anything below Critical past
+    /// midnight, and a digest can carry it to the next morning.
+    /// </para>
+    /// </summary>
+    public static bool ArrivesWhenScheduled(NotificationPriority priority) =>
+        OverridesQuietHours(priority) && !CanBeDigested(priority);
+
     /// <summary>Whether any channel beyond the inbox is used at all.</summary>
     public static bool ReachesBeyondInbox(NotificationPriority priority) =>
         priority != NotificationPriority.Silent;
