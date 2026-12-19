@@ -37,7 +37,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "emergency-alerts",
-            Name = "Emergency Alerts",
+            Name = "Emergency alerts",
             Description = "Something happening now that you may need to act on.",
             Icon = "🚨",
             Order = 10,
@@ -48,7 +48,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "safety-advisories",
-            Name = "Safety Advisories",
+            Name = "Safety advisories",
             Description = "Areas, routes or situations to avoid.",
             Icon = "🛡️",
             Order = 20,
@@ -59,7 +59,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "natural-disaster-notices",
-            Name = "Natural Disaster Notices",
+            Name = "Natural disaster notices",
             Description = "Cyclones, floods, earthquakes and the official response to them.",
             Icon = "🌀",
             Order = 30,
@@ -70,7 +70,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "public-health-advisories",
-            Name = "Public Health Advisories",
+            Name = "Public health advisories",
             Description = "Outbreaks, vaccination requirements and health guidance.",
             Icon = "🏥",
             Order = 40,
@@ -83,7 +83,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "visa-advisories",
-            Name = "Visa Advisories",
+            Name = "Visa advisories",
             Description = "Changes to visa requirements, categories and eligibility.",
             Icon = "🛂",
             Order = 50,
@@ -93,7 +93,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "immigration-updates",
-            Name = "Immigration Updates",
+            Name = "Immigration updates",
             Description = "Residence, work permits and status changes.",
             Icon = "📋",
             Order = 60,
@@ -103,7 +103,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "border-changes",
-            Name = "Border Changes",
+            Name = "Border changes",
             Description = "Crossings opening, closing or changing their rules.",
             Icon = "🚧",
             Order = 70,
@@ -113,7 +113,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "travel-restrictions",
-            Name = "Travel Restrictions",
+            Name = "Travel restrictions",
             Description = "Who may travel, from where, and on what conditions.",
             Icon = "✈️",
             Order = 80,
@@ -123,7 +123,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "passport-services",
-            Name = "Passport Services",
+            Name = "Passport services",
             Description = "Applications, renewals, collection and processing times.",
             Icon = "📕",
             Order = 90,
@@ -133,7 +133,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "consular-services",
-            Name = "Consular Services",
+            Name = "Consular services",
             Description = "Legalisation, attestation, notarial acts and civil registration.",
             Icon = "🗂️",
             Order = 100,
@@ -145,7 +145,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "government-announcements",
-            Name = "Government Announcements",
+            Name = "Government announcements",
             Description = "Formal statements from national government.",
             Icon = "🏛️",
             Order = 110,
@@ -156,7 +156,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "embassy-notices",
-            Name = "Embassy Notices",
+            Name = "Embassy notices",
             Description = "Announcements from missions serving your community.",
             Icon = "🏢",
             Order = 120,
@@ -166,7 +166,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "election-information",
-            Name = "Election Information",
+            Name = "Election information",
             Description = "Registration, voting abroad, dates and results.",
             Icon = "🗳️",
             Order = 130,
@@ -177,7 +177,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "legal-changes",
-            Name = "Legal Changes",
+            Name = "Legal changes",
             Description = "New or amended law that affects residents and nationals abroad.",
             Icon = "⚖️",
             Order = 140,
@@ -187,7 +187,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "tax-changes",
-            Name = "Tax Changes",
+            Name = "Tax changes",
             Description = "Rates, filing deadlines and obligations for people abroad.",
             Icon = "💰",
             Order = 150,
@@ -197,7 +197,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "employment-policy",
-            Name = "Employment Policy",
+            Name = "Employment policy",
             Description = "Work permits, labour law and employer obligations.",
             Icon = "💼",
             Order = 160,
@@ -207,7 +207,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "education-announcements",
-            Name = "Education Announcements",
+            Name = "Education announcements",
             Description = "Admissions, recognition of qualifications and school calendars.",
             Icon = "🎓",
             Order = 170,
@@ -219,7 +219,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "public-holidays",
-            Name = "Public Holidays",
+            Name = "Public holidays",
             Description = "Days the offices are shut, and what that means for an appointment.",
             Icon = "📅",
             Order = 180,
@@ -229,7 +229,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "official-events",
-            Name = "Official Events",
+            Name = "Official events",
             Description = "Outreach days, mobile consulates and open sessions.",
             Icon = "📣",
             Order = 190,
@@ -239,7 +239,7 @@ public sealed class DiasporaNoticeCategoryContributor : IOfficialNoticeCategoryC
         yield return new NoticeCategorySeed
         {
             Key = "community-bulletins",
-            Name = "Community Bulletins",
+            Name = "Community bulletins",
             Description = "Official information addressed to the diaspora community.",
             Icon = "📰",
             Order = 200,

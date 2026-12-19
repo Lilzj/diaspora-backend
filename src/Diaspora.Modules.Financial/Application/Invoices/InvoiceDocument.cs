@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Financial.Application.Invoices;
 
@@ -68,7 +69,7 @@ public static class InvoiceDocument
               <h1>Invoice {{number}}</h1>
               <p class="meta">Diaspora</p>
               <p class="meta">Issued {{Date(invoice.IssuedAt)}}{{(invoice.PaidAt is { } paid ? " · Paid " + Date(paid) : string.Empty)}}</p>
-              <p class="meta">Period {{Date(invoice.PeriodStart)}} – {{Date(invoice.PeriodEnd)}}</p>
+              <p class="meta">Period {{E(DateWords.Range(Day(invoice.PeriodStart), Day(invoice.PeriodEnd)))}}</p>
               <p><span class="status">{{E(invoice.Status)}}</span></p>
               <table>
                 <thead><tr><th>Description</th><th class="n">Qty</th><th class="n">Unit price</th><th class="n">Amount</th></tr></thead>
@@ -91,8 +92,9 @@ public static class InvoiceDocument
 
     private static string E(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 
-    private static string Date(DateTimeOffset value) =>
-        E(value.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture));
+    private static string Date(DateTimeOffset value) => E(DateWords.Date(Day(value)));
+
+    private static DateOnly Day(DateTimeOffset value) => DateOnly.FromDateTime(value.UtcDateTime);
 
     /// <summary>The currency's own number of decimals, its symbol when the catalogue has one, else its code.</summary>
     private static string Amount(MoneyResponse money)

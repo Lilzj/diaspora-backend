@@ -145,7 +145,7 @@ public class RecurrenceRuleTests
             endKind: RecurrenceEndKind.OnDate,
             until: new DateOnly(2026, 12, 25))
             .Value.Describe(Monday)
-            .Should().Be("Every week on Monday, until 25 December 2026");
+            .Should().Be("Every week on Monday, until 25 Dec 2026");
 
     [Fact]
     public void A_monthly_rule_on_the_last_day_says_so() =>

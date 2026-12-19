@@ -93,21 +93,21 @@ public sealed class CountryStandingDepartureTests
     {
         var profile = VerifiedInMauritius();
 
-        Mauritius(profile).Role.Should().Be("Verified Resident");
+        Mauritius(profile).Role.Should().Be("Verified resident");
 
         profile.RecordDeparture("MU", Departed, Now);
 
-        Mauritius(profile).Role.Should().Be("Former Resident");
+        Mauritius(profile).Role.Should().Be("Former resident");
 
         // Scoring a point after leaving must not restore the title.
         profile.AddCountryPoints("MU", 1, Now);
 
-        Mauritius(profile).Role.Should().Be("Former Resident");
+        Mauritius(profile).Role.Should().Be("Former resident");
     }
 
     /// <summary>
     /// An earned title survives. Expertise in a country is not a statement about where somebody
-    /// sleeps, and demoting a Community Expert to "Former Resident" would delete the more
+    /// sleeps, and demoting a Community Expert to "Former resident" would delete the more
     /// informative of the two facts.
     /// </summary>
     [Fact]
@@ -137,7 +137,7 @@ public sealed class CountryStandingDepartureTests
 
         standing.DepartedOn.Should().BeNull();
         standing.HasDeparted.Should().BeFalse();
-        standing.Role.Should().Be("Verified Resident");
+        standing.Role.Should().Be("Verified resident");
     }
 
     [Fact]

@@ -96,7 +96,7 @@ public sealed class PlatformNotificationCategoryContributor : INotificationCateg
         yield return new NotificationCategorySeed
         {
             Key = NotificationCategoryKeys.Following,
-            DisplayName = "People You Follow",
+            DisplayName = "People you follow",
             Description = "When a contributor you follow publishes something new.",
             DefaultPriority = NotificationPriority.Normal,
             Position = 75
@@ -123,7 +123,7 @@ public sealed class PlatformNotificationCategoryContributor : INotificationCateg
         yield return new NotificationCategorySeed
         {
             Key = NotificationCategoryKeys.Guides,
-            DisplayName = "Community Guides",
+            DisplayName = "Community guides",
             Description = "Newly published and featured guides.",
             DefaultPriority = NotificationPriority.Low,
             DigestByDefault = true,
@@ -152,7 +152,7 @@ public sealed class PlatformNotificationCategoryContributor : INotificationCateg
         yield return new NotificationCategorySeed
         {
             Key = NotificationCategoryKeys.Reviews,
-            DisplayName = "New Reviews",
+            DisplayName = "New reviews",
             Description = "When someone reviews or recommends you.",
             DefaultPriority = NotificationPriority.Low,
             DigestByDefault = true,
@@ -162,7 +162,7 @@ public sealed class PlatformNotificationCategoryContributor : INotificationCateg
         yield return new NotificationCategorySeed
         {
             Key = NotificationCategoryKeys.Alerts,
-            DisplayName = "New Alerts",
+            DisplayName = "New alerts",
             Description = "Safety alerts and area updates.",
             DefaultPriority = NotificationPriority.High,
             Position = 140
@@ -171,7 +171,7 @@ public sealed class PlatformNotificationCategoryContributor : INotificationCateg
         yield return new NotificationCategorySeed
         {
             Key = NotificationCategoryKeys.Updates,
-            DisplayName = "App Updates",
+            DisplayName = "App updates",
             Description = "New features and improvements.",
             DefaultPriority = NotificationPriority.Low,
             DigestByDefault = true,

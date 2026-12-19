@@ -56,7 +56,7 @@ public sealed class CountryRelocationTests : PooledIdentityTestBase
         var closed = await StandingAsync(member, "MU");
 
         closed!.DepartedOn.Should().Be(LeftMauritius);
-        closed.Role.Should().Be("Former Resident");
+        closed.Role.Should().Be("Former resident");
     }
 
     /// <summary>

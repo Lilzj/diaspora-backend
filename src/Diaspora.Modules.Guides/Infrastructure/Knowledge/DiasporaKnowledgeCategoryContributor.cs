@@ -37,7 +37,7 @@ public sealed class DiasporaKnowledgeCategoryContributor : IKnowledgeCategoryCon
         yield return new KnowledgeCategorySeed
         {
             Key = "getting-started",
-            Name = "Getting Started",
+            Name = "Getting started",
             Description = "What to do first, in what order, and why.",
             Icon = "compass",
             Order = 10,
@@ -58,7 +58,7 @@ public sealed class DiasporaKnowledgeCategoryContributor : IKnowledgeCategoryCon
         yield return new KnowledgeCategorySeed
         {
             Key = "employment",
-            Name = "Jobs & Employment",
+            Name = "Jobs & employment",
             Description = "Finding work, contracts, rights and getting qualifications recognised.",
             Icon = "briefcase",
             Order = 30,
@@ -113,7 +113,7 @@ public sealed class DiasporaKnowledgeCategoryContributor : IKnowledgeCategoryCon
         yield return new KnowledgeCategorySeed
         {
             Key = "cost-of-living",
-            Name = "Cost of Living",
+            Name = "Cost of living",
             Description = "What things actually cost, and what a salary here buys.",
             Icon = "coins",
             Order = 80,
@@ -166,7 +166,7 @@ public sealed class DiasporaKnowledgeCategoryContributor : IKnowledgeCategoryCon
         yield return new KnowledgeCategorySeed
         {
             Key = "government",
-            Name = "Government Services",
+            Name = "Government services",
             Description = "Registering with authorities, official documents and public offices.",
             Icon = "building-columns",
             Order = 130,
@@ -186,7 +186,7 @@ public sealed class DiasporaKnowledgeCategoryContributor : IKnowledgeCategoryCon
         yield return new KnowledgeCategorySeed
         {
             Key = "emergency",
-            Name = "Emergency Services",
+            Name = "Emergency services",
             Description = "Emergency numbers, urgent care, consular help and crisis support.",
             Icon = "siren",
             Order = 150,
@@ -206,7 +206,7 @@ public sealed class DiasporaKnowledgeCategoryContributor : IKnowledgeCategoryCon
         yield return new KnowledgeCategorySeed
         {
             Key = "family",
-            Name = "Family Life",
+            Name = "Family life",
             Description = "Nurseries, schooling, benefits, parental leave and raising children abroad.",
             Icon = "stroller",
             Order = 170,
@@ -216,7 +216,7 @@ public sealed class DiasporaKnowledgeCategoryContributor : IKnowledgeCategoryCon
         yield return new KnowledgeCategorySeed
         {
             Key = "student-life",
-            Name = "Student Life",
+            Name = "Student life",
             Description = "Arriving on a study visa: enrolment, housing, working hours and staying on.",
             Icon = "backpack",
             Order = 180,

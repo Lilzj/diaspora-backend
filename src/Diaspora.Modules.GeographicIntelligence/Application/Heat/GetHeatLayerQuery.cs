@@ -13,6 +13,7 @@ using Diaspora.Modules.GeographicIntelligence.Options;
 using Diaspora.Modules.Housing.Integration;
 using Diaspora.Modules.Location.Extensibility;
 using Diaspora.SharedKernel.Results;
+using Diaspora.SharedKernel.Text;
 using Microsoft.Extensions.Options;
 using LocationCountryCode = Diaspora.Contracts.Location.V1.CountryCode;
 
@@ -656,7 +657,7 @@ public sealed class GetHeatLayerQueryHandler : IQueryHandler<GetHeatLayerQuery, 
                 PoliceCrimeUnavailable.NotYetPublished => string.Format(
                     CultureInfo.InvariantCulture,
                     "data.police.uk has published no month inside this time range yet; its newest month is {0}.",
-                    answer.NewestPublishedMonth),
+                    MonthWords(answer.NewestPublishedMonth)),
                 PoliceCrimeUnavailable.TooManyToRead =>
                     "data.police.uk refuses an area holding more than 10,000 crimes in a month. Zoom in.",
                 PoliceCrimeUnavailable.NoCoverage =>
@@ -697,8 +698,8 @@ public sealed class GetHeatLayerQueryHandler : IQueryHandler<GetHeatLayerQuery, 
                 CultureInfo.InvariantCulture,
                 "{0} Months counted: {1} to {2}.",
                 Method,
-                answer.FirstMonth,
-                answer.LastMonth),
+                MonthWords(answer.FirstMonth),
+                MonthWords(answer.LastMonth)),
             limitations,
             MonthStart(answer.FirstMonth),
             MonthStart(answer.LastMonth)?.AddMonths(1).AddTicks(-1),
@@ -1012,6 +1013,16 @@ public sealed class GetHeatLayerQueryHandler : IQueryHandler<GetHeatLayerQuery, 
             LongitudeSum += point.Longitude;
         }
     }
+
+    /// <summary>
+    /// "Nov 2025" for data.police.uk's "2025-11", in the house's words like every other date a member
+    /// reads; anything that is not such a month is passed on as it came.
+    /// </summary>
+    private static string? MonthWords(string? month) =>
+        DateOnly.TryParseExact(
+            month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first)
+            ? DateWords.Month(first.Year, first.Month)
+            : month;
 
     private sealed class CountBucket
     {

@@ -3,6 +3,7 @@ using Diaspora.Application.Identity.Models;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.Domain.Identity.Users;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Application.Identity.Access;
 
@@ -119,7 +120,7 @@ public sealed class AccessGateway : IAccessGateway
         if (state == AccessState.Suspended)
         {
             var message = user.SuspendedUntil is { } until
-                ? $"Your account is suspended until {until:u}."
+                ? $"Your account is suspended until {DateWords.DateAndTime(until.UtcDateTime, weekday: false)} UTC."
                 : "Your account is suspended pending review.";
 
             return (

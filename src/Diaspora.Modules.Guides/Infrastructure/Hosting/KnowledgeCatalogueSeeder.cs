@@ -23,6 +23,12 @@ namespace Diaspora.Modules.Guides.Infrastructure.Hosting;
 /// existing row does it through the catalogue API, where somebody decided to.
 /// </para>
 /// <para>
+/// <b>One exception: a name still in its seed's own words takes the seed's capitals.</b> The
+/// catalogues were first seeded in Title Case, and the house writes names in sentence case (17 Dec
+/// 2026). A row whose name differs from its seed's in letter case only is recased, and nothing
+/// else on it changes; a name staff changed never matches. See <see cref="SeededNames"/>.
+/// </para>
+/// <para>
 /// <b>A failure here degrades the module rather than taking the host down.</b> Without a catalogue
 /// there is no navigation, which is bad — and a host that refuses to start takes Identity, Trust,
 /// Location, Media, Community, Providers and every vertical down with it over a table B8.1 alone
@@ -108,17 +114,16 @@ public sealed class KnowledgeCatalogueSeeder : BackgroundService, IReferenceData
 
         // Archived rows included: an archived key is still taken, the unique index would refuse a
         // second, and re-creating it would strand the archived row beyond any restore.
-        var existing = new HashSet<string>(
-            (await repository.ListAsync(includeArchived: true, cancellationToken))
-                .Select(category => category.Key),
-            StringComparer.Ordinal);
+        var held = await repository.ListAsync(includeArchived: true, cancellationToken);
+        var existing = new HashSet<string>(held.Select(category => category.Key), StringComparer.Ordinal);
+        var seeds = contributors.SelectMany(contributor => contributor.GetCategories()).ToList();
 
         // Tracked explicitly rather than inferred afterwards. Inferring the created set from a
         // timestamp or an unset field is the shape that counts twenty-four rows, logs "Seeded 24",
         // and adds none of them — a mistake B8's seeder documents having nearly made.
         var created = new List<KnowledgeCategory>();
 
-        foreach (var seed in contributors.SelectMany(contributor => contributor.GetCategories()))
+        foreach (var seed in seeds)
         {
             var category = Create(seed, existing, guids, clock);
 
@@ -128,19 +133,61 @@ public sealed class KnowledgeCatalogueSeeder : BackgroundService, IReferenceData
             }
         }
 
-        if (created.Count == 0)
-        {
-            return;
-        }
-
         foreach (var category in created)
         {
             await repository.AddAsync(category, cancellationToken);
         }
 
+        var recased = await RecaseAsync(repository, seeds, held, cancellationToken);
+
+        if (created.Count == 0 && recased == 0)
+        {
+            return;
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        _logger.LogInformation("Seeded {Count} knowledge categories.", created.Count);
+        _logger.LogInformation(
+            "Seeded {Count} knowledge categories; recased {Recased} seeded names.", created.Count, recased);
+    }
+
+    /// <summary>
+    /// Gives a row the capitals its seed now writes, while its name is still the seed's own words
+    /// (<see cref="SeededNames.DiffersOnlyInCase"/>). A name a curator changed is left alone, and so
+    /// is everything else on the row, its translations included.
+    /// </summary>
+    private static async Task<int> RecaseAsync(
+        IKnowledgeCategoryRepository repository,
+        List<KnowledgeCategorySeed> seeds,
+        IReadOnlyList<KnowledgeCategory> held,
+        CancellationToken cancellationToken)
+    {
+        var recased = 0;
+
+        foreach (var row in held)
+        {
+            // When two contributors name one key, the first one's words are the row's.
+            var seed = seeds.Find(candidate =>
+                string.Equals(KnowledgeNormalization.Key(candidate.Key), row.Key, StringComparison.Ordinal));
+
+            if (seed is null || !SeededNames.DiffersOnlyInCase(row.Name, seed.Name))
+            {
+                continue;
+            }
+
+            // Listed untracked, so the row is loaded again to be changed; archived rows too, so one
+            // restored later reads like the rest.
+            var category = await repository.GetIncludingArchivedAsync(row.Key, cancellationToken);
+
+            if (category is not null
+                && category.Update(seed.Name, category.Description, category.Icon, category.Order, changedBy: null)
+                    .IsSuccess)
+            {
+                recased++;
+            }
+        }
+
+        return recased;
     }
 
     /// <summary>Creates one row, unless its key is already taken.</summary>

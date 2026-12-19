@@ -24,6 +24,12 @@ namespace Diaspora.Modules.Jobs.Infrastructure.Hosting;
 /// change an existing node does it through the catalogue API, where somebody decided to.
 /// </para>
 /// <para>
+/// <b>One exception: a name still in its seed's own words takes the seed's capitals.</b> The
+/// catalogues were first seeded in Title Case, and the house writes names in sentence case (17 Dec
+/// 2026). A row whose name differs from its seed's in letter case only is recased, and nothing
+/// else on it changes; a name staff changed never matches. See <see cref="SeededNames"/>.
+/// </para>
+/// <para>
 /// Runs once at startup rather than on a schedule, because the catalogue changes when code ships
 /// and at no other time.
 /// </para>
@@ -107,10 +113,8 @@ public sealed class JobCategorySeeder : BackgroundService, IReferenceDataSeeder
         var guids = scope.ServiceProvider.GetRequiredService<IGuidGenerator>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
 
-        var existing = new HashSet<string>(
-            (await repository.GetAllAsync(includeInactive: true, cancellationToken))
-                .Select(category => category.Key),
-            StringComparer.Ordinal);
+        var held = await repository.GetAllAsync(includeInactive: true, cancellationToken);
+        var existing = new HashSet<string>(held.Select(category => category.Key), StringComparer.Ordinal);
 
         // Collected across every contributor before anything is created, because a child names
         // its parent by key and the parent may come from a different contributor.
@@ -147,19 +151,58 @@ public sealed class JobCategorySeeder : BackgroundService, IReferenceDataSeeder
             Create(seed, existing, guids, clock, created);
         }
 
-        if (created.Count == 0)
-        {
-            return;
-        }
-
         foreach (var category in created)
         {
             await repository.AddAsync(category, cancellationToken);
         }
 
+        var recased = await RecaseAsync(repository, seeds, held, cancellationToken);
+
+        if (created.Count == 0 && recased == 0)
+        {
+            return;
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        _logger.LogInformation("Seeded {Count} job categories.", created.Count);
+        _logger.LogInformation(
+            "Seeded {Count} job categories; recased {Recased} seeded names.", created.Count, recased);
+    }
+
+    /// <summary>
+    /// Gives a category the capitals its seed now writes, while its name is still the seed's own
+    /// words (<see cref="SeededNames.DiffersOnlyInCase"/>). A name staff changed is left alone, and so
+    /// is everything else on the category.
+    /// </summary>
+    private static async Task<int> RecaseAsync(
+        IJobCategoryRepository repository,
+        List<JobCategorySeed> seeds,
+        IReadOnlyList<JobCategory> held,
+        CancellationToken cancellationToken)
+    {
+        var recased = 0;
+
+        foreach (var row in held)
+        {
+            var seed = seeds.Find(candidate =>
+                string.Equals(JobCategory.NormalizeKey(candidate.Key), row.Key, StringComparison.Ordinal));
+
+            if (seed is null || !SeededNames.DiffersOnlyInCase(row.Name, seed.Name))
+            {
+                continue;
+            }
+
+            // Listed untracked, so the category is loaded again to be changed.
+            var category = await repository.GetByKeyAsync(row.Key, cancellationToken);
+
+            if (category is not null
+                && category.Update(seed.Name, category.Description, category.IconKey, category.Order).IsSuccess)
+            {
+                recased++;
+            }
+        }
+
+        return recased;
     }
 
     /// <summary>Creates one node, unless its key is already taken.</summary>

@@ -6,6 +6,7 @@ using Diaspora.Modules.Analytics.Domain.Errors;
 using Diaspora.Modules.Analytics.Domain.Repositories;
 using Diaspora.Modules.Analytics.Options;
 using Diaspora.SharedKernel.Results;
+using Diaspora.SharedKernel.Text;
 using Microsoft.Extensions.Options;
 
 namespace Diaspora.Modules.Analytics.Application.Queries;
@@ -156,7 +157,7 @@ public sealed class GetAnalyticsRetentionQueryHandler
 
         var table = AnalyticsCohortTable.Build(activity, granularity.Value, cohortCount, endDay, horizon);
         var zone = _context.Calendar.TimeZoneId;
-        var horizonText = horizon.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+        var horizonText = DateWords.Date(horizon);
 
         return Result.Success(new AnalyticsRetentionTableResponse
         {
@@ -197,7 +198,7 @@ public sealed class GetAnalyticsRetentionQueryHandler
                 SourceName = "Diaspora analytics",
                 Methodology = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Counted at request time from recorded activity between {horizonText} and {endDay:yyyy-MM-dd}: each person once per day, followed from the period they were first recorded in. Days are cut in {zone}."),
+                    $"Counted at request time from recorded activity between {horizonText} and {DateWords.Date(endDay)}: each person once per day, followed from the period they were first recorded in. Days are cut in {zone}."),
                 Limitations =
                 [
                     string.Create(

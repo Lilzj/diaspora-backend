@@ -56,7 +56,7 @@ public sealed class DiasporaEmergencyContactKindContributor : IEmergencyContactK
         yield return new EmergencyContactKindSeed
         {
             Key = "disaster-management",
-            Name = "Disaster Management",
+            Name = "Disaster management",
             Icon = "🌀",
             Order = 40
         };
@@ -64,7 +64,7 @@ public sealed class DiasporaEmergencyContactKindContributor : IEmergencyContactK
         yield return new EmergencyContactKindSeed
         {
             Key = "embassy-emergency",
-            Name = "Embassy Emergency Line",
+            Name = "Embassy emergency line",
             Icon = "🏢",
             Order = 50
         };
@@ -72,7 +72,7 @@ public sealed class DiasporaEmergencyContactKindContributor : IEmergencyContactK
         yield return new EmergencyContactKindSeed
         {
             Key = "medical-hotline",
-            Name = "Medical Hotline",
+            Name = "Medical hotline",
             Icon = "🏥",
             Order = 60
         };
@@ -80,7 +80,7 @@ public sealed class DiasporaEmergencyContactKindContributor : IEmergencyContactK
         yield return new EmergencyContactKindSeed
         {
             Key = "womens-safety",
-            Name = "Women's Safety",
+            Name = "Women's safety",
             Icon = "🛡️",
             Order = 70
         };
@@ -88,7 +88,7 @@ public sealed class DiasporaEmergencyContactKindContributor : IEmergencyContactK
         yield return new EmergencyContactKindSeed
         {
             Key = "child-protection",
-            Name = "Child Protection",
+            Name = "Child protection",
             Icon = "🧒",
             Order = 80
         };
@@ -96,7 +96,7 @@ public sealed class DiasporaEmergencyContactKindContributor : IEmergencyContactK
         yield return new EmergencyContactKindSeed
         {
             Key = "domestic-violence",
-            Name = "Domestic Violence",
+            Name = "Domestic violence",
             Icon = "☎️",
             Order = 90
         };
@@ -104,7 +104,7 @@ public sealed class DiasporaEmergencyContactKindContributor : IEmergencyContactK
         yield return new EmergencyContactKindSeed
         {
             Key = "mental-health",
-            Name = "Mental Health",
+            Name = "Mental health",
             Icon = "💚",
             Order = 100
         };

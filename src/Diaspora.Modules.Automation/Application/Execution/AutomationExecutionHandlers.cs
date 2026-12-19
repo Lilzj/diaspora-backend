@@ -916,28 +916,13 @@ public sealed class GetTriggerContextQueryHandler
     /// </summary>
     private static string Describe(AutomationSubjectSnapshot subject)
     {
-        if (subject.Moment is not { } moment)
-        {
-            return subject.Title;
-        }
-
-        if (string.IsNullOrWhiteSpace(subject.TimeZoneId))
-        {
-            return $"{subject.Title} — {moment:dd MMM yyyy, HH:mm} (UTC)";
-        }
-
-        try
-        {
-            var zone = TimeZoneInfo.FindSystemTimeZoneById(subject.TimeZoneId);
-            var local = TimeZoneInfo.ConvertTime(moment, zone);
-
-            return $"{subject.Title} — {local:dd MMM yyyy, HH:mm} ({subject.TimeZoneId})";
-        }
-        catch (Exception exception)
-            when (exception is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            return $"{subject.Title} — {moment:dd MMM yyyy, HH:mm} (UTC)";
-        }
+        // The engine's own sentence for a moment, in the house's words: "Wed 23 Dec 2026 · 18:00
+        // (Africa/Lagos)", or the instant converted to UTC and marked so when the zone is unknown.
+        // The format here once followed the server's culture, and its fallback printed the instant's
+        // own offset under a "UTC" label.
+        return subject.Moment is { } moment
+            ? $"{subject.Title} — {AutomationScheduleCalculator.Describe(moment, subject.TimeZoneId)}"
+            : subject.Title;
     }
 
     /// <summary>"an event", "a job". A member reads this sentence.</summary>

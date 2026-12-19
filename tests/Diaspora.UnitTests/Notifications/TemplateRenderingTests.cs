@@ -5,6 +5,7 @@ using Diaspora.Modules.Notifications.Domain.ValueObjects;
 using Diaspora.Modules.Notifications.Extensibility.Templates;
 using Diaspora.Modules.Notifications.Infrastructure.DeepLinks;
 using Diaspora.Modules.Notifications.Infrastructure.Templates;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using Xunit;
 
@@ -17,7 +18,31 @@ public class TemplateRenderingTests
 {
     private static readonly DateTimeOffset Now = new(2026, 3, 14, 9, 0, 0, TimeSpan.Zero);
 
-    private readonly DefaultTemplateRenderer _renderer = new(new DefaultDeepLinkResolver());
+    private readonly DefaultTemplateRenderer _renderer = new(new DefaultDeepLinkResolver(), new FakeClock(Now));
+
+    /// <summary>
+    /// An English reader gets the moment in the house's words (19 Dec 2026), as the app writes an
+    /// event, and in their own zone. The en-US pattern this replaced read "Saturday, March 14, 2026
+    /// 10:00 AM" in a notice beside the app's own "Sat 14 Mar · 10:00".
+    /// </summary>
+    [Fact]
+    public void An_english_reader_gets_the_moment_in_the_houses_words()
+    {
+        var rendered = _renderer.Render(new TemplateRenderRequest
+        {
+            Template = Template(),
+            Language = "en",
+            TimeZoneId = "Africa/Lagos",
+            Values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["employername"] = "Kite Labs",
+                ["scheduledat"] = Now
+            }
+        });
+
+        rendered.IsSuccess.Should().BeTrue();
+        rendered.Value.Body.Should().Be("Your interview is on Sat 14 Mar · 10:00.");
+    }
 
     [Fact]
     public void Variables_are_substituted()

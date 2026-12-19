@@ -39,7 +39,7 @@ public sealed class CountryStanding : Entity<CountryStandingId>
     /// <summary>When the member left, if they have. Null means they are still there.</summary>
     public DateOnly? DepartedOn { get; private set; }
 
-    /// <summary>Display role — "Verified Resident", "Community Expert".</summary>
+    /// <summary>Display role — "Verified resident", "Community expert".</summary>
     public string? Role { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -55,7 +55,7 @@ public sealed class CountryStanding : Entity<CountryStandingId>
         ProfileId = profileId;
         CountryCode = countryCode;
         Level = ReputationLevel.Member;
-        Role = "Diaspora Member";
+        Role = StandingRoles.DiasporaMember;
         UpdatedAt = updatedAt;
     }
 
@@ -81,7 +81,7 @@ public sealed class CountryStanding : Entity<CountryStandingId>
         // of a tenancy that has since resumed.
         DepartedOn = null;
 
-        Role = "Verified Resident";
+        Role = StandingRoles.VerifiedResident;
         UpdatedAt = at;
 
         // Verifying residency is itself worth the baseline the frontend seeds a newly
@@ -96,7 +96,7 @@ public sealed class CountryStanding : Entity<CountryStandingId>
     internal void RevokeResidency(DateTimeOffset at)
     {
         IsVerified = false;
-        Role = "Diaspora Member";
+        Role = StandingRoles.DiasporaMember;
         UpdatedAt = at;
     }
 
@@ -190,12 +190,12 @@ public sealed class CountryStanding : Entity<CountryStandingId>
     private static string RoleFor(ReputationLevel level, bool isVerified, bool hasDeparted) =>
         level switch
         {
-            ReputationLevel.CommunityAmbassador => "Community Ambassador",
-            ReputationLevel.CommunityExpert => "Community Expert",
-            ReputationLevel.TrustedContributor => "Trusted Contributor",
-            _ when hasDeparted => "Former Resident",
-            ReputationLevel.VerifiedResident => "Verified Resident",
-            _ => isVerified ? "Verified Resident" : "Diaspora Member"
+            ReputationLevel.CommunityAmbassador => StandingRoles.CommunityAmbassador,
+            ReputationLevel.CommunityExpert => StandingRoles.CommunityExpert,
+            ReputationLevel.TrustedContributor => StandingRoles.TrustedContributor,
+            _ when hasDeparted => StandingRoles.FormerResident,
+            ReputationLevel.VerifiedResident => StandingRoles.VerifiedResident,
+            _ => isVerified ? StandingRoles.VerifiedResident : StandingRoles.DiasporaMember
         };
 
     private static string Normalize(string value)

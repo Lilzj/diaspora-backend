@@ -2,6 +2,7 @@ using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Realtime;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Notifications.Application.Consumers.Identity;
 
@@ -53,7 +54,7 @@ public sealed class UserAccessStateChangedConsumer
             ? string.Empty
             : $"The reason Diaspora gave: {integrationEvent.Note.Trim().TrimEnd('.')}. ";
         values["untiltext"] = integrationEvent.Until is { } until
-            ? $"It ends on {until.UtcDateTime.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}. "
+            ? $"It ends on {DateWords.Date(DateOnly.FromDateTime(until.UtcDateTime))}. "
             : string.Empty;
         values["nextsteps"] = integrationEvent.ToState is "Suspended" or "Disabled"
             ? "If you think this is a mistake, open Diaspora and appeal from the screen you see."

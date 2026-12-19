@@ -27,7 +27,7 @@ public sealed class DefaultContributionFundContributor : IContributionFundContri
         yield return new ContributionFundSeed
         {
             Code = "community.fund",
-            Name = "Community Fund",
+            Name = "Community fund",
             Description =
                 "The standing fund behind community projects, gatherings and shared resources.",
             Currency = Gbp,
@@ -39,7 +39,7 @@ public sealed class DefaultContributionFundContributor : IContributionFundContri
         yield return new ContributionFundSeed
         {
             Code = "diaspora.assistance",
-            Name = "Diaspora Assistance",
+            Name = "Diaspora assistance",
             Description =
                 "Direct help for members in difficulty — arrival costs, documents, emergencies.",
             Currency = Gbp,
@@ -51,7 +51,7 @@ public sealed class DefaultContributionFundContributor : IContributionFundContri
         yield return new ContributionFundSeed
         {
             Code = "emergency.relief",
-            Name = "Emergency Relief",
+            Name = "Emergency relief",
             Description = "Rapid response when something happens to a community or a country.",
             Currency = Gbp,
             Urgency = ContributionUrgency.Urgent,
@@ -62,7 +62,7 @@ public sealed class DefaultContributionFundContributor : IContributionFundContri
         yield return new ContributionFundSeed
         {
             Code = "community.projects",
-            Name = "Community Projects",
+            Name = "Community projects",
             Description = "Longer-term work: spaces, equipment, training and events.",
             Currency = Gbp,
             Urgency = ContributionUrgency.Moderate,

@@ -310,7 +310,7 @@ public sealed class TrustNotificationTemplateContributor : INotificationTemplate
             Description = "Trust awarded a badge.",
             Variables =
             [
-                new TemplateVariableSeed { Name = "badge", Sample = "Verified Resident" }
+                new TemplateVariableSeed { Name = "badge", Sample = "Verified resident" }
             ],
             Localizations =
             [

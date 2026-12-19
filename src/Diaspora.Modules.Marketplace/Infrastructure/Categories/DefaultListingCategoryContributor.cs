@@ -68,14 +68,14 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
             Order = 10
         };
 
-        yield return Child("mobile-phones", "Mobile Phones", "electronics", 11);
-        yield return Child("computers", "Computers & Laptops", "electronics", 12);
+        yield return Child("mobile-phones", "Mobile phones", "electronics", 11);
+        yield return Child("computers", "Computers & laptops", "electronics", 12);
         yield return Child("tablets", "Tablets & E-readers", "electronics", 13);
-        yield return Child("audio", "Audio & Headphones", "electronics", 14);
-        yield return Child("tv-video", "TV & Video", "electronics", 15);
-        yield return Child("cameras", "Cameras & Photography", "electronics", 16);
-        yield return Child("gaming", "Gaming & Consoles", "electronics", 17);
-        yield return Child("electronics-accessories", "Chargers & Accessories", "electronics", 18);
+        yield return Child("audio", "Audio & headphones", "electronics", 14);
+        yield return Child("tv-video", "TV & video", "electronics", 15);
+        yield return Child("cameras", "Cameras & photography", "electronics", 16);
+        yield return Child("gaming", "Gaming & consoles", "electronics", 17);
+        yield return Child("electronics-accessories", "Chargers & accessories", "electronics", 18);
     }
 
     private static IEnumerable<ListingCategorySeed> HomeAndLiving()
@@ -89,37 +89,37 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
             Order = 20
         };
 
-        yield return Child("living-room", "Living Room", "furniture", 21);
+        yield return Child("living-room", "Living room", "furniture", 21);
         yield return Child("bedroom", "Bedroom", "furniture", 22);
-        yield return Child("kitchen-dining", "Kitchen & Dining", "furniture", 23);
-        yield return Child("office-furniture", "Desks & Office", "furniture", 24);
-        yield return Child("storage", "Storage & Shelving", "furniture", 25);
+        yield return Child("kitchen-dining", "Kitchen & dining", "furniture", 23);
+        yield return Child("office-furniture", "Desks & office", "furniture", 24);
+        yield return Child("storage", "Storage & shelving", "furniture", 25);
 
         yield return new ListingCategorySeed
         {
             Key = "home-appliances",
-            Name = "Home Appliances",
+            Name = "Home appliances",
             Description = "Washing machines, fridges, cookers and small appliances.",
             IconKey = "appliance",
             Order = 30
         };
 
-        yield return Child("large-appliances", "Large Appliances", "home-appliances", 31);
-        yield return Child("small-appliances", "Small Appliances", "home-appliances", 32);
-        yield return Child("kitchenware", "Kitchenware & Cookware", "home-appliances", 33);
+        yield return Child("large-appliances", "Large appliances", "home-appliances", 31);
+        yield return Child("small-appliances", "Small appliances", "home-appliances", 32);
+        yield return Child("kitchenware", "Kitchenware & cookware", "home-appliances", 33);
 
         yield return new ListingCategorySeed
         {
             Key = "home-garden",
-            Name = "Home & Garden",
+            Name = "Home & garden",
             Description = "Tools, décor, bedding and everything outdoors.",
             IconKey = "home",
             Order = 40
         };
 
         yield return Child("tools-diy", "Tools & DIY", "home-garden", 41);
-        yield return Child("garden", "Garden & Outdoor", "home-garden", 42);
-        yield return Child("home-decor", "Décor & Textiles", "home-garden", 43);
+        yield return Child("garden", "Garden & outdoor", "home-garden", 42);
+        yield return Child("home-decor", "Décor & textiles", "home-garden", 43);
     }
 
     private static IEnumerable<ListingCategorySeed> Vehicles()
@@ -134,10 +134,10 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         };
 
         yield return Child("cars", "Cars", "vehicles", 51);
-        yield return Child("motorcycles", "Motorcycles & Scooters", "vehicles", 52);
+        yield return Child("motorcycles", "Motorcycles & scooters", "vehicles", 52);
         yield return Child("bicycles", "Bicycles", "vehicles", 53);
-        yield return Child("vehicle-parts", "Parts & Accessories", "vehicles", 54);
-        yield return Child("commercial-vehicles", "Vans & Commercial", "vehicles", 55);
+        yield return Child("vehicle-parts", "Parts & accessories", "vehicles", 54);
+        yield return Child("commercial-vehicles", "Vans & commercial", "vehicles", 55);
 
         // A single node, on purpose. Housing is a module, not a marketplace department, and a
         // three-level property taxonomy here would be one that has to be unpicked the day it lands.
@@ -156,7 +156,7 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         yield return new ListingCategorySeed
         {
             Key = "clothing",
-            Name = "Clothing & Fashion",
+            Name = "Clothing & fashion",
             Description = "Womenswear, menswear, shoes and bags.",
             IconKey = "shirt",
             Order = 70
@@ -165,39 +165,39 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         yield return Child("womens-clothing", "Womenswear", "clothing", 71);
         yield return Child("mens-clothing", "Menswear", "clothing", 72);
         yield return Child("shoes", "Shoes", "clothing", 73);
-        yield return Child("bags-accessories", "Bags & Accessories", "clothing", 74);
-        yield return Child("traditional-wear", "Traditional & Cultural Wear", "clothing", 75);
+        yield return Child("bags-accessories", "Bags & accessories", "clothing", 74);
+        yield return Child("traditional-wear", "Traditional & cultural wear", "clothing", 75);
 
         yield return new ListingCategorySeed
         {
             Key = "beauty",
-            Name = "Beauty & Personal Care",
+            Name = "Beauty & personal care",
             Description = "Hair, skincare, fragrance and grooming.",
             IconKey = "sparkle",
             Order = 80
         };
 
-        yield return Child("hair", "Hair & Wigs", "beauty", 81);
-        yield return Child("skincare", "Skincare & Cosmetics", "beauty", 82);
+        yield return Child("hair", "Hair & wigs", "beauty", 81);
+        yield return Child("skincare", "Skincare & cosmetics", "beauty", 82);
         yield return Child("fragrance", "Fragrance", "beauty", 83);
 
         yield return new ListingCategorySeed
         {
             Key = "baby-products",
-            Name = "Baby & Child",
+            Name = "Baby & child",
             Description = "Prams, cots, clothes and everything for small children.",
             IconKey = "baby",
             Order = 90
         };
 
-        yield return Child("baby-gear", "Prams & Car Seats", "baby-products", 91);
-        yield return Child("baby-clothing", "Baby & Children's Clothing", "baby-products", 92);
-        yield return Child("nursery", "Nursery & Furniture", "baby-products", 93);
+        yield return Child("baby-gear", "Prams & car seats", "baby-products", 91);
+        yield return Child("baby-clothing", "Baby & children's clothing", "baby-products", 92);
+        yield return Child("nursery", "Nursery & furniture", "baby-products", 93);
 
         yield return new ListingCategorySeed
         {
             Key = "toys",
-            Name = "Toys & Games",
+            Name = "Toys & games",
             IconKey = "toy",
             Order = 100
         };
@@ -208,19 +208,19 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         yield return new ListingCategorySeed
         {
             Key = "books",
-            Name = "Books & Media",
+            Name = "Books & media",
             Description = "Books, textbooks, music and film.",
             IconKey = "book",
             Order = 110
         };
 
-        yield return Child("textbooks", "Textbooks & Study", "books", 111);
-        yield return Child("music-film", "Music & Film", "books", 112);
+        yield return Child("textbooks", "Textbooks & study", "books", 111);
+        yield return Child("music-film", "Music & film", "books", 112);
 
         yield return new ListingCategorySeed
         {
             Key = "sports",
-            Name = "Sports & Fitness",
+            Name = "Sports & fitness",
             Description = "Equipment, gym gear and outdoor kit.",
             IconKey = "sport",
             Order = 120
@@ -229,14 +229,14 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         yield return new ListingCategorySeed
         {
             Key = "food",
-            Name = "Food & Groceries",
+            Name = "Food & groceries",
             Description = "Imported staples, spices and speciality ingredients.",
             IconKey = "basket",
             Order = 130
         };
 
-        yield return Child("imported-groceries", "Imported Groceries", "food", 131);
-        yield return Child("spices-condiments", "Spices & Condiments", "food", 132);
+        yield return Child("imported-groceries", "Imported groceries", "food", 131);
+        yield return Child("spices-condiments", "Spices & condiments", "food", 132);
 
         yield return new ListingCategorySeed
         {
@@ -251,7 +251,7 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         yield return new ListingCategorySeed
         {
             Key = "tickets",
-            Name = "Tickets & Events",
+            Name = "Tickets & events",
             Description = "Event and travel tickets.",
             IconKey = "ticket",
             Order = 150
@@ -260,7 +260,7 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         yield return new ListingCategorySeed
         {
             Key = "digital-goods",
-            Name = "Digital Goods",
+            Name = "Digital goods",
             Description = "Software, subscriptions and downloads.",
             IconKey = "download",
             Order = 160
@@ -270,7 +270,7 @@ public sealed class DefaultListingCategoryContributor : IListingCategoryContribu
         yield return new ListingCategorySeed
         {
             Key = "other",
-            Name = "Everything Else",
+            Name = "Everything else",
             IconKey = "dots",
             Order = 999
         };
