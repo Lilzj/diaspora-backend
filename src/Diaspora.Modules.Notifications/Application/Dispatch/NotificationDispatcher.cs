@@ -192,6 +192,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
         var category = await _categories.FindByKeyAsync(rule.CategoryKey, cancellationToken);
         var priority = rule.Priority;
+        var scheduledFor = ResolveSchedule(rule, trigger, now);
 
         var rendered = _renderer.Render(new TemplateRenderRequest
         {
@@ -199,7 +200,11 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             Language = recipient.Language,
             TimeZoneId = recipient.TimeZoneId,
             Values = trigger.Values,
-            Count = trigger.Count
+            Count = trigger.Count,
+
+            // The words are written now and read when the message arrives: the evening before, for
+            // a viewing at 01:00. Only a message nothing can hold has a known day to count from.
+            ReadAt = NotificationPriorityPolicy.ArrivesWhenScheduled(priority) ? scheduledFor ?? now : null
         });
 
         if (rendered.IsFailure)
@@ -228,7 +233,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         await _notifications.AddAsync(notification.Value, cancellationToken);
 
         var queued = await QueueAsync(
-            notification.Value, rule, category, recipient, priority, trigger, now, cancellationToken);
+            notification.Value, rule, category, recipient, priority, scheduledFor, now, cancellationToken);
 
         NotificationTelemetry.Created.Add(
             1,
@@ -349,12 +354,10 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         NotificationCategory? category,
         NotificationRecipientContext recipient,
         NotificationPriority priority,
-        NotificationTrigger trigger,
+        DateTimeOffset? scheduledFor,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var scheduledFor = ResolveSchedule(rule, trigger, now);
-
         var plans = await _policy.ResolveAsync(
             recipient.UserId,
             rule,

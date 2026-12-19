@@ -42,4 +42,11 @@ public sealed record TemplateRenderRequest
 
     /// <summary>Chooses the plural form when the template has one.</summary>
     public int? Count { get; init; }
+
+    /// <summary>
+    /// When the reader will see the message, if that is known: the moment a reminder nothing can
+    /// delay is scheduled for, or now. A <c>when</c> variable says "today" or "tomorrow" only against
+    /// this day. Null for a message quiet hours or a digest may hold, whose days are written as dates.
+    /// </summary>
+    public DateTimeOffset? ReadAt { get; init; }
 }

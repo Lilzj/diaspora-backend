@@ -395,9 +395,13 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             [
                 new TemplateVariableSeed { Name = "title", Sample = "Lagos Supper Club" },
                 new TemplateVariableSeed { Name = "eventid", Sample = "8f2c" },
+
+                // "on Sat 16 Mar at 19:00". Not "tomorrow": this is Normal, so quiet hours can hold
+                // the push past midnight and a digest can carry it to the morning, and the day it is
+                // read is not known when it is written. A date is true whenever it arrives.
                 new TemplateVariableSeed
                 {
-                    Name = "startsat", Format = TemplateVariable.DateTimeFormat
+                    Name = "startsat", Format = TemplateVariable.WhenFormat, Sample = "on Sat 16 Mar at 19:00"
                 }
             ],
             Localizations =
@@ -405,9 +409,9 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
                 new TemplateLocalizationSeed
                 {
                     Language = "en",
-                    Title = "{title} is tomorrow",
-                    Body = "This starts at {startsat}. You said you were going.",
-                    ShortBody = "{title} starts at {startsat}."
+                    Title = "{title}",
+                    Body = "This starts {startsat}. You said you were going.",
+                    ShortBody = "Starts {startsat}. You said you were going."
                 }
             ]
         };

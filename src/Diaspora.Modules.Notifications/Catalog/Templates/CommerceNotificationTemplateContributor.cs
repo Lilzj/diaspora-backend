@@ -153,9 +153,11 @@ public sealed class CommerceNotificationTemplateContributor : INotificationTempl
             Description = "Sent three hours before a viewing.",
             Variables =
             [
+                // "today at 11:00", or "tomorrow at 01:00" for a viewing just after midnight: the
+                // words are written when the viewing is booked and counted from the day they arrive.
                 new TemplateVariableSeed
                 {
-                    Name = "scheduledfor", Format = TemplateVariable.TimeFormat, Sample = "11:00"
+                    Name = "scheduledfor", Format = TemplateVariable.WhenFormat, Sample = "today at 11:00"
                 },
                 new TemplateVariableSeed { Name = "listingid", Sample = "8f2c" }
             ],
@@ -164,9 +166,9 @@ public sealed class CommerceNotificationTemplateContributor : INotificationTempl
                 new TemplateLocalizationSeed
                 {
                     Language = "en",
-                    Title = "Viewing today",
-                    Body = "Your viewing is at {scheduledfor}. Open the listing for the address and directions.",
-                    ShortBody = "Viewing today at {scheduledfor}."
+                    Title = "Viewing {scheduledfor}",
+                    Body = "Your viewing is {scheduledfor}, your local time. Open the listing for the address and directions.",
+                    ShortBody = "Open the listing for the address and directions."
                 }
             ]
         };

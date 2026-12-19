@@ -28,6 +28,14 @@ public sealed class TemplateVariable : ValueObject
     /// <summary>Rendered as a date and a time together.</summary>
     public const string DateTimeFormat = "datetime";
 
+    /// <summary>
+    /// Rendered as when something happens, inside a sentence: "today at 14:00", "tomorrow at 09:00",
+    /// or "on Tue 22 Dec at 09:00". "Today" and "tomorrow" count from the day the reader sees the
+    /// message, so they appear only when the dispatcher knows that day; otherwise the date is written.
+    /// Write the sentence around it without "on" or "at": "Your viewing is {scheduledfor}."
+    /// </summary>
+    public const string WhenFormat = "when";
+
     /// <summary>Rendered with the currency symbol the value carries.</summary>
     public const string CurrencyFormat = "currency";
 
