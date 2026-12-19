@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.SharedKernel.Text;
 using FluentAssertions;
 using Xunit;
 
@@ -85,7 +86,7 @@ public sealed class ModerationNoticeTests : PooledIdentityTestBase
         var removed = notices.Should().ContainSingle(notice => notice.Title.Contains("was removed")).Subject;
         removed.Body.Should().Contain("No such company at the registered address.", "the proposer's note is what the owner reads");
         removed.Body.Should().Contain("Two members of staff agreed");
-        removed.Body.Should().Contain(DateTimeOffset.UtcNow.AddDays(14).UtcDateTime.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+        removed.Body.Should().Contain(DateWords.Date(DateOnly.FromDateTime(DateTimeOffset.UtcNow.AddDays(14).UtcDateTime)));
     }
 
     [Fact]

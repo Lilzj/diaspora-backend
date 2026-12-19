@@ -25,6 +25,12 @@ namespace Diaspora.Modules.Marketplace.Infrastructure.Hosting;
 /// quietly undo their work every release.
 /// </para>
 /// <para>
+/// <b>One exception: a name still in its seed's own words takes the seed's capitals.</b> The
+/// catalogues were first seeded in Title Case, and the house writes names in sentence case (17 Dec
+/// 2026). A row whose name differs from its seed's in letter case only is recased, and nothing
+/// else on it changes; a name staff changed never matches. See <see cref="SeededNames"/>.
+/// </para>
+/// <para>
 /// <b>Roots first, then children by depth.</b> A child names its parent by key and the parent may
 /// come from a different contributor entirely, so every seed is collected before anything is
 /// created and the creation order is by nesting depth. A child whose parent nobody supplied is
@@ -111,8 +117,9 @@ public sealed class MarketplaceCatalogueSeeder : BackgroundService, IReferenceDa
         var guids = services.GetRequiredService<IGuidGenerator>();
         var clock = services.GetRequiredService<IClock>();
 
-        var existing = (await repository.GetAllAsync(includeInactive: true, cancellationToken))
-            .ToDictionary(category => category.Key, StringComparer.Ordinal);
+        // The rows already there, kept apart because Create adds each new node to `existing`.
+        var held = await repository.GetAllAsync(includeInactive: true, cancellationToken);
+        var existing = held.ToDictionary(category => category.Key, StringComparer.Ordinal);
 
         // Collected across every contributor before anything is created, because a child names its
         // parent by key and the parent may come from a different contributor.
@@ -156,19 +163,58 @@ public sealed class MarketplaceCatalogueSeeder : BackgroundService, IReferenceDa
                 orphan.ParentKey);
         }
 
-        if (created.Count == 0)
-        {
-            return;
-        }
-
         foreach (var category in created)
         {
             await repository.AddAsync(category, cancellationToken);
         }
 
+        var recased = await RecaseAsync(repository, seeds, held, cancellationToken);
+
+        if (created.Count == 0 && recased == 0)
+        {
+            return;
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        _logger.LogInformation("Seeded {Count} marketplace categories.", created.Count);
+        _logger.LogInformation(
+            "Seeded {Count} marketplace categories; recased {Recased} seeded names.", created.Count, recased);
+    }
+
+    /// <summary>
+    /// Gives a category the capitals its seed now writes, while its name is still the seed's own
+    /// words (<see cref="SeededNames.DiffersOnlyInCase"/>). A name staff changed is left alone, and so
+    /// is everything else on the category.
+    /// </summary>
+    private static async Task<int> RecaseAsync(
+        IListingCategoryRepository repository,
+        List<ListingCategorySeed> seeds,
+        IReadOnlyList<ListingCategory> held,
+        CancellationToken cancellationToken)
+    {
+        var recased = 0;
+
+        foreach (var row in held)
+        {
+            var seed = seeds.Find(candidate =>
+                string.Equals(ListingCategory.NormalizeKey(candidate.Key), row.Key, StringComparison.Ordinal));
+
+            if (seed is null || !SeededNames.DiffersOnlyInCase(row.Name, seed.Name))
+            {
+                continue;
+            }
+
+            // Listed untracked, so the category is loaded again to be changed.
+            var category = await repository.GetByKeyAsync(row.Key, cancellationToken);
+
+            if (category is not null
+                && category.Update(seed.Name, category.Description, category.IconKey, category.Order).IsSuccess)
+            {
+                recased++;
+            }
+        }
+
+        return recased;
     }
 
     private async Task SeedAttributesAsync(

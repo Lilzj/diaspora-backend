@@ -76,7 +76,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return new ServiceCategorySeed
         {
             Slug = "food-restaurants",
-            Name = "Food & Restaurants",
+            Name = "Food & restaurants",
             Icon = "🍛",
             SortOrder = 10,
             Aliases = ["Food & Restaurants", "Food and Restaurants", "Food & Hospitality", "Food"],
@@ -100,10 +100,10 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return Child("catering", "Catering", "food-restaurants", 30,
             keywords: ["party", "wedding food", "event catering", "buffet"]);
 
-        yield return Child("grocery-market", "Grocery & Market", "food-restaurants", 40,
+        yield return Child("grocery-market", "Grocery & market", "food-restaurants", 40,
             keywords: ["african shop", "asian shop", "provisions", "yam", "plantain"]);
 
-        yield return Child("bakery", "Bakery & Desserts", "food-restaurants", 50,
+        yield return Child("bakery", "Bakery & desserts", "food-restaurants", 50,
             keywords: ["cake", "puff puff", "pastry", "chin chin"]);
     }
 
@@ -112,7 +112,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return new ServiceCategorySeed
         {
             Slug = "hair-beauty",
-            Name = "Hair & Beauty",
+            Name = "Hair & beauty",
             Icon = "💇",
             SortOrder = 20,
             Aliases = ["Hair & Beauty", "Hair and Beauty", "Beauty"],
@@ -125,13 +125,13 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
             }
         };
 
-        yield return Child("hair-braiding", "Hair Braiding", "hair-beauty", 10,
+        yield return Child("hair-braiding", "Hair braiding", "hair-beauty", 10,
             keywords: ["box braids", "cornrows", "twists", "crochet", "knotless"]);
 
         yield return Child("barbers", "Barbers", "hair-beauty", 20,
             keywords: ["fade", "line up", "haircut"]);
 
-        yield return Child("beauty-nails", "Beauty & Nails", "hair-beauty", 30,
+        yield return Child("beauty-nails", "Beauty & nails", "hair-beauty", 30,
             keywords: ["makeup", "lashes", "manicure", "pedicure"]);
     }
 
@@ -140,7 +140,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return new ServiceCategorySeed
         {
             Slug = "health-wellness",
-            Name = "Health & Wellness",
+            Name = "Health & wellness",
             Icon = "💪",
             SortOrder = 30,
             Aliases = ["Health & Wellness", "Health and Wellness", "Health"],
@@ -163,7 +163,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return Child("pharmacy", "Pharmacy", "health-wellness", 30,
             keywords: ["chemist", "prescription", "dispensary"]);
 
-        yield return Child("therapy-counselling", "Therapy & Counselling", "health-wellness", 40,
+        yield return Child("therapy-counselling", "Therapy & counselling", "health-wellness", 40,
             keywords: ["mental health", "counsellor", "psychotherapy", "bereavement"]);
 
         yield return Child("fitness", "Fitness", "health-wellness", 50,
@@ -175,7 +175,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return new ServiceCategorySeed
         {
             Slug = "finance-legal",
-            Name = "Finance & Legal",
+            Name = "Finance & legal",
             Icon = "⚖️",
             SortOrder = 40,
             Aliases = ["Finance & Legal", "Finance and Legal", "Legal", "Finance"],
@@ -188,7 +188,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
             }
         };
 
-        yield return Child("money-transfer", "Money Transfer", "finance-legal", 10,
+        yield return Child("money-transfer", "Money transfer", "finance-legal", 10,
             keywords: ["remittance", "send money home", "exchange", "bureau de change"]);
 
         yield return Child("lawyers", "Lawyers", "finance-legal", 20,
@@ -199,7 +199,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
             aliases: ["Accountants"],
             keywords: ["tax return", "bookkeeping", "self assessment"]);
 
-        yield return Child("immigration-consultants", "Immigration Consultants", "finance-legal", 40,
+        yield return Child("immigration-consultants", "Immigration consultants", "finance-legal", 40,
             aliases: ["Immigration Consultants"],
             keywords: ["visa", "settlement", "asylum", "oisc", "sponsorship"]);
 
@@ -212,7 +212,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return new ServiceCategorySeed
         {
             Slug = "faith-worship",
-            Name = "Faith & Worship",
+            Name = "Faith & worship",
             Icon = "🕌",
             SortOrder = 50,
             Aliases = ["Faith", "Places of Worship", "Religion"],
@@ -233,7 +233,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
             aliases: ["Mosques"],
             keywords: ["jummah", "salah", "masjid", "islamic centre"]);
 
-        yield return Child("temples", "Temples & Other", "faith-worship", 30,
+        yield return Child("temples", "Temples & other", "faith-worship", 30,
             keywords: ["temple", "gurdwara", "synagogue", "shrine"]);
     }
 
@@ -242,7 +242,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return new ServiceCategorySeed
         {
             Slug = "community-associations",
-            Name = "Community & Associations",
+            Name = "Community & associations",
             Icon = "🤝",
             SortOrder = 60,
             Aliases =
@@ -261,23 +261,23 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
             }
         };
 
-        yield return Child("student-associations", "Student Associations", "community-associations", 10,
+        yield return Child("student-associations", "Student associations", "community-associations", 10,
             aliases: ["Student Associations", "Education & Student Support"],
             keywords: ["university", "society", "campus", "freshers"]);
 
-        yield return Child("professional-associations", "Professional Associations", "community-associations", 20,
+        yield return Child("professional-associations", "Professional associations", "community-associations", 20,
             aliases: ["Professional Associations", "Business Associations"],
             keywords: ["network", "chamber", "guild", "cpd"]);
 
-        yield return Child("cultural-organizations", "Cultural Organizations", "community-associations", 30,
+        yield return Child("cultural-organizations", "Cultural organizations", "community-associations", 30,
             aliases: ["Cultural Organizations"],
             keywords: ["heritage", "language school", "dance troupe", "festival"]);
 
-        yield return Child("ngos-charities", "NGOs & Charities", "community-associations", 40,
+        yield return Child("ngos-charities", "NGOs & charities", "community-associations", 40,
             aliases: ["NGOs", "Volunteer Organizations"],
             keywords: ["charity", "non profit", "volunteering", "aid"]);
 
-        yield return Child("sports-clubs", "Sports Clubs", "community-associations", 50,
+        yield return Child("sports-clubs", "Sports clubs", "community-associations", 50,
             aliases: ["Sports Clubs"],
             keywords: ["football", "basketball", "athletics", "team"]);
     }
@@ -287,7 +287,7 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return new ServiceCategorySeed
         {
             Slug = "government-embassies",
-            Name = "Government & Embassies",
+            Name = "Government & embassies",
             Icon = "🏛",
             SortOrder = 70,
             Aliases = ["Government", "Public Services"],
@@ -300,11 +300,11 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
             }
         };
 
-        yield return Child("embassies", "Embassies & Consulates", "government-embassies", 10,
+        yield return Child("embassies", "Embassies & consulates", "government-embassies", 10,
             aliases: ["Embassies"],
             keywords: ["passport renewal", "consular", "high commission", "visa appointment"]);
 
-        yield return Child("public-services", "Public Services", "government-embassies", 20,
+        yield return Child("public-services", "Public services", "government-embassies", 20,
             keywords: ["council", "registry", "benefits", "housing office"]);
     }
 
@@ -314,20 +314,20 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
     /// </summary>
     private static IEnumerable<ServiceCategorySeed> Remaining()
     {
-        yield return Root("retail-shopping", "Retail & Shopping", "🛍️", 80,
+        yield return Root("retail-shopping", "Retail & shopping", "🛍️", 80,
             aliases: ["Retail & Shopping", "Retail and Shopping", "Shopping"],
             keywords: ["clothing", "fabric", "ankara", "cosmetics", "electronics"]);
 
-        yield return Child("fashion-clothing", "Fashion & Clothing", "retail-shopping", 10,
+        yield return Child("fashion-clothing", "Fashion & clothing", "retail-shopping", 10,
             keywords: ["tailor", "ankara", "kente", "boutique", "alterations"]);
 
-        yield return Child("general-store", "General Store", "retail-shopping", 20);
+        yield return Child("general-store", "General store", "retail-shopping", 20);
 
-        yield return Root("home-services", "Home Services", "🏠", 90,
+        yield return Root("home-services", "Home services", "🏠", 90,
             aliases: ["Home Services"],
             keywords: ["plumber", "electrician", "cleaner", "handyman", "removals"]);
 
-        yield return Child("trades-repairs", "Trades & Repairs", "home-services", 10,
+        yield return Child("trades-repairs", "Trades & repairs", "home-services", 10,
             keywords: ["plumbing", "gas safe", "boiler", "carpentry", "painting"]);
 
         yield return Child("cleaning", "Cleaning", "home-services", 20,
@@ -336,17 +336,17 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return Child("childcare", "Childcare", "home-services", 30,
             keywords: ["childminder", "nanny", "babysitter", "creche"]);
 
-        yield return Root("auto-transport", "Auto & Transport", "🚗", 100,
+        yield return Root("auto-transport", "Auto & transport", "🚗", 100,
             aliases: ["Auto & Transport", "Auto and Transport", "Transport"],
             keywords: ["taxi", "driving lessons", "mechanic", "mot", "airport transfer"]);
 
-        yield return Child("driving-schools", "Driving Schools", "auto-transport", 10,
+        yield return Child("driving-schools", "Driving schools", "auto-transport", 10,
             keywords: ["driving instructor", "theory test", "lessons"]);
 
-        yield return Child("mechanics", "Mechanics & Garages", "auto-transport", 20,
+        yield return Child("mechanics", "Mechanics & garages", "auto-transport", 20,
             keywords: ["mot", "service", "repair", "bodywork"]);
 
-        yield return Child("taxi-transfer", "Taxi & Transfer", "auto-transport", 30,
+        yield return Child("taxi-transfer", "Taxi & transfer", "auto-transport", 30,
             keywords: ["minicab", "airport run", "chauffeur"]);
 
         yield return Root("education", "Education", "📚", 110,
@@ -356,30 +356,30 @@ public sealed class DiasporaServiceCategoryContributor : IServiceCategoryContrib
         yield return Child("tutoring", "Tutoring", "education", 10,
             keywords: ["maths tutor", "eleven plus", "gcse", "a level"]);
 
-        yield return Child("language-schools", "Language Schools", "education", 20,
+        yield return Child("language-schools", "Language schools", "education", 20,
             keywords: ["english class", "esol", "arabic class", "french class"]);
 
         yield return Root("events", "Events", "🎉", 120,
             aliases: ["Events"],
             keywords: ["wedding", "photographer", "dj", "decor", "venue"]);
 
-        yield return Child("event-planning", "Event Planning", "events", 10,
+        yield return Child("event-planning", "Event planning", "events", 10,
             keywords: ["wedding planner", "naming ceremony", "decor", "mc"]);
 
-        yield return Child("photo-video", "Photography & Video", "events", 20,
+        yield return Child("photo-video", "Photography & video", "events", 20,
             keywords: ["photographer", "videographer", "drone", "portrait"]);
 
         yield return Child("entertainment", "Entertainment", "events", 30,
             keywords: ["dj", "live band", "comedian", "drummer"]);
 
-        yield return Root("it-tech", "IT & Tech", "💻", 130,
+        yield return Root("it-tech", "IT & tech", "💻", 130,
             aliases: ["IT & Tech", "IT and Tech", "Technology & Networking", "Tech"],
             keywords: ["web design", "phone repair", "software", "it support"]);
 
-        yield return Child("web-software", "Web & Software", "it-tech", 10,
+        yield return Child("web-software", "Web & software", "it-tech", 10,
             keywords: ["website", "app", "developer", "ecommerce"]);
 
-        yield return Child("device-repair", "Device Repair", "it-tech", 20,
+        yield return Child("device-repair", "Device repair", "it-tech", 20,
             keywords: ["phone repair", "screen", "laptop repair", "unlocking"]);
 
         yield return Root("other", "Other", "📌", 999,

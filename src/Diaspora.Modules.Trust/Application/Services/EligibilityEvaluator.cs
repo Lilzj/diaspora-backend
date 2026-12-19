@@ -80,9 +80,9 @@ public sealed class EligibilityEvaluator
         if (profile is null)
         {
             return EligibilityDecision.Deny(
-                "Complete Diaspora Verification to unlock this action.",
+                "Complete Diaspora verification to unlock this action.",
                 EligibilityCode.DENIED,
-                ["Diaspora Verification"]);
+                ["Diaspora verification"]);
         }
 
         var reputation = await _reputations.GetByUserReadOnlyAsync(userId, cancellationToken);
@@ -207,7 +207,7 @@ public sealed class EligibilityEvaluator
                 var met = profile?.Grants.Contains(VerificationType.Phone) ?? false;
                 items.Add(new RequirementProgress
                 {
-                    Description = "Verified Phone Number",
+                    Description = "Verified phone number",
                     IsMet = met,
                     CurrentProgress = met ? "Verified" : "Pending binding"
                 });
@@ -218,7 +218,7 @@ public sealed class EligibilityEvaluator
                 var met = profile?.Grants.Contains(VerificationType.Identity) ?? false;
                 items.Add(new RequirementProgress
                 {
-                    Description = "Government ID Verification",
+                    Description = "Government ID verification",
                     IsMet = met,
                     CurrentProgress = met ? "Verified" : "Unverified"
                 });
@@ -233,8 +233,8 @@ public sealed class EligibilityEvaluator
                 items.Add(new RequirementProgress
                 {
                     Description = targetCountry is null
-                        ? "Verified Residency"
-                        : $"Verified Residency in {targetCountry}",
+                        ? "Verified residency"
+                        : $"Verified residency in {targetCountry}",
                     IsMet = met,
                     CurrentProgress = met ? "Verified" : "Unverified"
                 });
@@ -245,7 +245,7 @@ public sealed class EligibilityEvaluator
                 var points = standing?.Points ?? 0;
                 items.Add(new RequirementProgress
                 {
-                    Description = $"Country Reputation Points (Requires {requirement.MinimumCountryReputation})",
+                    Description = $"Country reputation points (requires {requirement.MinimumCountryReputation})",
                     IsMet = points >= requirement.MinimumCountryReputation,
                     CurrentProgress = $"{points} / {requirement.MinimumCountryReputation} pts"
                 });
@@ -258,7 +258,7 @@ public sealed class EligibilityEvaluator
 
                 items.Add(new RequirementProgress
                 {
-                    Description = $"Residence Duration (Requires {requirement.MinimumResidenceYears} year{plural})",
+                    Description = $"Residence duration (requires {requirement.MinimumResidenceYears} year{plural})",
                     IsMet = years >= requirement.MinimumResidenceYears,
                     CurrentProgress = $"{years} / {requirement.MinimumResidenceYears} yr{plural}"
                 });
@@ -292,17 +292,17 @@ public sealed class EligibilityEvaluator
 
         if (profile.Tier < requirement.MinimumTier)
         {
-            unmet.Add("Diaspora Verification");
+            unmet.Add("Diaspora verification");
         }
 
         if (requirement.RequiresPhone && !profile.Grants.Contains(VerificationType.Phone))
         {
-            unmet.Add("Phone Verification");
+            unmet.Add("Phone verification");
         }
 
         if (requirement.RequiresIdentity && !profile.Grants.Contains(VerificationType.Identity))
         {
-            unmet.Add("Government ID Verification");
+            unmet.Add("Government ID verification");
         }
 
         if (requirement.RequiresCountryVerification)
@@ -310,7 +310,7 @@ public sealed class EligibilityEvaluator
             var verified = standing?.IsVerified ?? profile.Grants.Contains(VerificationType.Country);
             if (!verified)
             {
-                unmet.Add("Country Residency Verification");
+                unmet.Add("Country residency verification");
             }
         }
 

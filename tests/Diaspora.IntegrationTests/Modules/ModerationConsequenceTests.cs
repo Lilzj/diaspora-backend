@@ -6,6 +6,7 @@ using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Infrastructure.Hosting;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Text;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -154,7 +155,7 @@ public sealed class ModerationConsequenceTests : PooledIdentityTestBase
         created.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         var body = await created.Content.ReadAsStringAsync();
         body.Should().Contain("You cannot post in jobs until");
-        body.Should().Contain(DateTimeOffset.UtcNow.AddDays(7).UtcDateTime.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+        body.Should().Contain(DateWords.Date(DateOnly.FromDateTime(DateTimeOffset.UtcNow.AddDays(7).UtcDateTime)));
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────

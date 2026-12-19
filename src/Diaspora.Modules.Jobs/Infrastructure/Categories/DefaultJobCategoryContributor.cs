@@ -70,7 +70,7 @@ public sealed class DefaultJobCategoryContributor : IJobCategoryContributor
         yield return new JobCategorySeed
         {
             Key = "skilled-trades",
-            Name = "Skilled Trades",
+            Name = "Skilled trades",
             Description = "Electrical, plumbing, welding, mechanics and licensed crafts.",
             IconKey = "wrench",
             Order = order++

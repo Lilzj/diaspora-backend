@@ -6,7 +6,9 @@ using Diaspora.Modules.Notifications.Domain.Templates;
 using Diaspora.Modules.Notifications.Domain.ValueObjects;
 using Diaspora.Modules.Notifications.Extensibility.DeepLinks;
 using Diaspora.Modules.Notifications.Extensibility.Templates;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Notifications.Infrastructure.Templates;
 
@@ -32,8 +34,13 @@ namespace Diaspora.Modules.Notifications.Infrastructure.Templates;
 public sealed class DefaultTemplateRenderer : ITemplateRenderer
 {
     private readonly IDeepLinkResolver _deepLinks;
+    private readonly IClock _clock;
 
-    public DefaultTemplateRenderer(IDeepLinkResolver deepLinks) => _deepLinks = deepLinks;
+    public DefaultTemplateRenderer(IDeepLinkResolver deepLinks, IClock clock)
+    {
+        _deepLinks = deepLinks;
+        _clock = clock;
+    }
 
     public Result<RenderedTemplate> Render(TemplateRenderRequest request)
     {
@@ -54,6 +61,9 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         var culture = CultureFor(localization.Language);
         var zone = ZoneFor(request.TimeZoneId);
 
+        // The reader's today, so a date in this year drops its year as the app's dates do.
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_clock.UtcNow, zone).DateTime);
+
         var missing = FindMissingRequired(template, request.Values);
 
         if (missing is not null)
@@ -62,14 +72,14 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         }
 
         var title = Substitute(
-            variant?.Title ?? localization.Title, template, request.Values, culture, zone);
+            variant?.Title ?? localization.Title, template, request.Values, culture, zone, today);
 
         var body = Substitute(
             variant?.Body ?? localization.BodyFor(request.Count),
-            template, request.Values, culture, zone);
+            template, request.Values, culture, zone, today);
 
         var shortBody = localization.ShortBody is { } authored
-            ? Substitute(authored, template, request.Values, culture, zone)
+            ? Substitute(authored, template, request.Values, culture, zone, today)
             : null;
 
         var route = _deepLinks
@@ -84,7 +94,7 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
             Language = localization.Language,
             Format = variant?.Format ?? localization.Format,
             Route = route,
-            Actions = RenderActions(template, request.Values, culture, zone)
+            Actions = RenderActions(template, request.Values, culture, zone, today)
         });
     }
 
@@ -92,7 +102,8 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         NotificationTemplate template,
         IReadOnlyDictionary<string, object?> values,
         CultureInfo culture,
-        TimeZoneInfo zone)
+        TimeZoneInfo zone,
+        DateOnly today)
     {
         var rendered = new List<RenderedAction>(template.Actions.Count);
 
@@ -101,7 +112,7 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
             rendered.Add(new RenderedAction
             {
                 Key = action.Key,
-                Label = Substitute(action.Label, template, values, culture, zone),
+                Label = Substitute(action.Label, template, values, culture, zone, today),
                 Route = _deepLinks.Resolve(action.RouteTemplate, values)?.Route,
                 Style = action.Style
             });
@@ -152,7 +163,8 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         NotificationTemplate template,
         IReadOnlyDictionary<string, object?> values,
         CultureInfo culture,
-        TimeZoneInfo zone)
+        TimeZoneInfo zone,
+        DateOnly today)
     {
         if (string.IsNullOrEmpty(text) || !text.Contains('{', StringComparison.Ordinal))
         {
@@ -180,7 +192,7 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
 
             if (character == '}' && inToken)
             {
-                output.Append(Format(token.ToString(), template, values, culture, zone));
+                output.Append(Format(token.ToString(), template, values, culture, zone, today));
                 inToken = false;
                 token.Clear();
                 continue;
@@ -219,7 +231,8 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
         NotificationTemplate template,
         IReadOnlyDictionary<string, object?> values,
         CultureInfo culture,
-        TimeZoneInfo zone)
+        TimeZoneInfo zone,
+        DateOnly today)
     {
         var name = rawToken.Trim().ToLowerInvariant();
 
@@ -234,29 +247,51 @@ public sealed class DefaultTemplateRenderer : ITemplateRenderer
 
         return declared?.Format switch
         {
-            TemplateVariable.DateFormat => FormatDate(value, culture, zone),
+            TemplateVariable.DateFormat => FormatDate(value, culture, zone, today),
             TemplateVariable.TimeFormat => FormatTime(value, culture, zone),
-            TemplateVariable.DateTimeFormat => FormatDateTime(value, culture, zone),
+            TemplateVariable.DateTimeFormat => FormatDateTime(value, culture, zone, today),
             TemplateVariable.CurrencyFormat => FormatCurrency(value, culture),
             TemplateVariable.NumberFormat => FormatNumber(value, culture),
             _ => Convert.ToString(value, culture) ?? string.Empty
         };
     }
 
-    private static string FormatDate(object value, CultureInfo culture, TimeZoneInfo zone) =>
-        AsLocal(value, zone) is { } local
-            ? local.ToString("D", culture)
-            : Convert.ToString(value, culture) ?? string.Empty;
+    /// <summary>
+    /// "14 Mar" for an English reader, in the house's words (19 Dec 2026); a reader of another
+    /// language keeps their culture's long date. In en-US that pattern gave "Saturday, March 21, 2026".
+    /// </summary>
+    private static string FormatDate(object value, CultureInfo culture, TimeZoneInfo zone, DateOnly today) =>
+        AsLocal(value, zone) is not { } local
+            ? Convert.ToString(value, culture) ?? string.Empty
+            : InHouseWords(culture)
+                ? DateWords.Date(DateOnly.FromDateTime(local.DateTime), today)
+                : local.ToString("D", culture);
 
+    /// <summary>"14:00" for an English reader; en-US's "t" gave "2:00 PM" beside the app's own times.</summary>
     private static string FormatTime(object value, CultureInfo culture, TimeZoneInfo zone) =>
-        AsLocal(value, zone) is { } local
-            ? local.ToString("t", culture)
-            : Convert.ToString(value, culture) ?? string.Empty;
+        AsLocal(value, zone) is not { } local
+            ? Convert.ToString(value, culture) ?? string.Empty
+            : InHouseWords(culture)
+                ? DateWords.Time(TimeOnly.FromDateTime(local.DateTime))
+                : local.ToString("t", culture);
 
-    private static string FormatDateTime(object value, CultureInfo culture, TimeZoneInfo zone) =>
-        AsLocal(value, zone) is { } local
-            ? local.ToString("f", culture)
-            : Convert.ToString(value, culture) ?? string.Empty;
+    /// <summary>
+    /// "Thu 14 Mar · 14:00" for an English reader, as the app writes an event; en-US's "f" gave
+    /// "Thursday, March 14, 2026 2:00 PM".
+    /// </summary>
+    private static string FormatDateTime(object value, CultureInfo culture, TimeZoneInfo zone, DateOnly today) =>
+        AsLocal(value, zone) is not { } local
+            ? Convert.ToString(value, culture) ?? string.Empty
+            : InHouseWords(culture)
+                ? DateWords.DateAndTime(local.DateTime, today)
+                : local.ToString("f", culture);
+
+    /// <summary>
+    /// English readers get the house's words; the app is written in English, and so are they. The
+    /// invariant culture, which an unknown tag falls back to, counts as English.
+    /// </summary>
+    private static bool InHouseWords(CultureInfo culture) =>
+        culture.TwoLetterISOLanguageName is "en" || culture.Equals(CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Money in the reader's culture.

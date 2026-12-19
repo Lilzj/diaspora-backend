@@ -5,6 +5,7 @@ using Diaspora.Modules.Analytics.Contracts.V1.Responses;
 using Diaspora.Modules.Analytics.Domain.Periods;
 using Diaspora.Modules.Analytics.Domain.Repositories;
 using Diaspora.SharedKernel.Results;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Analytics.Application.Queries;
 
@@ -268,9 +269,7 @@ public sealed class GetAnalyticsInsightsQueryHandler
         };
     }
 
-    private static string Range(AnalyticsPeriod period) => string.Create(
-        CultureInfo.InvariantCulture,
-        $"{period.FromDate:d MMM yyyy} to {period.ToDate:d MMM yyyy}");
+    private static string Range(AnalyticsPeriod period) => DateWords.Range(period.FromDate, period.ToDate);
 
     private static string Plural(long count, string one, string many) => count == 1 ? one : many;
 }

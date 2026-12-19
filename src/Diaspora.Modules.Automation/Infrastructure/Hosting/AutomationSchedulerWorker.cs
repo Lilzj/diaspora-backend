@@ -350,7 +350,7 @@ public sealed class AutomationSchedulerWorker : BackgroundService
                         // name the same moment.
                         TriggerEventId = $"occurrence:{occurrence.Id.Value:N}",
                         ConcernedOwnerIds = [automation.OwnerId],
-                        Summary = $"Scheduled for {occurrence.LocalWallClock} ({occurrence.TimeZoneId})",
+                        Summary = $"Scheduled for {AutomationScheduleCalculator.Describe(occurrence.DueAt, occurrence.TimeZoneId)}",
                         OccurredAt = occurrence.DueAt
                     },
                     AutomationRunReason.Schedule,

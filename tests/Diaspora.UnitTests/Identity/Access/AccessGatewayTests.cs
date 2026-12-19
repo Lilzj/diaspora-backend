@@ -121,7 +121,8 @@ public class AccessGatewayTests
         decision.Destination.Should().Be(AccessDestination.SuspensionScreen);
         decision.RestrictedUntil.Should().Be(until);
         decision.Features.Granted.Should().BeEmpty();
-        decision.Message.Should().Contain(until.ToString("u"));
+        // The house's words, not "2026-03-15 12:00:00Z": the member reads this on the suspension screen.
+        decision.Message.Should().Be("Your account is suspended until 15 Mar 2026 · 12:00 UTC.");
     }
 
     [Fact]

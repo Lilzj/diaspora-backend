@@ -33,7 +33,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "shared-apartment",
-            Name = "Shared Apartment",
+            Name = "Shared apartment",
             Description = "A flat shared with other tenants.",
             IsShared = true,
             Order = 60
@@ -42,7 +42,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "private-room",
-            Name = "Private Room",
+            Name = "Private room",
             Description = "Your own room in a shared home.",
             IsShared = true,
             Order = 70
@@ -51,7 +51,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "shared-room",
-            Name = "Shared Room",
+            Name = "Shared room",
             Description = "A room shared with somebody else.",
             IsShared = true,
             Order = 80
@@ -60,7 +60,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "roommate-wanted",
-            Name = "Roommate Wanted",
+            Name = "Roommate wanted",
             Description = "An existing household looking for somebody to join it.",
             IsShared = true,
             Order = 90
@@ -69,7 +69,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "family-stay",
-            Name = "Family Stay",
+            Name = "Family stay",
             Description = "A room with a host family.",
             IsShared = true,
             IsTemporary = true,
@@ -90,7 +90,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "student-hostel",
-            Name = "Student Hostel",
+            Name = "Student hostel",
             Description = "Purpose-built student accommodation.",
             IsShared = true,
             Order = 120
@@ -99,7 +99,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "guest-house",
-            Name = "Guest House",
+            Name = "Guest house",
             Description = "A small guest house, let by the room.",
             IsTemporary = true,
             Order = 130
@@ -108,7 +108,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "temporary-accommodation",
-            Name = "Temporary Accommodation",
+            Name = "Temporary accommodation",
             Description = "Somewhere to stay while you find somewhere to live.",
             IsTemporary = true,
             Order = 140
@@ -126,7 +126,7 @@ public sealed class DefaultAccommodationTypeContributor : IAccommodationTypeCont
         yield return new AccommodationTypeSeed
         {
             Key = "company-accommodation",
-            Name = "Company Accommodation",
+            Name = "Company accommodation",
             Description = "Housing provided by an employer.",
             Order = 160
         };

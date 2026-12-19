@@ -23,6 +23,12 @@ namespace Diaspora.Modules.Guides.Infrastructure.Hosting;
 /// the catalogue API, where somebody decided to.
 /// </para>
 /// <para>
+/// <b>One exception: a name still in its seed's own words takes the seed's capitals.</b> The
+/// catalogues were first seeded in Title Case, and the house writes names in sentence case (17 Dec
+/// 2026). A row whose name differs from its seed's in letter case only is recased, and nothing
+/// else on it changes; a name staff changed never matches. See <see cref="SeededNames"/>.
+/// </para>
+/// <para>
 /// Runs once at startup rather than on a schedule, because the catalogue changes when code ships
 /// and at no other time.
 /// </para>
@@ -109,10 +115,8 @@ public sealed class GuideCategorySeeder : BackgroundService, IReferenceDataSeede
         var guids = scope.ServiceProvider.GetRequiredService<IGuidGenerator>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
 
-        var existing = new HashSet<string>(
-            (await repository.ListAsync(includeInactive: true, cancellationToken))
-                .Select(category => category.Key),
-            StringComparer.Ordinal);
+        var held = await repository.ListAsync(includeInactive: true, cancellationToken);
+        var existing = new HashSet<string>(held.Select(category => category.Key), StringComparer.Ordinal);
 
         // Collected across every contributor before anything is created, because a child names
         // its parent by key and the parent may come from a different contributor.
@@ -146,19 +150,61 @@ public sealed class GuideCategorySeeder : BackgroundService, IReferenceDataSeede
             Create(seed, existing, guids, clock, created);
         }
 
-        if (created.Count == 0)
-        {
-            return;
-        }
-
         foreach (var category in created)
         {
             await repository.AddAsync(category, cancellationToken);
         }
 
+        var recased = await RecaseAsync(repository, seeds, held, cancellationToken);
+
+        if (created.Count == 0 && recased == 0)
+        {
+            return;
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        _logger.LogInformation("Seeded {Count} guide categories.", created.Count);
+        _logger.LogInformation(
+            "Seeded {Count} guide categories; recased {Recased} seeded names.", created.Count, recased);
+    }
+
+    /// <summary>
+    /// Gives a row the capitals its seed now writes, while its name is still the seed's own words
+    /// (<see cref="SeededNames.DiffersOnlyInCase"/>). A name staff changed is left alone, and so is
+    /// everything else on the row.
+    /// </summary>
+    private static async Task<int> RecaseAsync(
+        IGuideCategoryRepository repository,
+        List<GuideCategorySeed> seeds,
+        IReadOnlyList<GuideCategory> held,
+        CancellationToken cancellationToken)
+    {
+        var recased = 0;
+
+        foreach (var row in held)
+        {
+            // Keys are normalised the way Create normalises them. When two contributors name one
+            // key, the first one's words are the row's.
+            var seed = seeds.Find(candidate =>
+                string.Equals(candidate.Key?.Trim().ToLowerInvariant(), row.Key, StringComparison.Ordinal));
+
+            if (seed is null || !SeededNames.DiffersOnlyInCase(row.Name, seed.Name))
+            {
+                continue;
+            }
+
+            // Listed untracked, so the row is loaded again to be changed.
+            var category = await repository.GetByKeyAsync(row.Key, cancellationToken);
+
+            if (category is not null
+                && category.Update(seed.Name, category.Description, category.Icon, category.Order, category.ParentKey)
+                    .IsSuccess)
+            {
+                recased++;
+            }
+        }
+
+        return recased;
     }
 
     /// <summary>Creates one node, unless its key is already taken.</summary>

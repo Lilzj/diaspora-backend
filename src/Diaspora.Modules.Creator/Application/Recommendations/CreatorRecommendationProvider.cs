@@ -13,6 +13,7 @@ using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Recommendations;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Creator.Application.Recommendations;
 
@@ -507,7 +508,7 @@ public sealed class CreatorRecommendationProvider : ICreatorRecommendationProvid
     }
 
     private static string Day(DateTimeOffset instant) =>
-        instant.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+        DateWords.Date(DateOnly.FromDateTime(instant.UtcDateTime));
 
     private static string Count(int count, string noun) =>
         count == 1 ? $"one {noun}" : $"{count.ToString(CultureInfo.InvariantCulture)} {noun}s";

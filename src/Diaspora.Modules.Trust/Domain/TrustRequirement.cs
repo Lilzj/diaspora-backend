@@ -20,7 +20,7 @@ public sealed record TrustRequirement
     /// <summary>Stable key — matches the frontend's <c>featureId</c> ("guides", "jobs").</summary>
     public required string CapabilityKey { get; init; }
 
-    /// <summary>Display name — matches the frontend's <c>name</c> ("Guide Publishing").</summary>
+    /// <summary>Display name, in sentence case like every title the app draws ("Guide publishing").</summary>
     public required string Name { get; init; }
 
     /// <summary>Points needed in the target country community.</summary>
@@ -93,7 +93,7 @@ public static class DefaultTrustRequirements
             // The product owner chose to match what those services enforce. Trust adds no
             // threshold of its own for the three; rate limits and cooldowns are unchanged.
             CapabilityKey = TrustCapabilities.PublishGuide,
-            Name = "Guide Publishing",
+            Name = "Guide publishing",
             MinimumCountryReputation = 0,
             MinimumResidenceYears = 0,
             RequiresPhone = false,
@@ -118,7 +118,7 @@ public static class DefaultTrustRequirements
             // threshold of its own here; the Verified tier is checked by Jobs, where the write
             // happens. Stronger anti-fraud checks for postings are a later, deliberate change.
             CapabilityKey = TrustCapabilities.PostJob,
-            Name = "Job Posting",
+            Name = "Job posting",
             MinimumCountryReputation = 0,
             MinimumResidenceYears = 0,
             RequiresPhone = false,
@@ -132,7 +132,7 @@ public static class DefaultTrustRequirements
         {
             // 15 Sep 2026: a verified account is enough. See guide publishing above.
             CapabilityKey = TrustCapabilities.ListHousing,
-            Name = "Housing Listing",
+            Name = "Housing listing",
             MinimumCountryReputation = 0,
             MinimumResidenceYears = 0,
             RequiresPhone = false,
@@ -146,7 +146,7 @@ public static class DefaultTrustRequirements
         {
             // 15 Sep 2026: a verified account is enough. See guide publishing above.
             CapabilityKey = TrustCapabilities.SellItem,
-            Name = "Marketplace Directory Selling",
+            Name = "Marketplace directory selling",
             MinimumCountryReputation = 0,
             MinimumResidenceYears = 0,
             RequiresPhone = false,
@@ -172,7 +172,7 @@ public static class DefaultTrustRequirements
         new()
         {
             CapabilityKey = TrustCapabilities.PublishUpdate,
-            Name = "Community Updates",
+            Name = "Community updates",
             MinimumCountryReputation = 10,
             MinimumResidenceYears = 0,
             RequiresPhone = true,
@@ -187,7 +187,7 @@ public static class DefaultTrustRequirements
             // Not in GOVERNANCE_CONFIG — the guide programme is a Trust concern the client
             // has no threshold for yet, so this one is the backend's own.
             CapabilityKey = TrustCapabilities.BecomeGuide,
-            Name = "Community Guide Programme",
+            Name = "Community guide programme",
             MinimumCountryReputation = ReputationThresholds.CommunityExpert,
             MinimumResidenceYears = 3,
             RequiresPhone = true,

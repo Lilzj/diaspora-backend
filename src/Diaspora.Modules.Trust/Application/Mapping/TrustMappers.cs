@@ -226,7 +226,7 @@ public static class TrustMappers
             StartYear = standing.ArrivedOn?.Year ?? asOf.Year,
             EndYear = standing.DepartedOn?.Year,
             IsVerified = standing.IsVerified,
-            Role = standing.Role ?? "Diaspora Member",
+            Role = standing.Role ?? StandingRoles.DiasporaMember,
             YearsOfResidence = standing.YearsOfResidence(DateOnly.FromDateTime(asOf.UtcDateTime))
         };
 
@@ -557,9 +557,9 @@ public static class BadgeGuidance
         BadgeType.VerifiedBusiness => "Have a business you run verified.",
         BadgeType.VerifiedOrganization => "Have an organisation you represent verified.",
         BadgeType.TrustedContributor =>
-            "Reach Trusted Contributor, have three guides approved and keep a clean record.",
+            "Reach the trusted contributor level, have three guides approved and keep a clean record.",
         BadgeType.TopContributor =>
-            "Reach Community Expert, have ten guides approved, receive 100 helpful votes " +
+            "Reach the community expert level, have ten guides approved, receive 100 helpful votes " +
             "and go a year without a violation.",
         _ => null
     };
@@ -580,25 +580,25 @@ public static class BadgeLabels
     {
         if (badge == BadgeType.CountryVerified && !string.IsNullOrWhiteSpace(countryCode))
         {
-            return $"{CountryCatalog.FlagFor(countryCode)} {CountryCatalog.NameFor(countryCode)} Verified";
+            return $"{CountryCatalog.FlagFor(countryCode)} {CountryCatalog.NameFor(countryCode)} verified";
         }
 
         var label = badge switch
         {
-            BadgeType.PhoneVerified => "📱 Phone Verified",
-            BadgeType.EmailVerified => "📧 Email Verified",
-            BadgeType.GovernmentIdVerified => "🆔 Government ID Verified",
-            BadgeType.ProfilePhoto => "📷 Profile Photo",
-            BadgeType.ProviderVerified => "💼 Provider Verified",
-            BadgeType.TopContributor => "🏆 Top Contributor",
-            BadgeType.VerifiedMember => "🛡️ Verified Member",
-            BadgeType.TrustedContributor => "🏅 Trusted Contributor",
-            BadgeType.CommunityGuide => "🧭 Community Guide",
-            BadgeType.VerifiedBusiness => "🏢 Verified Business",
-            BadgeType.VerifiedOrganization => "🏛️ Verified Organization",
-            BadgeType.EarlyMember => "🌱 Early Member",
+            BadgeType.PhoneVerified => "📱 Phone verified",
+            BadgeType.EmailVerified => "📧 Email verified",
+            BadgeType.GovernmentIdVerified => "🆔 Government ID verified",
+            BadgeType.ProfilePhoto => "📷 Profile photo",
+            BadgeType.ProviderVerified => "💼 Provider verified",
+            BadgeType.TopContributor => "🏆 Top contributor",
+            BadgeType.VerifiedMember => "🛡️ Verified member",
+            BadgeType.TrustedContributor => "🏅 Trusted contributor",
+            BadgeType.CommunityGuide => "🧭 Community guide",
+            BadgeType.VerifiedBusiness => "🏢 Verified business",
+            BadgeType.VerifiedOrganization => "🏛️ Verified organization",
+            BadgeType.EarlyMember => "🌱 Early member",
             BadgeType.Moderator => "⚖️ Moderator",
-            BadgeType.CountryVerified => "🌍 Country Verified",
+            BadgeType.CountryVerified => "🌍 Country verified",
             _ => badge.ToString()
         };
 

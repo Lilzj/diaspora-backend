@@ -37,14 +37,14 @@ public sealed class DefaultHousingAmenityContributor : IHousingAmenityContributo
         yield return Amenity("workspace", "Workspace", Essentials, 40);
 
         // ── Utilities. The group that decides a letting outside western Europe. ─────────────
-        yield return Amenity("water-heater", "Water Heater", Utilities, 50);
+        yield return Amenity("water-heater", "Water heater", Utilities, 50);
         yield return Amenity("generator", "Generator", Utilities, 60);
-        yield return Amenity("solar", "Solar Power", Utilities, 70);
+        yield return Amenity("solar", "Solar power", Utilities, 70);
 
         // ── Comfort ─────────────────────────────────────────────────────────────────────────
-        yield return Amenity("air-conditioning", "Air Conditioning", Comfort, 80);
+        yield return Amenity("air-conditioning", "Air conditioning", Comfort, 80);
         yield return Amenity("gym", "Gym", Comfort, 90);
-        yield return Amenity("swimming-pool", "Swimming Pool", Comfort, 100);
+        yield return Amenity("swimming-pool", "Swimming pool", Comfort, 100);
 
         // ── Outdoor ─────────────────────────────────────────────────────────────────────────
         yield return Amenity("balcony", "Balcony", Outdoor, 110);
@@ -59,14 +59,14 @@ public sealed class DefaultHousingAmenityContributor : IHousingAmenityContributo
         yield return Amenity("cctv", "CCTV", Safety, 160);
 
         // ── Transport ───────────────────────────────────────────────────────────────────────
-        yield return Amenity("nearby-bus-stop", "Near a Bus Stop", Transport, 170);
-        yield return Amenity("nearby-train", "Near a Train Station", Transport, 180);
+        yield return Amenity("nearby-bus-stop", "Near a bus stop", Transport, 170);
+        yield return Amenity("nearby-train", "Near a train station", Transport, 180);
 
         // ── Accessibility. Flagged, not merely grouped. See the class summary. ──────────────
         yield return new HousingAmenitySeed
         {
             Key = "wheelchair-access",
-            Name = "Wheelchair Access",
+            Name = "Wheelchair access",
             Group = Accessibility,
             IsAccessibilityFeature = true,
             Order = 190
@@ -75,7 +75,7 @@ public sealed class DefaultHousingAmenityContributor : IHousingAmenityContributo
         yield return new HousingAmenitySeed
         {
             Key = "step-free-entrance",
-            Name = "Step-Free Entrance",
+            Name = "Step-free entrance",
             Group = Accessibility,
             IsAccessibilityFeature = true,
             Order = 200
@@ -84,7 +84,7 @@ public sealed class DefaultHousingAmenityContributor : IHousingAmenityContributo
         yield return new HousingAmenitySeed
         {
             Key = "accessible-bathroom",
-            Name = "Accessible Bathroom",
+            Name = "Accessible bathroom",
             Group = Accessibility,
             IsAccessibilityFeature = true,
             Order = 210

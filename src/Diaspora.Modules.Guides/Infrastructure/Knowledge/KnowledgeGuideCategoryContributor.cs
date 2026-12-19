@@ -34,7 +34,7 @@ public sealed class KnowledgeGuideCategoryContributor : IGuideCategoryContributo
         yield return new GuideCategorySeed
         {
             Key = "getting-started",
-            Name = "Getting Started",
+            Name = "Getting started",
 
             // Deliberately the lowest order of any category: it is the first thing anybody needs
             // and the last thing anybody thinks to write.
@@ -46,7 +46,7 @@ public sealed class KnowledgeGuideCategoryContributor : IGuideCategoryContributo
         yield return new GuideCategorySeed
         {
             Key = "cost-of-living",
-            Name = "Cost of Living",
+            Name = "Cost of living",
             Description = "What things actually cost: rent, food, transport, bills and what a salary buys.",
             Icon = "coins",
             Order = 75
@@ -55,7 +55,7 @@ public sealed class KnowledgeGuideCategoryContributor : IGuideCategoryContributo
         yield return new GuideCategorySeed
         {
             Key = "student-life",
-            Name = "Student Life",
+            Name = "Student life",
             Description = "Arriving on a study visa: enrolment, accommodation, working hours and staying on.",
             Icon = "backpack",
             Order = 55

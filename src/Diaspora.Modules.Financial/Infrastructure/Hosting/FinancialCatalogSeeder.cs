@@ -104,13 +104,23 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
         var guids = provider.GetRequiredService<IGuidGenerator>();
         var clock = provider.GetRequiredService<IClock>();
         var added = 0;
+        var recased = 0;
 
         foreach (var contributor in provider.GetServices<ICurrencyContributor>())
         {
             foreach (var seed in contributor.GetCurrencies())
             {
-                if (await repository.ExistsAsync(seed.Code, cancellationToken))
+                if (await repository.FindByCodeAsync(seed.Code, cancellationToken) is { } held)
                 {
+                    // Never overwritten, except that a name still in the seed's own words takes the
+                    // seed's capitals ("US Dollar" became "US dollar"): see SeededNames.
+                    if (SeededNames.DiffersOnlyInCase(held.Name, seed.Name))
+                    {
+                        held.Update(seed.Name, held.Symbol, held.SortOrder, clock.UtcNow);
+                        repository.Update(held);
+                        recased++;
+                    }
+
                     continue;
                 }
 
@@ -127,10 +137,10 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
             }
         }
 
-        if (added > 0)
+        if (added > 0 || recased > 0)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            _logger.LogInformation("Seeded {Count} currencies.", added);
+            _logger.LogInformation("Seeded {Count} currencies; recased {Recased} seeded names.", added, recased);
         }
     }
 
@@ -459,13 +469,23 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
         var guids = provider.GetRequiredService<IGuidGenerator>();
         var clock = provider.GetRequiredService<IClock>();
         var added = 0;
+        var recased = 0;
 
         foreach (var contributor in provider.GetServices<IContributionFundContributor>())
         {
             foreach (var seed in contributor.GetFunds())
             {
-                if (await repository.ExistsAsync(seed.Code, cancellationToken))
+                if (await repository.FindByCodeAsync(seed.Code, cancellationToken) is { } held)
                 {
+                    // As for currencies: the seed's capitals, only while the name is still its words.
+                    if (SeededNames.DiffersOnlyInCase(held.Name, seed.Name))
+                    {
+                        held.SetPresentation(
+                            seed.Name, held.Description, held.Urgency, held.SortOrder, held.MediaReference, clock.UtcNow);
+                        repository.Update(held);
+                        recased++;
+                    }
+
                     continue;
                 }
 
@@ -492,10 +512,10 @@ public sealed class FinancialCatalogSeeder : BackgroundService, IReferenceDataSe
             }
         }
 
-        if (added > 0)
+        if (added > 0 || recased > 0)
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            _logger.LogInformation("Seeded {Count} community funds.", added);
+            _logger.LogInformation("Seeded {Count} community funds; recased {Recased} seeded names.", added, recased);
         }
     }
 }

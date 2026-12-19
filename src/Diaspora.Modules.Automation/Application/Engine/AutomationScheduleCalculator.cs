@@ -1,6 +1,7 @@
 using System.Globalization;
 using Diaspora.Modules.Automation.Domain.Automations;
 using Diaspora.Modules.Automation.Domain.Enums;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Automation.Application.Engine;
 
@@ -157,11 +158,11 @@ public static class AutomationScheduleCalculator
     {
         if (!TryResolveZone(timeZoneId, out var zone))
         {
-            return instant.ToString("f", CultureInfo.InvariantCulture) + " UTC";
+            return $"{DateWords.DateAndTime(instant.UtcDateTime)} UTC";
         }
 
         var local = TimeZoneInfo.ConvertTime(instant, zone);
-        return $"{local.ToString("f", CultureInfo.InvariantCulture)} ({zone.Id})";
+        return $"{DateWords.DateAndTime(local.DateTime)} ({zone.Id})";
     }
 
     /// <summary>
@@ -302,8 +303,8 @@ public static class AutomationScheduleCalculator
             var moved = local.Add(delta);
 
             warnings.Add(
-                $"The clocks change that day and {local:HH:mm} does not exist, so this will run at "
-                + $"{moved:HH:mm} instead.");
+                $"The clocks change that day and {DateWords.Time(TimeOnly.FromDateTime(local))} does not exist, so this will run at "
+                + $"{DateWords.Time(TimeOnly.FromDateTime(moved))} instead.");
 
             return new DateTimeOffset(moved, zone.GetUtcOffset(moved));
         }
@@ -317,7 +318,7 @@ public static class AutomationScheduleCalculator
             var earliest = offsets.Max();
 
             warnings.Add(
-                $"The clocks change that day and {local:HH:mm} happens twice. This will run the first "
+                $"The clocks change that day and {DateWords.Time(TimeOnly.FromDateTime(local))} happens twice. This will run the first "
                 + "time.");
 
             return new DateTimeOffset(local, earliest);

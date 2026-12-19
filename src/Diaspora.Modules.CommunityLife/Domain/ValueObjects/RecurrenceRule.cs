@@ -4,6 +4,7 @@ using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.SharedKernel.Primitives;
 using Diaspora.SharedKernel.Results;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 
@@ -180,14 +181,14 @@ public sealed class RecurrenceRule : ValueObject
             RecurrenceFrequency.Weekly => $"{cadence} week on {WeekdayNames(firstDate)}",
             RecurrenceFrequency.Monthly => $"{cadence} month on {MonthDayNames(firstDate)}",
             RecurrenceFrequency.Yearly => $"{cadence} year on "
-                + firstDate.ToString("d MMMM", CultureInfo.InvariantCulture),
+                + DateWords.DayAndMonth(firstDate),
             _ => "Repeats"
         };
 
         return EndKind switch
         {
             RecurrenceEndKind.OnDate when Until is { } until =>
-                $"{body}, until {until.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}",
+                $"{body}, until {DateWords.Date(until)}",
             RecurrenceEndKind.AfterCount when Count is { } count =>
                 $"{body}, {count} {(count == 1 ? "time" : "times")}",
             _ => body

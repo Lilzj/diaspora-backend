@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Reflection;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Text;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -67,7 +67,7 @@ public sealed class PostingStandingBehavior<TRequest, TResponse> : IPipelineBeha
         {
             throw new Exceptions.ForbiddenException(
                 $"You cannot post in {area} until "
-                + block.Until.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)
+                + DateWords.Date(DateOnly.FromDateTime(block.Until.UtcDateTime))
                 + ", because of a strike for content that was removed. Your other areas are not affected.");
         }
 

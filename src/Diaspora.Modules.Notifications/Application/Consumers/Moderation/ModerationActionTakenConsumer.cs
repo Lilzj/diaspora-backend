@@ -1,8 +1,8 @@
-using System.Globalization;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Contracts.Moderation.V1.Events;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Notifications.Application.Consumers.Moderation;
 
@@ -63,7 +63,7 @@ public sealed class ModerationActionTakenConsumer : ModuleEventConsumer<Moderati
             values["note"] = EndWithStop(integrationEvent.Note);
             values["caseid"] = integrationEvent.CaseId.ToString();
             values["appealdeadline"] = integrationEvent.AppealDeadline is { } deadline
-                ? deadline.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)
+                ? DateWords.Date(DateOnly.FromDateTime(deadline.UtcDateTime))
                 : string.Empty;
 
             yield return Trigger(

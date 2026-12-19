@@ -1,7 +1,7 @@
-using System.Globalization;
 using Diaspora.Contracts.Moderation.V1.Events;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Text;
 
 namespace Diaspora.Modules.Notifications.Application.Consumers.Moderation;
 
@@ -27,7 +27,9 @@ public sealed class ModerationDecisionStoodConsumer : ModuleEventConsumer<Modera
             yield break;
         }
 
-        var until = integrationEvent.BlockedUntil?.UtcDateTime.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+        var until = integrationEvent.BlockedUntil is { } blocked
+            ? DateWords.Date(DateOnly.FromDateTime(blocked.UtcDateTime))
+            : null;
 
         var values = Values();
         values["title"] = string.IsNullOrWhiteSpace(integrationEvent.ContentTitle)

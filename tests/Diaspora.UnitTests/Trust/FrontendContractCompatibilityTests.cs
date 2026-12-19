@@ -578,18 +578,23 @@ public sealed class FrontendContractCompatibilityTests
     }
 
     /// <summary>
-    /// The display names the Feature Gates tab renders, from
-    /// <c>getFeatureUnlockRequirements</c> (<c>trustEngine.ts:383</c>).
+    /// The display names the Feature Gates tab renders.
+    /// <para>
+    /// They were the Title Case of the app's offline fallback, <c>getFeatureUnlockRequirements</c>
+    /// (<c>trustEngine.ts</c>). Since 19 Dec 2026 they are in sentence case like every title the
+    /// app draws; the app matches a capability by <c>featureId</c>, never by this name, so only
+    /// the words changed.
+    /// </para>
     /// </summary>
     [Fact]
-    public void Capability_display_names_match_the_frontend()
+    public void Capability_display_names_are_written_in_sentence_case()
     {
         var names = DefaultTrustRequirements.All.ToDictionary(
             item => item.CapabilityKey, item => item.Name, StringComparer.Ordinal);
 
-        names["guides"].Should().Be("Guide Publishing");
-        names["jobs"].Should().Be("Job Posting");
-        names["housing"].Should().Be("Housing Listing");
-        names["marketplace"].Should().Be("Marketplace Directory Selling");
+        names["guides"].Should().Be("Guide publishing");
+        names["jobs"].Should().Be("Job posting");
+        names["housing"].Should().Be("Housing listing");
+        names["marketplace"].Should().Be("Marketplace directory selling");
     }
 }

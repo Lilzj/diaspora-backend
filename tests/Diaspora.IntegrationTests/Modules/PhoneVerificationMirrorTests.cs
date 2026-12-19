@@ -101,7 +101,7 @@ public sealed class PhoneVerificationMirrorTests : PooledIdentityTestBase
         var phoneRows = document.RootElement.GetProperty("data")
             .EnumerateArray()
             .SelectMany(feature => feature.GetProperty("requirements").EnumerateArray())
-            .Where(item => item.GetProperty("description").GetString() == "Verified Phone Number")
+            .Where(item => item.GetProperty("description").GetString() == "Verified phone number")
             .ToList();
 
         phoneRows.Should().NotBeEmpty(

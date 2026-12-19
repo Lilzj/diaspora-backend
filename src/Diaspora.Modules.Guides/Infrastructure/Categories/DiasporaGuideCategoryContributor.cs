@@ -31,7 +31,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "immigration",
-            Name = "Immigration & Visas",
+            Name = "Immigration & visas",
             Description = "Visas, residence permits, citizenship routes and border paperwork.",
             Icon = "passport",
             Order = 10
@@ -40,7 +40,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "employment",
-            Name = "Work & Employment",
+            Name = "Work & employment",
             Description = "Finding work, contracts, workers' rights and recognition of qualifications.",
             Icon = "briefcase",
             Order = 20
@@ -49,7 +49,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "housing",
-            Name = "Housing & Accommodation",
+            Name = "Housing & accommodation",
             Description = "Renting, buying, tenancy rights and finding somewhere to live.",
             Icon = "home",
             Order = 30
@@ -58,7 +58,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "healthcare",
-            Name = "Health & Healthcare",
+            Name = "Health & healthcare",
             Description = "Registering with a doctor, insurance, prescriptions and mental health support.",
             Icon = "heart-pulse",
             Order = 40
@@ -67,7 +67,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "education",
-            Name = "Education & Training",
+            Name = "Education & training",
             Description = "Schools, universities, language courses and recognising foreign qualifications.",
             Icon = "graduation-cap",
             Order = 50
@@ -76,7 +76,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "transportation",
-            Name = "Transport & Driving",
+            Name = "Transport & driving",
             Description = "Public transport, driving licences, vehicle registration and getting around.",
             Icon = "bus",
             Order = 60
@@ -85,7 +85,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "banking",
-            Name = "Banking & Money",
+            Name = "Banking & money",
             Description = "Opening an account, remittances, credit history and everyday payments.",
             Icon = "bank",
             Order = 70
@@ -94,7 +94,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "taxes",
-            Name = "Tax & Social Security",
+            Name = "Tax & social security",
             Description = "Tax numbers, filing, social contributions and double-taxation rules.",
             Icon = "receipt",
             Order = 80
@@ -103,7 +103,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "business",
-            Name = "Starting a Business",
+            Name = "Starting a business",
             Description = "Registering a company, licences, self-employment and hiring.",
             Icon = "storefront",
             Order = 90
@@ -112,7 +112,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "legal",
-            Name = "Legal & Rights",
+            Name = "Legal & rights",
             Description = "Your rights, finding a lawyer, courts and dealing with disputes.",
             Icon = "scale",
             Order = 100
@@ -121,7 +121,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "culture",
-            Name = "Culture & Integration",
+            Name = "Culture & integration",
             Description = "Language, customs, etiquette and settling into a new community.",
             Icon = "globe",
             Order = 110
@@ -130,7 +130,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "lifestyle",
-            Name = "Daily Life",
+            Name = "Daily life",
             Description = "Food, leisure, faith, sport and the practicalities of everyday living.",
             Icon = "sun",
             Order = 120
@@ -139,7 +139,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "safety",
-            Name = "Safety & Security",
+            Name = "Safety & security",
             Description = "Staying safe, avoiding scams, reporting crime and personal security.",
             Icon = "shield",
             Order = 130
@@ -157,7 +157,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "government-services",
-            Name = "Government Services",
+            Name = "Government services",
             Description = "Registering with authorities, official documents and dealing with public offices.",
             Icon = "building-columns",
             Order = 150
@@ -166,7 +166,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "shopping",
-            Name = "Shopping & Consumer",
+            Name = "Shopping & consumer",
             Description = "Where to buy what, consumer rights, returns and finding familiar goods.",
             Icon = "shopping-bag",
             Order = 160
@@ -175,7 +175,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "utilities",
-            Name = "Utilities & Connectivity",
+            Name = "Utilities & connectivity",
             Description = "Electricity, water, internet, mobile plans and setting up a household.",
             Icon = "plug",
             Order = 170
@@ -184,7 +184,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "childcare",
-            Name = "Family & Childcare",
+            Name = "Family & childcare",
             Description = "Nurseries, schooling, child benefits, parental leave and raising children abroad.",
             Icon = "stroller",
             Order = 180
@@ -193,7 +193,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "technology",
-            Name = "Technology & Digital",
+            Name = "Technology & digital",
             Description = "Digital identity, online government portals, apps and staying connected.",
             Icon = "device-mobile",
             Order = 190
@@ -202,7 +202,7 @@ public sealed class DiasporaGuideCategoryContributor : IGuideCategoryContributor
         yield return new GuideCategorySeed
         {
             Key = "community",
-            Name = "Community & Networks",
+            Name = "Community & networks",
             Description = "Diaspora associations, places of worship, volunteering and meeting people.",
             Icon = "users",
             Order = 200
