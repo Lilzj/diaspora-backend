@@ -79,6 +79,20 @@ public sealed class EmailOtpDeliveryTests
         sms.Calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_phone_change_code_is_left_to_the_sms_transport()
+    {
+        // The same reason with a new number (20 Dec 2026): the code proves the member holds the number
+        // they are moving to, so the mailbox on the account, which they already hold, proves nothing.
+        var gateway = new RecordingGateway();
+        var sms = new RecordingInner();
+
+        await Service(gateway, sms).SendAsync(Request(OtpPurpose.PhoneChange));
+
+        gateway.Sent.Should().BeEmpty();
+        sms.Calls.Should().Be(1);
+    }
+
     [Theory]
     [InlineData(OtpPurpose.StepUpAuthentication)]
     [InlineData(OtpPurpose.SignIn)]

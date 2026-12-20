@@ -41,6 +41,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
     /// <summary>The email-change mail sent during a test run.</summary>
     public CapturedEmailChangeMail EmailChangeMail { get; } = new();
 
+    /// <summary>The phone-change notices sent during a test run.</summary>
+    public CapturedPhoneChangeMail PhoneChangeMail { get; } = new();
+
     /// <summary>
     /// Whether this host accepts a service token. True for the suite, which reaches a verified
     /// member through the Trust endpoint with one; a deployment leaves it off (BSEC-013), and
@@ -382,6 +385,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
             // assert the unconfigured answer.
             services.AddSingleton(EmailChangeMail);
             services.Replace(ServiceDescriptor.Scoped<IEmailChangeMailer, CapturingEmailChangeMailer>());
+
+            // And for the phone change's notices to the account's address.
+            services.AddSingleton(PhoneChangeMail);
+            services.Replace(ServiceDescriptor.Scoped<IPhoneChangeMailer, CapturingPhoneChangeMailer>());
 
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();

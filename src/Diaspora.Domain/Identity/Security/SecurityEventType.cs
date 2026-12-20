@@ -68,5 +68,14 @@ public enum SecurityEventType
     /// cheap path expensive; the refusal is already in the request log with its own error code.
     /// </para>
     /// </summary>
-    StepUpGranted = 29
+    StepUpGranted = 29,
+
+    /// <summary>
+    /// A member asked to move their account to another phone number. The number has not changed
+    /// yet: that waits for the code sent to the new one.
+    /// </summary>
+    PhoneChangeRequested = 30,
+
+    /// <summary>The phone number was replaced after the new one was proved.</summary>
+    PhoneChanged = 31
 }

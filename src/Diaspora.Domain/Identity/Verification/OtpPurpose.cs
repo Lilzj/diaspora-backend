@@ -24,5 +24,16 @@ public enum OtpPurpose
     /// from <see cref="PhoneVerification"/> so a registration code can never be replayed as
     /// a sign-in and vice versa.
     /// </summary>
-    SignIn = 4
+    SignIn = 4,
+
+    /// <summary>
+    /// Proves a signed-in member holds the number they want to move their account to (20 Dec 2026).
+    /// <para>
+    /// The one purpose whose code does not go to the number on the account: the challenge is bound
+    /// to the new number, and the code can confirm only that number. Kept apart from
+    /// <see cref="PhoneVerification"/>, which promotes an account at registration, so neither code
+    /// can be spent as the other. Stored by name, like every purpose, so the number is for order.
+    /// </para>
+    /// </summary>
+    PhoneChange = 5
 }

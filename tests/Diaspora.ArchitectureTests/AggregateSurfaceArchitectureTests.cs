@@ -64,7 +64,8 @@ public sealed class AggregateSurfaceArchitectureTests
         ("OfficialNotice", 1209),
         ("ModerationItem", 1042),
         ("Campaign", 971),
-        ("User", 928),
+        // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule.
+        ("User", 958),
         ("CandidateProfile", 906),
         ("CommunityPost", 851),
         ("EventSeries", 837),

@@ -6,6 +6,7 @@ using Diaspora.Domain.Identity.Users;
 using Diaspora.Domain.Identity.Verification;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
+using Diaspora.SharedKernel.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Application.Identity.Services;
@@ -36,13 +37,70 @@ public sealed class OtpChallengeService : IOtpChallengeService
         _logger = logger;
     }
 
-    public async Task<Result<OtpChallenge>> IssueAsync(
+    private static readonly Error DeliveryFailed = Error.ServiceUnavailable(
+        "Identity.Otp.DeliveryFailed",
+        "We could not send a verification code right now. Please try again shortly.");
+
+    public Task<Result<OtpChallenge>> IssueAsync(
         User user,
         OtpPurpose purpose,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(user);
 
+        return IssueCoreAsync(user, purpose, user.PhoneNumber, send: true, cancellationToken);
+    }
+
+    public Task<Result<OtpChallenge>> IssueAsync(
+        User user,
+        OtpPurpose purpose,
+        PhoneNumber destination,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        return IssueCoreAsync(user, purpose, destination, send: true, cancellationToken);
+    }
+
+    public Task<Result<OtpChallenge>> IssueDecoyAsync(
+        User user,
+        OtpPurpose purpose,
+        PhoneNumber destination,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        return IssueCoreAsync(user, purpose, destination, send: false, cancellationToken);
+    }
+
+    public async Task RetireOutstandingAsync(User user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        foreach (var purpose in Enum.GetValues<OtpPurpose>())
+        {
+            await SupersedeOutstandingAsync(user, purpose, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// The one issuing sequence: budget, supersede, generate, hash, store, deliver.
+    /// <para>
+    /// <paramref name="send"/> is false only for <see cref="IssueDecoyAsync"/>, and everything
+    /// before the delivery runs either way, so a decoy spends exactly what a real code spends. A
+    /// fresh code is generated for it too and then forgotten: a fixed one would be a code somebody
+    /// could know.
+    /// </para>
+    /// </summary>
+    private async Task<Result<OtpChallenge>> IssueCoreAsync(
+        User user,
+        OtpPurpose purpose,
+        PhoneNumber destination,
+        bool send,
+        CancellationToken cancellationToken)
+    {
         var policies = _policies.Current;
         var now = _clock.UtcNow;
 
@@ -57,7 +115,7 @@ public sealed class OtpChallengeService : IOtpChallengeService
         var code = _codeGenerator.Generate();
         var challenge = OtpChallenge.Issue(
             user.Id,
-            user.PhoneNumber,
+            destination,
             _codeGenerator.ComputeHash(code),
             purpose,
             now,
@@ -65,12 +123,15 @@ public sealed class OtpChallengeService : IOtpChallengeService
 
         await _challenges.AddAsync(challenge, cancellationToken);
 
-        var delivered = await DeliverAsync(user, challenge, code, cancellationToken);
+        // A decoy fails only where a real code could not have been carried at all, so a deployment
+        // with no transport refuses a decoy exactly as it refuses the real thing.
+        var delivered = send
+            ? await DeliverAsync(user, challenge, code, cancellationToken)
+            : _delivery.ChannelFor(purpose) != OtpDeliveryChannel.None;
+
         if (!delivered)
         {
-            return Result.Failure<OtpChallenge>(Error.ServiceUnavailable(
-                "Identity.Otp.DeliveryFailed",
-                "We could not send a verification code right now. Please try again shortly."));
+            return Result.Failure<OtpChallenge>(DeliveryFailed);
         }
 
         return Result.Success(challenge);
@@ -114,9 +175,7 @@ public sealed class OtpChallengeService : IOtpChallengeService
         var delivered = await DeliverAsync(user, existing, code, cancellationToken);
         if (!delivered)
         {
-            return Result.Failure<OtpChallenge>(Error.ServiceUnavailable(
-                "Identity.Otp.DeliveryFailed",
-                "We could not send a verification code right now. Please try again shortly."));
+            return Result.Failure<OtpChallenge>(DeliveryFailed);
         }
 
         return Result.Success(existing);
@@ -128,7 +187,23 @@ public sealed class OtpChallengeService : IOtpChallengeService
         string code,
         CancellationToken cancellationToken = default)
     {
-        var redemption = await RedeemAsync(user, purpose, code, cancellationToken);
+        var redemption = await RedeemAsync(user, purpose, code, destination: null, cancellationToken);
+
+        return redemption.Verification.IsFailure
+            ? Result.Failure<OtpChallenge>(redemption.Verification.Error)
+            : Result.Success(redemption.Challenge!);
+    }
+
+    public async Task<Result<OtpChallenge>> VerifyAsync(
+        User user,
+        OtpPurpose purpose,
+        PhoneNumber destination,
+        string code,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+
+        var redemption = await RedeemAsync(user, purpose, code, destination, cancellationToken);
 
         return redemption.Verification.IsFailure
             ? Result.Failure<OtpChallenge>(redemption.Verification.Error)
@@ -149,7 +224,7 @@ public sealed class OtpChallengeService : IOtpChallengeService
         string code,
         CancellationToken cancellationToken = default)
     {
-        var redemption = await RedeemAsync(user, purpose, code, cancellationToken);
+        var redemption = await RedeemAsync(user, purpose, code, destination: null, cancellationToken);
 
         if (redemption.Verification.IsSuccess)
         {
@@ -167,6 +242,7 @@ public sealed class OtpChallengeService : IOtpChallengeService
         User user,
         OtpPurpose purpose,
         string code,
+        PhoneNumber? destination,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -178,6 +254,13 @@ public sealed class OtpChallengeService : IOtpChallengeService
 
         var challenge = await _challenges.GetLatestAsync(user.Id, purpose, cancellationToken);
         if (challenge is null)
+        {
+            return new Redemption(null, Result.Failure(OtpErrors.NotFound), CallerHoldsTheCode: false);
+        }
+
+        // A code confirms the number it was sent to and no other. A latest challenge for another
+        // number is not compared with at all, so it keeps every attempt it had.
+        if (destination is not null && challenge.PhoneNumber != destination)
         {
             return new Redemption(null, Result.Failure(OtpErrors.NotFound), CallerHoldsTheCode: false);
         }
@@ -248,7 +331,11 @@ public sealed class OtpChallengeService : IOtpChallengeService
             return await _delivery.SendAsync(
                 new OtpDeliveryRequest
                 {
-                    PhoneNumber = user.PhoneNumber.Value,
+                    // The challenge's number, which is where its code belongs. It is the member's
+                    // number for every purpose but a phone change, whose code has to reach the new
+                    // one; a change retires every challenge bound to the old number, so a resend
+                    // can never reach a number the member has left.
+                    PhoneNumber = challenge.PhoneNumber.Value,
 
                     // Both contact points, every time. Which one is used is the transport's
                     // decision, not this service's: it is the layer that knows what the
