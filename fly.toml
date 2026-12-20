@@ -219,6 +219,15 @@ primary_region = 'iad'
   # than one that never had one.
   Media__Storage__FilesystemRoot = '/data/media'
 
+  # ── The keys that seal integration credentials ───────────────────────────
+  #
+  # On the same volume, for the same reason. Data Protection kept its key ring
+  # in the container's home directory, so every deploy minted new keys and every
+  # provider token sealed under the old ones stopped opening (20 Dec 2026; see
+  # DataProtectionRegistration). DataProtectionKeyRingTests holds this line to
+  # the mount below.
+  DataProtection__KeyRingPath = '/data/keys'
+
   # ── And somewhere the client can reach it ────────────────────────────────
   #
   # Unset, `MediaUrlFactory` emits a bare `/api/v1/media/…` path. The mobile

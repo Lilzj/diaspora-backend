@@ -189,6 +189,10 @@ builder.Services.AddProductionPlatform(builder.Configuration);
 // the identity services token validation depends on are already in the container.
 builder.Services.AddIdentityAuthentication();
 
+// Where the keys that seal integration credentials live. Without a key ring that outlives the
+// container, every deploy re-keys and every stored provider token stops opening.
+builder.Services.AddDiasporaDataProtection(builder.Configuration);
+
 // How an incoming path is normalised onto the canonical route space. The client's base URL is
 // `/v1` and every module serves `/api/v1`; see RoutePrefixCompatibilityMiddleware for why that is
 // closed here, once, rather than by moving any module's prefix.
