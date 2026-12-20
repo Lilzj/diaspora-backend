@@ -34,5 +34,8 @@ public enum SessionRevocationReason
     Expired = 8,
 
     /// <summary>The sign-in address changed, so every session but the one that asked was cut.</summary>
-    EmailChanged = 9
+    EmailChanged = 9,
+
+    /// <summary>The phone number changed, so every session but the one that confirmed it was cut.</summary>
+    PhoneChanged = 10
 }

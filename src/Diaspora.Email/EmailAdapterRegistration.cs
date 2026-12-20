@@ -102,6 +102,10 @@ public static class EmailAdapterRegistration
         // and the notices to the old address.
         services.AddScoped<IEmailChangeMailer, GatewayEmailChangeMailer>();
 
+        // And for moving the phone number: the notices to the account's confirmed address. The code
+        // is not among them; it goes by SMS, which the decorator below leaves to the SMS transport.
+        services.AddScoped<IPhoneChangeMailer, GatewayPhoneChangeMailer>();
+
         DecorateOtpDelivery(services);
 
         // ── The other half of an email provider ───────────────────────────────────────────

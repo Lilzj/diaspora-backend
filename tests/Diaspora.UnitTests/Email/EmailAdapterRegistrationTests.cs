@@ -46,6 +46,20 @@ public sealed class EmailAdapterRegistrationTests
     }
 
     [Fact]
+    public void With_an_api_key_the_phone_change_notices_are_sent_by_the_gateway()
+    {
+        // The handler only ever sees the port, and the integration host substitutes it, so this is
+        // the one place that proves a configured deployment would actually send the notices.
+        var services = new ServiceCollection();
+
+        services.AddEmailAdapter(Configuration(("Email:Resend:ApiKey", "re_test_key")));
+
+        services.Should().Contain(descriptor =>
+            descriptor.ServiceType == typeof(IPhoneChangeMailer)
+            && descriptor.ImplementationType == typeof(GatewayPhoneChangeMailer));
+    }
+
+    [Fact]
     public void The_gateway_and_its_failure_classifier_are_registered_together()
     {
         // A gateway without its classifier runs under the platform's default, which treats every

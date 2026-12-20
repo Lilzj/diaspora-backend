@@ -2,7 +2,7 @@ namespace Diaspora.Contracts.Identity.V1.Requests;
 
 /// <summary>
 /// Updates the member-editable parts of a profile. Phone number is not among them:
-/// changing it re-opens verification and is a separate flow.
+/// it changes through <c>POST /auth/phone/change</c>, which proves the new number first.
 /// </summary>
 public sealed record UpdateProfileRequest
 {

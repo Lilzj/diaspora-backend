@@ -93,6 +93,9 @@ public static class UserErrors
     public static readonly Error EmailChangeSameAddress =
         Error.Validation("Identity.User.EmailChangeSameAddress", "That is already the email address on your account.");
 
+    public static readonly Error PhoneChangeSameNumber =
+        Error.Validation("Identity.User.PhoneChangeSameNumber", "That is already the phone number on your account.");
+
     public static readonly Error NoEmailOnAccount =
         Error.Validation("Identity.User.NoEmailOnAccount", "There is no email address on this account to verify.");
 

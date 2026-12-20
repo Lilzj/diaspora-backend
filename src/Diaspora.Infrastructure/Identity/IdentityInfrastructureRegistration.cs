@@ -103,6 +103,10 @@ public static class IdentityInfrastructureRegistration
         // email adapter replaces it.
         services.AddSingleton<IEmailChangeLinks, EmailChangeLinks>();
         services.AddScoped<IEmailChangeMailer, UnconfiguredEmailChangeMailer>();
+
+        // Moving the phone number: the notices to the account's email address, unconfigured until
+        // the email adapter replaces it. The code itself goes through the OTP transport above.
+        services.AddScoped<IPhoneChangeMailer, UnconfiguredPhoneChangeMailer>();
         services.AddScoped<ILocalizedMessageProvider, LocalizedMessageProvider>();
         services.AddScoped<ISecurityEventWriter, SecurityEventWriter>();
         services.AddScoped<IIdentityAuditWriter, IdentityAuditWriter>();

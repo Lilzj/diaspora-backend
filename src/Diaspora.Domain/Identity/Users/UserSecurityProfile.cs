@@ -130,6 +130,16 @@ public sealed class UserSecurityProfile : ValueObject
         new(0, LastFailedLoginAt, null, PasswordChangedAt,
             now, EmailVerifiedAt, RequiresPasswordChange, SecurityStamp);
 
+    /// <summary>
+    /// Records that a new number was proved, and nothing else. Unlike <see cref="WithPhoneVerified"/>,
+    /// which ends registration and so starts the sign-in counters afresh, this is reached by a member
+    /// already signed in: a run of wrong passwords, or a pause on new sign-ins, belongs to sign-in and
+    /// must outlast a change of phone.
+    /// </summary>
+    public UserSecurityProfile WithPhoneChanged(DateTimeOffset now) =>
+        new(FailedLoginAttempts, LastFailedLoginAt, LockoutEndsAt, PasswordChangedAt,
+            now, EmailVerifiedAt, RequiresPasswordChange, SecurityStamp);
+
     public UserSecurityProfile WithEmailVerified(DateTimeOffset now) =>
         new(FailedLoginAttempts, LastFailedLoginAt, LockoutEndsAt, PasswordChangedAt,
             PhoneVerifiedAt, now, RequiresPasswordChange, SecurityStamp);

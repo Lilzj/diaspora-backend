@@ -115,6 +115,18 @@ public static class IdentityMessageKeys
     /// <summary>Body; <c>{0}</c> is the masked new address.</summary>
     public const string EmailChangeCompletedBody = "identity.emailChange.completedBody";
 
+    /// <summary>Sent to the account's email address when a phone number change is requested.</summary>
+    public const string PhoneChangeRequestedSubject = "identity.phoneChange.requestedSubject";
+
+    /// <summary>Body; <c>{0}</c> is the masked new number, <c>{1}</c> the minutes its code stays valid.</summary>
+    public const string PhoneChangeRequestedBody = "identity.phoneChange.requestedBody";
+
+    /// <summary>Sent to the account's email address when a phone number change completes.</summary>
+    public const string PhoneChangeCompletedSubject = "identity.phoneChange.completedSubject";
+
+    /// <summary>Body; <c>{0}</c> is the masked new number.</summary>
+    public const string PhoneChangeCompletedBody = "identity.phoneChange.completedBody";
+
     public const string RefreshTokenRequired = "identity.validation.refreshToken.required";
     public const string CurrentPasswordRequired = "identity.validation.currentPassword.required";
 

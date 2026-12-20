@@ -472,6 +472,36 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
         return Result.Success();
     }
 
+    /// <summary>
+    /// Replaces the phone number with one the member has just proved they hold (20 Dec 2026).
+    /// <para>
+    /// Only the phone-change confirmation calls this, after the code sent to
+    /// <paramref name="newNumber"/> was entered, so the new number arrives already verified: the
+    /// code is the proof. It is announced as a verification as well as a profile change, so the
+    /// audit trail and Trust's mirror hear about the number that is now on the account, as they do
+    /// for the one confirmed at registration. The access ladder is not touched; the member is
+    /// already past the phone rung, and the security stamp is kept so the session that confirmed
+    /// stays signed in.
+    /// </para>
+    /// </summary>
+    public Result ChangePhoneNumber(PhoneNumber newNumber, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(newNumber);
+
+        if (PhoneNumber == newNumber)
+        {
+            return Result.Failure(UserErrors.PhoneChangeSameNumber);
+        }
+
+        PhoneNumber = newNumber;
+        Security = Security.WithPhoneChanged(now);
+
+        RaiseDomainEvent(new UserProfileUpdatedDomainEvent(Id, [nameof(PhoneNumber), "PhoneVerified"], now));
+        RaiseDomainEvent(new UserPhoneVerifiedDomainEvent(Id, newNumber.Value, now));
+
+        return Result.Success();
+    }
+
     public Result SetEmail(EmailAddress? email, DateTimeOffset now)
     {
         if (Email == email) return Result.Success();

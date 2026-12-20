@@ -141,7 +141,8 @@ public sealed class EmailOtpDeliveryService : IOtpDeliveryService
     /// <para>
     /// <see cref="OtpPurpose.PhoneVerification"/> is excluded because the code <em>is</em> the
     /// proof: it has to arrive on the number being claimed, and an emailed one would verify
-    /// nothing.
+    /// nothing. <see cref="OtpPurpose.PhoneChange"/> is excluded for the same reason, with the new
+    /// number as the one being claimed.
     /// </para>
     /// <para>
     /// <see cref="OtpPurpose.StepUpAuthentication"/> and <see cref="OtpPurpose.SignIn"/> are

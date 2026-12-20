@@ -1,5 +1,6 @@
 using Diaspora.Application.Identity.Commands.EmailChange;
 using Diaspora.Application.Identity.Commands.EmailVerification;
+using Diaspora.Application.Identity.Commands.PhoneChange;
 using Asp.Versioning;
 using Diaspora.Api.Common;
 using Diaspora.Api.RateLimiting;
@@ -461,6 +462,91 @@ public sealed class AuthController : ApiController
 
         var result = await _sender.Send(
             new ConfirmEmailChangeCommand { Token = request.Token ?? string.Empty }, cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Asks to move the account to another phone number. Needs the current password. A code is
+    /// texted to the new number, and nothing changes until it is confirmed at
+    /// <c>POST /auth/phone/change/confirm</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Answers with the code's state: <c>phoneNumber</c> is the new number masked, <c>purpose</c> is
+    /// <c>PhoneChange</c>, and <c>expiresAt</c> and <c>attemptsRemaining</c> are as for any code. The
+    /// answer is the same whether or not another account already uses the number; only a number no
+    /// account uses is sent a code. Another code is asked for by calling this again, with the
+    /// password, and replaces the last one.
+    /// </para>
+    /// <para>
+    /// The account's confirmed email address is told a change was asked for, with the number masked.
+    /// Five password attempts per fifteen minutes and five codes an hour. A wrong password is a 400
+    /// <c>Identity.User.IncorrectCurrentPassword</c>; the number already on the account is a 400
+    /// <c>Identity.User.PhoneChangeSameNumber</c>.
+    /// </para>
+    /// </remarks>
+    [HttpPost("phone/change")]
+    [Authorize(Policy = DiasporaPolicies.UpdateOwnProfile)]
+    [EnableRateLimiting(RateLimitingRegistration.OneTimeCodePolicy)]
+    [ProducesResponseType<ApiResponse<OtpChallengeResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> ChangePhoneNumberAsync(
+        [FromBody] ChangePhoneNumberRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await _sender.Send(new RequestPhoneChangeCommand
+        {
+            PhoneNumber = request.PhoneNumber ?? string.Empty,
+            CurrentPassword = request.CurrentPassword ?? string.Empty
+        }, cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Confirms a phone number change with the code texted to the new number, and answers with the
+    /// number now on the account, masked, and verified.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>phoneNumber</c> must be the number the code was sent to. A wrong code is a 400
+    /// <c>Identity.Otp.IncorrectCode</c> and costs one of the code's attempts; an expired one a 400
+    /// <c>Identity.Otp.Expired</c>; no code sent to that number a 404 <c>Identity.Otp.NotFound</c>;
+    /// too many wrong codes a 429 <c>Identity.Otp.AttemptLimitReached</c>. If another account took
+    /// the number after the code was sent, a 409 <c>Identity.User.PhoneAlreadyRegistered</c>.
+    /// </para>
+    /// <para>
+    /// A change signs out every session except this one, and the account's confirmed email address
+    /// is told. The number already on the account is a 400 <c>Identity.User.PhoneChangeSameNumber</c>,
+    /// which is also the answer to the same confirmation sent again after it worked.
+    /// </para>
+    /// </remarks>
+    [HttpPost("phone/change/confirm")]
+    [Authorize(Policy = DiasporaPolicies.UpdateOwnProfile)]
+    [EnableRateLimiting(RateLimitingRegistration.SignInPolicy)]
+    [ProducesResponseType<ApiResponse<PhoneIdentityResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ConfirmPhoneNumberChangeAsync(
+        [FromBody] ConfirmPhoneNumberChangeRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await _sender.Send(new ConfirmPhoneChangeCommand
+        {
+            PhoneNumber = request.PhoneNumber ?? string.Empty,
+            Code = request.Code ?? string.Empty
+        }, cancellationToken);
 
         return HandleResult(result);
     }
