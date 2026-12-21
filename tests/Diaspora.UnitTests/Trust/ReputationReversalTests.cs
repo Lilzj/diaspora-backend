@@ -13,6 +13,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using MediatR;
 using NSubstitute;
@@ -451,7 +452,7 @@ public sealed class ReputationReversalTests
             profiles.GetByUserAsync(Author, Arg.Any<CancellationToken>()).Returns(trust);
 
             UnitOfWork = Substitute.For<IUnitOfWork>();
-            Service = new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), clock);
+            Service = new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), new FakeErasedMembers(), clock);
         }
 
         public ReputationProfile Profile { get; }

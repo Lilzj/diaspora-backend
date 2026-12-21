@@ -113,6 +113,12 @@ public sealed class GuidePublishedFollowersConsumer
         }
     }
 
+    /// <summary>
+    /// The author's name, or null when there is nobody to name — and nobody to announce. An erased
+    /// author is one (21 Dec 2026): the member port names them "Deleted member" now, and telling their
+    /// followers that "Deleted member" published a guide would be a message about nobody, sent because
+    /// the guide's event outlived its author.
+    /// </summary>
     private async Task<string?> AuthorNameAsync(Guid authorId, CancellationToken cancellationToken)
     {
         if (!_members.IsAvailable)
@@ -122,6 +128,8 @@ public sealed class GuidePublishedFollowersConsumer
 
         var profiles = await _members.ResolveAsync([UserId.From(authorId)], cancellationToken);
 
-        return profiles.TryGetValue(authorId, out var profile) ? profile.DisplayName : null;
+        return profiles.TryGetValue(authorId, out var profile) && !profile.IsErased
+            ? profile.DisplayName
+            : null;
     }
 }

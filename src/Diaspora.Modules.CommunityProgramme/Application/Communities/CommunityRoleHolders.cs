@@ -93,11 +93,13 @@ public sealed class ListCommunityRoleHoldersQueryHandler
             ? new Dictionary<Guid, MemberProfile>()
             : await _profiles.ResolveAsync([.. holders.Select(holder => holder.MemberId)], cancellationToken);
 
-        // A holder with no profile is an account that no longer exists; there is nobody to name.
+        // A holder with no profile is an account that no longer exists; there is nobody to name. Nor is
+        // there in an erased one (21 Dec 2026), which the member port now answers as "Deleted member":
+        // this is the list of people who run the community, and somebody erased runs nothing.
         return Result.Success<IReadOnlyList<CommunityRoleHolderResponse>>(
         [
             .. holders
-                .Where(holder => names.ContainsKey(holder.MemberId.Value))
+                .Where(holder => names.TryGetValue(holder.MemberId.Value, out var profile) && !profile.IsErased)
                 .Select(holder => new CommunityRoleHolderResponse
                 {
                     UserId = holder.MemberId.Value,

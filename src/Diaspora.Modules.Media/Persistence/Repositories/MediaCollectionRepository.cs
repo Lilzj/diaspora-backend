@@ -3,6 +3,7 @@ using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.Identifiers;
 using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Diaspora.Modules.Media.Persistence.Repositories;
@@ -57,6 +58,22 @@ public sealed class MediaCollectionRepository : IMediaCollectionRepository
             .Include(collection => collection.Items)
             .Where(collection =>
                 collection.Owner.Type == owner.Type && collection.Owner.Id == owner.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MediaCollection>> ListContainingAsync(
+        IReadOnlyCollection<MediaId> mediaIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mediaIds);
+
+        if (mediaIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await Collections
+            .Include(collection => collection.Items)
+            .Where(collection => collection.Items.Any(item => mediaIds.Contains(item.MediaId)))
             .ToListAsync(cancellationToken);
     }
 

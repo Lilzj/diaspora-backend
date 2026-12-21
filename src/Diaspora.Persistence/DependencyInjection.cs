@@ -1,6 +1,7 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Persistence.Atomic;
 using Diaspora.Persistence.Auditing;
+using Diaspora.Persistence.ChangeTracking;
 using Diaspora.Persistence.Identity;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Persistence.Modules;
@@ -61,6 +62,14 @@ public static class DependencyInjection
         // than committing a half-finished one of its own.
         services.AddScoped<IDataErasureProvider, IdentityDataErasureProvider>();
         services.AddScoped<IDataExportProvider, IdentityDataExportProvider>();
+
+        // What every module's erasure stands on (21 Dec 2026), scoped for the reason the providers are:
+        // each acts on the request's own context. The erasure context is read by that context's save,
+        // so a member being erased is not stamped onto the rows their erasure touches; the purge is the
+        // one real delete a module may stage; the scrubber clears the stamps written before.
+        services.AddScoped<IErasureContext, ErasureContext>();
+        services.AddScoped<IErasurePurge, ErasurePurge>();
+        services.AddScoped<IAuditStampScrubber, AuditStampScrubber>();
 
         // The guarded atomic update primitive B10 and B11 each closed by recommending. Scoped
         // because both run on the request's own context and transaction — a singleton executor

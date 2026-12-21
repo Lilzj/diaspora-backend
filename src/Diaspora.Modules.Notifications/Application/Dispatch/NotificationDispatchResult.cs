@@ -27,6 +27,12 @@ public sealed record NotificationDispatchResult
     /// <summary>True when no rule in the catalogue matches the event and audience.</summary>
     public bool NoRuleMatched { get; init; }
 
+    /// <summary>
+    /// True when the recipient's account has been erased, so nothing was created for them
+    /// (21 Dec 2026).
+    /// </summary>
+    public bool RecipientErased { get; init; }
+
     public static NotificationDispatchResult Nothing(UserId recipientUserId, bool noRuleMatched = false) =>
         new() { RecipientUserId = recipientUserId, NoRuleMatched = noRuleMatched };
 }

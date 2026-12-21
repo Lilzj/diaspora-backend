@@ -15,6 +15,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -334,7 +335,7 @@ public sealed class RiskHoldTests
             UnitOfWork = Substitute.For<IUnitOfWork>();
 
             var provisioner = new TrustProfileProvisioner(
-                profiles, Substitute.For<IReputationProfileRepository>(), Substitute.For<ITrustEventRepository>(), clock);
+                profiles, Substitute.For<IReputationProfileRepository>(), Substitute.For<ITrustEventRepository>(), new FakeErasedMembers(), clock);
 
             Assessor = new MemberRiskAssessor(
                 Signals,

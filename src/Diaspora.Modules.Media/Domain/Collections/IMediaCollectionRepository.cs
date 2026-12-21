@@ -1,6 +1,7 @@
 using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.Identifiers;
 using Diaspora.Modules.Media.Domain.ValueObjects;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Media.Domain.Collections;
 
@@ -24,6 +25,14 @@ public interface IMediaCollectionRepository
 
     Task<IReadOnlyList<MediaCollection>> ListForOwnerAsync(
         MediaOwner owner, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every collection holding any of these assets, with its placements (21 Dec 2026). What an erasure
+    /// reads before the assets go: nothing links a placement to its asset in the database, so a
+    /// collection would otherwise keep showing a photograph that no longer exists.
+    /// </summary>
+    Task<IReadOnlyList<MediaCollection>> ListContainingAsync(
+        IReadOnlyCollection<MediaId> mediaIds, CancellationToken cancellationToken = default);
 
     Task AddAsync(MediaCollection collection, CancellationToken cancellationToken = default);
 

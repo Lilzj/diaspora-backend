@@ -53,6 +53,22 @@ public sealed class ProcessingJobRepository : IProcessingJobRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ProcessingJob>> ListForMediaAsync(
+        IReadOnlyCollection<MediaId> mediaIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mediaIds);
+
+        if (mediaIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await Jobs
+            .Include(job => job.Tasks)
+            .Where(job => mediaIds.Contains(job.MediaId))
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Oldest first. Newest-first starves under sustained load: the first upload of a busy
     /// hour would be processed after the last, and the member who waited longest waits longest.

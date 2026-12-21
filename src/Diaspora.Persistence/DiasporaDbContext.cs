@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Persistence.Model;
 using Diaspora.Persistence.Modules;
 using Diaspora.Persistence.Transactions;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
@@ -65,12 +66,18 @@ public class DiasporaDbContext : DbContext, IUnitOfWork
     {
     }
 
+    /// <param name="erasure">
+    /// The erasure under way on this scope, if any: while one is, the save stamps nobody rather than the
+    /// member being erased (21 Dec 2026). Optional, so a context built without a container stamps as it
+    /// always did.
+    /// </param>
     public DiasporaDbContext(
         DbContextOptions<DiasporaDbContext> options,
         ICurrentUser? currentUser,
         IClock? clock,
         IDomainEventDispatcher? eventDispatcher,
-        IEnumerable<IDatabaseContributor>? databaseContributors = null) : base(options)
+        IEnumerable<IDatabaseContributor>? databaseContributors = null,
+        IErasureContext? erasure = null) : base(options)
     {
         _databaseContributors = databaseContributors?.ToArray() ?? [];
 
@@ -81,8 +88,17 @@ public class DiasporaDbContext : DbContext, IUnitOfWork
 
         _transactions = new TransactionalExecutor(this, clock, replayGuard);
         _saves = new SaveAndDispatchCoordinator(
-            this, SaveCoreAsync, eventDispatcher, currentUser, clock, replayGuard);
+            this, SaveCoreAsync, eventDispatcher, currentUser, clock, replayGuard, erasure);
     }
+
+    /// <summary>
+    /// Stages a real delete the soft-delete conversion skips (21 Dec 2026). Internal: a module reaches it
+    /// only through <c>IErasurePurge</c>, never by holding this context.
+    /// </summary>
+    internal void StagePurge(object entity) => _saves.StagePurge(entity);
+
+    /// <summary>How many purges are staged and not yet saved. Empty after every accepted save.</summary>
+    internal int PendingPurgeCount => _saves.PendingPurgeCount;
 
     /// <summary>The schema the identity tables live in.</summary>
     public const string IdentitySchema = "identity";

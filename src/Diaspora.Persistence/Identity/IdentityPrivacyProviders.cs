@@ -6,6 +6,7 @@ using Diaspora.Domain.Identity.Users;
 using Diaspora.Domain.Identity.Verification;
 using Diaspora.Domain.Identity.ValueObjects;
 using Diaspora.Platform.Operations.Privacy;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -40,8 +41,11 @@ public static class IdentityPrivacy
             "+" + UnassignedCountryCode +
             sequenceValue.ToString("D11", CultureInfo.InvariantCulture));
 
-    /// <summary>The name an erased account carries.</summary>
-    public static FullName TombstoneName() => FullName.Create("Deleted member");
+    /// <summary>
+    /// The name an erased account carries: the one the member port shows it under, so the account and
+    /// every page that names it say the same thing (21 Dec 2026).
+    /// </summary>
+    public static FullName TombstoneName() => FullName.Create(MemberProfile.ErasedDisplayName);
 }
 
 /// <summary>
@@ -72,6 +76,12 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
     }
 
     public string Module => IdentityPrivacy.Module;
+
+    /// <summary>
+    /// Last (21 Dec 2026). Declared rather than left to the erasure service's rule about the provider
+    /// named Identity, which it keeps as well.
+    /// </summary>
+    public ErasureStage Stage => ErasureStage.Identity;
 
     public async Task<IReadOnlyList<ErasureResult>> PreviewAsync(
         Guid userId, CancellationToken cancellationToken = default)

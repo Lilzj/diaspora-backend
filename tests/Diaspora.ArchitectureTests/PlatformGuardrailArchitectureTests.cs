@@ -150,26 +150,48 @@ public sealed class PlatformGuardrailArchitectureTests
     /// And the retrievals named for it really do it. A method called
     /// <c>GetIncludingDeletedAsync</c> that forgot <c>IgnoreQueryFilters</c> is worse than one that
     /// does not exist: every caller believes the blind spot is covered.
+    /// <para>
+    /// <b>A declaration is held to it through its implementation (21 Dec 2026).</b> The kernel's
+    /// identity roles are interfaces in a <c>Repositories</c> folder, and <c>IErasedAccounts</c> was the
+    /// first of them with the word in a member's name. A member with no body cannot contain the call, so
+    /// it is not judged by its text: it must have an implementation of the same name, which is judged like
+    /// every other — the promise in the name is checked where it is kept, not waved through.
+    /// </para>
     /// </summary>
     [Fact]
     public void Every_filter_ignoring_retrieval_actually_ignores_the_filter()
     {
         var offenders = new List<string>();
 
-        foreach (var file in SourceTree.ProductionFiles
-            .Where(file => file.Path.Contains("Repositories", StringComparison.Ordinal)))
-        {
-            foreach (var method in file.Root.DescendantNodes()
+        var named = SourceTree.ProductionFiles
+            .Where(file => file.Path.Contains("Repositories", StringComparison.Ordinal))
+            .SelectMany(file => file.Root.DescendantNodes()
                 .OfType<MethodDeclarationSyntax>()
-                .Where(method =>
-                    method.Identifier.ValueText.Contains("Including", StringComparison.Ordinal)))
+                .Where(method => method.Identifier.ValueText.Contains("Including", StringComparison.Ordinal))
+                .Select(method => (File: file, Method: method)))
+            .ToList();
+
+        var implemented = named
+            .Where(pair => pair.Method.Body is not null || pair.Method.ExpressionBody is not null)
+            .ToList();
+
+        foreach (var (file, method) in implemented)
+        {
+            if (!method.ToString().Contains("IgnoreQueryFilters", StringComparison.Ordinal))
             {
-                if (!method.ToString().Contains("IgnoreQueryFilters", StringComparison.Ordinal))
-                {
-                    offenders.Add($"{file.Locate(method)} — {method.Identifier.ValueText}");
-                }
+                offenders.Add($"{file.Locate(method)} — {method.Identifier.ValueText}");
             }
         }
+
+        foreach (var (file, method) in named.Except(implemented))
+        {
+            if (!implemented.Any(pair => pair.Method.Identifier.ValueText == method.Identifier.ValueText))
+            {
+                offenders.Add($"{file.Locate(method)} — {method.Identifier.ValueText}, declared and never implemented");
+            }
+        }
+
+        implemented.Should().NotBeEmpty("a rule that finds nothing to judge proves nothing");
 
         offenders.Should().BeEmpty(
             "the name promises the filter is bypassed:\n" + string.Join("\n", offenders));

@@ -1,9 +1,8 @@
 using Diaspora.Modules.CommunityProgramme.Domain.Communities;
 using Diaspora.Modules.CommunityProgramme.Domain.Memberships;
 using Diaspora.Modules.CommunityProgramme.Domain.Volunteering;
-using Diaspora.Domain.Abstractions;
 using Diaspora.Persistence;
-using Diaspora.Persistence.Atomic;
+using Diaspora.Persistence.Auditing;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -67,9 +66,10 @@ internal static class CommunityProgrammePrivacy
 ///   <item>
 ///     <b>Audit stamps</b> (<c>CreatedBy</c>/<c>ModifiedBy</c>) on rules, notices, initiatives and
 ///     updates hold the acting user's identifier as a string, so stamps naming the member are
-///     cleared. This runs last, through <see cref="IAtomicUpdateExecutor"/> rather than the change
-///     tracker, because a tracked save re-stamps <c>ModifiedBy</c> with whoever is running the
-///     erasure — the member themself, when they close their own account.
+///     cleared. This runs last, through the platform's <see cref="IAuditStampScrubber"/> rather than
+///     the change tracker, because a tracked save re-stamps <c>ModifiedBy</c> with whoever is acting.
+///     The scrubber began here and moved to the persistence layer on 21 Dec 2026, so every module's
+///     erasure clears stamps the same way.
 ///   </item>
 /// </list>
 /// <para>
@@ -82,14 +82,14 @@ internal static class CommunityProgrammePrivacy
 public sealed class CommunityProgrammeDataErasureProvider : IDataErasureProvider
 {
     private readonly DiasporaDbContext _dbContext;
-    private readonly IAtomicUpdateExecutor _atomic;
+    private readonly IAuditStampScrubber _stamps;
 
-    public CommunityProgrammeDataErasureProvider(DiasporaDbContext dbContext, IAtomicUpdateExecutor atomic)
+    public CommunityProgrammeDataErasureProvider(DiasporaDbContext dbContext, IAuditStampScrubber stamps)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
-        ArgumentNullException.ThrowIfNull(atomic);
+        ArgumentNullException.ThrowIfNull(stamps);
         _dbContext = dbContext;
-        _atomic = atomic;
+        _stamps = stamps;
     }
 
     public string Module => CommunityProgrammePrivacy.Module;
@@ -98,7 +98,6 @@ public sealed class CommunityProgrammeDataErasureProvider : IDataErasureProvider
         Guid userId, CancellationToken cancellationToken = default)
     {
         var member = UserId.From(userId);
-        var stamp = userId.ToString();
 
         var preferences = await _dbContext.Set<CommunityMemberPreferences>().IgnoreQueryFilters()
             .CountAsync(row => row.MemberId == member, cancellationToken);
@@ -115,7 +114,7 @@ public sealed class CommunityProgrammeDataErasureProvider : IDataErasureProvider
         var initiatives = await _dbContext.Set<CommunityInitiative>().IgnoreQueryFilters()
             .CountAsync(row => row.ProposedBy == member || row.OrganiserIds.Contains(userId), cancellationToken);
 
-        var stamps = await CountStampsAsync(stamp, cancellationToken);
+        var stamps = await CountStampsAsync(userId, cancellationToken);
 
         return
         [
@@ -133,7 +132,6 @@ public sealed class CommunityProgrammeDataErasureProvider : IDataErasureProvider
         Guid userId, CancellationToken cancellationToken = default)
     {
         var member = UserId.From(userId);
-        var stamp = userId.ToString();
 
         // Through the change tracker, as the platform requires of a module: set-based deletes and
         // updates are kept out of the verticals (PersistenceRuleArchitectureTests).
@@ -165,10 +163,10 @@ public sealed class CommunityProgrammeDataErasureProvider : IDataErasureProvider
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        // Last, and not through the tracker: the save above stamped ModifiedBy with whoever is
-        // running the erasure (the member themself, when they close their own account), and any
-        // tracked save would do it again.
-        var stamps = await ScrubStampsAsync(stamp, cancellationToken);
+        // Last, and not through the tracker: a tracked save would stamp ModifiedBy again with whoever is
+        // acting. During an account erasure that is nobody (IErasureContext), but this provider can be
+        // asked directly too.
+        var stamps = await ScrubStampsAsync(userId, cancellationToken);
 
         return
         [
@@ -182,96 +180,22 @@ public sealed class CommunityProgrammeDataErasureProvider : IDataErasureProvider
         ];
     }
 
-    private async Task<int> CountStampsAsync(string stamp, CancellationToken cancellationToken) =>
-        await _dbContext.Set<CommunityRule>().IgnoreQueryFilters()
-            .CountAsync(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp), cancellationToken)
-        + await _dbContext.Set<CommunityNotice>().IgnoreQueryFilters()
-            .CountAsync(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp), cancellationToken)
-        + await _dbContext.Set<CommunityInitiative>().IgnoreQueryFilters()
-            .CountAsync(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp), cancellationToken)
-        + await _dbContext.Set<CommunityInitiativeUpdate>().IgnoreQueryFilters()
-            .CountAsync(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp), cancellationToken);
+    private async Task<int> CountStampsAsync(Guid userId, CancellationToken cancellationToken) =>
+        await _stamps.CountAsync<CommunityRule>(userId, cancellationToken)
+        + await _stamps.CountAsync<CommunityNotice>(userId, cancellationToken)
+        + await _stamps.CountAsync<CommunityInitiative>(userId, cancellationToken)
+        + await _stamps.CountAsync<CommunityInitiativeUpdate>(userId, cancellationToken);
 
     /// <summary>
-    /// Clears the stamps naming the member, one row at a time through the platform's
-    /// <see cref="IAtomicUpdateExecutor"/>: a plain <c>col = NULL</c> by key that does not pass
-    /// through the audit stamping a tracked save applies. A stamp naming somebody else is kept.
+    /// Clears the stamps naming the member on the four tables, through the platform's scrubber: a plain
+    /// <c>col = NULL</c> by key that does not pass through the audit stamping a tracked save applies. A
+    /// stamp naming somebody else is kept.
     /// </summary>
-    private async Task<int> ScrubStampsAsync(string stamp, CancellationToken cancellationToken)
-    {
-        var rules = await _dbContext.Set<CommunityRule>().IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp))
-            .Select(row => new { row.Id, row.CreatedBy, row.ModifiedBy })
-            .ToListAsync(cancellationToken);
-
-        var notices = await _dbContext.Set<CommunityNotice>().IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp))
-            .Select(row => new { row.Id, row.CreatedBy, row.ModifiedBy })
-            .ToListAsync(cancellationToken);
-
-        var initiatives = await _dbContext.Set<CommunityInitiative>().IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp))
-            .Select(row => new { row.Id, row.CreatedBy, row.ModifiedBy })
-            .ToListAsync(cancellationToken);
-
-        var updates = await _dbContext.Set<CommunityInitiativeUpdate>().IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.CreatedBy!.Contains(stamp) || row.ModifiedBy!.Contains(stamp))
-            .Select(row => new { row.Id, row.CreatedBy, row.ModifiedBy })
-            .ToListAsync(cancellationToken);
-
-        foreach (var row in rules)
-        {
-            await ScrubAsync<CommunityRule>(row.Id, row.CreatedBy, row.ModifiedBy, stamp, cancellationToken);
-        }
-
-        foreach (var row in notices)
-        {
-            await ScrubAsync<CommunityNotice>(row.Id, row.CreatedBy, row.ModifiedBy, stamp, cancellationToken);
-        }
-
-        foreach (var row in initiatives)
-        {
-            await ScrubAsync<CommunityInitiative>(row.Id, row.CreatedBy, row.ModifiedBy, stamp, cancellationToken);
-        }
-
-        foreach (var row in updates)
-        {
-            await ScrubAsync<CommunityInitiativeUpdate>(row.Id, row.CreatedBy, row.ModifiedBy, stamp, cancellationToken);
-        }
-
-        return rules.Count + notices.Count + initiatives.Count + updates.Count;
-    }
-
-    private async Task ScrubAsync<TEntity>(
-        object id,
-        string? createdBy,
-        string? modifiedBy,
-        string stamp,
-        CancellationToken cancellationToken)
-        where TEntity : class, IAuditableEntity
-    {
-        var update = AtomicUpdate.For<TEntity>(id);
-
-        if (createdBy?.Contains(stamp, StringComparison.Ordinal) == true)
-        {
-            update.Set(entity => entity.CreatedBy, null);
-        }
-
-        if (modifiedBy?.Contains(stamp, StringComparison.Ordinal) == true)
-        {
-            update.Set(entity => entity.ModifiedBy, null);
-        }
-
-        await _atomic.ExecuteAsync(update, cancellationToken);
-
-        // A tracked copy would still hold the stamp; nothing in this scope may write it back.
-        foreach (var entry in _dbContext.ChangeTracker.Entries<TEntity>()
-                     .Where(entry => Equals(entry.Property("Id").CurrentValue, id))
-                     .ToList())
-        {
-            entry.State = EntityState.Detached;
-        }
-    }
+    private async Task<int> ScrubStampsAsync(Guid userId, CancellationToken cancellationToken) =>
+        await _stamps.ScrubAsync<CommunityRule>(userId, cancellationToken)
+        + await _stamps.ScrubAsync<CommunityNotice>(userId, cancellationToken)
+        + await _stamps.ScrubAsync<CommunityInitiative>(userId, cancellationToken)
+        + await _stamps.ScrubAsync<CommunityInitiativeUpdate>(userId, cancellationToken);
 
     private async Task<IReadOnlyList<ErasureResult>> NotYetCoveredAsync(
         UserId member, CancellationToken cancellationToken)

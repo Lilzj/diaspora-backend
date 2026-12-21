@@ -49,7 +49,10 @@ public sealed class PersonalDataExportService : IPersonalDataExportService
 
             try
             {
-                sections.AddRange(await provider.ExportAsync(userId, cancellationToken));
+                foreach (var section in await provider.ExportAsync(userId, cancellationToken))
+                {
+                    sections.Add(Withholding(section));
+                }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -65,6 +68,28 @@ public sealed class PersonalDataExportService : IPersonalDataExportService
         }
 
         return new PersonalDataExport(userId, _clock.UtcNow, sections, Uncovered(_providers.Select(p => p.Module)));
+    }
+
+    /// <summary>
+    /// A withheld section carries its reason and nothing else (21 Dec 2026). A provider that put records
+    /// in one has made a mistake the member must not pay for: the records are what it withholds, and
+    /// their number alone says whether there were any. Stripped here, and logged, so the provider can be
+    /// put right.
+    /// </summary>
+    private ExportSection Withholding(ExportSection section)
+    {
+        if (section.WithheldReason is null || section.Records.Count == 0)
+        {
+            return section;
+        }
+
+        _logger.LogWarning(
+            "The {Module} module put {Count} record(s) in its withheld '{DataSet}' section. They were left out.",
+            section.Module,
+            section.Records.Count,
+            section.DataSet);
+
+        return section with { Records = [] };
     }
 
     private string[] Uncovered(IEnumerable<string> covered)
@@ -89,37 +114,55 @@ public sealed class PersonalDataExportService : IPersonalDataExportService
 /// That is exactly what the first draft did, and the runtime probe is what caught it: sessions and
 /// devices gone, the account untouched, and the receipt reporting success.
 /// </para>
+/// <para>
+/// <b>Providers run in stages (21 Dec 2026):</b> content, then stored files, then the account — each
+/// provider's <see cref="IDataErasureProvider.Stage"/>, and module-name order inside a stage. Before
+/// stages the order was Identity last and everything else alphabetical, which put Media ahead of
+/// Notifications, Providers, Recommendations and Trust: the files would have gone before the modules that
+/// still had to find them.
+/// </para>
+/// <para>
+/// <b>An erasure also switches the scope's <see cref="IErasureContext"/> on</b>, and leaves it on: from
+/// then until the scope ends, no save stamps the member onto a row, and the member counts as erased to
+/// anything asking <see cref="IErasedMemberCheck"/>. A preview changes nothing and switches nothing.
+/// </para>
 /// </summary>
 public sealed class AccountErasureService : IAccountErasureService
 {
     /// <summary>
-    /// The module that must go last.
+    /// The module that must go last, whatever it declares.
     /// <para>
     /// Every other provider looks the member up while it works. Anonymising the identity first would
     /// leave the rest erasing on behalf of somebody the platform can no longer resolve — and silently,
     /// because a lookup that returns nothing is indistinguishable from a member who held nothing.
+    /// Identity declares <see cref="ErasureStage.Identity"/> now; the rule by name is kept so a provider
+    /// under that name can never run early by forgetting to.
     /// </para>
     /// </summary>
     private const string IdentityModule = "Identity";
 
     private readonly ModuleRegistry _modules;
     private readonly IReadOnlyList<IDataErasureProvider> _providers;
+    private readonly IErasureContext _erasure;
     private readonly IClock _clock;
     private readonly ILogger<AccountErasureService> _logger;
 
     public AccountErasureService(
         ModuleRegistry modules,
         IEnumerable<IDataErasureProvider> providers,
+        IErasureContext erasure,
         IClock clock,
         ILogger<AccountErasureService> logger)
     {
         ArgumentNullException.ThrowIfNull(modules);
         ArgumentNullException.ThrowIfNull(providers);
+        ArgumentNullException.ThrowIfNull(erasure);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(logger);
 
         _modules = modules;
         _providers = [.. providers];
+        _erasure = erasure;
         _clock = clock;
         _logger = logger;
     }
@@ -136,9 +179,16 @@ public sealed class AccountErasureService : IAccountErasureService
         Guid userId, bool preview, CancellationToken cancellationToken)
     {
         var ordered = _providers
-            .OrderBy(provider => IsIdentity(provider.Module) ? 1 : 0)
+            .OrderBy(StageOf)
             .ThenBy(provider => provider.Module, StringComparer.Ordinal)
             .ToArray();
+
+        if (!preview)
+        {
+            // Before the first provider, so its saves already stamp nobody, and on for the rest of the
+            // scope, so the caller's save after this returns does too. See IErasureContext.
+            _erasure.Begin(userId);
+        }
 
         var results = new List<ErasureResult>();
         var failures = new List<string>();
@@ -193,6 +243,13 @@ public sealed class AccountErasureService : IAccountErasureService
             uncovered,
             failures);
     }
+
+    /// <summary>
+    /// The stage a provider runs in: what it declares, except that the provider named Identity is always
+    /// last.
+    /// </summary>
+    private static ErasureStage StageOf(IDataErasureProvider provider) =>
+        IsIdentity(provider.Module) ? ErasureStage.Identity : provider.Stage;
 
     private static bool IsIdentity(string module) =>
         string.Equals(module, IdentityModule, StringComparison.OrdinalIgnoreCase);

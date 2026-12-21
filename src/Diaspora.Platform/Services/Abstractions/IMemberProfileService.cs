@@ -44,6 +44,15 @@ public interface IMemberProfileService
     /// honest answer to "is this a person", and it is what lets a caller refuse a conversation
     /// addressed to something that is not one.
     /// </para>
+    /// <para>
+    /// <b>Two kinds of member are answered differently (21 Dec 2026).</b> One waiting to be deleted is
+    /// absent: the account disappears when the deletion is asked for, and comes back if they sign in.
+    /// One already erased is <em>present</em>, as <see cref="MemberProfile.ErasedDisplayName"/> with no
+    /// photo and <see cref="MemberProfile.IsErased"/> set: what they wrote that others built on stays,
+    /// and it has to say who wrote it. Before this an erased member resolved to nobody, so Community
+    /// showed no name and Conversations "Unknown". A caller asking "can this person be reached" — a
+    /// new conversation, a roster of people who run something — checks the flag.
+    /// </para>
     /// </summary>
     Task<IReadOnlyDictionary<Guid, MemberProfile>> ResolveAsync(
         IReadOnlyCollection<UserId> userIds,
@@ -61,6 +70,13 @@ public interface IMemberProfileService
 /// </summary>
 public sealed record MemberProfile
 {
+    /// <summary>
+    /// The name an erased account carries everywhere it still appears: beside a message the other
+    /// person keeps, a shared guide's edit, a poll vote (owner's decisions 3 and 4, 21 Dec 2026).
+    /// Identity gives the anonymised account this name, so the two never disagree.
+    /// </summary>
+    public const string ErasedDisplayName = "Deleted member";
+
     public required Guid UserId { get; init; }
 
     /// <summary>What to call them. Never empty for a member that exists.</summary>
@@ -98,4 +114,25 @@ public sealed record MemberProfile
     /// </para>
     /// </summary>
     public string? CountryOfResidence { get; init; }
+
+    /// <summary>
+    /// Whether this is an erased account, shown as <see cref="ErasedDisplayName"/> (added 21 Dec 2026).
+    /// <para>
+    /// Nobody can be reached through it: a caller deciding whether a person can be written to, invited
+    /// or listed among the people who run something treats an erased member as absent. A caller naming
+    /// who wrote something shows the name.
+    /// </para>
+    /// </summary>
+    public bool IsErased { get; init; }
+
+    /// <summary>
+    /// What is said about an erased account: the name, and nothing else — no photo, no country, never
+    /// verified. The anonymised account still holds a country it was given, and that is not for anybody.
+    /// </summary>
+    public static MemberProfile Erased(Guid userId) => new()
+    {
+        UserId = userId,
+        DisplayName = ErasedDisplayName,
+        IsErased = true
+    };
 }

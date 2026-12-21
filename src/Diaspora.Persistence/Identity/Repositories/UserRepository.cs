@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Diaspora.Persistence.Identity.Repositories;
 
 /// <summary>
-/// EF Core implementation of <see cref="IUserRepository" />, and of <see cref="IDueAccountDeletions"/>.
+/// EF Core implementation of <see cref="IUserRepository" />, and of <see cref="IDueAccountDeletions"/> and
+/// <see cref="IErasedAccounts"/>.
 /// <para>
 /// Value-object properties are compared against value objects, not against their underlying
 /// strings. The properties carry value converters, and EF applies the converter to the
@@ -18,7 +19,7 @@ namespace Diaspora.Persistence.Identity.Repositories;
 /// index serves it.
 /// </para>
 /// </summary>
-public sealed class UserRepository : IUserRepository, IDueAccountDeletions
+public sealed class UserRepository : IUserRepository, IDueAccountDeletions, IErasedAccounts
 {
     private readonly DiasporaDbContext _dbContext;
 
@@ -46,6 +47,30 @@ public sealed class UserRepository : IUserRepository, IDueAccountDeletions
         }
 
         return await Users
+            .AsNoTracking()
+            .Where(user => ids.Contains(user.Id))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="GetByIdsAsync"/> without the soft-delete filter, so an erased account is found as
+    /// what it is (21 Dec 2026). One round trip, for the same reason.
+    /// </summary>
+    public async Task<IReadOnlyList<User>> GetByIdsIncludingErasedAsync(
+        IReadOnlyCollection<UserId> userIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+
+        var ids = userIds.Where(id => id is not null).Distinct().ToList();
+
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        return await Users
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(user => ids.Contains(user.Id))
             .ToListAsync(cancellationToken);

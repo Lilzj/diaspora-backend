@@ -79,6 +79,22 @@ public sealed class UploadSessionRepository : IUploadSessionRepository
             .Take(limit)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<UploadSession>> ListForMediaAsync(
+        IReadOnlyCollection<MediaId> mediaIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mediaIds);
+
+        if (mediaIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await Sessions
+            .Include(session => session.Chunks)
+            .Where(session => session.MediaId != null && mediaIds.Contains(session.MediaId))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(UploadSession session, CancellationToken cancellationToken = default) =>
         await Sessions.AddAsync(session, cancellationToken);
 

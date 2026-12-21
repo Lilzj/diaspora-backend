@@ -3,6 +3,7 @@ using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 
@@ -17,13 +18,24 @@ namespace Diaspora.Modules.Trust.Application.Services;
 /// three-year-old account has accumulated in order to award two points for a comment is not
 /// a trade worth making.
 /// </para>
+/// <para>
+/// <b>Nothing is written for an erased member (21 Dec 2026).</b> Trust scores what other modules publish,
+/// and an erasure makes them publish: every post, guide and listing it removes is an event this service
+/// would answer with a reversal, a penalty or a fresh profile — reputation for somebody the platform no
+/// longer holds anything about, written after Trust's own erasure had run. Both doors into the ledger,
+/// and the reversal, ask first.
+/// </para>
 /// </summary>
 public sealed class ReputationService
 {
+    /// <summary>Why an erased member is skipped, as <see cref="ScoringOutcome.SkipReason"/> says it.</summary>
+    public const string ErasedMemberReason = "The member's account has been erased.";
+
     private readonly IReputationProfileRepository _reputations;
     private readonly ITrustProfileRepository _profiles;
     private readonly ReputationRuleCatalog _rules;
     private readonly IIntegrationEventPublisher _events;
+    private readonly IErasedMemberCheck _erased;
     private readonly IClock _clock;
 
     public ReputationService(
@@ -31,12 +43,14 @@ public sealed class ReputationService
         ITrustProfileRepository profiles,
         ReputationRuleCatalog rules,
         IIntegrationEventPublisher events,
+        IErasedMemberCheck erased,
         IClock clock)
     {
         _reputations = reputations;
         _profiles = profiles;
         _rules = rules;
         _events = events;
+        _erased = erased;
         _clock = clock;
     }
 
@@ -69,6 +83,11 @@ public sealed class ReputationService
     {
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(key);
+
+        if (await _erased.IsErasedAsync(userId.Value, cancellationToken))
+        {
+            return ScoringOutcome.Skipped(actionType, ErasedMemberReason);
+        }
 
         var rule = _rules.For(actionType);
         if (rule is null)
@@ -181,6 +200,11 @@ public sealed class ReputationService
         ArgumentNullException.ThrowIfNull(award);
         ArgumentNullException.ThrowIfNull(key);
 
+        if (await _erased.IsErasedAsync(userId.Value, cancellationToken))
+        {
+            return ScoringOutcome.Skipped(award.ActionType, ErasedMemberReason);
+        }
+
         // Route through the rule when one exists, so caps still apply — verifying the same
         // country twice should not pay twice.
         if (_rules.For(award.ActionType) is not null)
@@ -266,8 +290,11 @@ public sealed class ReputationService
         {
             var reputation = await _reputations.GetByIdAsync(original.ProfileId, cancellationToken);
 
+            // An erased member's reputation is not reversed either: it is being deleted, and a reversal
+            // is a new row and a points claw-back about somebody who is gone (21 Dec 2026).
             if (reputation is null
-                || (memberUserId is not null && reputation.UserId != memberUserId))
+                || (memberUserId is not null && reputation.UserId != memberUserId)
+                || await _erased.IsErasedAsync(reputation.UserId.Value, cancellationToken))
             {
                 continue;
             }

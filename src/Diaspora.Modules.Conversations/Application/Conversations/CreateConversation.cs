@@ -141,11 +141,15 @@ public sealed class CreateConversationCommandHandler
         // Only asked when the directory can answer. An unavailable directory does not know that
         // somebody is missing; it knows nothing about anybody, and refusing on its silence would
         // refuse every conversation on the platform. Not answered is not a no.
+        //
+        // An erased member is answered (21 Dec 2026) — as "Deleted member", so the people who spoke
+        // to them still see who it was — and is not somebody a conversation can be started with: the
+        // same refusal as a member waiting to be deleted, who is not answered at all.
         if (_directory.IsAvailable)
         {
             var known = await _directory.ResolveAsync([recipient], cancellationToken);
 
-            if (!known.ContainsKey(recipient.Value))
+            if (!known.TryGetValue(recipient.Value, out var profile) || profile.IsErased)
             {
                 return Result.Failure<ConversationResponse>(ConversationErrors.RecipientNotFound);
             }

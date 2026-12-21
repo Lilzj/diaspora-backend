@@ -36,6 +36,14 @@ public interface IUploadSessionRepository
     Task<IReadOnlyList<UploadSession>> FindExpiredAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The sessions that produced any of these assets, with their parts (21 Dec 2026). An erasure removes
+    /// them with the assets: a session keeps the file name the member chose, and names its asset by
+    /// identifier only.
+    /// </summary>
+    Task<IReadOnlyList<UploadSession>> ListForMediaAsync(
+        IReadOnlyCollection<MediaId> mediaIds, CancellationToken cancellationToken = default);
+
     Task AddAsync(UploadSession session, CancellationToken cancellationToken = default);
 
     void Remove(UploadSession session);

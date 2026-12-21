@@ -1,5 +1,6 @@
 using Diaspora.Persistence;
 using Diaspora.Persistence.Modules;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.UnitTests.Common;
@@ -51,8 +52,9 @@ public sealed class SoftDeleteTestHost : IDisposable
     public FakeCurrentUser CurrentUser { get; }
 
     /// <summary>A fresh context with an empty change tracker over the same database.</summary>
-    public DiasporaDbContext NewContext() =>
-        new(_options, CurrentUser, Clock, eventDispatcher: null, Contributors);
+    /// <param name="erasure">The erasure under way on the context's scope, for the tests of stamping.</param>
+    public DiasporaDbContext NewContext(IErasureContext? erasure = null) =>
+        new(_options, CurrentUser, Clock, eventDispatcher: null, Contributors, erasure);
 
     /// <summary>Seeds one order and returns its identifier.</summary>
     public SoftDeleteTestOrderId Seed(SoftDeleteTestOrder order)

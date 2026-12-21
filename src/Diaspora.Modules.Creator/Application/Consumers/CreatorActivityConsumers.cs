@@ -19,6 +19,7 @@ using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Domain.Rewards;
 using Diaspora.Modules.Creator.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -44,6 +45,12 @@ namespace Diaspora.Modules.Creator.Application.Consumers;
 /// the leaderboards and the directory reflect the whole platform rather than the people who happened
 /// to open the creator tab.
 /// </para>
+/// <para>
+/// <b>Never for an erased member (21 Dec 2026).</b> "First activity" was also the guide event that
+/// arrives after its author's erasure, and the record it opened — "Member", the activity, milestones,
+/// a referral qualified — would be held about somebody the platform holds nothing about. The member is
+/// asked about before anything is read or staged.
+/// </para>
 /// </summary>
 public sealed class CreatorActivityRecorder
 {
@@ -54,6 +61,7 @@ public sealed class CreatorActivityRecorder
     private readonly ChallengeProgressService _challenges;
     private readonly ReferralQualificationService _referrals;
     private readonly CreatorStatusService _status;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -66,6 +74,7 @@ public sealed class CreatorActivityRecorder
         ChallengeProgressService challenges,
         ReferralQualificationService referrals,
         CreatorStatusService status,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IGuidGenerator guids,
         IClock clock)
@@ -77,6 +86,7 @@ public sealed class CreatorActivityRecorder
         _challenges = challenges;
         _referrals = referrals;
         _status = status;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _guids = guids;
         _clock = clock;
@@ -94,6 +104,11 @@ public sealed class CreatorActivityRecorder
         Guid? communityId = null)
     {
         if (userId == Guid.Empty || !CreatorActivityTypes.IsKnown(actionType))
+        {
+            return;
+        }
+
+        if (await _erased.IsErasedAsync(userId, cancellationToken))
         {
             return;
         }

@@ -1,5 +1,6 @@
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 
@@ -14,23 +15,34 @@ namespace Diaspora.Modules.Trust.Application.Services;
 /// Identity event, so a replayed or missed event leaves a member permanently unable to
 /// verify. Creating on demand is idempotent and needs no delivery guarantee.
 /// </para>
+/// <para>
+/// <b>Never for an erased member (21 Dec 2026).</b> "On first contact" includes the events an erasure
+/// sets off — content removed, an access state changed — which reach Trust after its own erasure has
+/// run, and every reputation consumer calls this before it scores. So an erased member is answered with
+/// a profile that is never stored: a caller reading it sees a member on nothing, a caller changing it
+/// changes nothing, and no profile, reputation or "Joined Diaspora" entry is made for somebody who has
+/// gone. A profile that already exists is returned as it always was.
+/// </para>
 /// </summary>
 public sealed class TrustProfileProvisioner
 {
     private readonly ITrustProfileRepository _profiles;
     private readonly IReputationProfileRepository _reputations;
     private readonly ITrustEventRepository _timeline;
+    private readonly IErasedMemberCheck _erased;
     private readonly IClock _clock;
 
     public TrustProfileProvisioner(
         ITrustProfileRepository profiles,
         IReputationProfileRepository reputations,
         ITrustEventRepository timeline,
+        IErasedMemberCheck erased,
         IClock clock)
     {
         _profiles = profiles;
         _reputations = reputations;
         _timeline = timeline;
+        _erased = erased;
         _clock = clock;
     }
 
@@ -48,6 +60,13 @@ public sealed class TrustProfileProvisioner
 
         var now = _clock.UtcNow;
         var profile = TrustProfile.Open(userId, now);
+
+        // Answered and never stored. See the class summary.
+        if (await _erased.IsErasedAsync(userId.Value, cancellationToken))
+        {
+            return profile;
+        }
+
         await _profiles.AddAsync(profile, cancellationToken);
 
         // The first entry on the member's trust journey. The client's seeded store opens
@@ -79,6 +98,13 @@ public sealed class TrustProfileProvisioner
         }
 
         var reputation = ReputationProfile.Open(userId, _clock.UtcNow);
+
+        // Answered and never stored. See the class summary.
+        if (await _erased.IsErasedAsync(userId.Value, cancellationToken))
+        {
+            return reputation;
+        }
+
         await _reputations.AddAsync(reputation, cancellationToken);
 
         return reputation;

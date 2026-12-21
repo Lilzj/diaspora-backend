@@ -1,5 +1,6 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Persistence.ChangeTracking;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Primitives;
 using Microsoft.EntityFrameworkCore;
@@ -44,12 +45,20 @@ internal sealed class SaveAndDispatchCoordinator
     private readonly ICurrentUser? _currentUser;
     private readonly IClock? _clock;
     private readonly TransactionReplayGuard _replayGuard;
+    private readonly IErasureContext? _erasure;
 
     /// <summary>
     /// Events raised by a nested <c>SaveChangesAsync</c> — a handler that saves its own work
     /// mid-dispatch — waiting to be folded into the running loop.
     /// </summary>
     private readonly List<IDomainEvent> _deferredEvents = [];
+
+    /// <summary>
+    /// What an erasure staged for a real delete, which the soft-delete conversion leaves alone
+    /// (21 Dec 2026, <c>IErasurePurge</c>). By reference: it is the tracked instance that was
+    /// purged, whatever its identifier says about equality.
+    /// </summary>
+    private readonly HashSet<object> _purged = new(ReferenceEqualityComparer.Instance);
 
     private bool _isDispatching;
 
@@ -59,7 +68,8 @@ internal sealed class SaveAndDispatchCoordinator
         IDomainEventDispatcher? eventDispatcher,
         ICurrentUser? currentUser,
         IClock? clock,
-        TransactionReplayGuard replayGuard)
+        TransactionReplayGuard replayGuard,
+        IErasureContext? erasure = null)
     {
         _context = context;
         _saveCore = saveCore;
@@ -67,6 +77,20 @@ internal sealed class SaveAndDispatchCoordinator
         _currentUser = currentUser;
         _clock = clock;
         _replayGuard = replayGuard;
+        _erasure = erasure;
+    }
+
+    /// <summary>How many purges are staged and not yet saved. Empty after every accepted save.</summary>
+    internal int PendingPurgeCount => _purged.Count;
+
+    /// <summary>
+    /// Stages a real delete: a tracked <c>Remove</c> the soft-delete conversion will skip. Reached only
+    /// through <c>IErasurePurge</c>, whose implementation is internal to this assembly.
+    /// </summary>
+    internal void StagePurge(object entity)
+    {
+        _context.Remove(entity);
+        _purged.Add(entity);
     }
 
     /// <summary>
@@ -220,6 +244,14 @@ internal sealed class SaveAndDispatchCoordinator
                 _replayGuard.MarkWriteAccepted();
             }
 
+            // An accepted save has detached every purged entry, so the set has done its work. An
+            // unaccepted one leaves them Deleted for a replay, which must purge them again rather
+            // than quietly soft-delete them — so the set waits for the save that accepts.
+            if (acceptAllChangesOnSuccess)
+            {
+                _purged.Clear();
+            }
+
             return (written, domainEvents);
         }
         catch (DbUpdateConcurrencyException exception)
@@ -299,7 +331,12 @@ internal sealed class SaveAndDispatchCoordinator
     private void ApplyAuditFields()
     {
         var now = _clock?.UtcNow ?? DateTimeOffset.UtcNow;
-        var userId = _currentUser?.UserId?.ToString();
+
+        // Nobody, while an erasure is under way on this scope (21 Dec 2026). The acting member during a
+        // self-service erasure is the member, and the save would stamp them onto every row it touched —
+        // other members' included — in the act of removing them. The platform has no system actor to
+        // write instead. See IErasureContext for why this stays on until the scope ends.
+        var userId = _erasure is { IsActive: true } ? null : _currentUser?.UserId?.ToString();
 
         foreach (var entry in _context.ChangeTracker.Entries<IAuditableEntity>())
         {
@@ -317,8 +354,9 @@ internal sealed class SaveAndDispatchCoordinator
         // Soft deletion lives in its own component because it is not one line of state
         // juggling — it has to repair the owned-entity graph EF cascade-deletes on the way,
         // recursively, or an aggregate with owned value objects writes NULLs into its own
-        // not-null columns. See SoftDeleteConverter and B1.0.1.
-        SoftDeleteConverter.Apply(_context.ChangeTracker, now, userId);
+        // not-null columns. See SoftDeleteConverter and B1.0.1. What an erasure purged is the
+        // exception it skips.
+        SoftDeleteConverter.Apply(_context.ChangeTracker, now, userId, _purged);
     }
 
     private List<IDomainEvent> CollectDomainEvents()

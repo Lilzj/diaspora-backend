@@ -12,6 +12,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using MediatR;
 using NSubstitute;
@@ -495,9 +496,9 @@ public sealed class ReputationAwardKeyTests
 
             UnitOfWork = Substitute.For<IUnitOfWork>();
 
-            Service = new ReputationService(Reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), clock);
+            Service = new ReputationService(Reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), new FakeErasedMembers(), clock);
             Provisioner = new TrustProfileProvisioner(
-                profiles, Reputations, Substitute.For<ITrustEventRepository>(), clock);
+                profiles, Reputations, Substitute.For<ITrustEventRepository>(), new FakeErasedMembers(), clock);
         }
 
         public ReputationProfile Profile { get; }

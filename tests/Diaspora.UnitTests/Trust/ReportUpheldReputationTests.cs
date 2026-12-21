@@ -10,6 +10,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -149,9 +150,9 @@ public sealed class ReportUpheldReputationTests
 
             UnitOfWork = Substitute.For<IUnitOfWork>();
             Service = new ReputationService(
-                reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), clock);
+                reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), new FakeErasedMembers(), clock);
             var provisioner = new TrustProfileProvisioner(
-                profiles, reputations, Substitute.For<ITrustEventRepository>(), clock);
+                profiles, reputations, Substitute.For<ITrustEventRepository>(), new FakeErasedMembers(), clock);
             // Risk assessment off: these tests are about the reporter's XP (CS-4b's half is RiskHoldTests').
             Consumer = new ReportUpheldReputationConsumer(
                 new ActivityReputationScorer(Service, provisioner, UnitOfWork),

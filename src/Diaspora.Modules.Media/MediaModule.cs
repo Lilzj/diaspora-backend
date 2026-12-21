@@ -104,7 +104,11 @@ public sealed class MediaModule : IPlatformModule
 
     private static void RegisterRepositories(IServiceCollection services)
     {
-        services.AddScoped<IMediaAssetRepository, MediaAssetRepository>();
+        // One asset repository behind two roles (21 Dec 2026): an erasure's reads, which find deleted
+        // assets too, are a role of their own rather than two more members on the repository.
+        services.AddScoped<MediaAssetRepository>();
+        services.AddScoped<IMediaAssetRepository>(provider => provider.GetRequiredService<MediaAssetRepository>());
+        services.AddScoped<IMediaAssetsForErasure>(provider => provider.GetRequiredService<MediaAssetRepository>());
         services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
         services.AddScoped<IMediaCollectionRepository, MediaCollectionRepository>();
         services.AddScoped<IProcessingJobRepository, ProcessingJobRepository>();
@@ -209,6 +213,10 @@ public sealed class MediaModule : IPlatformModule
         services.AddScoped<UploadCoordinator>();
         services.AddScoped<MediaAccessGuard>();
         services.AddScoped<MediaUrlFactory>();
+
+        // Media deleted for good, files then rows (21 Dec 2026): behind IMediaAttachments' two erase
+        // operations and the sweeper's pass over deleted assets.
+        services.AddScoped<MediaEraser>();
 
         // The operations other modules perform on B5. Registered against the interface so a
         // consumer depends on Integration and never on the command envelopes behind it.

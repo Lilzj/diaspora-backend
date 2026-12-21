@@ -12,6 +12,7 @@ using Diaspora.Modules.Notifications.Extensibility.DeepLinks;
 using Diaspora.Modules.Notifications.Extensibility.Templates;
 using Diaspora.Modules.Notifications.Observability;
 using Diaspora.Modules.Notifications.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -40,6 +41,12 @@ namespace Diaspora.Modules.Notifications.Application.Dispatch;
 /// integration event that keeps failing is an outbox row that retries until it dead-letters, and a
 /// preference is not a reason to dead-letter somebody's job offer.
 /// </para>
+/// <para>
+/// <b>Nothing for an erased member (21 Dec 2026).</b> An event about a member can arrive after their
+/// erasure has run — the access state their erasure changed, a subscription it ended — and a message
+/// created then would be the first thing held about somebody the platform holds nothing about. The
+/// recipient is checked before anything else, and the answer is "nothing happened, because".
+/// </para>
 /// </summary>
 public sealed class NotificationDispatcher : INotificationDispatcher
 {
@@ -52,6 +59,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     private readonly IDeepLinkResolver _deepLinks;
     private readonly DeliveryPolicyResolver _policy;
     private readonly IOptions<NotificationOptions> _options;
+    private readonly IErasedMemberCheck _erased;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly ILogger<NotificationDispatcher> _logger;
@@ -66,6 +74,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         IDeepLinkResolver deepLinks,
         DeliveryPolicyResolver policy,
         IOptions<NotificationOptions> options,
+        IErasedMemberCheck erased,
         IGuidGenerator guids,
         IClock clock,
         ILogger<NotificationDispatcher> logger)
@@ -79,6 +88,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         _deepLinks = deepLinks;
         _policy = policy;
         _options = options;
+        _erased = erased;
         _guids = guids;
         _clock = clock;
         _logger = logger;
@@ -88,6 +98,13 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         NotificationTrigger trigger, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(trigger);
+
+        // First, so an erased member costs one question and writes nothing. See the class summary.
+        if (await _erased.IsErasedAsync(trigger.RecipientUserId.Value, cancellationToken))
+        {
+            return Result.Success(
+                NotificationDispatchResult.Nothing(trigger.RecipientUserId) with { RecipientErased = true });
+        }
 
         var rules = await MatchingRulesAsync(trigger, cancellationToken);
 
