@@ -43,7 +43,11 @@ public enum ErasureOutcome
 /// <param name="DataSet">What.</param>
 /// <param name="Outcome">Which of the four.</param>
 /// <param name="RecordsAffected">How many.</param>
-/// <param name="Reason">Required when the outcome is <see cref="ErasureOutcome.Retained"/>.</param>
+/// <param name="Reason">
+/// Required when the outcome is <see cref="ErasureOutcome.Retained"/>, and welcome on any other: it is
+/// the one place a module can tell the member something useful about what it did ("Google did not
+/// confirm the revocation; remove access from your Google account").
+/// </param>
 public sealed record ErasureResult(
     string Module,
     string DataSet,
@@ -52,6 +56,34 @@ public sealed record ErasureResult(
     ErasureOutcome Outcome,
     int RecordsAffected,
     string? Reason = null);
+
+/// <summary>
+/// When, inside one erasure, a provider runs (21 Dec 2026). Providers run stage by stage, and in
+/// module-name order within a stage.
+/// </summary>
+public enum ErasureStage
+{
+    /// <summary>
+    /// Everything a module holds about the member: their posts, listings, applications, messages. The
+    /// default, and the stage every module but two belongs to.
+    /// </summary>
+    Content = 0,
+
+    /// <summary>
+    /// The member's stored files. After content, because a content provider erases the media of the
+    /// rows it removes through <c>IMediaAttachments</c> and Media then takes what is left: the
+    /// uploads nothing claimed and the member's own profile images.
+    /// </summary>
+    Media = 1,
+
+    /// <summary>
+    /// The account itself, last. Every other provider looks the member up while it works, and
+    /// anonymising the account first would leave them erasing on behalf of somebody the platform can
+    /// no longer resolve — silently, because a lookup that returns nothing is indistinguishable from a
+    /// member who held nothing.
+    /// </summary>
+    Identity = 2
+}
 
 /// <summary>
 /// Erases or anonymizes a member's data.
@@ -67,11 +99,79 @@ public sealed record ErasureResult(
 /// being solved. The answer is retention — the backup ages out — which is why <c>RecoveryPolicy</c>
 /// carries both a retention period and a backup retention, and why the privacy audit reads both.
 /// </para>
+/// <para>
+/// <b>The rules every provider follows (21 Dec 2026).</b> Each is here because breaking it loses data
+/// the member asked to keep, keeps data they asked to lose, or reports one as the other:
+/// </para>
+/// <list type="number">
+/// <item>
+/// <b>The caller's scope, and nothing else.</b> Inject the scoped <c>DiasporaDbContext</c> or the
+/// module's repositories, which share it; never open a scope of your own, because what you change
+/// there is saved by nobody. Never <c>ExecuteDelete</c>: modules may not, and a real delete goes
+/// through <see cref="IErasurePurge"/>.
+/// </item>
+/// <item>
+/// <b>Outside effects first.</b> Delete stored files (<c>IMediaAttachments.EraseAsync</c>) and revoke
+/// tokens at an outside provider <em>before</em> the database save, and make both safe to repeat. A
+/// row saved as gone while its file survives is a file nothing will ever look for again.
+/// </item>
+/// <item>
+/// <b>Never leave half-staged changes behind a throw.</b> <c>AccountErasureService</c> catches a
+/// provider's exception and carries on, and the caller then saves the shared context — so whatever a
+/// provider staged before it threw is committed anyway. Check first and stage after; on a failure,
+/// detach only the entries this provider staged. Never <c>ChangeTracker.Clear()</c>: it would also drop
+/// the security event the caller staged.
+/// </item>
+/// <item>
+/// <b>Phases are separate methods.</b> A provider may save more than once where events must go out
+/// while rows still exist (an offer closed before its listing goes) or where a rollup reads the
+/// database. DSP4002 refuses two saves in one block without <c>[Transactional]</c>, so each phase is
+/// its own method. Never make the erasure <c>[Transactional]</c>: PostgreSQL aborts the whole
+/// transaction at the first failed statement, and every provider after it would fail with it.
+/// </item>
+/// <item>
+/// <b>A re-run finishes the job</b> and then reports <see cref="ErasureOutcome.NothingHeld"/>. The sweep
+/// tries a failed erasure again, and a provider asked twice must not double anything or fail on what
+/// the first run already did.
+/// </item>
+/// <item>
+/// <b>Keep the member's id, except in a unique index.</b> A kept row keeps pointing at the account,
+/// which is anonymised and is shown as "Deleted member" (<c>MemberProfile.IsErased</c>). Where the link
+/// sits in a unique index — a reporter on a report — cut it with a per-row surrogate,
+/// <c>UserId.From(row.Id.Value)</c>, never <c>UserId.Empty</c>: two erased members would collide.
+/// </item>
+/// <item>
+/// <b>Always <c>IgnoreQueryFilters()</c>.</b> Rows the member "deleted" earlier are soft-deleted and
+/// still hold every word they wrote.
+/// </item>
+/// <item>
+/// <b>Say what happened.</b> <see cref="ErasureResult.Reason"/> may be set on any outcome; a retained
+/// money record gives the reason <see cref="IErasureRetention"/> words, and a revocation the outside
+/// provider did not confirm tells the member what to do about it.
+/// </item>
+/// </list>
+/// <para>
+/// The pieces those rules stand on: <see cref="IErasurePurge"/> for a real delete,
+/// <c>IAuditStampScrubber</c> for the authorship stamps written before the erasure,
+/// <see cref="IErasedMemberCheck"/> so nothing writes about the member afterwards, and
+/// <see cref="ExportSection.Withheld"/> for the export's side of the same decisions.
+/// </para>
 /// </summary>
 public interface IDataErasureProvider
 {
     /// <summary>The owning module.</summary>
     string Module { get; }
+
+    /// <summary>
+    /// When this provider runs inside an erasure: content first, then stored files, then the account.
+    /// <para>
+    /// A default member, so the providers that existed before stages did keep compiling and run where
+    /// they always would have. Media declares <see cref="ErasureStage.Media"/> and Identity
+    /// <see cref="ErasureStage.Identity"/>; the erasure service also keeps running the provider named
+    /// Identity last whatever it declares, the rule it had before this member existed.
+    /// </para>
+    /// </summary>
+    ErasureStage Stage => ErasureStage.Content;
 
     /// <summary>
     /// What this module holds about a member, without changing anything.
@@ -95,10 +195,40 @@ public interface IDataErasureProvider
 /// The records, as flat dictionaries. Weakly typed because the export is assembled across every module
 /// on the platform and a typed contract would need this assembly to know all of them.
 /// </param>
+/// <param name="WithheldReason">
+/// Why this data set is not in the file, for a data set the platform holds about the member and does not
+/// hand over — fraud-risk signals, moderators' private notes (owner's decision 7, 21 Dec 2026). Null for
+/// every section that carries its records, and then left out of the JSON altogether, so each of those
+/// serialises exactly as it did before the field existed. Build a withheld one with
+/// <see cref="Withheld"/>.
+/// </param>
 public sealed record ExportSection(
     string Module,
     string DataSet,
-    IReadOnlyList<IReadOnlyDictionary<string, object?>> Records);
+    IReadOnlyList<IReadOnlyDictionary<string, object?>> Records,
+    [property: System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? WithheldReason = null)
+{
+    /// <summary>
+    /// A data set the member is told about and not given, with the reason.
+    /// <para>
+    /// <b>No records, and always emitted.</b> A provider adds this section whether or not it holds any
+    /// such records for this member: a withheld section that appeared only when there was something to
+    /// withhold would tell the member, by its presence, the very thing it withholds — that somebody
+    /// flagged them. The export service also strips records from a withheld section a provider got
+    /// wrong, for the same reason.
+    /// </para>
+    /// </summary>
+    public static ExportSection Withheld(string module, string dataSet, string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(module);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataSet);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        return new ExportSection(module, dataSet, [], reason);
+    }
+}
 
 /// <summary>
 /// Produces a member's data for export.

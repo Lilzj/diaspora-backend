@@ -8,6 +8,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -158,7 +159,7 @@ public sealed class ReputationPointsGrantTests
                 .When(publisher => publisher.PublishAsync(Arg.Any<IIntegrationEvent>(), Arg.Any<CancellationToken>()))
                 .Do(call => Published.Add(call.Arg<IIntegrationEvent>()));
 
-            Service = new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), events, clock);
+            Service = new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), events, new FakeErasedMembers(), clock);
         }
 
         public ReputationProfile Profile { get; }

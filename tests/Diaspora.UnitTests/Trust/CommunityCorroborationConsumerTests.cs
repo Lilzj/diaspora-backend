@@ -9,6 +9,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -198,8 +199,8 @@ public sealed class CommunityCorroborationConsumerTests
 
             _consumer = new CommunityCorroborationConsumer(
                 contributions,
-                new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), clock),
-                new TrustProfileProvisioner(profiles, reputations, timeline, clock),
+                new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), new FakeErasedMembers(), clock),
+                new TrustProfileProvisioner(profiles, reputations, timeline, new FakeErasedMembers(), clock),
                 UnitOfWork,
                 clock);
         }

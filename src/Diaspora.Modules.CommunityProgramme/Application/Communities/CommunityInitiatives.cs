@@ -666,10 +666,13 @@ public sealed class ListCommunityInitiativeParticipantsQueryHandler
             ? new Dictionary<Guid, MemberProfile>()
             : await _profiles.ResolveAsync([.. participants.Select(p => p.MemberId)], cancellationToken);
 
+        // Who takes part, and an erased account takes part in nothing (21 Dec 2026): the member port now
+        // answers one as "Deleted member", and this list leaves it out as it always did.
         return Result.Success<IReadOnlyList<CommunityInitiativeParticipantResponse>>(
         [
             .. participants
-                .Where(participant => names.ContainsKey(participant.MemberId.Value))
+                .Where(participant =>
+                    names.TryGetValue(participant.MemberId.Value, out var profile) && !profile.IsErased)
                 .Select(participant => new CommunityInitiativeParticipantResponse
                 {
                     UserId = participant.MemberId.Value,
@@ -987,9 +990,12 @@ internal static class CommunityInitiativeAccess
 
         var names = await profiles.ResolveAsync([.. visible.Select(row => row.MemberId)], cancellationToken);
 
-        // A row with no profile is an account that no longer exists; there is nobody to name.
+        // A row with no profile is an account that no longer exists; there is nobody to name. An erased
+        // account is the same answer here (21 Dec 2026): the member port names one "Deleted member", but
+        // these are the people who organise and post, and this module cuts its own links to an erased
+        // member rather than credit them (CommunityProgrammeDataErasureProvider).
         return visible
-            .Where(row => names.ContainsKey(row.MemberId.Value))
+            .Where(row => names.TryGetValue(row.MemberId.Value, out var profile) && !profile.IsErased)
             .ToDictionary(row => row.MemberId.Value, row => (names[row.MemberId.Value], row));
     }
 

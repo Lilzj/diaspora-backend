@@ -20,19 +20,27 @@ namespace Diaspora.Infrastructure.Services;
 /// the layering; the kernel port is the sanctioned direction, and it is the same one
 /// <c>AccountStandingPolicies</c> takes to <see cref="ITrustService"/>.
 /// </para>
+/// <para>
+/// <b>An erased member is answered, not left out (21 Dec 2026).</b> Erasure soft-deletes the account,
+/// and the read this service used kept the soft-delete filter, so an erased member resolved to nobody:
+/// Community showed no name and Conversations "Unknown" beside messages the other person had kept on
+/// purpose. It now reads <see cref="IErasedAccounts"/>, which finds them, and answers
+/// <see cref="MemberProfile.Erased"/>.
+/// </para>
 /// </summary>
 public sealed class MemberProfileService : IMemberProfileService
 {
-    private readonly IUserRepository _users;
+    private readonly IErasedAccounts _accounts;
     private readonly IAvatarUrlResolver? _avatars;
 
+    /// <param name="accounts">The identity store's read that finds erased accounts too.</param>
     /// <param name="avatars">
     /// The host's Media address for a stored photo. Optional: a composition without Media
     /// answers names alone, and a photo it cannot address is left null rather than guessed.
     /// </param>
-    public MemberProfileService(IUserRepository users, IAvatarUrlResolver? avatars = null)
+    public MemberProfileService(IErasedAccounts accounts, IAvatarUrlResolver? avatars = null)
     {
-        _users = users;
+        _accounts = accounts;
         _avatars = avatars;
     }
 
@@ -45,18 +53,34 @@ public sealed class MemberProfileService : IMemberProfileService
         ArgumentNullException.ThrowIfNull(userIds);
 
         // One round trip. A page of twenty conversations must not be twenty queries.
-        var users = await _users.GetByIdsAsync(userIds, cancellationToken);
+        var users = await _accounts.GetByIdsIncludingErasedAsync(userIds, cancellationToken);
 
-        // Identifiers with no member are simply absent. "This is not a person" is a fact a caller
-        // needs — it is what lets a conversation addressed to something that is not one be
-        // refused — and a row saying "Unknown" would hide it.
-        //
-        // A member waiting to be deleted is absent too (21 Dec 2026): the account disappears when
-        // the deletion is asked for, not when the erasure runs, so their name and photo stop being
-        // served and nobody can start a conversation with them. Signing in brings both back.
-        return users.Where(user => !user.IsDeletionScheduled).ToDictionary(
-            user => user.Id.Value,
-            user => new MemberProfile
+        var profiles = new Dictionary<Guid, MemberProfile>(users.Count);
+
+        foreach (var user in users)
+        {
+            // An erased account is "Deleted member" and nothing more (21 Dec 2026). Asked first, because
+            // it is also soft-deleted.
+            if (user.IsAnonymized)
+            {
+                profiles[user.Id.Value] = MemberProfile.Erased(user.Id.Value);
+                continue;
+            }
+
+            // Identifiers with no member are simply absent. "This is not a person" is a fact a caller
+            // needs — it is what lets a conversation addressed to something that is not one be
+            // refused — and a row saying "Unknown" would hide it. A soft-deleted account that is not
+            // an erased one is the same answer the filtered read always gave.
+            //
+            // A member waiting to be deleted is absent too (21 Dec 2026): the account disappears when
+            // the deletion is asked for, not when the erasure runs, so their name and photo stop being
+            // served and nobody can start a conversation with them. Signing in brings both back.
+            if (user.IsDeleted || user.IsDeletionScheduled)
+            {
+                continue;
+            }
+
+            profiles[user.Id.Value] = new MemberProfile
             {
                 UserId = user.Id.Value,
                 DisplayName = user.FullName.Value,
@@ -68,6 +92,9 @@ public sealed class MemberProfileService : IMemberProfileService
                 IsVerified = AccessTierMap.ToTier(user.AccessState) == AccessTier.Verified,
 
                 CountryOfResidence = user.CountryOfResidence?.Value
-            });
+            };
+        }
+
+        return profiles;
     }
 }

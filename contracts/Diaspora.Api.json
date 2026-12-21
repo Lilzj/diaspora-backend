@@ -88650,6 +88650,12 @@
             "items": {
               "type": "object"
             }
+          },
+          "withheldReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

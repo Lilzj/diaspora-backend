@@ -221,6 +221,10 @@ public static class OperationsRegistration
         // What must be settled before a deletion is accepted, asked of every module that can block one.
         // Scoped for the same reason: the providers read through the caller's repositories.
         services.AddScoped<IAccountDeletionBlockerService, AccountDeletionBlockerService>();
+
+        // How long an erasure keeps what it keeps, and the words the receipt uses (21 Dec 2026). A
+        // singleton over the policy catalogue, which is composed once and never changes.
+        services.AddSingleton<IErasureRetention, PolicyErasureRetention>();
     }
 
     private static void AddHealthAndDashboards(IServiceCollection services)

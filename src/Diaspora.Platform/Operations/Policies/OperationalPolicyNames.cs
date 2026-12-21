@@ -150,6 +150,13 @@ public static class OperationalPolicyNames
         public const string Notifications = "notifications";
         public const string Recommendations = "recommendations";
         public const string Telemetry = "platform.telemetry";
+
+        /// <summary>
+        /// What Trust keeps after an erasure for complaints and legal claims — strikes, bans, appeals
+        /// and the moderation cases about the member — and for how long (owner's decision 6,
+        /// 21 Dec 2026).
+        /// </summary>
+        public const string TrustComplaints = "trust.complaints";
     }
 
     /// <summary>Feature-flag policies.</summary>

@@ -22,9 +22,20 @@ namespace Diaspora.Operations.Privacy;
 /// module that legitimately holds nothing closes its finding by saying so in the guide. That is a
 /// weaker check than a schema-level classification and it is the honest one available today.
 /// </para>
+/// <para>
+/// <b>A retention period nothing enforces is reported too (21 Dec 2026).</b> A recovery policy whose
+/// name is scoped to a module — <c>trust.complaints</c>, <c>financial.ledger</c> — and that declares a
+/// retention period is a promise about that module's data, and until a sweeper registers against it the
+/// promise is kept by nobody. Such a policy gets an entry of its own, with its period and the finding,
+/// rather than waiting for the sweeper before anybody can see it was promised. The scope is the part of
+/// the name before the first separator (<see cref="OperationalPolicy.NameSeparator"/>), or the whole name.
+/// </para>
 /// </summary>
 public sealed class PrivacyAuditor : IPrivacyAuditor
 {
+    /// <summary>The data set an entry for a declared, unenforced retention period is reported under.</summary>
+    public const string DeclaredRetentionDataSet = "(retention policy)";
+
     private readonly ModuleRegistry _modules;
     private readonly IServiceScopeFactory _scopes;
     private readonly IOperationalPolicyCatalog _policies;
@@ -58,6 +69,11 @@ public sealed class PrivacyAuditor : IPrivacyAuditor
         var exporters = scope.ServiceProvider.GetServices<IDataExportProvider>().ToArray();
         var registered = scope.ServiceProvider.GetServices<IRetentionSweeper>().ToArray();
 
+        var retention = _policies.All
+            .OfType<RecoveryPolicy>()
+            .Where(policy => policy.RetentionPeriod is not null)
+            .ToArray();
+
         foreach (var module in _modules.Modules.OrderBy(entry => entry.Name, StringComparer.Ordinal))
         {
             var hasEraser = erasers.Any(eraser => Same(eraser.Module, module.Name));
@@ -69,8 +85,6 @@ public sealed class PrivacyAuditor : IPrivacyAuditor
             {
                 entries.Add(Build(module.Name, dataSet: "(module)", policy: null, hasEraser, hasExporter,
                     hasSweeper: false));
-
-                continue;
             }
 
             // A module with several sweepers gets one entry per data set. The unit of the audit is the
@@ -86,9 +100,26 @@ public sealed class PrivacyAuditor : IPrivacyAuditor
                     hasExporter,
                     hasSweeper: true));
             }
+
+            // The module's own retention promises that no sweeper keeps. See the class summary.
+            foreach (var policy in retention.Where(policy =>
+                         Same(ScopeOf(policy.Name), module.Name) &&
+                         !sweepers.Any(sweeper => Same(sweeper.PolicyName, policy.Name))))
+            {
+                entries.Add(Build(module.Name, DeclaredRetentionDataSet, policy, hasEraser, hasExporter,
+                    hasSweeper: false));
+            }
         }
 
         return Task.FromResult<IReadOnlyList<PrivacyAuditEntry>>(entries);
+    }
+
+    /// <summary>The scope a policy name governs: <c>trust</c> for <c>trust.complaints</c>, <c>media</c> for <c>media</c>.</summary>
+    private static string ScopeOf(string policyName)
+    {
+        var separator = policyName.IndexOf(OperationalPolicy.NameSeparator, StringComparison.Ordinal);
+
+        return separator < 0 ? policyName : policyName[..separator];
     }
 
     private static PrivacyAuditEntry Build(
@@ -114,7 +145,13 @@ public sealed class PrivacyAuditor : IPrivacyAuditor
                 "No IDataExportProvider. Anything a member contributed here is absent from their export.");
         }
 
-        if (!hasSweeper)
+        if (!hasSweeper && policy is { RetentionPeriod: { } promised })
+        {
+            findings.Add(
+                $"'{policy.Name}' declares a retention period of {(int)promised.TotalDays} days and no " +
+                "IRetentionSweeper enforces it, so what it governs is kept until one does.");
+        }
+        else if (!hasSweeper)
         {
             findings.Add(
                 "No IRetentionSweeper. Whatever this module holds is held indefinitely.");

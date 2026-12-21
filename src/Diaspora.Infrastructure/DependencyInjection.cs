@@ -1,5 +1,6 @@
 using Diaspora.Infrastructure.Services;
 using Diaspora.Infrastructure.Transactions;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,10 @@ public static class DependencyInjection
         // Not a placeholder: identity's users live in this layer, so this is the real answer and
         // there is nothing for a module to take over. See `IMemberProfileService`.
         services.AddScoped<IMemberProfileService, MemberProfileService>();
+
+        // Whether a member has been erased, asked before anything new is written about them
+        // (21 Dec 2026). Identity's to answer for the same reason, and scoped because it remembers.
+        services.AddScoped<IErasedMemberCheck, ErasedMemberCheck>();
 
         // Subject rate limiter. Singleton because its whole job is to hold state across
         // requests. The in-memory implementation is correct on one instance and approximate

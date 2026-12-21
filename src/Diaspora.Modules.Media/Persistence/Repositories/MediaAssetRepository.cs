@@ -19,8 +19,12 @@ namespace Diaspora.Modules.Media.Persistence.Repositories;
 /// delete or an attach that dragged in twenty variant rows would be paying for data it
 /// discards.
 /// </para>
+/// <para>
+/// It also answers <see cref="IMediaAssetsForErasure"/> (21 Dec 2026): the same asset table read without
+/// the soft-delete filter, for an erasure that has to find what a member already deleted.
+/// </para>
 /// </summary>
-public sealed class MediaAssetRepository : IMediaAssetRepository
+public sealed class MediaAssetRepository : IMediaAssetRepository, IMediaAssetsForErasure
 {
     private readonly DiasporaDbContext _dbContext;
 
@@ -144,14 +148,51 @@ public sealed class MediaAssetRepository : IMediaAssetRepository
             .Take(limit)
             .ToListAsync(cancellationToken);
 
+    /// <summary>
+    /// Deleted assets past their grace, oldest first. With their variants and grants (21 Dec 2026), because
+    /// the sweeper's pass over them purges the rows, and a tracked delete removes what it has loaded.
+    /// </summary>
     public async Task<IReadOnlyList<MediaAsset>> FindDeletedAsync(
         DateTimeOffset deletedBefore, int limit, CancellationToken cancellationToken = default) =>
         await Assets
             .IgnoreQueryFilters()
+            .Include(asset => asset.Variants)
+            .Include(asset => asset.Grants)
             .Where(asset => asset.IsDeleted && asset.DeletedAt < deletedBefore)
             .OrderBy(asset => asset.DeletedAt)
             .Take(limit)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<MediaAsset>> GetManyIncludingDeletedAsync(
+        IReadOnlyCollection<MediaId> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        return await Assets
+            .IgnoreQueryFilters()
+            .Include(asset => asset.Variants)
+            .Include(asset => asset.Grants)
+            .Where(asset => ids.Contains(asset.Id))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MediaAsset>> GetByOwnerIncludingDeletedAsync(
+        MediaOwner owner, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        return await Assets
+            .IgnoreQueryFilters()
+            .Include(asset => asset.Variants)
+            .Include(asset => asset.Grants)
+            .Where(asset => asset.Owner.Type == owner.Type && asset.Owner.Id == owner.Id)
+            .ToListAsync(cancellationToken);
+    }
 
     /// <summary>
     /// The quarantine, as a staff queue reads it.

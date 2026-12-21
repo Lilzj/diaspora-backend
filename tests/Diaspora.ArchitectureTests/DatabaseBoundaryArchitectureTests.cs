@@ -1,3 +1,5 @@
+using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -176,6 +178,52 @@ public sealed class DatabaseBoundaryArchitectureTests
             "a seventeenth holder is a new place the boundary is kept by convention, and it " +
             "should be a deliberate edit rather than a quiet one. Found: {0}",
             string.Join(", ", found));
+    }
+
+    /// <summary>
+    /// <b>A module reaches the real delete only through <see cref="IErasurePurge"/> (21 Dec 2026).</b>
+    /// <para>
+    /// The purge is the one way past the soft-delete conversion, so who can reach it matters as much as
+    /// what it does. The contract lives in the kernel, where a module can name it without referencing
+    /// the persistence layer's internals; the implementation and the context's staging member are
+    /// internal, so nothing outside <c>Diaspora.Persistence</c> can name either; and no source outside it
+    /// tries. Holding the contract adds no file to the list of context holders above, which is the point:
+    /// a module erasing for real does not need the context to do it.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void A_module_reaches_the_purge_only_through_its_abstraction()
+    {
+        typeof(IErasurePurge).Assembly.GetName().Name.Should().Be("Diaspora.Platform");
+
+        var implementations = typeof(DiasporaDbContext).Assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(IErasurePurge).IsAssignableFrom(type))
+            .ToList();
+
+        implementations.Should().ContainSingle("one implementation, in the persistence layer")
+            .Which.IsPublic.Should().BeFalse("a module that could name it could construct it around the container");
+
+        typeof(DiasporaDbContext)
+            .GetMembers(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(member => member.Name.Contains("Purge", StringComparison.Ordinal))
+            .Should().BeEmpty("the context's staging member is internal, so holding the context is no way in");
+
+        var reaching = SourceTree.ProductionFiles
+            .Where(file => ProjectOf(file.Path) != Persistence)
+            .Where(file => file.Root.DescendantNodes()
+                .OfType<IdentifierNameSyntax>()
+                .Any(identifier => identifier.Identifier.ValueText is "StagePurge" or "ErasurePurge"))
+            .Select(file => file.Path)
+            .ToList();
+
+        reaching.Should().BeEmpty("outside the persistence layer the purge is IErasurePurge and nothing else");
+
+        SourceTree.ProductionFiles
+            .Where(file => file.Path.StartsWith("src/Diaspora.Modules.Media/", StringComparison.Ordinal))
+            .Should().Contain(file => file.Root.DescendantNodes()
+                    .OfType<IdentifierNameSyntax>()
+                    .Any(identifier => identifier.Identifier.ValueText == nameof(IErasurePurge)),
+                "Media purges through the contract, so the rule is reading the code that uses it");
     }
 
     /// <summary>

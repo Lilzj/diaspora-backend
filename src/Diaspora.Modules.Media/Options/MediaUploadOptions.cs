@@ -48,6 +48,18 @@ public sealed class MediaUploadOptions
     public int OrphanGraceHours { get; set; } = 48;
 
     /// <summary>
+    /// How long a deleted asset's file and row are kept before the sweeper removes both (21 Dec 2026).
+    /// <para>
+    /// A deletion was always meant to end here: the delete is soft so it can be fast, and "the bytes go
+    /// on the sweeper's schedule". No pass ever ran, so every deleted upload kept its file and its row for
+    /// good. The grace is the orphans' forty-eight hours — long enough for anything reading the row, an
+    /// audit of what a listing showed or a support question about a photograph that vanished, to find it;
+    /// short enough that a deletion means what the member took it to mean.
+    /// </para>
+    /// </summary>
+    public int DeletedGraceHours { get; set; } = 48;
+
+    /// <summary>
     /// Whether this deployment runs <c>MediaSweeper</c> at all.
     /// <para>
     /// On by default. The sweeper expires abandoned upload sessions and collects orphaned assets;

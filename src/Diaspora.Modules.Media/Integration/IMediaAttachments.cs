@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Media.Contracts.V1.Requests;
 using Diaspora.Modules.Media.Contracts.V1.Responses;
 using Diaspora.SharedKernel.Results;
@@ -56,4 +57,37 @@ public interface IMediaAttachments
     /// </summary>
     Task<Result> WithdrawProfileImageAsync(
         Guid mediaId, string role, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes these assets for good, for an erasure (21 Dec 2026): the stored files at once, and the
+    /// rows — variants, grants, the placements and jobs and upload sessions that name them — with the
+    /// caller's next save. Deleted assets are found too: a photograph a member deleted still holds its
+    /// file, its name and its caption.
+    /// <para>
+    /// <b>Not through the command pipeline</b>, unlike the three operations above. An erasure runs on the
+    /// provider's own scope, often a sweep with no caller to authorise, and its rows must go in the
+    /// provider's unit of work rather than in a save of their own. Call it before the rows that held the
+    /// assets go, as every erasure provider does its outside effects first; it is safe to call twice.
+    /// </para>
+    /// </summary>
+    /// <returns>How many assets were erased. Zero on a second run.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A file lives with a storage provider this host does not have. Nothing was deleted or staged.
+    /// </exception>
+    Task<int> EraseAsync(
+        IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes every asset one owning entity holds, and that owner's collections, the same way as
+    /// <see cref="EraseAsync"/> — for the provider deleting the listing, post or guide they belonged to.
+    /// </summary>
+    /// <param name="ownerType">
+    /// What owns them. Never <see cref="MediaOwnerType.Unassigned"/>: unclaimed uploads belong to nobody
+    /// yet, and erasing "everything unassigned" would erase every member's unfinished upload.
+    /// </param>
+    /// <param name="ownerId">The owning entity's identifier.</param>
+    /// <param name="cancellationToken">The usual.</param>
+    /// <returns>How many assets were erased. Zero on a second run.</returns>
+    Task<int> EraseForOwnerAsync(
+        MediaOwnerType ownerType, Guid ownerId, CancellationToken cancellationToken = default);
 }

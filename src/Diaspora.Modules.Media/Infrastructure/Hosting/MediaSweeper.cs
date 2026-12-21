@@ -1,3 +1,4 @@
+using Diaspora.Modules.Media.Application.Services;
 using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Uploads;
 using Diaspora.Modules.Media.Extensibility.Storage;
@@ -26,7 +27,9 @@ namespace Diaspora.Modules.Media.Infrastructure.Hosting;
 /// <item><b>Orphaned assets.</b> A vertical uploads a photograph, then fails to save the
 /// listing that would have owned it. The photograph is stored, valid, processed and referenced
 /// by nothing.</item>
-/// <item><b>Deleted assets.</b> Soft-deleted rows whose bytes are still paid for.</item>
+/// <item><b>Deleted assets.</b> Soft-deleted rows whose bytes are still paid for. Promised here from
+/// the start and never swept until 21 Dec 2026: every upload a member deleted kept its file, its name
+/// and its caption for good.</item>
 /// </list>
 /// <para>
 /// The module registers this itself, from <c>ConfigureServices</c>, because it cannot edit
@@ -113,6 +116,7 @@ public sealed class MediaSweeper : BackgroundService
 
         await SweepExpiredSessionsAsync(scope, storage, now, cancellationToken);
         await SweepOrphanedAssetsAsync(scope, storage, now, cancellationToken);
+        await SweepDeletedAssetsAsync(scope, now, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
@@ -192,6 +196,47 @@ public sealed class MediaSweeper : BackgroundService
                 "Collected {Count} unclaimed media asset(s) older than {Hours}h. A rising " +
                 "count means a module is uploading without attaching.",
                 orphans.Count, _options.OrphanGraceHours);
+        }
+    }
+
+    /// <summary>
+    /// Removes what members deleted, once its grace is over: the files, then the rows (21 Dec 2026).
+    /// <para>
+    /// Last of the three, because the orphan pass above is one of the ways an asset becomes deleted. A
+    /// row is purged only once its files are gone; an asset whose storage provider this host no longer
+    /// has keeps its row, which is the only record of where its file lives, and is reported rather than
+    /// guessed at.
+    /// </para>
+    /// </summary>
+    private async Task SweepDeletedAssetsAsync(
+        IServiceScope scope, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var assets = scope.ServiceProvider.GetRequiredService<IMediaAssetRepository>();
+
+        var cutoff = now.AddHours(-Math.Max(1, _options.DeletedGraceHours));
+        var deleted = await assets.FindDeletedAsync(cutoff, BatchSize, cancellationToken);
+
+        if (deleted.Count == 0)
+        {
+            return;
+        }
+
+        var (erased, unreachable) = await scope.ServiceProvider.GetRequiredService<MediaEraser>()
+            .EraseDeletedAsync(deleted, cancellationToken);
+
+        if (erased > 0)
+        {
+            _logger.LogInformation(
+                "Removed {Count} deleted media asset(s) and their files, deleted more than {Hours}h ago.",
+                erased, _options.DeletedGraceHours);
+        }
+
+        if (unreachable > 0)
+        {
+            _logger.LogWarning(
+                "{Count} deleted media asset(s) are stored with a provider this host does not have, so " +
+                "their files cannot be removed. Their rows are kept until it is configured again.",
+                unreachable);
         }
     }
 }

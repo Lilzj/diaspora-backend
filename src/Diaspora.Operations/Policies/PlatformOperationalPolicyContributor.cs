@@ -282,6 +282,21 @@ public sealed class PlatformOperationalPolicyContributor : IOperationalPolicyCon
             RestoreTestInterval = TimeSpan.FromDays(365)
         },
 
+        new RecoveryPolicy(OperationalPolicyNames.Recovery.TrustComplaints)
+        {
+            // What an erasure keeps about a member for complaints and legal claims — strikes, bans,
+            // appeals and the moderation cases about them — and the twelve months the member's receipt
+            // promises (owner's decision 6, 21 Dec 2026). Declared before anything enforces it, so the
+            // privacy audit names the period and the missing sweeper together; the sweep that ages these
+            // records out registers against this name.
+            Description = "Safety records an erasure keeps for complaints and legal claims, then deletes.",
+            RecoveryPointObjective = TimeSpan.FromMinutes(15),
+            RecoveryTimeObjective = TimeSpan.FromHours(4),
+            RetentionPeriod = TimeSpan.FromDays(365),
+            BackupRetention = TimeSpan.FromDays(30),
+            RestoreTestInterval = TimeSpan.FromDays(90)
+        },
+
         // ─── Feature flags ────────────────────────────────────────────────────────────────
         new FeatureFlagPolicy(OperationalPolicyNames.FeatureFlag.Default)
         {

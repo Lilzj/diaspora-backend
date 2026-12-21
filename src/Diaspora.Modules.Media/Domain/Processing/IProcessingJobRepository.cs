@@ -18,6 +18,13 @@ public interface IProcessingJobRepository
         MediaId mediaId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Every job for any of these assets, with its steps (21 Dec 2026). An erasure removes them with the
+    /// assets: a job names its asset by identifier only, so nothing would.
+    /// </summary>
+    Task<IReadOnlyList<ProcessingJob>> ListForMediaAsync(
+        IReadOnlyCollection<MediaId> mediaIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Jobs waiting to run, oldest first.
     /// <para>
     /// Oldest first because the alternative starves: under sustained load, newest-first means

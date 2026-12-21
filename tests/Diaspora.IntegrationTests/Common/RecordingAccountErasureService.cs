@@ -28,6 +28,10 @@ public sealed class CapturedErasures
 /// a sign-in that no longer works. The preview is the platform's own. A host on PostgreSQL keeps the
 /// real erasure throughout.
 /// </para>
+/// <para>
+/// It switches the scope's erasure on, as the platform's does (21 Dec 2026), so the save after it stamps
+/// nobody and the member counts as erased to anything that asks.
+/// </para>
 /// </summary>
 public sealed class RecordingAccountErasureService : IAccountErasureService
 {
@@ -36,13 +40,15 @@ public sealed class RecordingAccountErasureService : IAccountErasureService
 
     private readonly AccountErasureService _platform;
     private readonly IUserRepository _users;
+    private readonly IErasureContext _erasure;
     private readonly CapturedErasures _captured;
 
     public RecordingAccountErasureService(
-        AccountErasureService platform, IUserRepository users, CapturedErasures captured)
+        AccountErasureService platform, IUserRepository users, IErasureContext erasure, CapturedErasures captured)
     {
         _platform = platform;
         _users = users;
+        _erasure = erasure;
         _captured = captured;
     }
 
@@ -52,6 +58,7 @@ public sealed class RecordingAccountErasureService : IAccountErasureService
     public async Task<AccountErasureReceipt> EraseAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         _captured.Record(userId);
+        _erasure.Begin(userId);
 
         // The tracked account the sweep loaded, as Identity's provider finds it.
         var user = await _users.GetByIdAsync(UserId.From(userId), cancellationToken);

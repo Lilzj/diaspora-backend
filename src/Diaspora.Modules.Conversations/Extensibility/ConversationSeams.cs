@@ -124,6 +124,12 @@ public sealed record ConversationParticipantProfile
 
     public int? TotalHelpfulVotes { get; init; }
 
+    /// <summary>
+    /// Whether this is an erased account, named "Deleted member" (21 Dec 2026). The other person keeps
+    /// the conversation and sees who they spoke to; nobody can start a new one with them.
+    /// </summary>
+    public bool IsErased { get; init; }
+
     public static ConversationParticipantProfile IdentifierOnly(Guid userId) => new() { UserId = userId };
 }
 

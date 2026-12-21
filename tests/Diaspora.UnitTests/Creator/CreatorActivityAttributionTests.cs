@@ -16,6 +16,7 @@ using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Domain.Rewards;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -268,6 +269,7 @@ public sealed class CreatorActivityAttributionTests
                 Substitute.For<ICreatorVerificationRepository>(),
                 Substitute.For<ITrustService>(),
                 clock),
+            new FakeErasedMembers(),
             Substitute.For<IUnitOfWork>(),
             guids,
             clock);

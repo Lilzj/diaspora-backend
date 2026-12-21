@@ -6,6 +6,7 @@ using Diaspora.Modules.Recommendations.Domain.Signals;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
 using Diaspora.Modules.Recommendations.Observability;
 using Diaspora.Modules.Recommendations.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Primitives;
@@ -35,6 +36,13 @@ namespace Diaspora.Modules.Recommendations.Infrastructure.Signals;
 /// a member looked at on a bus every module reads would be the disclosure this module exists to
 /// avoid making.
 /// </para>
+/// <para>
+/// <b>Nothing is recorded about an erased member (21 Dec 2026).</b> Events about a member reach this
+/// module's consumers after their erasure has run — the access state the erasure changed, content
+/// another module removed with them — and a signal recorded then would be the first thing held about
+/// somebody whose signals were just deleted. Their drafts are dropped like an opted-out member's, and
+/// the member is asked about once per batch, not once per draft.
+/// </para>
 /// </summary>
 public sealed class DefaultSignalStore : ISignalStore
 {
@@ -52,6 +60,7 @@ public sealed class DefaultSignalStore : ISignalStore
     private readonly ISignalRepository _signals;
     private readonly IPersonalizationPreferenceRepository _preferences;
     private readonly ISignalWeightPolicy _weights;
+    private readonly IErasedMemberCheck _erased;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly IOptions<RecommendationOptions> _options;
@@ -60,6 +69,7 @@ public sealed class DefaultSignalStore : ISignalStore
         ISignalRepository signals,
         IPersonalizationPreferenceRepository preferences,
         ISignalWeightPolicy weights,
+        IErasedMemberCheck erased,
         IGuidGenerator guids,
         IClock clock,
         IOptions<RecommendationOptions> options)
@@ -67,6 +77,7 @@ public sealed class DefaultSignalStore : ISignalStore
         _signals = signals;
         _preferences = preferences;
         _weights = weights;
+        _erased = erased;
         _guids = guids;
         _clock = clock;
         _options = options;
@@ -101,6 +112,15 @@ public sealed class DefaultSignalStore : ISignalStore
 
         foreach (var draft in drafts)
         {
+            // An erased member first, and before their preferences: they have none any more, and
+            // "no preference" would let every draft through (21 Dec 2026). Asked once per member,
+            // the check remembering its answer for the scope.
+            if (await _erased.IsErasedAsync(draft.UserId.Value, cancellationToken))
+            {
+                dropped++;
+                continue;
+            }
+
             if (!preferences.TryGetValue(draft.UserId.Value, out var preference))
             {
                 preference = await _preferences.FindAsync(draft.UserId, cancellationToken);

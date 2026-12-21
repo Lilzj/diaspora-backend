@@ -48,14 +48,16 @@ public sealed class MemberParticipantDirectory : IConversationParticipantDirecto
 
         // Only what the port knows. The trust fields on the profile belong to Trust and stay unset
         // rather than being defaulted here — a participant shown as unverified because nobody
-        // asked is a different thing from one shown as unverified because they are.
+        // asked is a different thing from one shown as unverified because they are. An erased
+        // member comes back as "Deleted member" with no photo, and says so (21 Dec 2026).
         return members.ToDictionary(
             entry => entry.Key,
             entry => new ConversationParticipantProfile
             {
                 UserId = entry.Key,
                 DisplayName = entry.Value.DisplayName,
-                AvatarUrl = entry.Value.AvatarUrl
+                AvatarUrl = entry.Value.AvatarUrl,
+                IsErased = entry.Value.IsErased
             });
     }
 }

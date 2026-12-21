@@ -57,11 +57,19 @@ public static class SoftDeleteConverter
     /// <see cref="ISoftDeletable.MarkDeleted"/> and not by the auditor, which has already run
     /// and correctly ignored it.
     /// </para>
+    /// <para>
+    /// <b>Except what an erasure purges (21 Dec 2026).</b> An entity staged through
+    /// <c>IErasurePurge</c> is in <paramref name="purged"/>, and is left Deleted: the row goes,
+    /// and EF's cascade over its owned graph — the collateral damage this converter otherwise
+    /// repairs — is exactly what a real delete wants. Matched by reference, because an entity's
+    /// equality is its identifier and two tracked instances can never share one.
+    /// </para>
     /// </summary>
     public static void Apply(
         Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker changeTracker,
         DateTimeOffset deletedAt,
-        string? deletedBy)
+        string? deletedBy,
+        IReadOnlySet<object>? purged = null)
     {
         ArgumentNullException.ThrowIfNull(changeTracker);
 
@@ -71,6 +79,7 @@ public static class SoftDeleteConverter
         var deletions = changeTracker
             .Entries<ISoftDeletable>()
             .Where(entry => entry.State == EntityState.Deleted)
+            .Where(entry => purged is null || !purged.Contains(entry.Entity))
             .ToList();
 
         foreach (var entry in deletions)
