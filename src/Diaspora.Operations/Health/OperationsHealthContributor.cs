@@ -2,10 +2,12 @@ using System.Globalization;
 using Diaspora.Platform.Operations.Caching;
 using Diaspora.Platform.Operations.Health;
 using Diaspora.Platform.Operations.Resilience;
+using Diaspora.Platform.Operations.Scalability;
 using Diaspora.Platform.Operations.Search;
 using Diaspora.Platform.Operations.Security;
 using Diaspora.Platform.Operations.Workers;
 using Diaspora.Platform.Services.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace Diaspora.Operations.Health;
 
@@ -32,6 +34,7 @@ public sealed class OperationsHealthContributor : IModuleHealthContributor
     private readonly ISearchProvider _search;
     private readonly ISecretStore _secrets;
     private readonly IClock _clock;
+    private readonly IOptions<DeploymentOptions> _deployment;
 
     public OperationsHealthContributor(
         ICacheStatisticsProvider cache,
@@ -39,7 +42,8 @@ public sealed class OperationsHealthContributor : IModuleHealthContributor
         ICircuitBreakerRegistry breakers,
         ISearchProvider search,
         ISecretStore secrets,
-        IClock clock)
+        IClock clock,
+        IOptions<DeploymentOptions> deployment)
     {
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(workers);
@@ -47,6 +51,7 @@ public sealed class OperationsHealthContributor : IModuleHealthContributor
         ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(secrets);
         ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(deployment);
 
         _cache = cache;
         _workers = workers;
@@ -54,6 +59,7 @@ public sealed class OperationsHealthContributor : IModuleHealthContributor
         _search = search;
         _secrets = secrets;
         _clock = clock;
+        _deployment = deployment;
     }
 
     public string Module => "Platform";
@@ -74,11 +80,13 @@ public sealed class OperationsHealthContributor : IModuleHealthContributor
     private ModuleHealthResult CheckCache()
     {
         var stats = _cache.Snapshot();
+        var instances = _deployment.Value.InstanceCount;
 
         var data = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["localProvider"] = stats.LocalProvider,
             ["distributedProvider"] = stats.DistributedProvider ?? "(none)",
+            ["instances"] = instances,
             ["hitRatio"] = Math.Round(stats.HitRatio, 3),
             ["hits"] = stats.Hits,
             ["misses"] = stats.Misses,
@@ -94,15 +102,34 @@ public sealed class OperationsHealthContributor : IModuleHealthContributor
                 data);
         }
 
-        if (!stats.IsDistributed)
+        if (!stats.IsDistributed && instances > 1)
         {
             // Not an error, and worth reporting on every probe. A multi-level policy served entirely
             // from process memory is inconsistent across replicas and an invalidation reaches only the
             // replica that performed it — a correctness property an operator should not have to infer.
             return ModuleHealthResult.Degraded(
                 "platform.cache", Module, HealthDimension.Cache,
-                "No shared cache store is registered. Distributed and multi-level policies are served " +
-                "from process memory, so entries differ between replicas.",
+                $"{instances.ToString(CultureInfo.InvariantCulture)} instances are declared and no shared " +
+                "cache store is registered. Distributed and multi-level policies are served from each " +
+                "instance's memory, so entries differ between replicas.",
+                data);
+        }
+
+        if (!stats.IsDistributed)
+        {
+            // Healthy on one instance, for the reason the search check gives for its own shipped state.
+            // Until 21 Dec 2026 this branch reported degraded whenever no shared store was registered,
+            // and the platform ships none, so every deployment's readiness was amber on every probe
+            // ("1 of 10 module check(s) impaired") while the condition it warned about, replicas
+            // holding different entries, needed replicas that were not there. A stalled worker or an
+            // open circuit could then only change a count that anonymous callers cannot attribute.
+            // Deployment:InstanceCount is the platform's statement of how many copies serve traffic;
+            // the real-time check reads it for the same reason, and DeploymentTopologyValidator refuses
+            // to start a host whose statement the platform cannot honour.
+            return ModuleHealthResult.Healthy(
+                "platform.cache", Module, HealthDimension.Cache,
+                "The cache is answering from process memory, which is exact for the one declared " +
+                "instance.",
                 data);
         }
 
