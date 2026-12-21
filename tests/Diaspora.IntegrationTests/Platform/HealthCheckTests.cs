@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Diaspora.IntegrationTests.Common;
 using FluentAssertions;
 using Xunit;
@@ -34,6 +35,16 @@ public sealed class HealthCheckTests : PooledIdentityTestBase
         var body = await response.Content.ReadAsStringAsync();
         body.Should().Contain("database");
         body.Should().Contain("modules");
+
+        // Healthy, not merely 200: degraded answers 200 too. Until 21 Dec 2026 the module checks were
+        // degraded on every host, because the cache check reported its missing shared store on a single
+        // instance, and this test, named for a healthy readiness, passed throughout. The module checks
+        // rather than the whole report, whose outbox entry follows whatever the shared database's other
+        // tests have just written.
+        using var report = JsonDocument.Parse(body);
+        var modules = report.RootElement.GetProperty("checks").EnumerateArray()
+            .Single(check => check.GetProperty("name").GetString() == "modules.health");
+        modules.GetProperty("status").GetString().Should().Be("Healthy", body);
     }
 
     [Fact]
