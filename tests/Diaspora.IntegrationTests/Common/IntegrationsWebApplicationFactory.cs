@@ -219,6 +219,14 @@ public sealed class SimulatedOAuthProvider(string key, SimulatedProviderState st
     {
         state.RecordRevoke();
 
+        // A revocation is a provider call like any other, so it fails the way NextFailure says the
+        // next one will (21 Dec 2026). It used to ignore it: a test that set it to make a revocation
+        // fail got one that succeeded, and NextFailure stayed armed for whatever called next.
+        if (Fail<bool>() is { } failure)
+        {
+            return Task.FromResult(failure);
+        }
+
         return Task.FromResult(
             state.RevocationSucceeds
                 ? IntegrationOutcome<bool>.Success(true)

@@ -2,6 +2,7 @@ using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Domain.Errors;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Notifications.Application.Consumers.Identity;
@@ -19,14 +20,27 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Identity;
 /// The record is created only if none exists, so a replayed event — which at-least-once delivery
 /// guarantees — cannot overwrite a language the member has since chosen for themselves.
 /// </para>
+/// <para>
+/// <b>Nor for a member who has since been erased (21 Dec 2026).</b> The welcome already stops at the
+/// dispatcher, which refuses an erased member; the record did not, so a registration event delivered
+/// again after the erasure would have created a settings row for somebody the platform no longer holds
+/// anything about.
+/// </para>
 /// </summary>
 public sealed class UserRegisteredConsumer : ModuleEventConsumer<UserRegisteredIntegrationEvent>
 {
     private readonly INotificationPreferenceRepository _preferences;
+    private readonly IErasedMemberCheck _erased;
 
     public UserRegisteredConsumer(
-        INotificationDispatcher dispatcher, INotificationPreferenceRepository preferences)
-        : base(dispatcher) => _preferences = preferences;
+        INotificationDispatcher dispatcher,
+        INotificationPreferenceRepository preferences,
+        IErasedMemberCheck erased)
+        : base(dispatcher)
+    {
+        _preferences = preferences;
+        _erased = erased;
+    }
 
     protected override string SourceModule => "Identity";
 
@@ -61,7 +75,8 @@ public sealed class UserRegisteredConsumer : ModuleEventConsumer<UserRegisteredI
     {
         var userId = UserId.From(integrationEvent.UserId);
 
-        if (await _preferences.FindAsync(userId, cancellationToken) is not null)
+        if (await _erased.IsErasedAsync(integrationEvent.UserId, cancellationToken)
+            || await _preferences.FindAsync(userId, cancellationToken) is not null)
         {
             return;
         }

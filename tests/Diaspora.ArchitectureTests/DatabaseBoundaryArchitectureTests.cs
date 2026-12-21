@@ -61,11 +61,18 @@ public sealed class DatabaseBoundaryArchitectureTests
     /// its module's own repository implementations.
     /// <para>
     /// <b>Exact in both directions.</b> The finding's remediation expected one exemption — the
-    /// privacy provider. There are sixteen, in five recognisable shapes: the host's two health
-    /// checks and two audience sources, three privacy providers answering an erasure request, four
+    /// privacy provider. There are twenty-one, in five recognisable shapes: the host's two health
+    /// checks and two audience sources, eight privacy providers answering an erasure request, four
     /// area filing sources answering B4, two extensibility directories, two analytics sources and
     /// one defaults seeder. Each is legitimate and each is a place the boundary is held by
     /// convention rather than by structure, which is the reason to count them.
+    /// </para>
+    /// <para>
+    /// <b>Five of the privacy providers arrived together (21 Dec 2026)</b> — Automation, Bookmarks,
+    /// Integrations, Notifications and Recommendations, each reading everything its module holds about
+    /// one member with the soft-delete filter ignored, which no repository of theirs was written to do.
+    /// A soft-deletable row is still deleted through <see cref="IErasurePurge"/>; holding the context is
+    /// for the reads, and for the tracked removes of rows that were never soft-deletable.
     /// </para>
     /// </summary>
     private static readonly string[] ContextHoldersOutsideARepository =
@@ -76,16 +83,21 @@ public sealed class DatabaseBoundaryArchitectureTests
         "src/Diaspora.Api/Identity/Audiences/ResidenceCountryAudienceResolver.cs",
         "src/Diaspora.Modules.Analytics/Infrastructure/Privacy/AnalyticsPrivacyProviders.cs",
         "src/Diaspora.Modules.Automation/Extensibility/Location/AutomationAreaWatchDirectory.cs",
+        "src/Diaspora.Modules.Automation/Infrastructure/Privacy/AutomationPrivacyProviders.cs",
         "src/Diaspora.Modules.Bookmarks/Extensibility/BookmarkSaverDirectory.cs",
+        "src/Diaspora.Modules.Bookmarks/Infrastructure/Privacy/BookmarksPrivacyProviders.cs",
         "src/Diaspora.Modules.CommunityProgramme/Infrastructure/Analytics/CommunityAnalyticsSource.cs",
         "src/Diaspora.Modules.CommunityProgramme/Infrastructure/Privacy/CommunityProgrammePrivacyProviders.cs",
         "src/Diaspora.Modules.Conversations/Infrastructure/ConversationDefaults.cs",
         "src/Diaspora.Modules.Financial/Application/Campaigns/CampaignAnalyticsSource.cs",
         "src/Diaspora.Modules.Housing/Infrastructure/Location/HousingAreaFilingSource.cs",
+        "src/Diaspora.Modules.Integrations/Infrastructure/Privacy/IntegrationsPrivacyProviders.cs",
         "src/Diaspora.Modules.Jobs/Infrastructure/Location/JobAreaFilingSource.cs",
         "src/Diaspora.Modules.Location/Infrastructure/Privacy/LocationPrivacyProviders.cs",
         "src/Diaspora.Modules.Marketplace/Infrastructure/Location/MarketplaceAreaFilingSource.cs",
+        "src/Diaspora.Modules.Notifications/Infrastructure/Privacy/NotificationsPrivacyProviders.cs",
         "src/Diaspora.Modules.Providers/Infrastructure/Location/ProviderAreaFilingSource.cs",
+        "src/Diaspora.Modules.Recommendations/Infrastructure/Privacy/RecommendationsPrivacyProviders.cs",
     ];
 
     // ── The read side, which nothing watched ─────────────────────────────
@@ -175,7 +187,7 @@ public sealed class DatabaseBoundaryArchitectureTests
 
         found.Should().Equal(
             ContextHoldersOutsideARepository,
-            "a seventeenth holder is a new place the boundary is kept by convention, and it " +
+            "a twenty-second holder is a new place the boundary is kept by convention, and it " +
             "should be a deliberate edit rather than a quiet one. Found: {0}",
             string.Join(", ", found));
     }

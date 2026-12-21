@@ -126,6 +126,13 @@ public sealed class NotificationsModule : IPlatformModule
         services.AddScoped<IDeviceRegistrationRepository, DeviceRegistrationRepository>();
         services.AddScoped<INotificationDigestRepository, NotificationDigestRepository>();
         services.AddScoped<INotificationAnalyticsRepository, NotificationAnalyticsRepository>();
+
+        // Privacy (21 Dec 2026). Every message a member was sent, their digests, devices, settings
+        // and inbox leave with them — purged, so nothing is merely hidden and nothing is counted back.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.NotificationsDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.NotificationsDataExportProvider>();
     }
 
     private static void RegisterServices(IServiceCollection services)
