@@ -54,6 +54,13 @@ public sealed class BookmarksModule : IPlatformModule
         // Automation's `guide.savedChanged` (21 Oct 2026).
         services.AddScoped<ISaverDirectory, BookmarkSaverDirectory>();
 
+        // Privacy (21 Dec 2026). A member's bookmarks leave with them; other members' bookmarks of
+        // what the member wrote are theirs and stay.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.BookmarksDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.BookmarksDataExportProvider>();
+
         // The set of things that may be bookmarked. Singleton because it is composed once
         // from the baseline plus whatever modules contribute, and never changes after start.
         services.AddSingleton<BookmarkTargetCatalog>();

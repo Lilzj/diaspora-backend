@@ -115,6 +115,13 @@ public sealed class RecommendationsModule : IPlatformModule
         services.AddScoped<IRecommendationPolicyRepository, RecommendationPolicyRepository>();
         services.AddScoped<IRankingStrategyRepository, RankingStrategyRepository>();
         services.AddScoped<IRecommendationAnalyticsRepository, RecommendationAnalyticsRepository>();
+
+        // Privacy (21 Dec 2026). Signals, the profile, settings, feedback and the pages a member was
+        // shown leave with them; candidates mirroring their content leave with that content.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.RecommendationsDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.RecommendationsDataExportProvider>();
     }
 
     private static void RegisterServices(IServiceCollection services)

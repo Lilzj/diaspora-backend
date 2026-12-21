@@ -2,6 +2,7 @@ using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Domain.Identifiers;
 using Diaspora.Modules.Recommendations.Domain.Sets;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,8 +19,13 @@ namespace Diaspora.Modules.Recommendations.Persistence.Repositories;
 public sealed class RecommendationSetRepository : IRecommendationSetRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly IErasurePurge _purge;
 
-    public RecommendationSetRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public RecommendationSetRepository(DiasporaDbContext dbContext, IErasurePurge purge)
+    {
+        _dbContext = dbContext;
+        _purge = purge;
+    }
 
     private DbSet<RecommendationSet> Sets => _dbContext.Set<RecommendationSet>();
 
@@ -116,6 +122,14 @@ public sealed class RecommendationSetRepository : IRecommendationSetRepository
     /// exactly the rows a retention pass exists to find — the blind spot this platform has recorded
     /// before.
     /// </para>
+    /// <para>
+    /// <b>Purged, not removed (21 Dec 2026).</b> A set is soft-deletable, so a tracked remove only
+    /// hid it: every item, score and reason stayed in the table, and because this read ignores the
+    /// filter, the next pass found the same oldest batch again and hid it again — the sweep never got
+    /// past its first thousand rows, and a member's recommendation history was kept for ever under a
+    /// sweep whose summary says it is deleted. <see cref="IErasurePurge"/> deletes the rows and the
+    /// items and contributions they own.
+    /// </para>
     /// </summary>
     public async Task<int> DeleteOlderThanAsync(
         DateTimeOffset generatedBefore, int batchSize, CancellationToken cancellationToken = default)
@@ -133,11 +147,15 @@ public sealed class RecommendationSetRepository : IRecommendationSetRepository
             return 0;
         }
 
-        Sets.RemoveRange(doomed);
+        _purge.PurgeRange(doomed);
 
         return doomed.Count;
     }
 
+    /// <summary>
+    /// Erasure: every set generated for the member, hidden ones included, purged for the same reason
+    /// as <see cref="DeleteOlderThanAsync"/>. Staged only; the caller's save commits it.
+    /// </summary>
     public async Task<int> DeleteForUserAsync(
         UserId userId, CancellationToken cancellationToken = default)
     {
@@ -154,7 +172,7 @@ public sealed class RecommendationSetRepository : IRecommendationSetRepository
             return 0;
         }
 
-        Sets.RemoveRange(doomed);
+        _purge.PurgeRange(doomed);
 
         return doomed.Count;
     }

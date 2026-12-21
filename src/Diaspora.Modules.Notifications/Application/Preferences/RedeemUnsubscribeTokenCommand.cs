@@ -6,6 +6,7 @@ using Diaspora.Modules.Notifications.Domain.Errors;
 using Diaspora.Modules.Notifications.Domain.Identifiers;
 using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Options;
@@ -45,6 +46,13 @@ public sealed record RedeemUnsubscribeTokenCommand : ICommand<UnsubscribeResultR
 /// never opened the settings screen is exactly the member most likely to use a footer link, and
 /// refusing because there was no row to update would be refusing the request that matters most.
 /// </para>
+/// <para>
+/// <b>Except a member whose account has been erased (21 Dec 2026).</b> Their old emails can still be
+/// clicked, and creating them a settings row to record the click would leave the platform holding
+/// something about a member it no longer holds anything about. They will be sent nothing again, so the
+/// link answers as it would for anybody — the same confirmation, the same refusal for a mandatory
+/// category — and writes nothing.
+/// </para>
 /// </summary>
 public sealed class RedeemUnsubscribeTokenCommandHandler
     : ICommandHandler<RedeemUnsubscribeTokenCommand, UnsubscribeResultResponse>
@@ -71,6 +79,7 @@ public sealed class RedeemUnsubscribeTokenCommandHandler
     private readonly ISubjectRateLimiter _rateLimiter;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IOptions<NotificationOptions> _options;
+    private readonly IErasedMemberCheck _erased;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
 
@@ -81,6 +90,7 @@ public sealed class RedeemUnsubscribeTokenCommandHandler
         ISubjectRateLimiter rateLimiter,
         IUnitOfWork unitOfWork,
         IOptions<NotificationOptions> options,
+        IErasedMemberCheck erased,
         IGuidGenerator guids,
         IClock clock)
     {
@@ -90,6 +100,7 @@ public sealed class RedeemUnsubscribeTokenCommandHandler
         _rateLimiter = rateLimiter;
         _unitOfWork = unitOfWork;
         _options = options;
+        _erased = erased;
         _guids = guids;
         _clock = clock;
     }
@@ -131,6 +142,14 @@ public sealed class RedeemUnsubscribeTokenCommandHandler
                 NotificationErrors.UnsubscribeTokenInvalid);
         }
 
+        // An erased member: the answer anybody would get, and nothing written. See the class summary.
+        if (await _erased.IsErasedAsync(claim.UserId.Value, cancellationToken))
+        {
+            return category.IsMandatory
+                ? Result.Failure<UnsubscribeResultResponse>(NotificationErrors.CategoryMandatory)
+                : Result.Success(Confirmation(category));
+        }
+
         var preference = await _preferences.FindAsync(claim.UserId, cancellationToken);
 
         if (preference is null)
@@ -160,7 +179,11 @@ public sealed class RedeemUnsubscribeTokenCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(new UnsubscribeResultResponse
+        return Result.Success(Confirmation(category));
+    }
+
+    private static UnsubscribeResultResponse Confirmation(NotificationCategory category) =>
+        new()
         {
             CategoryKey = category.Key,
             DisplayName = category.DisplayName,
@@ -169,6 +192,5 @@ public sealed class RedeemUnsubscribeTokenCommandHandler
             // where the rest of their settings live. Without it the page can only say "done", and
             // the member's next move is to look for an unsubscribe link in another email.
             ManageRoute = "/settings/notifications"
-        });
-    }
+        };
 }

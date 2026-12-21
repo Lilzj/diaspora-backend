@@ -78,6 +78,15 @@ public sealed class AutomationModule : IPlatformModule
         services.AddScoped<IAutomationReminderRepository, AutomationReminderRepository>();
         services.AddScoped<ISavedSearchRepository, SavedSearchRepository>();
 
+        // Privacy (21 Dec 2026). Reported under the name the module is registered by,
+        // `AutomationDefinition`, or the receipt would list the module as not covered. A member's own
+        // automations, runs, reminders and saved searches leave with them; a community's automations
+        // stay as they are, and keep running.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.AutomationDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.AutomationDataExportProvider>();
+
         // The clock, defensively. The host registers one; a module that assumed so and was composed
         // into a bare test container would fail on resolution rather than on a wrong date.
         services.TryAddSingleton(TimeProvider.System);

@@ -3,6 +3,7 @@ using Diaspora.Modules.Automation.Domain.Catalog;
 using Diaspora.Modules.Automation.Domain.Repositories;
 using Diaspora.Modules.Automation.Domain.Scheduling;
 using Diaspora.Modules.Automation.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,21 +24,31 @@ namespace Diaspora.Modules.Automation.Application.Services;
 /// automations match, whether their conditions hold and what they then do is the engine's, at due
 /// time, through exactly the path an event-driven trigger takes.
 /// </para>
+/// <para>
+/// <b>An erased member is nobody's audience (21 Dec 2026).</b> A fact about a subject of theirs can
+/// still arrive after their erasure — a viewing another module scheduled, an event it moved — and a
+/// horizon armed for it would hold their identifier again, the day after the erasure took it out. So a
+/// new horizon leaves erased members out of its owners, and one that would concern nobody else is not
+/// armed: an empty owner list means "anybody watching", the opposite of what it was.
+/// </para>
 /// </summary>
 public sealed class AutomationSubjectHorizonService
 {
     private readonly IAutomationSubjectHorizonRepository _horizons;
+    private readonly IErasedMemberCheck _erased;
     private readonly IClock _clock;
     private readonly IOptions<AutomationOptions> _options;
     private readonly ILogger<AutomationSubjectHorizonService> _logger;
 
     public AutomationSubjectHorizonService(
         IAutomationSubjectHorizonRepository horizons,
+        IErasedMemberCheck erased,
         IClock clock,
         IOptions<AutomationOptions> options,
         ILogger<AutomationSubjectHorizonService> logger)
     {
         _horizons = horizons;
+        _erased = erased;
         _clock = clock;
         _options = options;
         _logger = logger;
@@ -120,6 +131,14 @@ public sealed class AutomationSubjectHorizonService
             return rebased;
         }
 
+        var owners = await WithoutErasedAsync(concernedOwnerIds, cancellationToken);
+
+        if (concernedOwnerIds.Count > 0 && owners.Count == 0)
+        {
+            // Everybody this concerned has been erased. See the class summary.
+            return false;
+        }
+
         _horizons.Add(AutomationSubjectHorizon.Schedule(
             triggerKey,
             AutomationSubjectKinds.Normalise(subjectKind),
@@ -128,13 +147,33 @@ public sealed class AutomationSubjectHorizonService
             subjectMoment,
             dueAt,
             timeZoneId ?? "UTC",
-            concernedOwnerIds,
+            owners,
             serialized,
             summary,
             now));
 
         await _horizons.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// The owners left once erased members are taken out. An owner that is not a member at all — a
+    /// community, a seller profile — is never erased, so it always stays.
+    /// </summary>
+    private async Task<IReadOnlyList<Guid>> WithoutErasedAsync(
+        IReadOnlyList<Guid> owners, CancellationToken cancellationToken)
+    {
+        var kept = new List<Guid>(owners.Count);
+
+        foreach (var owner in owners)
+        {
+            if (!await _erased.IsErasedAsync(owner, cancellationToken))
+            {
+                kept.Add(owner);
+            }
+        }
+
+        return kept;
     }
 
     /// <summary>

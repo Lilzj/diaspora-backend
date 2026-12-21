@@ -81,6 +81,13 @@ public sealed class IntegrationsModule : IPlatformModule
         services.AddScoped<IntegrationAccessService>();
         services.AddScoped<IntegrationDisconnectService>();
 
+        // Privacy (21 Dec 2026). Every connection is revoked at its provider through the disconnect
+        // service, then every row about the member goes; tokens are never in the export.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.IntegrationsDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.IntegrationsDataExportProvider>();
+
         // The clock, defensively. The host registers one; a module that assumed so and was composed
         // into a bare test container would fail on resolution rather than on a wrong date.
         services.TryAddSingleton(TimeProvider.System);

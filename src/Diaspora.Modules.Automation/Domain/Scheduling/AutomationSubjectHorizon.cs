@@ -273,6 +273,41 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
         Revision++;
     }
 
+    /// <summary>
+    /// Takes owners out of the audience this moment concerns — an erased member's identifiers, which
+    /// must not stay in a reminder shared with everybody else watching the subject (21 Dec 2026, owner's
+    /// decision A1). Returns whether anything changed: false on a second run.
+    /// <para>
+    /// <b>Never left empty while it can still fire.</b> An empty audience means "anybody watching" — what
+    /// a public publication is — so a horizon whose every concerned owner is removed is cancelled with
+    /// <paramref name="reason"/>, rather than left to run everybody's automations on a subject that was
+    /// one member's: their private event, their viewing.
+    /// </para>
+    /// </summary>
+    public bool ForgetOwners(IReadOnlyCollection<Guid> owners, string reason, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(owners);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        var current = Owners();
+        var remaining = current.Where(owner => !owners.Contains(owner)).ToList();
+
+        if (remaining.Count == current.Count)
+        {
+            return false;
+        }
+
+        ConcernedOwnerIds = Join(remaining);
+        Revision++;
+
+        if (remaining.Count == 0)
+        {
+            Cancel(reason, now);
+        }
+
+        return true;
+    }
+
     /// <summary>The owner set, parsed back. Empty means anybody.</summary>
     public IReadOnlyList<Guid> Owners() =>
         string.IsNullOrWhiteSpace(ConcernedOwnerIds)
