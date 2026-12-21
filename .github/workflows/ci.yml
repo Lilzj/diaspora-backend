@@ -221,7 +221,8 @@ jobs:
 
     # The integration suite runs on SQLite for speed, which means the PostgreSQL
     # migration is never executed by it. This job is the only thing standing between
-    # a model/migration drift and a failed production deploy.
+    # a model/migration drift and a failed production deploy. It is also where the
+    # tests that need real PostgreSQL run, against the database it has just migrated.
     services:
       postgres:
         image: postgres:17-alpine
@@ -308,6 +309,40 @@ jobs:
             --project src/Diaspora.Persistence \
             --startup-project src/Diaspora.Api \
           && echo "Model and migrations are in sync."
+
+      # The tests SQLite cannot run: a unique violation aborting a transaction, two writers on
+      # one row with real isolation, and the account erasure end to end. They are skipped
+      # wherever DIASPORA_TEST_POSTGRES is unset, and until 21 Dec 2026 that was everywhere,
+      # CI included: the only end-to-end test of the real erasure never ran here. Last in this
+      # job, so the migration checks above see a clean database, and in Debug, the build
+      # `dotnet ef` has already made, so the job stays a few minutes long.
+      - name: Build the integration tests
+        run: dotnet build tests/Diaspora.IntegrationTests/Diaspora.IntegrationTests.csproj --no-restore
+
+      # A test class is found by its attribute, so a new one runs here without anybody editing
+      # this file. The step fails if it finds none, and if any of them is skipped: a connection
+      # string that stopped reaching the tests would otherwise turn every one into a quiet pass.
+      - name: PostgreSQL-only tests
+        shell: bash
+        env:
+          DIASPORA_TEST_POSTGRES: Host=localhost;Port=5432;Database=diaspora_ci;Username=postgres;Password=postgres
+        run: |
+          classes=$(grep -rlE '^\s*\[PostgresFact' tests --include='*.cs' | xargs -r -n1 basename | sed 's/\.cs$//' | sort -u || true)
+          if [ -z "$classes" ]; then
+            echo "::error::No PostgreSQL-only test class was found. A run that finds nothing proves nothing."
+            exit 1
+          fi
+          echo "Classes: $(echo $classes)"
+          filter=$(printf 'FullyQualifiedName~%s|' $classes | sed 's/|$//')
+          dotnet test tests/Diaspora.IntegrationTests/Diaspora.IntegrationTests.csproj --no-build \
+            --filter "$filter" | tee postgres-tests.log
+          summary=$(grep -E '(Passed|Failed|Skipped)!' postgres-tests.log | tail -1 || true)
+          total=$(echo "$summary" | sed -n 's/.*Total: *\([0-9]*\).*/\1/p')
+          skipped=$(echo "$summary" | sed -n 's/.*Skipped: *\([0-9]*\).*/\1/p')
+          if [ "${total:-0}" -eq 0 ] || [ "${skipped:-1}" -ne 0 ]; then
+            echo "::error::Every PostgreSQL-only test must run here: ${total:-none} found, ${skipped:-an unknown number} skipped."
+            exit 1
+          fi
 
   container:
     name: Container image builds

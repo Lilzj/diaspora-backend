@@ -9,7 +9,8 @@ namespace Diaspora.IntegrationTests.Common;
 /// server (see <see cref="CustomWebApplicationFactory"/>), and SQLite cannot show the behaviour the
 /// Postgres tests exist for: a unique violation aborting a transaction, two writers on one row with
 /// real isolation. Those tests run where <c>DIASPORA_TEST_POSTGRES</c> names a migrated database,
-/// such as a Neon branch made for the run, and are skipped everywhere else, CI included.
+/// and are skipped everywhere else. CI's PostgreSQL job names the database it has just migrated,
+/// and fails if any of them is skipped (21 Dec 2026).
 /// </para>
 /// <para>
 /// The database must already carry every migration. The host never migrates it, and it writes test
