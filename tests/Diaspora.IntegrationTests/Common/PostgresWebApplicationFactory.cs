@@ -22,6 +22,9 @@ namespace Diaspora.IntegrationTests.Common;
 /// </summary>
 public sealed class PostgresWebApplicationFactory : FinancialMovementWebApplicationFactory
 {
+    /// <summary>The sequence Identity's erasure draws from exists here, so the real erasure runs.</summary>
+    protected override bool RecordsAccountErasure => false;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);

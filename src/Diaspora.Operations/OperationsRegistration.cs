@@ -217,6 +217,10 @@ public static class OperationsRegistration
         // silently untouched, and the receipt reported success.
         services.AddScoped<IPersonalDataExportService, PersonalDataExportService>();
         services.AddScoped<IAccountErasureService, AccountErasureService>();
+
+        // What must be settled before a deletion is accepted, asked of every module that can block one.
+        // Scoped for the same reason: the providers read through the caller's repositories.
+        services.AddScoped<IAccountDeletionBlockerService, AccountDeletionBlockerService>();
     }
 
     private static void AddHealthAndDashboards(IServiceCollection services)

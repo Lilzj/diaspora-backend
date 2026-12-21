@@ -127,6 +127,28 @@ public static class IdentityMessageKeys
     /// <summary>Body; <c>{0}</c> is the masked new number.</summary>
     public const string PhoneChangeCompletedBody = "identity.phoneChange.completedBody";
 
+    /// <summary>Sent when the member asks for their account to be deleted.</summary>
+    public const string AccountDeletionRequestedSubject = "identity.accountDeletion.requestedSubject";
+
+    /// <summary>Body; <c>{0}</c> is the day the account is erased, in words.</summary>
+    public const string AccountDeletionRequestedBody = "identity.accountDeletion.requestedBody";
+
+    /// <summary>Sent when signing in during the wait cancels the deletion.</summary>
+    public const string AccountDeletionCancelledSubject = "identity.accountDeletion.cancelledSubject";
+
+    public const string AccountDeletionCancelledBody = "identity.accountDeletion.cancelledBody";
+
+    /// <summary>Sent when the deletion comes due while something still has to be settled.</summary>
+    public const string AccountDeletionPostponedSubject = "identity.accountDeletion.postponedSubject";
+
+    /// <summary>Body; <c>{0}</c> is what must be settled, a line each, <c>{1}</c> the next try, in words.</summary>
+    public const string AccountDeletionPostponedBody = "identity.accountDeletion.postponedBody";
+
+    /// <summary>Sent, to the address noted beforehand, once the account is erased.</summary>
+    public const string AccountDeletionCompletedSubject = "identity.accountDeletion.completedSubject";
+
+    public const string AccountDeletionCompletedBody = "identity.accountDeletion.completedBody";
+
     public const string RefreshTokenRequired = "identity.validation.refreshToken.required";
     public const string CurrentPasswordRequired = "identity.validation.currentPassword.required";
 

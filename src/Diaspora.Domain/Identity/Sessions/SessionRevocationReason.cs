@@ -37,5 +37,8 @@ public enum SessionRevocationReason
     EmailChanged = 9,
 
     /// <summary>The phone number changed, so every session but the one that confirmed it was cut.</summary>
-    PhoneChanged = 10
+    PhoneChanged = 10,
+
+    /// <summary>The member asked for their account to be deleted, so every session was cut.</summary>
+    AccountDeletionRequested = 11
 }

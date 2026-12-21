@@ -12,6 +12,7 @@ namespace Diaspora.Api.Identity.Controllers;
 
 /// <summary>
 /// The two subject rights a member can exercise on themselves: take their data out, and leave.
+/// Leaving takes a wait, during which the account is hidden and signing in keeps it (21 Dec 2026).
 /// <para>
 /// <b>Why these are here and not on a module.</b> Neither belongs to any one module — both fan out
 /// across all of them through <see cref="IDataExportProvider"/> and
@@ -58,34 +59,46 @@ public sealed class PrivacyController : ApiController
         HandleResult(await _sender.Send(new ExportMyDataQuery(), cancellationToken));
 
     /// <summary>
-    /// What erasing this account would do, module by module. Changes nothing.
+    /// What deleting this account would do, module by module, how long the wait before the erasure is,
+    /// and what must be settled first. Changes nothing.
     /// <para>
-    /// Offered before the irreversible call because a member is entitled to know what "delete my
-    /// account" means here before choosing it — including that some things are kept, and why.
+    /// Offered before the request because a member is entitled to know what "delete my account" means
+    /// here before choosing it — including that some things are kept, and why, and that reward points
+    /// and promotional credit are given up.
+    /// </para>
+    /// <para>
+    /// <c>canRequest</c> is false while something must be settled first, and <c>blockers</c> says what:
+    /// money the member could still take out, or a group other members belong to. The receipt's fields
+    /// keep their names, beside <c>waitDays</c> and <c>wouldBeDeletedOn</c>.
     /// </para>
     /// </summary>
     [HttpGet("deletion/preview")]
-    [ProducesResponseType<ApiResponse<AccountErasureReceipt>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<AccountDeletionPreview>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> PreviewDeletionAsync(CancellationToken cancellationToken) =>
         HandleResult(await _sender.Send(new PreviewMyAccountDeletionQuery(), cancellationToken));
 
     /// <summary>
-    /// Erases the account. Irreversible.
+    /// Asks for the account to be deleted. It is hidden and signed out everywhere at once, and erased
+    /// when the wait ends (thirty days unless the deployment says otherwise). Signing in before then
+    /// cancels the deletion.
     /// <para>
     /// Requires the member's current password and the literal confirmation word. A bearer token on an
-    /// unlocked phone is enough to reach this endpoint; it is not enough to use it.
+    /// unlocked phone is enough to reach this endpoint; it is not enough to use it. Five wrong passwords
+    /// in fifteen minutes are answered with 429 and a <c>Retry-After</c>.
     /// </para>
     /// <para>
-    /// The response is the receipt — what each module did, what was kept and why, and which modules
-    /// could not be asked. It is the last thing this account will ever be shown, so it says everything
-    /// rather than returning a bare 204.
+    /// Refused with 409 <c>Identity.Account.DeletionBlocked</c> while something must be settled first;
+    /// the problem's <c>blockers</c> member lists each one, as the preview does. The response names the
+    /// day the account will be erased, in words and as a timestamp.
     /// </para>
     /// </summary>
     [HttpPost("deletion")]
-    [ProducesResponseType<ApiResponse<AccountErasureReceipt>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<AccountDeletionSchedule>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> DeleteAsync(
         [FromBody] DeleteMyAccountRequest request, CancellationToken cancellationToken)
     {
@@ -97,7 +110,7 @@ public sealed class PrivacyController : ApiController
     }
 }
 
-/// <summary>The body of an account erasure request.</summary>
+/// <summary>The body of an account deletion request.</summary>
 /// <param name="CurrentPassword">The member's current password, re-entered.</param>
 /// <param name="Confirmation">The literal word <c>DELETE</c>.</param>
 public sealed record DeleteMyAccountRequest(string CurrentPassword, string Confirmation);

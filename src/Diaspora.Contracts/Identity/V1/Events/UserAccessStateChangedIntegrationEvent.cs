@@ -8,6 +8,12 @@ namespace Diaspora.Contracts.Identity.V1.Events;
 /// </summary>
 public sealed record UserAccessStateChangedIntegrationEvent : IntegrationEvent
 {
+    /// <summary>
+    /// The <see cref="Reason"/> of the move that closes an account as it is erased (21 Dec 2026).
+    /// Nobody is left behind it to tell, so a consumer that would address the member skips it.
+    /// </summary>
+    public const string AccountErasedReason = "AccountErased";
+
     public required Guid UserId { get; init; }
 
     public required string FromState { get; init; }

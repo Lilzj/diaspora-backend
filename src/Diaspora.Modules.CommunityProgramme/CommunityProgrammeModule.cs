@@ -100,6 +100,11 @@ public sealed class CommunityProgrammeModule : IPlatformModule
         services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
             Infrastructure.Privacy.CommunityProgrammeDataExportProvider>();
 
+        // 21 Dec 2026. The communities and programmes a member must hand over before their account can
+        // be deleted. Reads only.
+        services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
+            Application.Privacy.CommunityOwnershipBlockers>();
+
         services.AddScoped<IMembershipProgrammeRepository, MembershipProgrammeRepository>();
         services.AddScoped<ProgrammeMembershipRepository>();
         services.AddScoped<IProgrammeMembershipRepository>(services => services.GetRequiredService<ProgrammeMembershipRepository>());

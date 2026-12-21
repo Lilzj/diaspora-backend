@@ -20,6 +20,14 @@ public interface IRefundRequestRepository
     Task<IReadOnlyList<RefundRequest>> ListForUserAsync(
         Guid userId, int take, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The member's requests that still owe them something: waiting for an answer, or agreed with no
+    /// refund issued yet (21 Dec 2026). Every one, unpaged, because each is money the member's
+    /// account must not be deleted before.
+    /// </summary>
+    Task<IReadOnlyList<RefundRequest>> ListUnsettledForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default);
+
     /// <summary>Everything waiting for somebody to answer, oldest first. The staff queue.</summary>
     Task<IReadOnlyList<RefundRequest>> ListByStatusAsync(
         RefundRequestStatus status, int take, CancellationToken cancellationToken = default);

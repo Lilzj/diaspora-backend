@@ -4455,17 +4455,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseOfAccountErasureReceipt"
+                  "$ref": "#/components/schemas/ApiResponseOfAccountDeletionPreview"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseOfAccountErasureReceipt"
+                  "$ref": "#/components/schemas/ApiResponseOfAccountDeletionPreview"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseOfAccountErasureReceipt"
+                  "$ref": "#/components/schemas/ApiResponseOfAccountDeletionPreview"
                 }
               }
             }
@@ -4529,17 +4529,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseOfAccountErasureReceipt"
+                  "$ref": "#/components/schemas/ApiResponseOfPlatform.AccountDeletionSchedule"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseOfAccountErasureReceipt"
+                  "$ref": "#/components/schemas/ApiResponseOfPlatform.AccountDeletionSchedule"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseOfAccountErasureReceipt"
+                  "$ref": "#/components/schemas/ApiResponseOfPlatform.AccountDeletionSchedule"
                 }
               }
             }
@@ -4566,6 +4566,46 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "text/plain": {
                 "schema": {
@@ -51757,14 +51797,94 @@
           }
         }
       },
-      "AccountErasureReceipt": {
+      "AccountDeletionBlocker": {
+        "required": [
+          "module",
+          "kind",
+          "description"
+        ],
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountDeletionBlockerKind"
+          },
+          "description": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "subjectName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AccountDeletionBlockerKind": {
+        "enum": [
+          "WalletBalance",
+          "PendingWithdrawal",
+          "PendingRefund",
+          "CampaignHoldingDonations",
+          "OwnsCommunityWithMembers",
+          "OwnsOrganizationWithMembers",
+          "OwnsEmployerWithMembers",
+          "ProgrammeHasMembers",
+          "CheckUnavailable"
+        ]
+      },
+      "AccountDeletionCancelledResponse": {
+        "required": [
+          "wasScheduledFor",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "wasScheduledFor": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "AccountDeletionPreview": {
         "required": [
           "userId",
           "completedAt",
           "isPreview",
           "results",
           "modulesWithoutErasureProvider",
-          "failures"
+          "failures",
+          "canRequest",
+          "waitDays",
+          "wouldBeDeletedOn",
+          "blockers"
         ],
         "type": "object",
         "properties": {
@@ -51798,6 +51918,27 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "canRequest": {
+            "type": "boolean"
+          },
+          "waitDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "wouldBeDeletedOn": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDeletionBlocker"
             }
           },
           "isComplete": {
@@ -54589,7 +54730,7 @@
           }
         }
       },
-      "ApiResponseOfAccountErasureReceipt": {
+      "ApiResponseOfAccountDeletionPreview": {
         "required": [
           "data",
           "meta"
@@ -54602,7 +54743,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/AccountErasureReceipt"
+                "$ref": "#/components/schemas/AccountDeletionPreview"
               }
             ]
           },
@@ -64460,6 +64601,28 @@
           }
         }
       },
+      "ApiResponseOfPlatform.AccountDeletionSchedule": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Platform.AccountDeletionSchedule"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
       "ApiResponseOfPlatformHealthModel": {
         "required": [
           "data",
@@ -67652,6 +67815,16 @@
           "sessionId": {
             "type": "string",
             "format": "uuid"
+          },
+          "deletionCancelled": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccountDeletionCancelledResponse"
+              }
+            ]
           }
         }
       },
@@ -108169,6 +108342,54 @@
           },
           "warnings": {
             "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Platform.AccountDeletionSchedule": {
+        "required": [
+          "requestedAt",
+          "scheduledFor",
+          "waitDays",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scheduledFor": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waitDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          },
+          "results": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ErasureResult"
+            }
+          },
+          "failures": {
+            "type": [
+              "null",
+              "array"
+            ],
             "items": {
               "type": "string"
             }

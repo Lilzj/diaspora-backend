@@ -13,7 +13,11 @@ public static class IdentityPersistenceRegistration
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddScoped<IUserRepository, UserRepository>();
+        // One repository behind two roles. The erasure sweep's question about due deletions is a role
+        // of its own (21 Dec 2026), because the user repository is at the ceiling for one.
+        services.AddScoped<UserRepository>();
+        services.AddScoped<IUserRepository>(provider => provider.GetRequiredService<UserRepository>());
+        services.AddScoped<IDueAccountDeletions>(provider => provider.GetRequiredService<UserRepository>());
         services.AddScoped<IUserSessionRepository, UserSessionRepository>();
         services.AddScoped<IUserDeviceRepository, UserDeviceRepository>();
         services.AddScoped<IOtpChallengeRepository, OtpChallengeRepository>();

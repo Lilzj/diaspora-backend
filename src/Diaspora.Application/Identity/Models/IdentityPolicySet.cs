@@ -49,4 +49,11 @@ public sealed record IdentityPolicySet
     /// How long a step-up grant authorises its scope for the session that earned it (BSEC-007).
     /// </summary>
     public required TimeSpan StepUpGrantLifetime { get; init; }
+
+    /// <summary>
+    /// How long an account waits, hidden, between the member asking for it to be deleted and its
+    /// erasure (owner's decision, 21 Dec 2026). Signing in during the wait cancels the deletion. A
+    /// change applies to requests made after it; a waiting account keeps the date it was given.
+    /// </summary>
+    public TimeSpan AccountDeletionWait { get; init; } = TimeSpan.FromDays(30);
 }

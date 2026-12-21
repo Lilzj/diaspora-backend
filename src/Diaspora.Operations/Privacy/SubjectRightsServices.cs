@@ -197,3 +197,63 @@ public sealed class AccountErasureService : IAccountErasureService
     private static bool IsIdentity(string module) =>
         string.Equals(module, IdentityModule, StringComparison.OrdinalIgnoreCase);
 }
+
+/// <summary>
+/// Asks every registered <see cref="IAccountDeletionBlockerProvider"/> what the member must settle
+/// before their account is deleted (21 Dec 2026).
+/// <para>
+/// <b>A module that cannot answer blocks the deletion.</b> The erasure service carries on past a
+/// failed module because stopping would leave a member half erased; this is the opposite case. A
+/// refusal here costs the member a retry, and a provider that threw and was skipped would let an
+/// account holding money be erased with the money still in it.
+/// </para>
+/// <para>
+/// Scoped, for the reason above: the providers read through the caller's repositories.
+/// </para>
+/// </summary>
+public sealed class AccountDeletionBlockerService : IAccountDeletionBlockerService
+{
+    private readonly IReadOnlyList<IAccountDeletionBlockerProvider> _providers;
+    private readonly ILogger<AccountDeletionBlockerService> _logger;
+
+    public AccountDeletionBlockerService(
+        IEnumerable<IAccountDeletionBlockerProvider> providers,
+        ILogger<AccountDeletionBlockerService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _providers = [.. providers];
+        _logger = logger;
+    }
+
+    public async Task<IReadOnlyList<AccountDeletionBlocker>> FindAsync(
+        Guid userId, CancellationToken cancellationToken = default)
+    {
+        var blockers = new List<AccountDeletionBlocker>();
+
+        foreach (var provider in _providers.OrderBy(provider => provider.Module, StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                blockers.AddRange(await provider.FindAsync(userId, cancellationToken));
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _logger.LogError(
+                    exception,
+                    "The {Module} module could not say what a member must settle before deletion.",
+                    provider.Module);
+
+                blockers.Add(new AccountDeletionBlocker(
+                    provider.Module,
+                    AccountDeletionBlockerKind.CheckUnavailable,
+                    "We could not check everything your account holds just now, so it cannot be deleted yet. Try again in a few minutes."));
+            }
+        }
+
+        return blockers;
+    }
+}

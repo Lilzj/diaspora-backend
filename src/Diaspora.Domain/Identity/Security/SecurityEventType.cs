@@ -77,5 +77,23 @@ public enum SecurityEventType
     PhoneChangeRequested = 30,
 
     /// <summary>The phone number was replaced after the new one was proved.</summary>
-    PhoneChanged = 31
+    PhoneChanged = 31,
+
+    /// <summary>
+    /// The member asked for their account to be deleted (21 Dec 2026). Nothing is erased yet: the
+    /// account is hidden and signed out, and erased when the wait ends.
+    /// </summary>
+    AccountDeletionRequested = 32,
+
+    /// <summary>The member signed in during the wait, which cancels the deletion.</summary>
+    AccountDeletionCancelled = 33,
+
+    /// <summary>The wait ended and the account was erased.</summary>
+    AccountErased = 34,
+
+    /// <summary>
+    /// The wait ended while something still had to be settled first — money, or a group with other
+    /// members in it — so the erasure was moved back and the member told what is left.
+    /// </summary>
+    AccountDeletionPostponed = 35
 }

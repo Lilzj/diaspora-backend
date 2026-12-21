@@ -115,6 +115,17 @@ public static class UserErrors
         Error.Forbidden("Identity.User.AuthenticationNotAllowed", "This account cannot sign in in its current state.");
 
     /// <summary>
+    /// The member asked for the account to be deleted and the wait has not ended (21 Dec 2026). Every
+    /// token and refresh meets this; signing in with the password never does, because sign-in is how
+    /// the deletion is cancelled.
+    /// </summary>
+    public static readonly Error AccountDeletionScheduled =
+        Error.Forbidden("Identity.User.AccountDeletionScheduled", "This account is waiting to be deleted. Sign in again to keep it.");
+
+    public static readonly Error AccountDeletionNotScheduled =
+        Error.Conflict("Identity.User.AccountDeletionNotScheduled", "This account is not waiting to be deleted.");
+
+    /// <summary>
     /// The account exists and its phone was never confirmed: the first code was never sent, so
     /// it is still <c>RegistrationStarted</c> (16 Dec 2026). Answered only once the password is
     /// proved, so it tells nobody else anything. The member asks for a code

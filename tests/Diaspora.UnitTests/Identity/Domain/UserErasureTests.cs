@@ -100,6 +100,30 @@ public class UserErasureTests
     }
 
     [Fact]
+    public void The_closing_move_is_announced_as_an_erasure_and_not_as_a_closure()
+    {
+        // A closure is announced to the member with a way to appeal it (21 Dec 2026). Sent for an
+        // erasure, that notice told somebody who asked to leave to appeal their own deletion.
+        var user = IdentityTestData.VerifiedUser();
+
+        user.Anonymize(Tombstone(), TombstoneName(), IdentityTestData.Now);
+
+        var closing = user.DomainEvents.OfType<UserAccessStateChangedDomainEvent>().Should().ContainSingle().Subject;
+        closing.Reason.Should().Be(AccessStateChangeReason.AccountErased);
+        closing.ToState.Should().Be(AccessState.Disabled.Name);
+        closing.Notes.Should().Be(Diaspora.Domain.Identity.Users.User.ErasedStatusReason);
+    }
+
+    [Fact]
+    public void The_reason_downstream_modules_skip_is_the_one_the_erasure_announces()
+    {
+        // Notifications and Recommendations compare the published reason with a constant on the
+        // contract, because they cannot see Identity's enum. The two must spell it the same way.
+        Diaspora.Contracts.Identity.V1.Events.UserAccessStateChangedIntegrationEvent.AccountErasedReason
+            .Should().Be(nameof(AccessStateChangeReason.AccountErased));
+    }
+
+    [Fact]
     public void Erasing_twice_is_not_an_error_and_does_not_announce_twice()
     {
         // A request that was interrupted and retried must get the same answer as one that completed,

@@ -29,10 +29,17 @@ public static class TokenMapper
         };
     }
 
+    /// <param name="outcome">The session and tokens just issued.</param>
+    /// <param name="user">Who they were issued to.</param>
+    /// <param name="avatars">Where the member's photo is served from, when the host has Media.</param>
+    /// <param name="cancelledDeletion">
+    /// When the deletion this sign-in cancelled was due, if it cancelled one (21 Dec 2026).
+    /// </param>
     public static AuthenticationResponse ToAuthenticationResponse(
         AuthenticationOutcome outcome,
         Domain.Identity.Users.User user,
-        Abstractions.IAvatarUrlResolver? avatars = null)
+        Abstractions.IAvatarUrlResolver? avatars = null,
+        DateTimeOffset? cancelledDeletion = null)
     {
         ArgumentNullException.ThrowIfNull(outcome);
 
@@ -41,7 +48,14 @@ public static class TokenMapper
             Tokens = ToResponse(outcome.AccessToken, outcome.RefreshToken),
             User = UserMapper.ToProfileResponse(user, avatars),
             Access = AccessDecisionMapper.ToResponse(outcome.Access),
-            SessionId = outcome.Session.Id.Value
+            SessionId = outcome.Session.Id.Value,
+            DeletionCancelled = cancelledDeletion is { } wasScheduledFor
+                ? new AccountDeletionCancelledResponse
+                {
+                    WasScheduledFor = wasScheduledFor,
+                    Message = AccountDeletionWords.WelcomeBack
+                }
+                : null
         };
     }
 }

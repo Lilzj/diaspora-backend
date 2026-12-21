@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Application.Identity.Abstractions;
+using Diaspora.Application.Identity.Commands.Privacy;
 using Diaspora.Application.Identity.Mapping;
 using Diaspora.Application.Identity.Models;
 using Diaspora.Application.Identity.Validation;
@@ -65,6 +66,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
     private readonly IClock _clock;
     private readonly IAvatarUrlResolver _avatars;
     private readonly IUnknownAddressSignInAttempts _unknownAddresses;
+    private readonly IAccountDeletionMailer _deletionMailer;
     private readonly ILogger<LoginCommandHandler> _logger;
 
     public LoginCommandHandler(
@@ -78,6 +80,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
         IUnitOfWork unitOfWork,
         IAvatarUrlResolver avatars,
         IUnknownAddressSignInAttempts unknownAddresses,
+        IAccountDeletionMailer deletionMailer,
         IClock clock,
         ILogger<LoginCommandHandler> logger)
     {
@@ -92,6 +95,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
         _clock = clock;
         _avatars = avatars;
         _unknownAddresses = unknownAddresses;
+        _deletionMailer = deletionMailer;
         _logger = logger;
     }
 
@@ -179,6 +183,17 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
 
         // The caller has proved they hold the password; specific refusals are safe now.
         var canAuthenticate = user.EnsureCanAuthenticate();
+
+        // Signing in is how a member keeps an account they asked to delete (21 Dec 2026), and only
+        // when the waiting deletion is all that stands in the way: an account that is also closed or
+        // locked is refused below for that, and its deletion goes ahead.
+        DateTimeOffset? cancelledDeletion = null;
+        if (canAuthenticate.IsFailure && canAuthenticate.Error == UserErrors.AccountDeletionScheduled)
+        {
+            cancelledDeletion = await CancelDeletionAsync(user, cancellationToken);
+            canAuthenticate = user.EnsureCanAuthenticate();
+        }
+
         if (canAuthenticate.IsFailure)
         {
             await _securityEvents.WriteAsync(new SecurityEventDraft
@@ -250,7 +265,34 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, Authenti
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(TokenMapper.ToAuthenticationResponse(outcome, user, _avatars));
+        if (cancelledDeletion is not null)
+        {
+            await AccountDeletionCancellation.NoticeAsync(user, _deletionMailer, _logger, cancellationToken);
+        }
+
+        return Result.Success(TokenMapper.ToAuthenticationResponse(outcome, user, _avatars, cancelledDeletion));
+    }
+
+    /// <summary>
+    /// Clears the waiting deletion and records it. Saved with the sign-in, so a sign-in that fails
+    /// after this point cancels nothing.
+    /// </summary>
+    private async Task<DateTimeOffset?> CancelDeletionAsync(User user, CancellationToken cancellationToken)
+    {
+        var scheduledFor = user.DeletionScheduledFor;
+
+        if (user.CancelDeletion().IsFailure)
+        {
+            return null;
+        }
+
+        _users.Update(user);
+
+        await _securityEvents.WriteAsync(
+            AccountDeletionCancellation.Event(user, scheduledFor, "Signed in with the password"),
+            cancellationToken);
+
+        return scheduledFor;
     }
 
     /// <summary>

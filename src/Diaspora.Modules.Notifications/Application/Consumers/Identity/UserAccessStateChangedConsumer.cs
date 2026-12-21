@@ -34,6 +34,19 @@ public sealed class UserAccessStateChangedConsumer
     protected override async Task HandleAsync(
         UserAccessStateChangedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        // An erasure closes the account on its way out (21 Dec 2026). The closure notice would tell the
+        // member to appeal a deletion they asked for, at an address that is no longer theirs, and no
+        // app is left signed in to hear the frame.
+        if (string.Equals(
+                integrationEvent.Reason,
+                UserAccessStateChangedIntegrationEvent.AccountErasedReason,
+                StringComparison.Ordinal))
+        {
+            return;
+        }
+
         await _realtime.SendAsync(integrationEvent, cancellationToken);
         await base.HandleAsync(integrationEvent, cancellationToken);
     }

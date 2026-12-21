@@ -1,4 +1,5 @@
 using Diaspora.Modules.CommunityLife.Application.Mapping;
+using Diaspora.Modules.CommunityLife.Application.Privacy;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
@@ -153,6 +154,19 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
             UserId.From(userId), Math.Clamp(limit, 1, 100), cancellationToken);
 
         return [.. memberships.Select(ToSummary)];
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, string>> FindSolelyOwnedAsync(
+        Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var owned = await SoleOwnership.FindAsync(_memberships, _organizations, UserId.From(userId), cancellationToken);
+
+        return owned.ToDictionary(organization => organization.Id.Value, organization => organization.Name.Value);
     }
 
     private static OrganizationMembershipSummary ToSummary(OrganizationMembership membership) =>

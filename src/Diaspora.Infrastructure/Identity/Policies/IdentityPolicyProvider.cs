@@ -80,7 +80,8 @@ public sealed class IdentityPolicyProvider : IIdentityPolicyProvider
 
                 MaxRecoveryRequestsPerWindow = otp.MaxRequestsPerWindow,
                 RecoveryThrottleWindow = TimeSpan.FromMinutes(otp.ThrottleWindowMinutes),
-                StepUpGrantLifetime = TimeSpan.FromMinutes(_identity.CurrentValue.StepUpGrantMinutes)
+                StepUpGrantLifetime = TimeSpan.FromMinutes(_identity.CurrentValue.StepUpGrantMinutes),
+                AccountDeletionWait = TimeSpan.FromDays(_identity.CurrentValue.AccountDeletionWaitDays)
             };
         }
     }

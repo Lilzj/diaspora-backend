@@ -148,6 +148,12 @@ public sealed class JobsModule : IPlatformModule
         services.AddScoped<IJobPostingReader>(services => services.GetRequiredService<JobPostingRepository>());
         services.AddScoped<IJobPostingSearch>(services => services.GetRequiredService<JobPostingRepository>());
         services.AddScoped<IEmployerProfileRepository, EmployerProfileRepository>();
+
+        // 21 Dec 2026. The employers a member must hand over before their account can be deleted.
+        // Reads only.
+        services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
+            Application.Privacy.EmployerOwnershipBlockers>();
+
         services.AddScoped<ICandidateProfileRepository, CandidateProfileRepository>();
         services.AddScoped<JobApplicationRepository>();
         services.AddScoped<IJobApplicationRepository>(services => services.GetRequiredService<JobApplicationRepository>());
