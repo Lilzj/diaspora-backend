@@ -60,6 +60,16 @@ public sealed class RefundRequestRepository : IRefundRequestRepository
             .Take(Math.Clamp(take, 1, Domain.Policies.FinancialLimits.MaxLedgerPageSize))
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<RefundRequest>> ListUnsettledForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default) =>
+        await Requests
+            .AsNoTracking()
+            .Where(request => request.RequestedByUserId == userId
+                && (request.Status == RefundRequestStatus.Requested
+                    || (request.Status == RefundRequestStatus.Approved && request.RefundId == null)))
+            .OrderBy(request => request.RequestedAt)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<RefundRequest>> ListByStatusAsync(
         RefundRequestStatus status, int take, CancellationToken cancellationToken = default) =>
         await Requests

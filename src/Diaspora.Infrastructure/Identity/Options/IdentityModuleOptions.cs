@@ -66,4 +66,33 @@ public sealed class IdentityModuleOptions
     /// </summary>
     [Range(1, 60)]
     public int StepUpGrantMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// How long an account waits, hidden, between the member asking for it to be deleted and its
+    /// erasure (owner's decision, 21 Dec 2026). Signing in during the wait cancels the deletion. A
+    /// change applies to requests made after it: an account already waiting keeps its date.
+    /// </summary>
+    [Range(1, 365)]
+    public int AccountDeletionWaitDays { get; set; } = 30;
+
+    /// <summary>
+    /// How far an erasure moves back when it comes due while something still has to be settled first,
+    /// such as money in a wallet. The account stays hidden, and the member is emailed what is left
+    /// each time; a deletion is never dropped quietly.
+    /// </summary>
+    [Range(1, 90)]
+    public int AccountDeletionPostponeDays { get; set; } = 7;
+
+    /// <summary>
+    /// Erases accounts whose deletion has come due. Off only where something else drives it: the test
+    /// host runs it by hand.
+    /// </summary>
+    public bool EnableAccountErasureSweep { get; set; } = true;
+
+    /// <summary>
+    /// How often the erasure sweep looks. An account erased up to this late is the cost of letting the
+    /// database sleep, against a wait counted in days.
+    /// </summary>
+    [Range(5, 1440)]
+    public int AccountErasureSweepMinutes { get; set; } = 60;
 }

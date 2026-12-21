@@ -38,6 +38,16 @@ public sealed class UserAccessStateChangedConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
+        // The erasure that closed this account has already removed what this module held about the
+        // member (21 Dec 2026); a signal recorded now would be the first thing held about nobody.
+        if (string.Equals(
+                integrationEvent.Reason,
+                UserAccessStateChangedIntegrationEvent.AccountErasedReason,
+                StringComparison.Ordinal))
+        {
+            return Task.CompletedTask;
+        }
+
         var complete = string.Equals(
             integrationEvent.ToState, OnboardedState, StringComparison.OrdinalIgnoreCase);
 

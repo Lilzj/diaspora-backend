@@ -202,6 +202,11 @@ public sealed class CommunityLifeModule : IPlatformModule
         services.AddScoped<IOrganizationDirectory, OrganizationDirectory>();
         services.AddScoped<IEventDirectory, EventDirectory>();
 
+        // 21 Dec 2026. The organizations a member must hand over before their account can be deleted.
+        // Reads only.
+        services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
+            Application.Privacy.OrganizationOwnershipBlockers>();
+
         // B18. The one write another module may perform against B12's role edge, and it performs it
         // by dispatching B12's own command — see IOrganizationRoleAdministrator for why this is a
         // port rather than a method on the directory.

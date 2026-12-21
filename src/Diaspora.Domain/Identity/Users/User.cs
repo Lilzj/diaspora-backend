@@ -76,6 +76,12 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
 
     public DateTimeOffset? SuspendedUntil { get; private set; }
 
+    /// <summary>
+    /// When the member's own request to delete the account comes due, or null when none is waiting
+    /// (21 Dec 2026). Until then the account is hidden and holds no session; signing in clears it.
+    /// </summary>
+    public DateTimeOffset? DeletionScheduledFor { get; private set; }
+
     /// <summary>Coarse status projected from <see cref="AccessState"/>; never stored separately.</summary>
     public AccountStatus AccountStatus => AccessState.ToAccountStatus();
 
@@ -240,6 +246,11 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
     /// <see cref="UserSecurityProfile.IsLockedOut"/> itself, before it looks at the password. That
     /// was also the only check here that depended on the time, so the method no longer takes one.
     /// </para>
+    /// <para>
+    /// <b>A deletion waiting to come due is checked last</b> (21 Dec 2026). Sign-in cancels the
+    /// deletion when that is the only refusal, so an account that is also closed or locked must be
+    /// refused for that reason first rather than reopened by the password.
+    /// </para>
     /// </summary>
     public Result EnsureCanAuthenticate()
     {
@@ -261,6 +272,11 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
         if (!AccessState.AllowsAuthentication)
         {
             return Result.Failure(UserErrors.AuthenticationNotAllowed);
+        }
+
+        if (IsDeletionScheduled)
+        {
+            return Result.Failure(UserErrors.AccountDeletionScheduled);
         }
 
         return Result.Success();
@@ -729,10 +745,17 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
         return Result.Success();
     }
 
-    public Result Disable(string reason, DateTimeOffset now, string? reasonCode = null)
+    public Result Disable(string reason, DateTimeOffset now, string? reasonCode = null) =>
+        Close(reason, AccessStateChangeReason.AccountDisabled, now, reasonCode);
+
+    /// <summary>
+    /// Moves the account to <see cref="AccessState.Disabled"/> for a closure by staff or for an erasure,
+    /// which share everything but the reason the move is announced with: the closure notice tells a
+    /// member how to appeal, and nobody is left to read it after an erasure.
+    /// </summary>
+    private Result Close(string note, AccessStateChangeReason why, DateTimeOffset now, string? reasonCode = null)
     {
-        var transition = TransitionTo(
-            AccessState.Disabled, AccessStateChangeReason.AccountDisabled, now, reason, reasonCode);
+        var transition = TransitionTo(AccessState.Disabled, why, now, note, reasonCode);
         if (transition.IsFailure)
         {
             return transition;
@@ -838,6 +861,73 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
         return Result.Success();
     }
 
+    // ─── Deletion at the member's request ───────────────────────────────
+
+    /// <summary>Whether the member has asked for the account to be deleted and the wait is running.</summary>
+    public bool IsDeletionScheduled => DeletionScheduledFor is not null;
+
+    /// <summary>Whether the wait has ended, so the account may be erased.</summary>
+    public bool IsDeletionDue(DateTimeOffset now) => DeletionScheduledFor is { } due && due <= now;
+
+    /// <summary>
+    /// Starts the wait before the account is erased (owner's decision, 21 Dec 2026: thirty days).
+    /// <para>
+    /// <b>The account disappears now, not at the end.</b> The security stamp is rotated, so every token
+    /// already issued stops working, and <see cref="EnsureCanAuthenticate"/> refuses the account until
+    /// the member signs in, which cancels the deletion. The caller ends the sessions.
+    /// </para>
+    /// <para>
+    /// Asking again keeps the first date: it is the same request, and a date that moved later with
+    /// each tap would put off the erasure the member asked for.
+    /// </para>
+    /// </summary>
+    public Result ScheduleDeletion(DateTimeOffset now, TimeSpan wait)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(wait, TimeSpan.Zero);
+
+        if (IsDeleted)
+        {
+            return Result.Failure(UserErrors.AccountDisabled);
+        }
+
+        DeletionScheduledFor ??= now.Add(wait);
+        Security = Security.WithRotatedSecurityStamp();
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Stops a deletion the member asked for, because they signed in during the wait. Nothing waiting
+    /// is not an error; an account already erased cannot be brought back this way.
+    /// </summary>
+    public Result CancelDeletion()
+    {
+        if (IsDeleted)
+        {
+            return Result.Failure(UserErrors.AccountDisabled);
+        }
+
+        DeletionScheduledFor = null;
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Moves the erasure back to <paramref name="until"/>: the wait ended while something still had to
+    /// be settled first. The account stays hidden meanwhile, and the deletion is never dropped quietly.
+    /// </summary>
+    public Result PostponeDeletion(DateTimeOffset until)
+    {
+        if (IsDeleted || DeletionScheduledFor is null)
+        {
+            return Result.Failure(UserErrors.AccountDeletionNotScheduled);
+        }
+
+        DeletionScheduledFor = until;
+
+        return Result.Success();
+    }
+
     // ─── Erasure ────────────────────────────────────────────────────────
 
     /// <summary>
@@ -886,13 +976,14 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
 
         if (AccessState != AccessState.Disabled)
         {
-            var closed = Disable("Erased at the member's request.", now);
+            var closed = Close(ErasedStatusReason, AccessStateChangeReason.AccountErased, now);
             if (closed.IsFailure)
             {
                 return closed;
             }
         }
 
+        DeletionScheduledFor = null;
         FullName = tombstoneName;
         PhoneNumber = anonymizedPhoneNumber;
         Email = null;

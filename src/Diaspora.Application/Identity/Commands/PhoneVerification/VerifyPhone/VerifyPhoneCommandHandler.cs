@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Application.Identity.Abstractions;
+using Diaspora.Application.Identity.Commands.Privacy;
 using Diaspora.Application.Identity.Mapping;
 using Diaspora.Application.Identity.Models;
 using Diaspora.Application.Identity.Validation;
@@ -12,6 +13,7 @@ using Diaspora.Domain.Identity.Verification;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using Diaspora.SharedKernel.ValueObjects;
+using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Application.Identity.Commands.PhoneVerification.VerifyPhone;
 
@@ -26,6 +28,8 @@ public sealed class VerifyPhoneCommandHandler : ICommandHandler<VerifyPhoneComma
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
     private readonly IAvatarUrlResolver _avatars;
+    private readonly IAccountDeletionMailer _deletionMailer;
+    private readonly ILogger<VerifyPhoneCommandHandler> _logger;
 
     public VerifyPhoneCommandHandler(
         IUserRepository users,
@@ -36,7 +40,9 @@ public sealed class VerifyPhoneCommandHandler : ICommandHandler<VerifyPhoneComma
         IRequestContext requestContext,
         IUnitOfWork unitOfWork,
         IAvatarUrlResolver avatars,
-        IClock clock)
+        IAccountDeletionMailer deletionMailer,
+        IClock clock,
+        ILogger<VerifyPhoneCommandHandler> logger)
     {
         _users = users;
         _otpChallenges = otpChallenges;
@@ -47,6 +53,8 @@ public sealed class VerifyPhoneCommandHandler : ICommandHandler<VerifyPhoneComma
         _unitOfWork = unitOfWork;
         _clock = clock;
         _avatars = avatars;
+        _deletionMailer = deletionMailer;
+        _logger = logger;
     }
 
     public async Task<Result<AuthenticationResponse>> Handle(
@@ -105,6 +113,23 @@ public sealed class VerifyPhoneCommandHandler : ICommandHandler<VerifyPhoneComma
             return Result.Failure<AuthenticationResponse>(confirmation.Error);
         }
 
+        // Confirming the phone signs the member in without asking whether the account may hold a
+        // session, so a member who asked for their deletion before confirming their phone keeps the
+        // account here, exactly as signing in with the password would keep it (21 Dec 2026).
+        var cancelledDeletion = user.DeletionScheduledFor;
+        if (cancelledDeletion is not null)
+        {
+            var cancelled = user.CancelDeletion();
+            if (cancelled.IsFailure)
+            {
+                return Result.Failure<AuthenticationResponse>(cancelled.Error);
+            }
+
+            await _securityEvents.WriteAsync(
+                AccountDeletionCancellation.Event(user, cancelledDeletion, "Confirmed the phone number"),
+                cancellationToken);
+        }
+
         var platform = IdentityValueParser.ParsePlatform(request.Platform);
 
         var deviceId = await _deviceRegistration.ResolveAsync(
@@ -145,6 +170,11 @@ public sealed class VerifyPhoneCommandHandler : ICommandHandler<VerifyPhoneComma
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(TokenMapper.ToAuthenticationResponse(outcome, user, _avatars));
+        if (cancelledDeletion is not null)
+        {
+            await AccountDeletionCancellation.NoticeAsync(user, _deletionMailer, _logger, cancellationToken);
+        }
+
+        return Result.Success(TokenMapper.ToAuthenticationResponse(outcome, user, _avatars, cancelledDeletion));
     }
 }

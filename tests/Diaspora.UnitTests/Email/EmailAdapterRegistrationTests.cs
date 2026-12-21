@@ -60,6 +60,30 @@ public sealed class EmailAdapterRegistrationTests
     }
 
     [Fact]
+    public void With_an_api_key_the_account_deletion_notices_are_sent_by_the_gateway()
+    {
+        // As for the phone change: the integration host substitutes the port, so only this proves a
+        // configured deployment would email a member that their account is going, or has gone.
+        var services = new ServiceCollection();
+
+        services.AddEmailAdapter(Configuration(("Email:Resend:ApiKey", "re_test_key")));
+
+        services.Should().Contain(descriptor =>
+            descriptor.ServiceType == typeof(IAccountDeletionMailer)
+            && descriptor.ImplementationType == typeof(GatewayAccountDeletionMailer));
+    }
+
+    [Fact]
+    public void With_no_credentials_the_account_deletion_mailer_is_left_unconfigured()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEmailAdapter(Configuration());
+
+        services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IAccountDeletionMailer));
+    }
+
+    [Fact]
     public void The_gateway_and_its_failure_classifier_are_registered_together()
     {
         // A gateway without its classifier runs under the platform's default, which treats every

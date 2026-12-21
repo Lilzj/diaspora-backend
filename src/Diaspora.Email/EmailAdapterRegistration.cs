@@ -106,6 +106,10 @@ public static class EmailAdapterRegistration
         // is not among them; it goes by SMS, which the decorator below leaves to the SMS transport.
         services.AddScoped<IPhoneChangeMailer, GatewayPhoneChangeMailer>();
 
+        // And for deleting the account: the notices to the account's confirmed address, the last of
+        // them to an address the erasure has already removed.
+        services.AddScoped<IAccountDeletionMailer, GatewayAccountDeletionMailer>();
+
         DecorateOtpDelivery(services);
 
         // ── The other half of an email provider ───────────────────────────────────────────

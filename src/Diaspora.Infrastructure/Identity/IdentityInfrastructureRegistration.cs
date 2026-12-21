@@ -73,6 +73,10 @@ public static class IdentityInfrastructureRegistration
         // Ends dated suspensions when their date passes; nothing did before 7 Nov 2026.
         services.AddHostedService<SuspensionExpirySweep>();
 
+        // Erases accounts whose deletion has come due, after the wait the member could cancel it in
+        // (21 Dec 2026).
+        services.AddHostedService<AccountErasureSweep>();
+
         // ─── Infrastructure adapters ────────────────────────────────────────
         services.AddSingleton<IPasswordHasher, PbkdfPasswordHasher>();
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
@@ -107,6 +111,10 @@ public static class IdentityInfrastructureRegistration
         // Moving the phone number: the notices to the account's email address, unconfigured until
         // the email adapter replaces it. The code itself goes through the OTP transport above.
         services.AddScoped<IPhoneChangeMailer, UnconfiguredPhoneChangeMailer>();
+
+        // Deleting the account: the notices to the account's confirmed address, unconfigured until the
+        // email adapter replaces it. The deletion goes ahead either way.
+        services.AddScoped<IAccountDeletionMailer, UnconfiguredAccountDeletionMailer>();
         services.AddScoped<ILocalizedMessageProvider, LocalizedMessageProvider>();
         services.AddScoped<ISecurityEventWriter, SecurityEventWriter>();
         services.AddScoped<IIdentityAuditWriter, IdentityAuditWriter>();

@@ -1,0 +1,235 @@
+using System.Globalization;
+using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Giving;
+using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Modules.Financial.Domain.Policies;
+using Diaspora.Modules.Financial.Domain.ValueObjects;
+using Diaspora.Modules.Financial.Domain.Wallets;
+using Diaspora.Modules.Financial.Domain.Withdrawals;
+using Diaspora.Platform.Operations.Privacy;
+
+namespace Diaspora.Modules.Financial.Application.Privacy;
+
+/// <summary>
+/// The money a member must settle before their account can be deleted (owner's decision, 21 Dec 2026):
+/// a wallet holding money they could withdraw, a withdrawal or a refund still on its way, and a
+/// fundraiser still holding donations.
+/// <para>
+/// <b>Only money that is the member's to take out.</b> The primary wallet is the one a withdrawal
+/// draws on; converted reward points land in it as pending money, so pending counts too. Promotional
+/// credit cannot be withdrawn and is forfeited, as are reward points not yet converted: the preview
+/// says so, and neither refuses anything.
+/// </para>
+/// <para>
+/// <b>Reads, and creates nothing.</b> A member's financial account and wallets are looked up by owner,
+/// never through <c>FinancialIdentityService.GetOrCreateAsync</c>, which would open an account for a
+/// member who never had one while asking whether they hold money.
+/// </para>
+/// </summary>
+public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
+{
+    /// <summary>Campaigns read per page while walking a member's own.</summary>
+    private const int CampaignPage = 50;
+
+    /// <summary>
+    /// Withdrawals read per status. One unfinished withdrawal is enough to refuse, so a member with
+    /// more than this many is refused all the same; the page only bounds how many the answer lists.
+    /// </summary>
+    private const int WithdrawalPage = FinancialLimits.MaxLedgerPageSize;
+
+    /// <summary>A withdrawal in either of these still holds the member's money.</summary>
+    private static readonly WithdrawalStatus[] Unfinished = [WithdrawalStatus.Requested, WithdrawalStatus.Processing];
+
+    private readonly IWalletRepository _wallets;
+    private readonly IWithdrawalRepository _withdrawals;
+    private readonly IRefundRequestRepository _refunds;
+    private readonly ICampaignRepository _campaigns;
+    private readonly IDonationCauseRepository _causes;
+
+    public FinancialDeletionBlockers(
+        IWalletRepository wallets,
+        IWithdrawalRepository withdrawals,
+        IRefundRequestRepository refunds,
+        ICampaignRepository campaigns,
+        IDonationCauseRepository causes)
+    {
+        _wallets = wallets;
+        _withdrawals = withdrawals;
+        _refunds = refunds;
+        _campaigns = campaigns;
+        _causes = causes;
+    }
+
+    public string Module => FinancialModuleMetadata.Name;
+
+    public async Task<IReadOnlyList<AccountDeletionBlocker>> FindAsync(
+        Guid userId, CancellationToken cancellationToken = default)
+    {
+        var blockers = new List<AccountDeletionBlocker>();
+
+        await AddWalletsAsync(userId, blockers, cancellationToken);
+        await AddWithdrawalsAsync(userId, blockers, cancellationToken);
+        await AddRefundsAsync(userId, blockers, cancellationToken);
+        await AddCampaignsAsync(userId, blockers, cancellationToken);
+
+        return blockers;
+    }
+
+    /// <summary>A member's wallets are keyed by their own identifier: their account's owner is them.</summary>
+    private async Task AddWalletsAsync(
+        Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+    {
+        foreach (var wallet in await _wallets.ListByOwnerAsync(userId, cancellationToken))
+        {
+            if (wallet.WalletType != WalletType.Primary)
+            {
+                continue;
+            }
+
+            var held = wallet.AvailableMinorUnits + wallet.PendingMinorUnits;
+            if (held <= 0)
+            {
+                continue;
+            }
+
+            var amount = Money.FromMinorUnits(held, wallet.Currency, wallet.Exponent);
+
+            blockers.Add(new AccountDeletionBlocker(
+                Module,
+                AccountDeletionBlockerKind.WalletBalance,
+                $"Your {wallet.Currency} wallet holds {Words(amount)}. Withdraw or spend it first.",
+                wallet.Id.Value,
+                SubjectName: null,
+                amount.Amount,
+                amount.Currency));
+        }
+    }
+
+    private async Task AddWithdrawalsAsync(
+        Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+    {
+        foreach (var status in Unfinished)
+        {
+            var withdrawals = await _withdrawals.ListForUserAsync(
+                userId, status, before: null, excludeIds: [], WithdrawalPage, cancellationToken);
+
+            foreach (var withdrawal in withdrawals)
+            {
+                blockers.Add(new AccountDeletionBlocker(
+                    Module,
+                    AccountDeletionBlockerKind.PendingWithdrawal,
+                    status == WithdrawalStatus.Requested
+                        ? $"Your withdrawal of {Words(withdrawal.Gross)} has not been sent yet. Wait for it to arrive, or cancel it."
+                        : $"Your withdrawal of {Words(withdrawal.Gross)} is on its way. Wait for it to arrive.",
+                    withdrawal.Id.Value,
+                    SubjectName: null,
+                    withdrawal.Gross.Amount,
+                    withdrawal.Currency));
+            }
+        }
+    }
+
+    private async Task AddRefundsAsync(
+        Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+    {
+        foreach (var request in await _refunds.ListUnsettledForUserAsync(userId, cancellationToken))
+        {
+            blockers.Add(new AccountDeletionBlocker(
+                Module,
+                AccountDeletionBlockerKind.PendingRefund,
+                request.Status == RefundRequestStatus.Requested
+                    ? $"Your refund request for {Words(request.Amount)} has not been answered yet. Wait for the answer, or withdraw the request."
+                    : $"Your refund of {Words(request.Amount)} was agreed and has not been paid yet. Wait for it to arrive.",
+                request.Id.Value,
+                SubjectName: null,
+                request.Amount.Amount,
+                request.Currency));
+        }
+    }
+
+    /// <summary>
+    /// Every fundraiser the member organises that is still running and holds money nobody has spent:
+    /// what its cause raised, less what the organiser recorded as spent, the figure the fundraiser's
+    /// own page shows as remaining.
+    /// <para>
+    /// Walked to the end rather than read a page at a time: a page of finished fundraisers says nothing
+    /// about the next one, and the money left in it is what this check exists for.
+    /// </para>
+    /// </summary>
+    private async Task AddCampaignsAsync(
+        Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+    {
+        DateTimeOffset? before = null;
+        List<Guid> seenAtBoundary = [];
+
+        while (true)
+        {
+            var page = await _campaigns.SearchAsync(new CampaignFilter
+            {
+                ViewerUserId = userId,
+                OrganizedByViewerOnly = true,
+                Before = before,
+                ExcludeIds = seenAtBoundary,
+                Take = CampaignPage
+            }, cancellationToken);
+
+            foreach (var campaign in page)
+            {
+                if (await HeldAsync(campaign, cancellationToken) is { } held)
+                {
+                    blockers.Add(new AccountDeletionBlocker(
+                        Module,
+                        AccountDeletionBlockerKind.CampaignHoldingDonations,
+                        $"Your fundraiser “{campaign.Title}” still holds {Words(held)} in donations. Settle the money and close it first.",
+                        campaign.Id.Value,
+                        campaign.Title,
+                        held.Amount,
+                        held.Currency));
+                }
+            }
+
+            if (page.Count < CampaignPage)
+            {
+                return;
+            }
+
+            // The next page starts at the last one's moment, inclusive, less what was already read
+            // there: campaigns created in the same instant are split across pages otherwise. A page
+            // that ends where it began is all one instant, so what was read there before still counts.
+            var boundary = page[^1].CreatedAt;
+
+            if (boundary != before)
+            {
+                seenAtBoundary = [];
+            }
+
+            seenAtBoundary.AddRange(page
+                .Where(campaign => campaign.CreatedAt == boundary)
+                .Select(campaign => campaign.Id.Value));
+
+            before = boundary;
+        }
+    }
+
+    /// <summary>The money a running fundraiser still holds, or null when it holds none.</summary>
+    private async Task<Money?> HeldAsync(Campaign campaign, CancellationToken cancellationToken)
+    {
+        if (CampaignTransitions.IsTerminal(campaign.Status) || campaign.CauseId is not { } causeId)
+        {
+            return null;
+        }
+
+        var cause = await _causes.FindAsync(causeId, cancellationToken);
+        var remaining = (cause?.RaisedMinorUnits ?? 0) - campaign.DisbursedMinorUnits;
+
+        return remaining > 0
+            ? Money.FromMinorUnits(remaining, campaign.Currency, campaign.Exponent)
+            : null;
+    }
+
+    /// <summary>"25.00 GBP": the amount in the currency's own decimal places, and its code.</summary>
+    private static string Words(Money money) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{money.Amount.ToString("F" + money.Exponent.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)} {money.Currency}");
+}

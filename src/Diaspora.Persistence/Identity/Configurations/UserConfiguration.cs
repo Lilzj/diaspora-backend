@@ -177,6 +177,12 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(user => user.IsDeleted)
             .HasDatabaseName("ix_users_is_deleted");
 
+        // The erasure sweep asks for due deletions every hour, and almost nobody has one waiting, so
+        // the index holds only the rows that do. Filtered the way the email index is.
+        builder.HasIndex(user => user.DeletionScheduledFor)
+            .HasDatabaseName("ix_users_deletion_scheduled_for")
+            .HasFilter("\"DeletionScheduledFor\" IS NOT NULL");
+
         builder.Ignore(user => user.AccountStatus);
         builder.Ignore(user => user.DomainEvents);
     }

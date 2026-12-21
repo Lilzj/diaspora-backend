@@ -50,7 +50,11 @@ public sealed class MemberProfileService : IMemberProfileService
         // Identifiers with no member are simply absent. "This is not a person" is a fact a caller
         // needs — it is what lets a conversation addressed to something that is not one be
         // refused — and a row saying "Unknown" would hide it.
-        return users.ToDictionary(
+        //
+        // A member waiting to be deleted is absent too (21 Dec 2026): the account disappears when
+        // the deletion is asked for, not when the erasure runs, so their name and photo stop being
+        // served and nobody can start a conversation with them. Signing in brings both back.
+        return users.Where(user => !user.IsDeletionScheduled).ToDictionary(
             user => user.Id.Value,
             user => new MemberProfile
             {

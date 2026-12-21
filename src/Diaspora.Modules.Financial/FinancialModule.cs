@@ -187,6 +187,10 @@ public sealed class FinancialModule : IPlatformModule
         services.AddScoped<ICampaignRepository, CampaignRepository>();
         services.AddScoped<ICampaignUpdateRepository, CampaignUpdateRepository>();
         services.AddScoped<IRecurringDonationRepository, RecurringDonationRepository>();
+
+        // 21 Dec 2026. The money a member must settle before their account can be deleted. Reads only.
+        services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
+            Application.Privacy.FinancialDeletionBlockers>();
     }
 
     private static void RegisterServices(IServiceCollection services)

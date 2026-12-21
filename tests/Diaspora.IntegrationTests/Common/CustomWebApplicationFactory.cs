@@ -44,6 +44,18 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
     /// <summary>The phone-change notices sent during a test run.</summary>
     public CapturedPhoneChangeMail PhoneChangeMail { get; } = new();
 
+    /// <summary>The account deletion notices sent during a test run.</summary>
+    public CapturedAccountDeletionMail AccountDeletionMail { get; } = new();
+
+    /// <summary>The members the erasure sweep erased during a test run.</summary>
+    public CapturedErasures Erasures { get; } = new();
+
+    /// <summary>
+    /// Whether this host records erasures rather than running Identity's, which needs a PostgreSQL
+    /// sequence (<see cref="RecordingAccountErasureService"/>). A host on PostgreSQL runs the real one.
+    /// </summary>
+    protected virtual bool RecordsAccountErasure => true;
+
     /// <summary>
     /// Whether this host accepts a service token. True for the suite, which reaches a verified
     /// member through the Trust endpoint with one; a deployment leaves it off (BSEC-013), and
@@ -142,6 +154,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
 
                 // Tests end suspensions by running SuspensionExpirySweep.RunOnceAsync directly.
                 ["Identity:EnableSuspensionExpirySweep"] = "false",
+
+                // And erase accounts by running AccountErasureSweep.RunOnceAsync directly.
+                ["Identity:EnableAccountErasureSweep"] = "false",
 
                 // The suite drives dozens of sign-ins from one client in a second — the
                 // exact shape the limiter exists to refuse. It is exercised in isolation by
@@ -389,6 +404,18 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
             // And for the phone change's notices to the account's address.
             services.AddSingleton(PhoneChangeMail);
             services.Replace(ServiceDescriptor.Scoped<IPhoneChangeMailer, CapturingPhoneChangeMailer>());
+
+            // And for an account deletion's.
+            services.AddSingleton(AccountDeletionMail);
+            services.Replace(ServiceDescriptor.Scoped<IAccountDeletionMailer, CapturingAccountDeletionMailer>());
+
+            if (RecordsAccountErasure)
+            {
+                services.AddSingleton(Erasures);
+                services.AddScoped<Diaspora.Operations.Privacy.AccountErasureService>();
+                services.Replace(ServiceDescriptor.Scoped<
+                    Diaspora.Platform.Operations.Privacy.IAccountErasureService, RecordingAccountErasureService>());
+            }
 
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();

@@ -88,4 +88,18 @@ public interface IOrganizationDirectory
     /// </summary>
     Task<IReadOnlyList<OrganizationMembershipSummary>> FindMembershipsForMemberAsync(
         Guid userId, int limit = 20, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The organizations this member alone owns that are not archived, by identifier, with their
+    /// names (21 Dec 2026).
+    /// <para>
+    /// <b>The question an account deletion asks</b>: which bodies would be left with nobody to run
+    /// them. An organization may have more than one owner, since an owner names another before
+    /// stepping down, and one with a second owner carries on without this member; an archived one has
+    /// nothing left to run. Drafts are included and named, unlike everywhere else on this directory,
+    /// because they are the member's own and only the member is shown the answer.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, string>> FindSolelyOwnedAsync(
+        Guid userId, CancellationToken cancellationToken = default);
 }

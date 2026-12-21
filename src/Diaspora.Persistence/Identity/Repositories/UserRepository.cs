@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Diaspora.Persistence.Identity.Repositories;
 
 /// <summary>
-/// EF Core implementation of <see cref="IUserRepository" />.
+/// EF Core implementation of <see cref="IUserRepository" />, and of <see cref="IDueAccountDeletions"/>.
 /// <para>
 /// Value-object properties are compared against value objects, not against their underlying
 /// strings. The properties carry value converters, and EF applies the converter to the
@@ -18,7 +18,7 @@ namespace Diaspora.Persistence.Identity.Repositories;
 /// index serves it.
 /// </para>
 /// </summary>
-public sealed class UserRepository : IUserRepository
+public sealed class UserRepository : IUserRepository, IDueAccountDeletions
 {
     private readonly DiasporaDbContext _dbContext;
 
@@ -121,6 +121,16 @@ public sealed class UserRepository : IUserRepository
                 && user.SuspendedUntil <= now)
             .OrderBy(user => user.SuspendedUntil)
             .Take(limit)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<UserId>> ListDueDeletionsAsync(
+        DateTimeOffset now, int limit, CancellationToken cancellationToken = default) =>
+        await Users
+            .AsNoTracking()
+            .Where(user => user.DeletionScheduledFor != null && user.DeletionScheduledFor <= now)
+            .OrderBy(user => user.DeletionScheduledFor)
+            .Take(limit)
+            .Select(user => user.Id)
             .ToListAsync(cancellationToken);
 
     public async Task AddAsync(User user, CancellationToken cancellationToken = default) =>
