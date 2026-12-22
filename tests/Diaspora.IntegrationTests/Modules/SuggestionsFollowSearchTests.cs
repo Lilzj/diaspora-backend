@@ -85,7 +85,7 @@ public sealed class SuggestionsFollowSearchTests : PooledIdentityTestBase
     [InlineData("Public")]
     public async Task What_happens_to_a_closed_event_does_not_suggest_it(string publishedAs)
     {
-        var scene = await SceneAsync("NU");
+        var scene = await SceneAsync("TO");
         var gathering = await PublishedAsync(scene, publishedAs);
 
         await ShowAsync(scene, gathering, "Unlisted");
@@ -103,7 +103,7 @@ public sealed class SuggestionsFollowSearchTests : PooledIdentityTestBase
     [Fact]
     public async Task Opening_an_unlisted_event_suggests_it()
     {
-        var scene = await SceneAsync("TK");
+        var scene = await SceneAsync("WS");
         var gathering = await PublishedAsync(scene, "Unlisted");
 
         await ShowAsync(scene, gathering, "Public");
@@ -116,7 +116,7 @@ public sealed class SuggestionsFollowSearchTests : PooledIdentityTestBase
     [Fact]
     public async Task Opening_an_event_again_suggests_it_again()
     {
-        var scene = await SceneAsync("WF");
+        var scene = await SceneAsync("VU");
         var gathering = await PublishedAsync(scene);
 
         (await SuggestedAsync(scene, gathering)).Should().NotBeNull();
@@ -136,7 +136,7 @@ public sealed class SuggestionsFollowSearchTests : PooledIdentityTestBase
     [InlineData(EventStatus.InProgress)]
     public async Task An_event_that_staff_put_back_is_suggested_again(EventStatus status)
     {
-        var scene = await SceneAsync("CK");
+        var scene = await SceneAsync("BT");
         var gathering = await PublishedAsync(scene);
 
         await StaffAsync(gathering, (communityEvent, now) => communityEvent.MoveTo(status, now));
