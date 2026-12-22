@@ -114,10 +114,28 @@ public sealed class SavedSearchAlertTests : PooledIdentityTestBase
         (await AlertsAsync()).Should().Equal(new Alert("New match for Bicycles", "Road bike"));
     }
 
-    private async Task SignInNewMemberAsync()
+    /// <summary>It said that no match was ever announced, whatever the member had been sent.</summary>
+    [Fact]
+    public async Task The_data_export_says_that_a_match_was_announced()
+    {
+        var member = await SignInNewMemberAsync();
+        await SaveSearchAsync("Bicycles", new { category = _category });
+
+        await PublishAsync(Listing("Road bike", _category));
+
+        var sections = await Factory.ExportModuleAsync("AutomationDefinition", member);
+
+        sections.Records("saved searches").Should().ContainSingle()
+            .Which["matches"].Should().BeAssignableTo<IEnumerable<Dictionary<string, object?>>>()
+            .Which.Should().ContainSingle().Which["notified"].Should().Be(true);
+    }
+
+    private async Task<Guid> SignInNewMemberAsync()
     {
         var (_, auth) = await RegisterVerifiedMemberAsync();
         Api.Authenticate(auth.Tokens.AccessToken);
+
+        return auth.User.Id;
     }
 
     private async Task SaveSearchAsync(string name, object criteria) =>

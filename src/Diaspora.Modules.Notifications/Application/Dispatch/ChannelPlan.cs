@@ -17,7 +17,10 @@ public sealed record ChannelPlan
 {
     public required NotificationChannelKind Channel { get; init; }
 
-    /// <summary>What the delivery row should be created as.</summary>
+    /// <summary>
+    /// What becomes of the message on this channel. <see cref="DeliveryStatus.Digested"/> means it will be
+    /// part of the member's daily or weekly push, and its row waits until then.
+    /// </summary>
     public required DeliveryStatus Outcome { get; init; }
 
     /// <summary>
@@ -45,8 +48,9 @@ public sealed record ChannelPlan
             ReasonCode = reasonCode
         };
 
-    public static ChannelPlan Digest(NotificationChannelKind channel, DateTimeOffset now) =>
-        new() { Channel = channel, Outcome = DeliveryStatus.Digested, DeliverAfter = now };
+    /// <summary>Waits for the member's daily or weekly push, which goes out at <paramref name="until"/>.</summary>
+    public static ChannelPlan Digest(NotificationChannelKind channel, DateTimeOffset until) =>
+        new() { Channel = channel, Outcome = DeliveryStatus.Digested, DeliverAfter = until };
 
     public static ChannelPlan Unsupported(NotificationChannelKind channel, DateTimeOffset now) =>
         new() { Channel = channel, Outcome = DeliveryStatus.Unsupported, DeliverAfter = now };

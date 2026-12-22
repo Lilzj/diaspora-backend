@@ -9,8 +9,8 @@ namespace Diaspora.Modules.Notifications.Persistence.Configurations;
 /// <summary>
 /// Maps the digest aggregate and its entries.
 /// <para>
-/// The window index is what makes generation idempotent: the sweep runs hourly and a schedule fires
-/// on the hour, so a restart inside that hour would otherwise build and send the same digest twice.
+/// Nothing has read the window index since 22 Dec 2026, when a digest stopped being recognised by its
+/// window. It stays until a migration has another reason to touch this table.
 /// </para>
 /// </summary>
 public sealed class NotificationDigestConfiguration : IEntityTypeConfiguration<NotificationDigest>

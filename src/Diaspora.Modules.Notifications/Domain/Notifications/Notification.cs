@@ -28,8 +28,8 @@ namespace Diaspora.Modules.Notifications.Domain.Notifications;
 /// </para>
 /// <para>
 /// <b>Delivery is per channel and status is not.</b> The same message can be sitting unread in the
-/// inbox, suppressed on push because the member is asleep, and waiting for tomorrow's digest on
-/// email. <see cref="Status"/> answers "has the member dealt with this"; each
+/// inbox, suppressed on email because the member switched email off, and waiting for tomorrow
+/// morning's push. <see cref="Status"/> answers "has the member dealt with this"; each
 /// <see cref="NotificationDelivery"/> answers "did this transport manage it".
 /// </para>
 /// <para>
@@ -446,7 +446,34 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
         Touch();
     }
 
-    /// <summary>Folded into a digest. The digest carries it from here.</summary>
+    /// <summary>
+    /// The channel waits for the member's daily or weekly push, due at <paramref name="until"/>. Called
+    /// again for one that is waiting, it moves the moment.
+    /// </summary>
+    public void HoldForDigest(
+        Guid deliveryId, NotificationChannelKind channel, DateTimeOffset until, DateTimeOffset now)
+    {
+        Queue(deliveryId, channel, until, now).HoldForDigest(until);
+
+        Touch();
+    }
+
+    /// <summary>
+    /// This message's delivery takes the digest to the member, for itself and for the others in it.
+    /// <para>
+    /// A digest goes out as one of its own messages, so it is attempted, retried and recorded like any
+    /// other, and the same rows say whether it went.
+    /// </para>
+    /// </summary>
+    public void CarryDigest(NotificationChannelKind channel, Guid digestId, DateTimeOffset now)
+    {
+        if (DeliveryFor(channel)?.CarryDigest(digestId, now) == true)
+        {
+            Touch();
+        }
+    }
+
+    /// <summary>Folded into a digest. Another message of that digest carries it from here.</summary>
     public void FoldIntoDigest(
         Guid deliveryId, NotificationChannelKind channel, Guid digestId, DateTimeOffset now)
     {

@@ -1,4 +1,3 @@
-using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Notifications.Domain.Identifiers;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
@@ -15,19 +14,11 @@ public interface INotificationDigestRepository
         UserId userId, string? cursor, int limit, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether a digest already covers this window for this member.
-    /// <para>
-    /// The sweep runs hourly and a member's schedule fires on an hour; without this check a restart
-    /// inside that hour would generate the same digest twice.
-    /// </para>
+    /// Whether a daily or weekly digest has been made for this member since then. One they asked for
+    /// themselves does not count.
     /// </summary>
-    Task<bool> ExistsForWindowAsync(
-        UserId userId,
-        DigestFrequency frequency,
-        DateTimeOffset windowStart,
-        DateTimeOffset windowEnd,
-        string? categoryKey,
-        CancellationToken cancellationToken = default);
+    Task<bool> ExistsSinceAsync(
+        UserId userId, DateTimeOffset since, CancellationToken cancellationToken = default);
 
     Task AddAsync(NotificationDigest digest, CancellationToken cancellationToken = default);
 

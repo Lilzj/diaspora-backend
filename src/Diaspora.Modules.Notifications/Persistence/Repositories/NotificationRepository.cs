@@ -26,7 +26,8 @@ namespace Diaspora.Modules.Notifications.Persistence.Repositories;
 /// inbox means the member never sees a message and has no way to know.
 /// </para>
 /// </summary>
-public sealed class NotificationRepository : INotificationRepository, INotificationChannels, INotificationInbox
+public sealed class NotificationRepository
+    : INotificationRepository, INotificationChannels, INotificationInbox, IHeldNotifications
 {
     private static readonly NotificationStatus[] ArchivedStatuses =
     [
@@ -252,10 +253,10 @@ public sealed class NotificationRepository : INotificationRepository, INotificat
 
         var query = Notifications
             .AsNoTracking()
-            .Include(notification => notification.Deliveries)
             .Where(notification => notification.RecipientUserId == recipientUserId)
             .Where(notification => notification.CreatedAt >= windowStart)
-            .Where(notification => notification.CreatedAt < windowEnd);
+            .Where(notification => notification.CreatedAt < windowEnd)
+            .Where(notification => notification.Deliveries.Any(delivery => delivery.DigestId != null));
 
         if (!string.IsNullOrWhiteSpace(categoryKey))
         {
@@ -281,6 +282,10 @@ public sealed class NotificationRepository : INotificationRepository, INotificat
     /// database returned would starve the messages that had been waiting longest, which are by
     /// definition the ones already late.
     /// </para>
+    /// <para>
+    /// A push that waits for the daily or weekly one is left out, due or not: it goes out as part of that
+    /// one, which <c>NotificationDigestRunner</c> makes.
+    /// </para>
     /// </summary>
     public async Task<IReadOnlyList<Notification>> ListDueForDeliveryAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default) =>
@@ -290,12 +295,48 @@ public sealed class NotificationRepository : INotificationRepository, INotificat
             .Where(notification => notification.Deliveries.Any(delivery =>
                 delivery.NextAttemptAt != null
                 && delivery.NextAttemptAt <= asOf
+                && delivery.DigestId != Guid.Empty
                 && (delivery.Status == DeliveryStatus.Pending
                     || delivery.Status == DeliveryStatus.Deferred
                     || delivery.Status == DeliveryStatus.Retrying)))
             .OrderBy(notification => notification.CreatedAt)
             .Take(limit)
             .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The members who have something waiting whose time has come.
+    /// <para>
+    /// Read from the due time of what waits, so nobody's settings are read to find out that nothing does.
+    /// </para>
+    /// </summary>
+    public async Task<IReadOnlyList<UserId>> ListRecipientsDueAsync(
+        DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default) =>
+        await Notifications
+            .AsNoTracking()
+            .Where(notification => notification.Deliveries.Any(delivery =>
+                delivery.Status == DeliveryStatus.Deferred
+                && delivery.DigestId == Guid.Empty
+                && delivery.NextAttemptAt <= asOf))
+            .Select(notification => notification.RecipientUserId)
+            .Distinct()
+            .OrderBy(recipient => recipient)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Notification>> ListHeldAsync(
+        UserId recipientUserId, int limit, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recipientUserId);
+
+        return await Notifications
+            .Include(notification => notification.Deliveries)
+            .Where(notification => notification.RecipientUserId == recipientUserId)
+            .Where(notification => notification.Deliveries.Any(delivery =>
+                delivery.Status == DeliveryStatus.Deferred && delivery.DigestId == Guid.Empty))
+            .OrderByDescending(notification => notification.CreatedAt)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
 
     public async Task<IReadOnlyList<Notification>> ListExpiredAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default) =>

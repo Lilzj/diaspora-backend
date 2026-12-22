@@ -61,7 +61,10 @@ public sealed class NotificationDelivery
 
     public string? ProviderMessageId { get; private set; }
 
-    /// <summary>Set when this delivery was folded into a digest rather than sent.</summary>
+    /// <summary>
+    /// The digest this delivery is part of, or <see cref="Guid.Empty"/> while it waits for one. Null when it
+    /// goes out on its own.
+    /// </summary>
     public Guid? DigestId { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -70,6 +73,16 @@ public sealed class NotificationDelivery
 
     public bool IsRetryable => DeliveryStatusTransitions.IsRetryable(Status);
 
+    /// <summary>
+    /// Waiting for the member's next daily or weekly push, which is made from everything that waits. It
+    /// never goes out on its own.
+    /// </summary>
+    public bool IsHeldForDigest => Status == DeliveryStatus.Deferred && DigestId == Guid.Empty;
+
+    /// <summary>Whether this is the one delivery that takes a whole digest to the member.</summary>
+    public bool CarriesDigest =>
+        DigestId is { } digest && digest != Guid.Empty && Status != DeliveryStatus.Digested;
+
     public static NotificationDelivery Pending(
         Guid deliveryId,
         NotificationChannelKind channel,
@@ -77,7 +90,7 @@ public sealed class NotificationDelivery
         DateTimeOffset createdAt) =>
         new(deliveryId, channel, DeliveryStatus.Pending, deliverAfter, createdAt);
 
-    /// <summary>Held for a later moment — quiet hours, a schedule, a digest window.</summary>
+    /// <summary>Held for a later moment — quiet hours, a schedule.</summary>
     public bool Defer(DateTimeOffset until)
     {
         if (!DeliveryStatusTransitions.CanTransition(Status, DeliveryStatus.Deferred))
@@ -88,6 +101,44 @@ public sealed class NotificationDelivery
         Status = DeliveryStatus.Deferred;
         DeliverAfter = until;
         NextAttemptAt = until;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Waits for the member's daily or weekly push, due at <paramref name="until"/>. Called again for one
+    /// that is waiting, it moves the moment.
+    /// <para>
+    /// It has a due time, and that is what gets it sent. Until 22 Dec 2026 a held push was recorded as part
+    /// of a digest from the start, which is a final state, and nothing ever looked at it again.
+    /// </para>
+    /// </summary>
+    public bool HoldForDigest(DateTimeOffset until)
+    {
+        if (CarriesDigest || Status is not (DeliveryStatus.Pending or DeliveryStatus.Deferred))
+        {
+            return false;
+        }
+
+        Status = DeliveryStatus.Deferred;
+        DigestId = Guid.Empty;
+        DeliverAfter = until;
+        NextAttemptAt = until;
+
+        return true;
+    }
+
+    /// <summary>Goes out now, for every message in the digest.</summary>
+    public bool CarryDigest(Guid digestId, DateTimeOffset now)
+    {
+        if (!IsHeldForDigest)
+        {
+            return false;
+        }
+
+        DigestId = digestId;
+        DeliverAfter = now;
+        NextAttemptAt = now;
 
         return true;
     }
@@ -141,8 +192,12 @@ public sealed class NotificationDelivery
         ReasonCode = reasonCode;
         LastAttemptAt = now;
 
+        // A digest is worth a Normal message's attempts, however small the message that carries it: the
+        // others in it have no push of their own to fall back on.
+        var ladder = CarriesDigest ? NotificationPriority.Normal : priority;
+
         var exhausted = isPermanent
-            || AttemptCount >= NotificationPriorityPolicy.MaxAttempts(priority)
+            || AttemptCount >= NotificationPriorityPolicy.MaxAttempts(ladder)
             || AttemptCount >= NotificationLimits.MaxDeliveryAttempts;
 
         if (exhausted)
@@ -155,7 +210,7 @@ public sealed class NotificationDelivery
         }
 
         Status = DeliveryStatus.Retrying;
-        NextAttemptAt = now.Add(NotificationPriorityPolicy.BackoffFor(priority, AttemptCount + 1));
+        NextAttemptAt = now.Add(NotificationPriorityPolicy.BackoffFor(ladder, AttemptCount + 1));
 
         return false;
     }
@@ -179,7 +234,7 @@ public sealed class NotificationDelivery
         return true;
     }
 
-    /// <summary>Folded into a digest. The digest's own delivery carries it from here.</summary>
+    /// <summary>Folded into a digest that another message's delivery carries.</summary>
     public bool Digest(Guid digestId, DateTimeOffset now)
     {
         if (!DeliveryStatusTransitions.CanTransition(Status, DeliveryStatus.Digested))

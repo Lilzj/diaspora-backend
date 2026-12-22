@@ -239,6 +239,8 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
 
             delivery.Ignore(value => value.IsTerminal);
             delivery.Ignore(value => value.IsRetryable);
+            delivery.Ignore(value => value.IsHeldForDigest);
+            delivery.Ignore(value => value.CarriesDigest);
         });
 
     /// <summary>

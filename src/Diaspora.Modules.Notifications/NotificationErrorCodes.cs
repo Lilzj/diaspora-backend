@@ -45,7 +45,6 @@ public static class NotificationErrorCodes
 
     public const string DigestNotFound = "Notifications.Digest.NotFound";
     public const string DigestEmpty = "Notifications.Digest.Empty";
-    public const string DigestAlreadyGenerated = "Notifications.Digest.AlreadyGenerated";
 
     public const string DeliveryNotFound = "Notifications.Delivery.NotFound";
     public const string DeliveryNotRetryable = "Notifications.Delivery.NotRetryable";

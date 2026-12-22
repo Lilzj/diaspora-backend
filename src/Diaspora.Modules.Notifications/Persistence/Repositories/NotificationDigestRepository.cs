@@ -82,26 +82,17 @@ public sealed class NotificationDigestRepository : INotificationDigestRepository
         return CursorPagedResult<NotificationDigest>.Create(items, next, hasMore);
     }
 
-    public Task<bool> ExistsForWindowAsync(
-        UserId userId,
-        DigestFrequency frequency,
-        DateTimeOffset windowStart,
-        DateTimeOffset windowEnd,
-        string? categoryKey,
-        CancellationToken cancellationToken = default)
+    public Task<bool> ExistsSinceAsync(
+        UserId userId, DateTimeOffset since, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(userId);
-
-        var key = string.IsNullOrWhiteSpace(categoryKey) ? null : categoryKey.Trim().ToLowerInvariant();
 
         return Digests
             .AsNoTracking()
             .AnyAsync(
                 digest => digest.RecipientUserId == userId
-                    && digest.Frequency == frequency
-                    && digest.WindowStart == windowStart
-                    && digest.WindowEnd == windowEnd
-                    && digest.CategoryKey == key,
+                    && digest.Frequency != DigestFrequency.Manual
+                    && digest.GeneratedAt > since,
                 cancellationToken);
     }
 
