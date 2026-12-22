@@ -12,7 +12,7 @@ namespace Diaspora.Contracts.Conversations.V1.Events;
 // context title, which is already public wherever the entity is.
 //
 // Recipients are carried as a list rather than one event per person: one message is one fact, and
-// splitting it would put N rows in the outbox for one send and make the dedup window meaningless.
+// splitting it would put N rows in the outbox for one send.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 /// <summary>A conversation was opened.</summary>
