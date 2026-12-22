@@ -33,8 +33,7 @@ public sealed class HousingAmenityRepository : IHousingAmenityRepository
 
         return normalized is null
             ? null
-            : await Amenities.AsNoTracking()
-                .FirstOrDefaultAsync(amenity => amenity.Key == normalized, cancellationToken);
+            : await Amenities.FirstOrDefaultAsync(amenity => amenity.Key == normalized, cancellationToken);
     }
 
     public async Task<IReadOnlyList<HousingAmenity>> GetAllAsync(

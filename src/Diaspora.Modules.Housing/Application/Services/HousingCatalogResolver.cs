@@ -53,7 +53,7 @@ public sealed class HousingCatalogResolver
             return Result.Failure<AccommodationType>(HousingErrors.AccommodationTypeInvalid);
         }
 
-        var type = await _types.GetByKeyAsync(normalized, cancellationToken);
+        var type = await _types.GetByKeyForReadAsync(normalized, cancellationToken);
 
         if (type is null)
         {

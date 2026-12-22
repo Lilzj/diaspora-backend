@@ -91,6 +91,10 @@ public sealed class ServiceCategoryRepository : IServiceCategoryRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ServiceCategory>> ListAllForUpdateAsync(
+        CancellationToken cancellationToken = default) =>
+        await FullGraph(Categories).ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<ServiceCategory>> ListChildrenAsync(
         ServiceCategoryId parentId, CancellationToken cancellationToken = default) =>
         await FullGraph(Categories.AsNoTracking())
