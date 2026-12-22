@@ -1,9 +1,8 @@
-using Diaspora.Contracts.Notifications.V1;
-using Diaspora.Domain.Abstractions;
-using Diaspora.Modules.Notifications.Domain.Preferences;
-using Diaspora.Modules.Notifications.Extensibility.Digests;
+using Diaspora.Modules.Notifications.Application.Digests;
+using Diaspora.Modules.Notifications.Domain.Notifications;
 using Diaspora.Modules.Notifications.Options;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,15 +11,15 @@ using Microsoft.Extensions.Options;
 namespace Diaspora.Modules.Notifications.Infrastructure.Hosting;
 
 /// <summary>
-/// Generates digests for members whose schedule fires this hour.
+/// Puts together the daily and weekly pushes that are due.
 /// <para>
-/// <b>Hourly, matching the granularity of the schedule itself.</b> A member asking for 8am gets it
-/// within the hour; a sweep running every minute would be sixty times the work to make a daily
-/// summary punctual, and nobody has ever wanted their digest at 08:00 rather than 08:00–08:59.
+/// <b>Asks who has something waiting, not whose schedule says now.</b> Every waiting message knows when its
+/// member's next push goes out, so a member with nothing waiting costs nothing, and a time zone is worked
+/// out once, when the message is held.
 /// </para>
 /// <para>
-/// Generation is idempotent on the window, so a restart mid-hour cannot produce the same digest
-/// twice — which on a digest means sending the same email twice.
+/// One scope and one save for each member. A save that fails because the member was reading the same message
+/// at that moment costs them five minutes, and nobody else anything.
 /// </para>
 /// </summary>
 public sealed class NotificationDigestSweep : BackgroundService
@@ -56,59 +55,44 @@ public sealed class NotificationDigestSweep : BackgroundService
         }
     }
 
-    /// <summary>Generates one pass. Public so the test suite can drive it without a timer.</summary>
+    /// <summary>
+    /// Runs one pass and returns how many pushes it put together. Public so the test suite can drive it
+    /// without a timer.
+    /// </summary>
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken = default)
     {
-        var generated = 0;
+        var prepared = 0;
 
         try
         {
-            using var scope = _scopes.CreateScope();
-            var services = scope.ServiceProvider;
+            var seen = new HashSet<UserId>();
+            var batchSize = _options.Value.DigestBatchSize;
 
-            var preferences = services.GetRequiredService<INotificationPreferenceRepository>();
-            var generator = services.GetRequiredService<IDigestGenerator>();
-            var unitOfWork = services.GetRequiredService<IUnitOfWork>();
-            var now = services.GetRequiredService<IClock>().UtcNow;
-
-            foreach (var frequency in new[] { DigestFrequency.Daily, DigestFrequency.Weekly })
+            while (true)
             {
-                var due = await preferences.ListDigestDueAsync(
-                    now, frequency, _options.Value.DigestBatchSize, cancellationToken);
+                var due = await ListDueAsync(batchSize, cancellationToken);
 
-                foreach (var preference in due)
+                // A member whose turn failed is still due, so the pass ends when a batch brings nobody new.
+                var members = due.Where(seen.Add).ToList();
+
+                foreach (var member in members)
                 {
-                    var window = preference.Digest.Window;
-
-                    var digest = await generator.GenerateAsync(
-                        new DigestRequest
-                        {
-                            RecipientUserId = preference.UserId,
-                            Frequency = frequency,
-                            WindowStart = now - window,
-                            WindowEnd = now,
-                            Language = preference.Language,
-
-                            // True here and false from the member's own button: an empty window
-                            // recorded is what makes "why do I never get my summary" answerable.
-                            RecordWhenEmpty = true
-                        },
-                        cancellationToken);
-
-                    if (digest.IsSuccess)
+                    if (await RunForAsync(member, cancellationToken))
                     {
-                        generated++;
+                        prepared++;
                     }
+                }
+
+                if (members.Count == 0 || due.Count < batchSize)
+                {
+                    break;
                 }
             }
 
-            if (generated > 0)
+            if (prepared > 0)
             {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                _logger.LogInformation("Generated {Count} digests.", generated);
+                _logger.LogInformation("Put together {Count} daily or weekly pushes.", prepared);
             }
-
-            return generated;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -119,8 +103,42 @@ public sealed class NotificationDigestSweep : BackgroundService
 #pragma warning restore CA1031
         {
             _logger.LogError(exception, "A digest pass failed. The loop continues.");
+        }
 
-            return generated;
+        return prepared;
+    }
+
+    private async Task<IReadOnlyList<UserId>> ListDueAsync(int batchSize, CancellationToken cancellationToken)
+    {
+        using var scope = _scopes.CreateScope();
+        var services = scope.ServiceProvider;
+
+        return await services.GetRequiredService<IHeldNotifications>().ListRecipientsDueAsync(
+            services.GetRequiredService<IClock>().UtcNow, batchSize, cancellationToken);
+    }
+
+    private async Task<bool> RunForAsync(UserId member, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+
+            return await scope.ServiceProvider.GetRequiredService<NotificationDigestRunner>()
+                .RunAsync(member, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            _logger.LogError(
+                exception, "The daily or weekly push for member {UserId} was not put together. It still waits.",
+                member.Value);
+
+            return false;
         }
     }
 }

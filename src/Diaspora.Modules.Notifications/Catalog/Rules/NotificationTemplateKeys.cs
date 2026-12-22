@@ -24,6 +24,13 @@ public static class NotificationTemplateKeys
     public const string BadgeAwarded = "trust.badge.awarded";
 
     public const string Welcome = "platform.welcome";
+
+    /// <summary>
+    /// The daily or weekly push that stands for several messages (22 Dec 2026). No rule names it, because
+    /// no event asks for it: <c>DigestPushWriter</c> does.
+    /// </summary>
+    public const string Digest = "platform.digest";
+
     public const string AccessStateChanged = "security.access.changed";
 
     /// <summary>

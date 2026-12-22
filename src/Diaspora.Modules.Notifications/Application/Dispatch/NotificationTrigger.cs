@@ -82,6 +82,12 @@ public sealed record NotificationTrigger
     public string? GroupKey { get; init; }
 
     /// <summary>
+    /// The one thing this is about, when the member hears about that at once but at most once an hour, such
+    /// as one of their saved searches. Null when there is no such limit, which is almost always.
+    /// </summary>
+    public NotificationStream? Stream { get; init; }
+
+    /// <summary>
     /// The moment the fact happened, from the published event.
     /// <para>
     /// Carried explicitly rather than taken from the clock, because an outbox row may be delivered
