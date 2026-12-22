@@ -24,6 +24,11 @@ namespace Diaspora.Modules.Marketplace.Application.Mapping;
 /// competitor; and the offer and reservation counts, because they are a negotiating position.
 /// </para>
 /// <para>
+/// <b>A fourth is for the owner and staff: a check that does not stand.</b> One that is open, was
+/// refused or was taken back is between the seller and the safety team, so a buyer reads a current
+/// grant or nothing.
+/// </para>
+/// <para>
 /// A static class with no state — B6.0.1's lesson about registering stateless types.
 /// </para>
 /// </summary>
@@ -218,19 +223,23 @@ internal static class ListingMapper
         };
     }
 
-    public static ListingTrustResponse ToTrust(ListingTrustMark mark, bool includeReason)
+    public static ListingTrustResponse ToTrust(ListingTrustMark mark, bool includePrivate)
     {
         ArgumentNullException.ThrowIfNull(mark);
 
+        // The state gives a check away as surely as the reason does: "rejected" on a public page says
+        // we did not believe this seller. So a buyer gets the mark only while it stands.
+        var told = includePrivate || mark.IsVerified ? mark : ListingTrustMark.None;
+
         return new ListingTrustResponse
         {
-            State = mark.State.ToString(),
-            IsVerified = mark.IsVerified,
-            Badge = mark.Badge,
+            State = told.State.ToString(),
+            IsVerified = told.IsVerified,
+            Badge = told.Badge,
 
             // A refusal reason is how the claimant fixes what was wrong; it is not for buyers.
-            Reason = includeReason ? mark.Reason : null,
-            VerifiedAt = mark.VerifiedAt
+            Reason = includePrivate ? told.Reason : null,
+            VerifiedAt = told.VerifiedAt
         };
     }
 
