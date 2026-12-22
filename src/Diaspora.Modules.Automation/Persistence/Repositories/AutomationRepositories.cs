@@ -104,6 +104,7 @@ public sealed class AutomationRepository : IAutomationRepository
         AutomationOwnerKind? ownerKind,
         Guid? ownerId,
         AutomationStatus? status,
+        bool needsAttention,
         string? domain,
         Guid? communityId,
         string? search,
@@ -126,6 +127,12 @@ public sealed class AutomationRepository : IAutomationRepository
         if (status is { } state)
         {
             query = query.Where(row => row.Status == state);
+        }
+
+        if (needsAttention)
+        {
+            query = query.Where(row =>
+                row.AttentionReason != null && row.Status != AutomationStatus.Expired);
         }
 
         if (!string.IsNullOrWhiteSpace(search))

@@ -109,6 +109,7 @@ public sealed class ListAutomationsQueryHandler
             ownerKind,
             ownerId,
             ParseStatus(query.Status),
+            IsAttentionTab(query.Status),
             query.Domain,
             query.CommunityId,
             query.Search,
@@ -130,21 +131,29 @@ public sealed class ListAutomationsQueryHandler
     internal static AutomationStatus? ParseStatus(string? value)
     {
         if (string.IsNullOrWhiteSpace(value) ||
-            string.Equals(value, "all", StringComparison.OrdinalIgnoreCase))
+            string.Equals(value, "all", StringComparison.OrdinalIgnoreCase) ||
+            IsAttentionTab(value))
         {
             return null;
         }
 
-        // The client's filter tabs use its own vocabulary. `attention` is the tab; the state is
-        // NEEDS_ATTENTION, and matching only the enum name would make the tab silently empty.
         var normalized = value.Replace("_", string.Empty, StringComparison.Ordinal);
 
-        return string.Equals(normalized, "attention", StringComparison.OrdinalIgnoreCase)
-            ? AutomationStatus.NeedsAttention
-            : Enum.TryParse<AutomationStatus>(normalized, ignoreCase: true, out var parsed)
-                ? parsed
-                : null;
+        return Enum.TryParse<AutomationStatus>(normalized, ignoreCase: true, out var parsed)
+            ? parsed
+            : null;
     }
+
+    /// <summary>
+    /// Whether the client asked for its "Needs attention" tab: see
+    /// <see cref="IAutomationRepository.ListAsync"/>.
+    /// <para>
+    /// It was read as the state of that name until 22 Dec 2026. Nothing sets that state, because the
+    /// platform switches off what it stops, so the tab was always empty.
+    /// </para>
+    /// </summary>
+    internal static bool IsAttentionTab(string? value) =>
+        string.Equals(value, "attention", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>One automation, with its rule and its audit trail.</summary>

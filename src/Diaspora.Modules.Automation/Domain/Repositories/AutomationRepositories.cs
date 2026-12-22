@@ -43,10 +43,21 @@ public interface IAutomationRepository
         IReadOnlyCollection<Guid> candidateOwnerIds,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// One page of an owner's automations, newest first.
+    /// <para>
+    /// <paramref name="needsAttention"/> is a question and not a state: which ones did the platform
+    /// stop that nobody has turned on since? It goes by the reason, which is kept for exactly that long.
+    /// The state cannot say: the platform leaves the ones it stops <c>Disabled</c>, and so does somebody
+    /// who switches their own off. A finished one has a reason too, and is left out, because it did what
+    /// it was asked and there is nothing to put right.
+    /// </para>
+    /// </summary>
     Task<CursorPagedResult<AutomationDefinition>> ListAsync(
         AutomationOwnerKind? ownerKind,
         Guid? ownerId,
         AutomationStatus? status,
+        bool needsAttention,
         string? domain,
         Guid? communityId,
         string? search,
