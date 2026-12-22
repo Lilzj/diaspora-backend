@@ -64,6 +64,7 @@ public static class AutomationNotificationKeys
     public const string SavedSearchTemplate = "automation.saved-search";
     public const string StoppedTemplate = "automation.stopped";
     public const string OwnStoppedTemplate = "automation.stopped.own";
+    public const string UnverifiedCreatorTemplate = "automation.unverified-creator";
 
     /// <summary>
     /// The one contract this module publishes to ask for a delivery.
@@ -76,7 +77,7 @@ public static class AutomationNotificationKeys
         typeof(AutomationEvents.AutomationDeliveryRequestedIntegrationEvent).FullName!;
 
     /// <summary>
-    /// The audience each rule addresses. One event, eleven rules.
+    /// The audience each rule addresses. One event, and one rule for each.
     /// <para>
     /// <b>The owner has three rather than one, and the split is the action catalogue's.</b>
     /// <c>notify.self</c>, <c>notify.push</c> and <c>notify.email</c> are three actions a member picks
@@ -103,6 +104,10 @@ public static class AutomationNotificationKeys
     /// <summary>A member, when it is one of their own. A message to one person who can wait it out, not
     /// to several who can take it over, so the words differ.</summary>
     public const string OwnStoppedAudience = "own-stopped";
+
+    /// <summary>A creator who is no longer verified, when one of theirs would message their followers. It is
+    /// still on, so nothing in the words may say that it stopped or ask them to turn it on.</summary>
+    public const string UnverifiedCreatorAudience = "unverified-creator";
 }
 
 /// <summary>
@@ -158,7 +163,7 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// <summary>
 /// How an automation's request becomes a notification.
 /// <para>
-/// <b>Eleven rules over one contract, distinguished by audience.</b> The engine names an audience when
+/// <b>One contract, and one rule for each audience.</b> The engine names an audience when
 /// it publishes; the catalogue decides the template, the category, the priority, the channels and
 /// the de-duplication window. This module names none of them at the call site, which is what keeps
 /// "an automation decides when, B13 decides how" a structural property rather than a convention.
@@ -171,8 +176,8 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// </para>
 /// <para>
 /// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a reminder, a saved-search
-/// alert, a stopped automation. A run's messages are grouped on the run, and B13 does not apply a window
-/// to a message with a group key, so on the other six rules it has no effect.
+/// alert, one about the automation itself. A run's messages are grouped on the run, and B13 does not apply
+/// a window to a message with a group key, so on the other six rules it has no effect.
 /// </para>
 /// <para>
 /// <b>Nothing is <c>Critical</c>.</b> B13's critical override exists for suspensions and security
@@ -330,21 +335,26 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             DeduplicationWindow = TimeSpan.FromHours(1)
         };
 
-        // The two about an automation rather than from one. A push as well as the inbox: until one of
+        // The three about an automation rather than from one. A push as well as the inbox: until one of
         // these people acts, whatever it did is not being done, and nothing else on the platform will
         // say so.
-        yield return Stopped(
+        yield return About(
             "automation.stopped",
             AutomationNotificationKeys.StoppedAudience,
             AutomationNotificationKeys.StoppedTemplate);
 
-        yield return Stopped(
+        yield return About(
             "automation.stopped.own",
             AutomationNotificationKeys.OwnStoppedAudience,
             AutomationNotificationKeys.OwnStoppedTemplate);
+
+        yield return About(
+            "automation.unverified-creator",
+            AutomationNotificationKeys.UnverifiedCreatorAudience,
+            AutomationNotificationKeys.UnverifiedCreatorTemplate);
     }
 
-    private static NotificationRuleSeed Stopped(string key, string audience, string templateKey) => new()
+    private static NotificationRuleSeed About(string key, string audience, string templateKey) => new()
     {
         Key = key,
         EventName = AutomationNotificationKeys.DeliveryRequestedEvent,
@@ -355,8 +365,8 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
         Policy = DeliveryPolicy.Immediate,
         Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
 
-        // A day, keyed on the stop itself. A fact the outbox delivers again is one message; an
-        // automation turned back on and stopped again the same afternoon is two.
+        // A day, keyed on the fact itself. One the outbox delivers again is one message; an automation
+        // turned back on and stopped again the same afternoon is two.
         DeduplicationWindow = TimeSpan.FromDays(1)
     };
 }
@@ -613,6 +623,45 @@ public sealed class AutomationNotificationTemplateContributor : INotificationTem
                     Key = "open",
                     Label = "Open",
                     RouteTemplate = "/automation/{automationId}"
+                }
+            ]
+        };
+
+        // It opens their verification and not the automation, where there is nothing to do. The words do not
+        // say "apply again", because they may have done that already.
+        yield return new NotificationTemplateSeed
+        {
+            Key = AutomationNotificationKeys.UnverifiedCreatorTemplate,
+            CategoryKey = AutomationNotificationKeys.PersonalCategory,
+            Priority = NotificationPriority.Normal,
+            Description = "A creator's automation cannot message their followers until they are verified again.",
+            RouteTemplate = "/creator/verification",
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "“{automationName}” is not reaching your followers",
+                    Body =
+                        "Your creator verification has ended, so its messages to your followers are not being "
+                        + "sent. Once you are verified again, they will be. You do not need to turn it on "
+                        + "again.",
+                    ShortBody =
+                        "Your creator verification has ended. Once you are verified again, its messages will "
+                        + "be sent."
+                }
+            ],
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "automationName" }
+            ],
+            Actions =
+            [
+                new TemplateActionSeed
+                {
+                    Key = "open",
+                    Label = "Open",
+                    RouteTemplate = "/creator/verification"
                 }
             ]
         };

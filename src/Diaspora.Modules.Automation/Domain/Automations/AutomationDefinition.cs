@@ -207,6 +207,9 @@ public sealed class AutomationDefinition : AggregateRoot<AutomationId>
     /// <summary>
     /// Why the platform stopped it: it was switched off, it finished, or something it depends on needs
     /// putting right. Kept until somebody turns it on again. Null otherwise.
+    /// <para>
+    /// On one that is still on, why one of its steps was refused: see <see cref="NoteRefusal"/>.
+    /// </para>
     /// </summary>
     public string? AttentionReason { get; private set; }
 
@@ -553,6 +556,43 @@ public sealed class AutomationDefinition : AggregateRoot<AutomationId>
             "Diaspora",
             now,
             AttentionReason);
+    }
+
+    /// <summary>
+    /// Keeps why one of its steps was refused, and leaves it on (22 Dec 2026).
+    /// <para>
+    /// For a step whose person may get back what it needs, beside others that never needed it.
+    /// <see cref="FlagForAttention"/> would stop those too, and would leave them something to turn on again.
+    /// </para>
+    /// <para>
+    /// <b>True the first time only.</b> The reason is also the record that they have been told, so that the
+    /// next run, refused the same way, does not tell them again. It is here and not in the run history,
+    /// which is not kept for ever.
+    /// </para>
+    /// </summary>
+    public bool NoteRefusal(string reason, DateTimeOffset now)
+    {
+        if (Status != AutomationStatus.Active || AttentionReason is not null)
+        {
+            return false;
+        }
+
+        AttentionReason = TrimOrNull(reason, 300);
+        Touch(now);
+
+        return true;
+    }
+
+    /// <summary>Nothing it does would be refused now, so should that happen again they are told again.</summary>
+    public void ForgetRefusal(DateTimeOffset now)
+    {
+        if (Status != AutomationStatus.Active || AttentionReason is null)
+        {
+            return;
+        }
+
+        AttentionReason = null;
+        Touch(now);
     }
 
     /// <summary>Reached its end date or its run limit. Terminal, and the member is told why.</summary>
