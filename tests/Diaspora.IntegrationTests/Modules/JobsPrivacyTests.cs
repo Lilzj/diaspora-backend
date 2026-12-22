@@ -586,10 +586,12 @@ public sealed class JobsPrivacyTests : PooledIdentityTestBase
         var posted = await JobAsync(member, own, "Day nurse");
         var anas = await ApplyAsync(ana, posted);
         await DecideAsync(member, anas, "UnderReview", "Seems nervous.", visible: false);
-        await InterviewAsync(member, anas, DateTimeOffset.UtcNow.AddDays(9), participants:
+        var seat = await InterviewAsync(member, anas, DateTimeOffset.UtcNow.AddDays(9), participants:
         [
             new { name = "Ama Mensah", role = "Matron", userId = (Guid?)member.Id }
         ]);
+        await DataAsync(await member.Client.PostAsJsonAsync(
+            $"{Root}/interviews/{seat}/outcome", new { outcome = "Passed", feedback = "Kind, if slow." }, JsonOptions));
         await OfferAsync(member, anas);
         await Factory.DrainOutboxAsync();
 
@@ -631,6 +633,7 @@ public sealed class JobsPrivacyTests : PooledIdentityTestBase
             value.Contains("Weak references", StringComparison.Ordinal)
             || value.Contains("Panel split", StringComparison.Ordinal)
             || value.Contains("Seems nervous", StringComparison.Ordinal)
+            || value.Contains("Kind, if slow", StringComparison.Ordinal)
             || value.Contains(other.Id.ToString(), StringComparison.OrdinalIgnoreCase)
             || value.Contains(ana.Id.ToString(), StringComparison.OrdinalIgnoreCase));
         sections.AllKeys().Should().NotContain(key =>
