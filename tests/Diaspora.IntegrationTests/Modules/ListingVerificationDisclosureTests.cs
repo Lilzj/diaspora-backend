@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Marketplace.Contracts.V1.Responses;
@@ -42,12 +41,12 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
     [Fact]
     public async Task A_refused_check_is_told_to_the_seller_and_to_no_other_reader()
     {
-        var (sellerId, seller) = await MemberAsync();
-        var (_, stranger) = await MemberAsync();
+        var seller = await MemberAsync();
+        var stranger = await MemberAsync();
         var listing = await PublishAsync(seller);
         var path = $"{Root}/listings/{listing.ListingId}";
 
-        await RefuseAsync(await OpenCheckAsync(sellerId, listing.ListingId));
+        await RefuseAsync(await OpenCheckAsync(seller, listing.ListingId));
 
         // The seller is told, so the silence below is a choice and not a refusal that never arrived.
         (await ReadAsync(seller, path)).Page.Trust
@@ -73,8 +72,8 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
     [Fact]
     public async Task A_buyer_sees_what_is_proven_and_the_seller_and_staff_see_how_every_check_stands()
     {
-        var (_, seller) = await MemberAsync();
-        var (_, stranger) = await MemberAsync();
+        var seller = await MemberAsync();
+        var stranger = await MemberAsync();
         var staff = Signed((await SignInAsRoleAsync("Moderator")).Auth.Tokens.AccessToken);
         var listing = await PublishAsync(seller);
         var path = $"{Root}/listings/{listing.ListingId}";
@@ -121,11 +120,11 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
 
     // ── Seeding ──────────────────────────────────────────────────────────────────────────────
 
-    private async Task<(UserId Id, HttpClient Client)> MemberAsync()
+    private async Task<HttpClient> MemberAsync()
     {
         var (_, auth) = await RegisterVerifiedMemberAsync();
 
-        return (UserId.From(auth.User.Id), Signed(auth.Tokens.AccessToken));
+        return Signed(auth.Tokens.AccessToken);
     }
 
     private HttpClient Signed(string token)
@@ -136,10 +135,11 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
         return client;
     }
 
-    private static async Task<ListingResponse> PublishAsync(HttpClient seller)
+    /// <summary>Registers the member as a seller, with one listing for sale.</summary>
+    internal static async Task<ListingResponse> PublishAsync(HttpClient seller, string kind = "Individual")
     {
         await BodyAsync(await seller.PostAsJsonAsync(
-            $"{Root}/sellers", new { displayName = "Port Louis Cycles", countryCode = "MU", kind = "Individual" }, JsonOptions));
+            $"{Root}/sellers", new { displayName = "Port Louis Cycles", countryCode = "MU", kind }, JsonOptions));
 
         var created = await seller.PostAsJsonAsync($"{Root}/listings", new
         {
@@ -164,29 +164,17 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
         return listing;
     }
 
-    /// <summary>
-    /// Opens the case Trust decides, and files it on the listing. Not through the listing's own route, because
-    /// Trust refuses what that sends: it names no document type, and this kind of check needs one.
-    /// </summary>
-    private async Task<Guid> OpenCheckAsync(UserId seller, Guid listingId)
+    /// <summary>Asks for the check as the seller does, and finds the case Trust opened for it.</summary>
+    private async Task<Guid> OpenCheckAsync(HttpClient seller, Guid listingId)
     {
+        await BodyAsync(await seller.PostAsJsonAsync(
+            $"{Root}/listings/{listingId}/verification", new { evidenceMediaIds = new[] { Guid.NewGuid() } }, JsonOptions));
+
         using var scope = Factory.Services.CreateScope();
+        var id = MarketplaceListingId.From(listingId);
 
-        var opened = await scope.ServiceProvider.GetRequiredService<ITrustVerificationSubmission>().SubmitAsync(
-            new TrustVerificationSubmissionRequest
-            {
-                VerificationType = "Organization",
-                SubmittedBy = seller.Value,
-                Subject = TrustVerificationSubject.For(TrustVerificationSubjectTypes.Organization, listingId),
-                Evidence = [TrustVerificationEvidence.Document(Guid.NewGuid(), "OrganizationDocument")]
-            });
-
-        opened.IsSuccess.Should().BeTrue(opened.IsFailure ? opened.Error.Code : null);
-
-        await ChangeAsync(listingId, row => row.SubmitForVerification(
-            DateTimeOffset.UtcNow, seller, opened.Value.VerificationId).IsSuccess);
-
-        return opened.Value.VerificationId;
+        return (await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+            .Set<MarketplaceListing>().AsNoTracking().SingleAsync(row => row.Id == id)).TrustMark.VerificationId!.Value;
     }
 
     /// <summary>Refuses it the way a reviewer does, and lets the decision travel back to the listing.</summary>

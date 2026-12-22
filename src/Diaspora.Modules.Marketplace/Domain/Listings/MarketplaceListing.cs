@@ -1466,14 +1466,18 @@ public sealed class MarketplaceListing
 
     /// <summary>
     /// Records that a verification claim has gone to Trust. Says nothing about the outcome.
+    /// <para>
+    /// Refused only when Trust answered with the case already on the mark, because Trust answers with
+    /// the open case when there is one. A different case means the last one was decided, whatever the
+    /// mark says, so a listing left on Pending by a decision nobody heard is repaired by asking again.
+    /// </para>
     /// </summary>
     /// <param name="verificationId">
-    /// Trust's case identifier, when submission returned one. Stamping it here is what lets an
-    /// outcome find this listing again: Trust's events name a subject, and a claim submitted
-    /// without recording its identifier is one whose approval arrives with nowhere to land.
+    /// Trust's case identifier. Stamping it here is what lets an outcome find this listing again:
+    /// Trust's events name a case, and nothing else that this module would recognise.
     /// </param>
     public Result SubmitForVerification(
-        DateTimeOffset now, UserId requestedBy, Guid? verificationId = null)
+        DateTimeOffset now, UserId requestedBy, Guid verificationId)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
@@ -1487,7 +1491,7 @@ public sealed class MarketplaceListing
             return Result.Failure(MarketplaceErrors.ListingNotPublished);
         }
 
-        if (TrustMark.State == ListingVerificationState.Pending)
+        if (TrustMark.VerificationId == verificationId)
         {
             return Result.Failure(MarketplaceErrors.VerificationAlreadyPending);
         }
@@ -1541,7 +1545,7 @@ public sealed class MarketplaceListing
                 ListingTrustMark.Rejected(verificationId, reason, decidedAt),
             ListingVerificationState.Pending =>
                 ListingTrustMark.Pending(decidedAt, verificationId),
-            _ => ListingTrustMark.Cleared(reason, decidedAt)
+            _ => ListingTrustMark.Cleared(verificationId, reason, decidedAt)
         };
 
         // Deliberately no Touch(): a Trust decision is not an editor's change.

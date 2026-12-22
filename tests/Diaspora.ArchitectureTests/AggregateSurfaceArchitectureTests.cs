@@ -58,7 +58,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // says about them, in states where every edit is refused, and to empty a page listed as a person
         // (HoldsDetailsOf, NamesAPerson, ForgetOwner).
         ("Provider", 2125),
-        ("MarketplaceListing", 1876),
+        // 1,876 until 22 Dec 2026, when a listing could be checked at last and the rule for asking again
+        // had to say why (SubmitForVerification).
+        ("MarketplaceListing", 1880),
         ("JobPosting", 1742),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember).
