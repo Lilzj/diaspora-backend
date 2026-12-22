@@ -239,6 +239,44 @@ stringifying an identifier inside a `Select` projection (which happens after the
 
 ---
 
+### DSP3004 — A row read without tracking must not be changed
+**Severity:** Warning
+
+Fires on an `AsNoTracking` read whose row is changed afterwards: by setting a property, by adding to
+one of its collections, by calling a method of the row that does either, or by handing it to a helper
+that does. The read is usually behind an interface, in a repository two files away.
+
+**Why.** Entity Framework knows nothing about a row it read with `AsNoTracking`. The save that follows
+the change finds nothing to write and succeeds, and the answer, rendered from the changed copy, says
+it worked. Five of these shipped before the rule: nobody could leave an organisation, no attendance
+was ever counted, an edited accommodation type or amenity came back unedited, and every service
+category said it held no businesses. No test failed, because a test that checks the answer it was
+given checks the copy.
+
+**Fix.** Load the row with a tracked read. Where a repository needs both, the plain name is the
+tracked one:
+
+```csharp
+Task<AccommodationType?> GetByKeyAsync(string key, CancellationToken cancellationToken = default);
+Task<AccommodationType?> GetByKeyForReadAsync(string key, CancellationToken cancellationToken = default);
+```
+
+Passing the copy to `Update` is not the fix, and is still reported. Entity Framework takes every value
+in it for the stored one, so a raised `Revision` is looked for as though it had been saved, and the
+answer is a 409 every time.
+
+**Not flagged.** Asking an untracked row questions. Looking at one and loading it again, tracked, to
+change it. A new object made from one. A query handler that changes its own copy for the answer, as a
+translated guide is, unless `[SideEffecting]` says it saves. And anything in doubt: a read that takes
+`track` as an argument, or a row remembered in a field.
+
+**Note.** This is a compilation-end diagnostic — it needs the whole assembly, so an IDE shows it
+under full-solution analysis. It stops at the edge of the assembly, so it cannot see a handler in
+`Diaspora.Application` change what `Diaspora.Persistence` read, and it does not follow a row that one
+of our own methods hands to a lambda (`MutateAsync(id, row => …)`).
+
+---
+
 ## DSP4xxx — CQRS
 
 ### DSP4001 — A query handler must not write

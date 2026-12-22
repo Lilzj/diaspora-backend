@@ -156,6 +156,18 @@ internal static class Rules
         "B10 shipped it in five repositories at once; the EF.Property shape shipped later, in the two the " +
         "rule could not see, and answered 'Object must implement IConvertible'.");
 
+    public static readonly DiagnosticDescriptor UntrackedRowChanged = Rule(
+        DiagnosticIds.UntrackedRowChanged,
+        "A row read without tracking must not be changed",
+        "'{0}' changes a row that '{1}' read without tracking, so the change is never saved. Load the row " +
+        "with a tracked read.",
+        Persistence,
+        DiagnosticSeverity.Warning,
+        "AsNoTracking hands back a copy Entity Framework knows nothing about. Change it and the save that " +
+        "follows finds nothing to write and succeeds, and the answer, rendered from the changed copy, says it " +
+        "worked. Passing the copy to Update is no way out: a concurrency token then refuses it every time. " +
+        "Five of these shipped, nobody could leave an organisation because of one, and none failed a test.");
+
     // ── CQRS ─────────────────────────────────────────────────────────────
 
     public static readonly DiagnosticDescriptor QueryHandlerWrites = Rule(

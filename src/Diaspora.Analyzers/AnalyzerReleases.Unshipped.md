@@ -15,6 +15,7 @@ DSP2003 | Diaspora.Messaging | Warning | Only the Communication Platform creates
 DSP3001 | Diaspora.Persistence | Warning | A Revision property must be configured as a concurrency token
 DSP3002 | Diaspora.Persistence | Warning | An owned collection must declare its key
 DSP3003 | Diaspora.Persistence | Warning | A strongly typed identifier must not be stringified or ordered inside a query
+DSP3004 | Diaspora.Persistence | Warning | A row read without tracking must not be changed
 DSP4001 | Diaspora.Cqrs | Warning | A query handler must not write
 DSP4002 | Diaspora.Cqrs | Warning | A handler that saves twice in a row must declare [Transactional]
 DSP4003 | Diaspora.Cqrs | Warning | A command handler that stages a write must save it

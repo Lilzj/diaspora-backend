@@ -26,6 +26,7 @@ public sealed class AnalyzerCatalogTests
         new DomainEventSafetyAnalyzer(),
         new MessagingBoundaryAnalyzer(),
         new PersistenceConventionAnalyzer(),
+        new UntrackedChangeAnalyzer(),
         new CqrsGuardrailAnalyzer(),
         new ContributorConventionAnalyzer(),
         new AiIsolationAnalyzer()
