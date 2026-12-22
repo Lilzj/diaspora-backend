@@ -62,6 +62,8 @@ public static class AutomationNotificationKeys
     public const string OrganizationTemplate = "automation.organization";
     public const string CreatorTemplate = "automation.creator";
     public const string SavedSearchTemplate = "automation.saved-search";
+    public const string StoppedTemplate = "automation.stopped";
+    public const string OwnStoppedTemplate = "automation.stopped.own";
 
     /// <summary>
     /// The one contract this module publishes to ask for a delivery.
@@ -74,7 +76,7 @@ public static class AutomationNotificationKeys
         typeof(AutomationEvents.AutomationDeliveryRequestedIntegrationEvent).FullName!;
 
     /// <summary>
-    /// The audience each rule addresses. One event, eight rules.
+    /// The audience each rule addresses. One event, ten rules.
     /// <para>
     /// <b>The owner has three rather than one, and the split is the action catalogue's.</b>
     /// <c>notify.self</c>, <c>notify.push</c> and <c>notify.email</c> are three actions a member picks
@@ -91,6 +93,13 @@ public static class AutomationNotificationKeys
     public const string OrganizationAudience = "organization";
     public const string FollowerAudience = "follower";
     public const string SavedSearchAudience = "saved-search";
+
+    /// <summary>The people who run a group, when the platform switches one of its automations off.</summary>
+    public const string StoppedAudience = "stopped";
+
+    /// <summary>A member, when it is one of their own. A message to one person who can wait it out, not
+    /// to several who can take it over, so the words differ.</summary>
+    public const string OwnStoppedAudience = "own-stopped";
 }
 
 /// <summary>
@@ -114,7 +123,8 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
             DisplayName = "Your automations",
             Description =
                 "Alerts from the automations you set up for yourself — saved searches, status "
-                + "changes and anything else you asked to be told about.",
+                + "changes and anything else you asked to be told about. Also when one you look after "
+                + "stops.",
             DefaultPriority = NotificationPriority.Normal,
 
             // Never mandatory. An automation is a member's own standing instruction and switching it
@@ -145,7 +155,7 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// <summary>
 /// How an automation's request becomes a notification.
 /// <para>
-/// <b>Six rules over one contract, distinguished by audience.</b> The engine names an audience when
+/// <b>Ten rules over one contract, distinguished by audience.</b> The engine names an audience when
 /// it publishes; the catalogue decides the template, the category, the priority, the channels and
 /// the de-duplication window. This module names none of them at the call site, which is what keeps
 /// "an automation decides when, B13 decides how" a structural property rather than a convention.
@@ -292,7 +302,36 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             Channels = [NotificationChannelKind.InApp],
             DeduplicationWindow = TimeSpan.FromHours(1)
         };
+
+        // The two about an automation rather than from one. A push as well as the inbox: until one of
+        // these people acts, whatever it did is not being done, and nothing else on the platform will
+        // say so.
+        yield return Stopped(
+            "automation.stopped",
+            AutomationNotificationKeys.StoppedAudience,
+            AutomationNotificationKeys.StoppedTemplate);
+
+        yield return Stopped(
+            "automation.stopped.own",
+            AutomationNotificationKeys.OwnStoppedAudience,
+            AutomationNotificationKeys.OwnStoppedTemplate);
     }
+
+    private static NotificationRuleSeed Stopped(string key, string audience, string templateKey) => new()
+    {
+        Key = key,
+        EventName = AutomationNotificationKeys.DeliveryRequestedEvent,
+        Audience = audience,
+        TemplateKey = templateKey,
+        CategoryKey = AutomationNotificationKeys.PersonalCategory,
+        Priority = NotificationPriority.Normal,
+        Policy = DeliveryPolicy.Immediate,
+        Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
+
+        // A day, keyed on the stop itself. A fact the outbox delivers again is one message; an
+        // automation turned back on and stopped again the same afternoon is two.
+        DeduplicationWindow = TimeSpan.FromDays(1)
+    };
 }
 
 /// <summary>
@@ -474,6 +513,80 @@ public sealed class AutomationNotificationTemplateContributor : INotificationTem
                 new TemplateVariableSeed { Name = "scopeName" },
                 new TemplateVariableSeed { Name = "summary" },
                 new TemplateVariableSeed { Name = "automationId" }
+            ]
+        };
+
+        // Which one, why, and what to do. "It will then run under you" is said before they press it
+        // rather than after: turning it on makes them the person it answers to.
+        yield return new NotificationTemplateSeed
+        {
+            Key = AutomationNotificationKeys.StoppedTemplate,
+            CategoryKey = AutomationNotificationKeys.PersonalCategory,
+            Priority = NotificationPriority.Normal,
+            Description = "The platform switched off an automation belonging to a group the member runs.",
+            RouteTemplate = "/automation/{automationId}",
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "“{automationName}” has stopped",
+                    Body =
+                        "{summary} To start it again for {scopeName}, open it and turn it on. It will then "
+                        + "run under you.",
+                    ShortBody = "Open it and turn it on to start it again for {scopeName}."
+                }
+            ],
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "automationName" },
+                new TemplateVariableSeed { Name = "summary" },
+                new TemplateVariableSeed { Name = "scopeName" },
+                new TemplateVariableSeed { Name = "automationId" }
+            ],
+            Actions =
+            [
+                new TemplateActionSeed
+                {
+                    Key = "open",
+                    Label = "Open",
+                    RouteTemplate = "/automation/{automationId}"
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = AutomationNotificationKeys.OwnStoppedTemplate,
+            CategoryKey = AutomationNotificationKeys.PersonalCategory,
+            Priority = NotificationPriority.Normal,
+            Description = "The platform switched off one of the member's own automations.",
+            RouteTemplate = "/automation/{automationId}",
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "“{automationName}” has stopped",
+                    Body =
+                        "You do not have permission to run it at the moment, so it was switched off. Once "
+                        + "you do, open it and turn it on again.",
+                    ShortBody = "You do not have permission to run it at the moment."
+                }
+            ],
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "automationName" },
+                new TemplateVariableSeed { Name = "automationId" }
+            ],
+            Actions =
+            [
+                new TemplateActionSeed
+                {
+                    Key = "open",
+                    Label = "Open",
+                    RouteTemplate = "/automation/{automationId}"
+                }
             ]
         };
     }

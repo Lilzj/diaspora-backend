@@ -33,9 +33,9 @@ internal static class AutomationPrivacy
     public const string SharedChangesDataSet = "changes you made to community and organisation automations";
 
     public const string SharedAutomationsReason =
-        "They belong to the community or organisation, and stay with it. One you created stops the next "
-        + "time it would run, until somebody there sets it up again. Their history records your changes "
-        + "under the community's or organisation's name, not yours.";
+        "They belong to the community or organisation, and stay with it. One that runs under you stops "
+        + "the next time it would run, until somebody there turns it on again. Their history records your "
+        + "changes under the community's or organisation's name, not yours.";
 
     /// <summary>Why a shared reminder that concerned nobody else is called off.</summary>
     public const string NobodyLeftReason = "Nobody it concerned is a member any more.";
@@ -61,10 +61,12 @@ internal static class AutomationPrivacy
 /// <b>What a community or organisation owns stays</b>, unchanged. An automation the
 /// member wrote or changed for one keeps their identifier as its creator and in its history; it points
 /// at the anonymised account, which shows as a deleted member (rule 6 on <c>IDataErasureProvider</c>).
-/// <b>One they created does not go on running</b> (22 Dec 2026): it runs on its creator's authority, which
-/// went with their membership, so the engine switches it off the next time it would run (the authority
-/// re-check in <c>AutomationEngine</c>). That is meant, and the receipt says so: nobody else ever agreed to
-/// send what it sends.
+/// <b>One that runs as them does not go on running</b> (22 Dec 2026): their authority went with their
+/// membership, so the engine switches it off the next time it would run (the authority re-check in
+/// <c>AutomationEngine</c>) and tells whoever runs the group. That is meant, and the receipt says so:
+/// nobody else has agreed to send what it sends, until one of them turns it on. Whose authority it ran on
+/// is kept with the rest, and has to be: emptied, that column means "its creator", who may still be there
+/// and never agreed to take it back.
 /// <b>There is no name to take out.</b> A history entry captures the label of the scope it was made in
 /// — for these, the community's or the organisation's own name, never the member's — so rewriting it
 /// would remove nothing of the member's and make the community's history say "a deleted member" did
@@ -237,7 +239,8 @@ public sealed class AutomationDataErasureProvider : IDataErasureProvider
 
     /// <summary>
     /// The automations a community, an organisation or the platform owns that the member created or
-    /// changed. Nothing in them is changed, so every run finds the same ones and reports them kept.
+    /// changed, or that run as them. Nothing in them is changed, so every run finds the same ones and
+    /// reports them kept.
     /// </summary>
     private IQueryable<AutomationDefinition> SharedAutomations(UserId member) =>
         _dbContext.Set<AutomationDefinition>().IgnoreQueryFilters()
@@ -245,7 +248,8 @@ public sealed class AutomationDataErasureProvider : IDataErasureProvider
                 (row.OwnerKind == AutomationOwnerKind.Community ||
                  row.OwnerKind == AutomationOwnerKind.Organization ||
                  row.OwnerKind == AutomationOwnerKind.Platform) &&
-                (row.CreatedByUserId == member || row.Audit.Any(entry => entry.ActorUserId == member)));
+                (row.CreatedByUserId == member || row.RunsAsUserId == member ||
+                 row.Audit.Any(entry => entry.ActorUserId == member)));
 
     /// <summary>
     /// The shared reminders naming any of the member's owner identifiers. The list is stored as text,

@@ -65,8 +65,26 @@ public sealed class AutomationDefinition : AggregateRoot<AutomationId>
     /// answerable" needs the creator recorded on the row rather than inferred from a role that may no
     /// longer exist.
     /// </para>
+    /// <para>
+    /// <b>A record, and it never moves.</b> Whose authority the automation runs on is
+    /// <see cref="RunsAs"/>, which starts here and passes to whoever turns it on.
+    /// </para>
     /// </summary>
     public UserId CreatedByUserId { get; private set; } = UserId.Empty;
+
+    /// <summary>
+    /// Who last turned a group's automation on, once anybody has since it was written.
+    /// <para>
+    /// Null until then, and always null on a member's own. Read <see cref="RunsAs"/>, which answers for
+    /// every automation; this is the half of the answer that has to be stored.
+    /// </para>
+    /// <para>
+    /// Only <see cref="TransitionTo"/> writes it. Turning an automation on is the act that says "run
+    /// this for us"; pausing one or correcting its wording is not, and must not leave somebody
+    /// answering for a rule they never started.
+    /// </para>
+    /// </summary>
+    public UserId? RunsAsUserId { get; private set; }
 
     /// <summary>
     /// Which communities this may act within, delimited.
@@ -401,6 +419,37 @@ public sealed class AutomationDefinition : AggregateRoot<AutomationId>
 
     public void SetNextRunAt(DateTimeOffset? nextRunAt) => NextRunAt = nextRunAt;
 
+    // ── Whose authority it runs on ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The member this runs as: whose role is checked at every run, and who "tell me" tells.
+    /// <para>
+    /// A member's own runs as them. A group cannot hold a role in itself, so its automation runs as
+    /// whoever last turned it on, and until somebody has, as whoever wrote it. One answer for both
+    /// questions, so an automation can never act on one person's authority and report to another.
+    /// </para>
+    /// <para>
+    /// Always a member, never the platform itself: there is no path here that produces an empty subject
+    /// and then treats it as permitted.
+    /// </para>
+    /// </summary>
+    public UserId RunsAs() =>
+        BelongsToAGroup() ? RunsAsUserId ?? CreatedByUserId : UserId.From(OwnerId);
+
+    /// <summary>
+    /// Whether somebody other than its creator has turned it on since.
+    /// <para>
+    /// From then on it is running for somebody else, and whoever wrote it has no more say in it than
+    /// their role there still gives them.
+    /// </para>
+    /// </summary>
+    public bool HasBeenTakenOver() => RunsAsUserId is { } actor && actor != CreatedByUserId;
+
+    /// <summary>Whether a group owns it, rather than one member under any of their own roles.</summary>
+    public bool BelongsToAGroup() =>
+        OwnerKind is AutomationOwnerKind.Community or AutomationOwnerKind.Organization
+            or AutomationOwnerKind.Platform;
+
     // ── Lifecycle ───────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -414,6 +463,11 @@ public sealed class AutomationDefinition : AggregateRoot<AutomationId>
     /// <c>Expired</c> and <c>NeedsAttention</c> are not reachable from here. Both are the platform's
     /// conclusions about an automation rather than a member's instruction, and accepting either from
     /// a request would let a client mark its own rule as having reached a limit it had not.
+    /// </para>
+    /// <para>
+    /// <b>Turning a group's automation on puts it on <paramref name="actor"/>'s authority from then
+    /// on</b> (22 Dec 2026). It used to stay on its creator's for good, so once they had left, an
+    /// administrator could turn it back on and the next run would switch it off again.
     /// </para>
     /// </summary>
     public bool TransitionTo(
@@ -451,6 +505,12 @@ public sealed class AutomationDefinition : AggregateRoot<AutomationId>
 
         Status = target;
         AttentionReason = target == AutomationStatus.Active ? null : AttentionReason;
+
+        if (target == AutomationStatus.Active && BelongsToAGroup())
+        {
+            RunsAsUserId = actor;
+        }
+
         Touch(now);
 
         RecordAudit(

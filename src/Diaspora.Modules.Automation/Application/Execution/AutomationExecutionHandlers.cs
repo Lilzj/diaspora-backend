@@ -315,8 +315,7 @@ public sealed class RunAutomationCommandHandler
         }
 
         var authorized = await _access.AuthorizeAutomationAsync(
-            member.Value, automation.OwnerKind, automation.OwnerId, automation.CreatedByUserId,
-            requireManage: false, cancellationToken);
+            member.Value, automation, requireManage: false, cancellationToken);
 
         if (authorized.IsFailure)
         {
@@ -773,8 +772,7 @@ public sealed class GetScheduleQueryHandler
         }
 
         var authorized = await _access.AuthorizeAutomationAsync(
-            member.Value, automation.OwnerKind, automation.OwnerId, automation.CreatedByUserId,
-            requireManage: false, cancellationToken);
+            member.Value, automation, requireManage: false, cancellationToken);
 
         if (authorized.IsFailure)
         {

@@ -126,8 +126,8 @@ public sealed class AutomationActionDispatcher
 
         // ── The capability re-check, and the reason it is here rather than at configuration time ──
         //
-        // A moderator who created a community automation and then lost the role must stop being able
-        // to broadcast through it. Configuration time cannot know that; the moment before dispatch is
+        // A moderator whose authority a community automation runs on, and who then lost the role, must
+        // stop broadcasting through it. Configuration time cannot know that; the moment before dispatch is
         // the only place it can be enforced, so it is enforced here even though the write path already
         // checked it.
         if (definition.RequiredCapability is { } capability &&
@@ -137,7 +137,7 @@ public sealed class AutomationActionDispatcher
 
             Record(run, action, definition.Key, AutomationActionOutcomeStatus.Failed,
                 null, AutomationFailureKind.PermissionDenied,
-                "Whoever set this up no longer has permission to do it.", now);
+                "Whoever turned this on no longer has permission to do it.", now);
             return;
         }
 
@@ -150,7 +150,7 @@ public sealed class AutomationActionDispatcher
             Record(run, action, definition.Key, AutomationActionOutcomeStatus.Failed,
                 null, AutomationFailureKind.PermissionDenied,
                 grant.ReachRefusal
-                ?? "Whoever set this up no longer has permission to notify these members.", now);
+                ?? "Whoever turned this on no longer has permission to notify these members.", now);
             return;
         }
 
@@ -568,21 +568,19 @@ public sealed class AutomationActionDispatcher
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Who "me" is on an automation.
+    /// Who "me" is on an automation: whoever it runs as.
     /// <para>
-    /// The owner where the owner is a person, and the member who created it where the owner is a
-    /// group — a community automation's <c>notify.self</c> means the moderator who wrote it. Nothing
-    /// here reads a recipient from the rule, because the rule has no field for one.
+    /// The owner where the owner is a person, and the member who turned it on where the owner is a
+    /// group, so somebody who has left a community hears nothing more of it. Nothing here reads a
+    /// recipient from the rule, because the rule has no field for one.
     /// </para>
     /// </summary>
-    private static UserId? ResolveOwnerRecipient(AutomationDefinition automation) =>
-        automation.OwnerKind switch
-        {
-            AutomationOwnerKind.Community or AutomationOwnerKind.Organization
-                or AutomationOwnerKind.Platform =>
-                automation.CreatedByUserId == UserId.Empty ? null : automation.CreatedByUserId,
-            _ => automation.OwnerId == Guid.Empty ? null : UserId.From(automation.OwnerId)
-        };
+    private static UserId? ResolveOwnerRecipient(AutomationDefinition automation)
+    {
+        var member = automation.RunsAs();
+
+        return member == UserId.Empty ? null : member;
+    }
 
     private static void Record(
         AutomationRun run,

@@ -103,6 +103,12 @@ internal sealed class AutomationConfiguration : IEntityTypeConfiguration<Automat
             .HasConversion(AutomationValueConverters.Id<UserId>())
             .IsRequired();
 
+        // Nullable, and null is an answer: nobody has turned it on since it was written, so it runs as
+        // its creator. That needs no backfill, and a version that does not know the column can go on
+        // writing rows beside one that does.
+        builder.Property(row => row.RunsAsUserId)
+            .HasConversion(AutomationValueConverters.Id<UserId>());
+
         builder.Property(row => row.Name)
             .HasMaxLength(AutomationPersistenceConstants.NameLength)
             .IsRequired();

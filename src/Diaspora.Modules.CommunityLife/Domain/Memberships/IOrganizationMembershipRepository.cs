@@ -55,29 +55,6 @@ public interface IOrganizationMembershipRepository
     Task<IReadOnlyDictionary<MembershipStatus, int>> CountByStatusAsync(
         OrganizationId organizationId, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// One page of an organization's current members, oldest first — B23.x Wave 12.
-    /// <para>
-    /// <b>Ascending by when they joined, because the past does not change.</b> A descending or
-    /// relevance-ordered walk shifts under a member joining mid-page, so somebody is skipped and
-    /// somebody is visited twice. That is tolerable in a directory a person is scrolling and is not
-    /// tolerable for the caller this grew for — an automation notifying an organization's members —
-    /// where the two symptoms are a member who was not told and a member told twice.
-    /// </para>
-    /// <para>
-    /// Offset paging rather than the cursor <see cref="SearchAsync"/> uses, because the caller is a
-    /// bounded server-side walk under a ceiling rather than a client scrolling a list, and it holds no
-    /// state between pages. Returns identifiers only: a broadcast needs nothing else about a
-    /// membership, and returning the aggregate would put a member's request message and their
-    /// admission decision inside an automation's working set.
-    /// </para>
-    /// </summary>
-    Task<IReadOnlyList<Guid>> ListCurrentMemberPageAsync(
-        OrganizationId organizationId,
-        int skip,
-        int take,
-        CancellationToken cancellationToken = default);
-
     /// <summary>How many members hold at least the given role. The last-owner check.</summary>
     /// <summary>
     /// The member who owns an organization, or null when it has none.
@@ -105,4 +82,45 @@ public interface IOrganizationMembershipRepository
         OrganizationMembership membership, CancellationToken cancellationToken = default);
 
     void Update(OrganizationMembership membership);
+}
+
+/// <summary>
+/// Who to reach in an organization: its members a page at a time, and the people who run it. What an
+/// automation asks, and nothing that decides about one member's standing.
+/// </summary>
+public interface IOrganizationMembershipAudience
+{
+    /// <summary>
+    /// One page of an organization's current members, oldest first — B23.x Wave 12.
+    /// <para>
+    /// <b>Ascending by when they joined, because the past does not change.</b> A descending or
+    /// relevance-ordered walk shifts under a member joining mid-page, so somebody is skipped and
+    /// somebody is visited twice. That is tolerable in a directory a person is scrolling and is not
+    /// tolerable for the caller this grew for — an automation notifying an organization's members —
+    /// where the two symptoms are a member who was not told and a member told twice.
+    /// </para>
+    /// <para>
+    /// Offset paging rather than the cursor <see cref="IOrganizationMembershipRepository.SearchAsync"/>
+    /// uses, because the caller is a bounded server-side walk under a ceiling rather than a client
+    /// scrolling a list, and it holds no state between pages. Returns identifiers only: a broadcast
+    /// needs nothing else about a membership, and returning the aggregate would put a member's request
+    /// message and their admission decision inside an automation's working set.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListCurrentMemberPageAsync(
+        OrganizationId organizationId,
+        int skip,
+        int take,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The current members holding at least the given role, longest-standing first: the people
+    /// <see cref="IOrganizationMembershipRepository.CountByRoleAsync"/> counts. For a role that is
+    /// appointed, never for <see cref="MembershipRole.Member"/>, which is everybody and is what
+    /// <see cref="ListCurrentMemberPageAsync"/> pages through.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListByRoleAsync(
+        OrganizationId organizationId,
+        MembershipRole role,
+        CancellationToken cancellationToken = default);
 }

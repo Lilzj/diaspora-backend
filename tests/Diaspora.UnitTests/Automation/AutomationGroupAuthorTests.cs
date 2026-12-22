@@ -9,10 +9,11 @@ using Xunit;
 namespace Diaspora.UnitTests.Automation;
 
 /// <summary>
-/// "Tell me" on a group's automation tells the member who wrote it — 11 Sep 2026.
+/// "Tell me" on a group's automation tells the member it runs as — 11 Sep 2026.
 /// <para>
 /// <c>AutomationActionDispatcher.ResolveOwnerRecipient</c> was written for this: "a community
-/// automation's <c>notify.self</c> means the moderator who wrote it". The catalogue served
+/// automation's <c>notify.self</c> means the moderator who wrote it", which since 22 Dec 2026 is
+/// whoever turned it on (see <c>AutomationRunsAsTests</c>). The catalogue served
 /// <c>notify.self</c> to the six business kinds only, so the validator refused it on any group's
 /// rule and the dispatcher's branch for groups could not be reached. The founder of a community who
 /// built "tell me when it reaches a milestone" found that out when they pressed Save.

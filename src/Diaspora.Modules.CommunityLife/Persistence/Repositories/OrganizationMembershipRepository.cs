@@ -26,7 +26,8 @@ namespace Diaspora.Modules.CommunityLife.Persistence.Repositories;
 /// every row sharing an instant, and the persistence interceptor stamps them in batches.
 /// </para>
 /// </summary>
-public sealed class OrganizationMembershipRepository : IOrganizationMembershipRepository
+public sealed class OrganizationMembershipRepository
+    : IOrganizationMembershipRepository, IOrganizationMembershipAudience
 {
     private readonly DiasporaDbContext _dbContext;
 
@@ -260,6 +261,27 @@ public sealed class OrganizationMembershipRepository : IOrganizationMembershipRe
                     && membership.Status == MembershipStatus.Active
                     && admitted.Contains(membership.Role),
                 cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListByRoleAsync(
+        OrganizationId organizationId,
+        MembershipRole role,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organizationId);
+
+        var admitted = StoredEnum.AtLeast(role);
+
+        return await Memberships
+            .AsNoTracking()
+            .Where(membership =>
+                membership.OrganizationId == organizationId &&
+                membership.Status == MembershipStatus.Active &&
+                admitted.Contains(membership.Role))
+            .OrderBy(membership => membership.JoinedAt)
+            .ThenBy(membership => membership.Id)
+            .Select(membership => membership.MemberUserId.Value)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<OrganizationMembership>> FindLapsedAsync(

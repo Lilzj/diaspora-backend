@@ -347,6 +347,23 @@ public sealed class CommunityMembershipRepository : ICommunityMembershipReposito
                 && membership.Roles.Contains("Owner"),
             cancellationToken);
 
+    public async Task<IReadOnlyList<CommunityMembership>> ListAdministratorsAsync(
+        CommunityId communityId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(communityId);
+
+        return await Memberships
+            .AsNoTracking()
+            .Where(membership =>
+                membership.CommunityId == communityId
+                && (membership.State == CommunityMembershipState.Member
+                    || membership.State == CommunityMembershipState.VerifiedMember)
+                && (membership.Roles.Contains("Owner") || membership.Roles.Contains("Administrator")))
+            .OrderBy(membership => membership.CreatedAt)
+            .ThenBy(membership => membership.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Guid>> ListCurrentMemberIdsAsync(
         CommunityId communityId, int skip, int take, CancellationToken cancellationToken = default)
     {

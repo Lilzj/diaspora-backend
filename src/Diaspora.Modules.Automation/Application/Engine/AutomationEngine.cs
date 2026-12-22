@@ -63,6 +63,14 @@ namespace Diaspora.Modules.Automation.Application.Engine;
 /// </summary>
 public sealed class AutomationEngine
 {
+    /// <summary>
+    /// Why a rule was switched off, on its run and on the automation itself. The only reason there is:
+    /// the notices in <c>AutomationNotificationTemplateContributor</c> say what to do about this one, so
+    /// a second would need words of its own.
+    /// </summary>
+    private const string AuthorityLostReason =
+        "Whoever turned this on no longer has permission to run it.";
+
     private readonly IAutomationRepository _automations;
     private readonly IAutomationRunRepository _runs;
     private readonly AutomationActionDispatcher _actions;
@@ -330,20 +338,21 @@ public sealed class AutomationEngine
 
         // ── The authority re-check, at execution rather than at configuration ───────────────────
         //
-        // A moderator who created a community automation and then lost the role must stop being able
-        // to broadcast through it. This is the only place that can be enforced, so it is enforced here
-        // even though the write path already checked it — and a rule whose owner has lost the
-        // authority outright is flagged rather than merely skipped, so the owner is told.
+        // A moderator whose authority a community automation runs on, and who then lost the role, must
+        // stop being able to broadcast through it. This is the only place that can be enforced, so it
+        // is enforced here even though the write path already checked it — and a rule nobody with the
+        // role answers for is flagged rather than merely skipped, so the people who can turn it back
+        // on are told.
         var authority = _scopes.For(rule.OwnerKind);
         var grant = await authority.EvaluateAsync(
-            ResolveActor(rule), rule.OwnerKind, rule.OwnerId, cancellationToken);
+            rule.RunsAs(), rule.OwnerKind, rule.OwnerId, cancellationToken);
 
         if (!grant.CanOwn)
         {
             run.Fail(
                 AutomationFailureKind.PermissionDenied,
-                "Whoever set this up no longer has permission to run it.",
-                "Ask somebody with the right role to set it up again.",
+                AuthorityLostReason,
+                "Somebody with the right role can turn it on again, and it will run under them.",
                 now);
 
             // No `RunFailed` here any more. The reporter derives it from the run's own terminal state,
@@ -352,8 +361,7 @@ public sealed class AutomationEngine
             if (!isSimulated)
             {
                 await PersistAsync(rule, run, now, cancellationToken);
-                await FlagAsync(rule, "Whoever set this up no longer has permission to run it.",
-                    disable: true, now, cancellationToken);
+                await FlagAsync(rule, AuthorityLostReason, disable: true, now, cancellationToken);
             }
 
             return run;
@@ -373,7 +381,7 @@ public sealed class AutomationEngine
         var conditionStarted = Stopwatch.GetTimestamp();
 
         var resolved = await _conditions.ResolveAsync(
-            rule.Conditions, ResolveActor(rule), context.SubjectId, cancellationToken);
+            rule.Conditions, rule.RunsAs(), context.SubjectId, cancellationToken);
 
         var evaluated = resolved.Count == 0
             ? context
@@ -584,22 +592,6 @@ public sealed class AutomationEngine
 
         return true;
     }
-
-    /// <summary>
-    /// Whose authority a run is executed under.
-    /// <para>
-    /// The creator for a scope somebody administers, and the owner where the owner is a person. An
-    /// automation is never executed under the platform's own authority: there is no path here that
-    /// produces an empty subject and then treats it as permitted.
-    /// </para>
-    /// </summary>
-    private static UserId ResolveActor(AutomationDefinition automation) =>
-        automation.OwnerKind switch
-        {
-            AutomationOwnerKind.Community or AutomationOwnerKind.Organization
-                or AutomationOwnerKind.Platform => automation.CreatedByUserId,
-            _ => UserId.From(automation.OwnerId)
-        };
 
     /// <summary>
     /// A correlation id a member can read out to support.

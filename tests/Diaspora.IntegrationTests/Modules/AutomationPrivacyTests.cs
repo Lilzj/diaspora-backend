@@ -144,8 +144,9 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
 
     /// <summary>
     /// A community's automation outlives the member who wrote it, and stops the next time it would run
-    /// (22 Dec 2026, PR 4b). It runs on its creator's authority, and that went with their membership: the
-    /// next member to join gets nothing sent in the name of somebody who has gone.
+    /// (22 Dec 2026, PR 4b). Nobody else has turned it on, so it runs on its creator's authority, and that
+    /// went with their membership: the next member to join gets nothing sent in the name of somebody who
+    /// has gone.
     /// </summary>
     [Fact]
     public async Task A_community_automation_stays_and_stops_at_its_next_run_after_its_creator_is_erased()
@@ -160,7 +161,7 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
         whileThere.Should().NotBeEmpty().And.OnlyContain(run => run.FailureKind == AutomationFailureKind.None);
 
         (await Factory.PreviewModuleAsync(Module, creatorId)).Result(SharedDataSet).Reason
-            .Should().Contain("stops the next time it would run, until somebody there sets it up again");
+            .Should().Contain("stops the next time it would run, until somebody there turns it on again");
 
         // In the order the platform runs them. It is CommunityProgramme's that ends the membership the
         // automation was running on.
@@ -182,7 +183,7 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
 
         var stopped = await AutomationAsync(community.AutomationId);
         stopped!.Status.Should().Be(AutomationStatus.Disabled);
-        stopped.AttentionReason.Should().Be("Whoever set this up no longer has permission to run it.");
+        stopped.AttentionReason.Should().Be("Whoever turned this on no longer has permission to run it.");
 
         await JoinAsync(community);
         (await RunsAsync(community)).Should().HaveCount(whileThere.Count + 1, "switched off, it does not try again");

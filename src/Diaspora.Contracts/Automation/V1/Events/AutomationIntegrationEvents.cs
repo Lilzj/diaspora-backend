@@ -55,7 +55,8 @@ public sealed record AutomationDeliveryRequestedIntegrationEvent : IntegrationEv
 
     /// <summary>
     /// Which rule applies — <c>owner</c>, <c>reminder</c>, <c>community</c>, <c>organization</c>,
-    /// <c>follower</c>, <c>saved-search</c>. The catalogue is keyed on it.
+    /// <c>follower</c>, <c>saved-search</c>, <c>stopped</c>, <c>own-stopped</c>. The catalogue is keyed
+    /// on it.
     /// </summary>
     public required string Audience { get; init; }
 
@@ -63,7 +64,7 @@ public sealed record AutomationDeliveryRequestedIntegrationEvent : IntegrationEv
     public required string AutomationName { get; init; }
 
     /// <summary>
-    /// What set the automation off, in the member's words.
+    /// What set the automation off, in the member's words. Why it stopped, where that is the message.
     /// <para>
     /// <b>Written from the trigger's public subject, never from a condition comparison.</b> "A job
     /// matching Lagos · Software", not "your balance is £412.60". A message in an inbox has a longer
@@ -251,11 +252,16 @@ public sealed record AutomationLifecycleChangedIntegrationEvent : IntegrationEve
 }
 
 /// <summary>
-/// An automation stopped being able to run and needs its owner.
+/// An automation stopped being able to run and needs whoever runs its scope.
 /// <para>
-/// Published when the engine disables or flags a rule for a reason the owner has to act on: a
+/// Published when the engine disables or flags a rule for a reason somebody has to act on: a
 /// capability they no longer hold, a trigger whose contract stopped existing, a chain that ran away.
-/// B13 routes it; this module decides only that it happened.
+/// </para>
+/// <para>
+/// <b>The automation platform reads it back itself</b> (22 Dec 2026) and asks for one
+/// <see cref="AutomationDeliveryRequestedIntegrationEvent"/> per person. It names a scope rather than a
+/// member, and who runs a community is not something B13 knows. Until then it had no reader at all, and
+/// a community's automation stopped without anybody being told.
 /// </para>
 /// </summary>
 public sealed record AutomationNeedsAttentionIntegrationEvent : IntegrationEvent
