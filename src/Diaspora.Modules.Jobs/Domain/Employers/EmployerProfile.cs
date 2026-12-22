@@ -664,6 +664,58 @@ public sealed class EmployerProfile
     public void RecordOfferAccepted() => Responsiveness = Responsiveness.WithOfferAccepted();
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026, PR 5a)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>What an employer that was a person is called once they have gone.</summary>
+    public const string ForgottenName = "Closed employer";
+
+    /// <summary>Whether this employer is a person hiring on their own account rather than an organization.</summary>
+    public bool IsAPerson => Identity.OrganizationType == EmployerOrganizationType.Individual;
+
+    /// <summary>Whether there is anything here for <see cref="ForgetOwner"/> to clear.</summary>
+    public bool HoldsOwnersDetails =>
+        !Contact.Equals(CompanyContact.Empty)
+        || Identity.LegalName is not null
+        || Identity.RegistrationNumber is not null
+        || (IsAPerson
+            && (!string.Equals(Identity.DisplayName, ForgottenName, StringComparison.Ordinal)
+                || Description is not null
+                || !Branding.Equals(EmployerBranding.Empty)
+                || _hiringRegions.Count > 0));
+
+    /// <summary>
+    /// Clears what says how to reach the person who ran this and who they are on paper, once their account is
+    /// erased and nobody else runs it: its contact details, legal name and registration number.
+    /// <para>
+    /// <b>A company's name, words and pictures stay</b>: people applied to it, and their applications say so
+    /// through this row. <b>An employer that is a person loses them too</b>, and its address with them, which
+    /// was made from the name.
+    /// </para>
+    /// <para>
+    /// <b>What stays either way is the owner's own membership.</b> An employer always has an owner; this one's
+    /// identifier points at the anonymised account. In any state, and without an event: nobody has to do
+    /// anything about it.
+    /// </para>
+    /// </summary>
+    public void ForgetOwner()
+    {
+        Contact = CompanyContact.Empty;
+        Identity = Identity.WithoutPapers(IsAPerson ? ForgottenName : null);
+
+        if (!IsAPerson)
+        {
+            return;
+        }
+
+        // The slug was made from the name, and has to stay unique.
+        Slug = JobSlug.Create($"closed-{Id.Value:N}").Value;
+        Description = null;
+        Branding = EmployerBranding.Empty;
+        _hiringRegions.Clear();
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

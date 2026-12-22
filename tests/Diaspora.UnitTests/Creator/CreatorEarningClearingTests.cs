@@ -6,6 +6,7 @@ using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Options;
 using Diaspora.Modules.Financial.Extensibility.Disbursements;
 using Diaspora.SharedKernel.Results;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -45,6 +46,7 @@ public sealed class CreatorEarningClearingTests
 
     private readonly ICreatorEarningRepository _earnings = Substitute.For<ICreatorEarningRepository>();
     private readonly IPlatformDisbursement _disbursements = Substitute.For<IPlatformDisbursement>();
+    private readonly FakeErasedMembers _erased = new();
 
     // ── The step that was missing ───────────────────────────────────────────────────────────
 
@@ -165,6 +167,31 @@ public sealed class CreatorEarningClearingTests
         fine.State.Should().Be(CreatorEarningState.Available);
     }
 
+    // ── A member who has gone ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The posting opens an account and a wallet for whoever it names (22 Dec 2026). And because what is never
+    /// paid stays at the front of the queue, a batch full of it must not keep everybody behind it waiting.
+    /// </summary>
+    [Fact]
+    public async Task An_erased_member_is_not_paid_and_does_not_hold_up_the_members_behind_them()
+    {
+        var gone = Guid.NewGuid();
+        var theirs = new[] { Pending(share: 10_000, member: gone), Pending(share: 20_000, member: gone) };
+        var fine = Pending(share: 50_000);
+        GivenClearable([.. theirs, fine]);
+        GivenPaymentSucceeds();
+        _erased.Erase(gone);
+
+        (await Clearing().ClearAsync(Now, batchSize: 2)).Should().Be(1);
+
+        theirs.Should().OnlyContain(earning => earning.State == CreatorEarningState.Pending);
+        fine.State.Should().Be(CreatorEarningState.Available);
+        await _disbursements.DidNotReceive().PayAsync(
+            Arg.Is<PlatformDisbursementRequest>(request => request.BeneficiaryUserId == gone),
+            Arg.Any<CancellationToken>());
+    }
+
     // ── The clearing period ─────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -178,7 +205,7 @@ public sealed class CreatorEarningClearingTests
         await Clearing(clearingDays: 30).ClearAsync(Now, batchSize: 50);
 
         await _earnings.Received(1).ListClearableAsync(
-            Now.AddDays(-30), 50, Arg.Any<CancellationToken>());
+            Now.AddDays(-30), 50, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -189,7 +216,8 @@ public sealed class CreatorEarningClearingTests
 
         await Clearing(clearingDays: 0).ClearAsync(Now, batchSize: 50);
 
-        await _earnings.Received(1).ListClearableAsync(Now, 50, Arg.Any<CancellationToken>());
+        await _earnings.Received(1).ListClearableAsync(
+            Now, 50, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -208,13 +236,14 @@ public sealed class CreatorEarningClearingTests
     private CreatorEarningClearing Clearing(int clearingDays = 30) =>
         new(_earnings,
             _disbursements,
+            _erased,
             Options.Create(new CreatorRevenueShareOptions { ClearingDays = clearingDays }),
             NullLogger<CreatorEarningClearing>.Instance);
 
-    private static CreatorEarning Pending(long share, long gross = 100_000) =>
+    private static CreatorEarning Pending(long share, long gross = 100_000, Guid? member = null) =>
         CreatorEarning.Record(
             CreatorId.New(),
-            Member,
+            member ?? Member,
             CreatorEarningSource.Donation,
             share,
             gross,
@@ -229,8 +258,14 @@ public sealed class CreatorEarningClearingTests
     private void GivenClearable(params CreatorEarning[] earnings) =>
         _earnings
             .ListClearableAsync(
-                Arg.Any<DateTimeOffset>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(earnings);
+                Arg.Any<DateTimeOffset>(),
+                Arg.Any<int>(),
+                Arg.Any<IReadOnlyCollection<Guid>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(asked => earnings
+                .Where(earning => !asked.Arg<IReadOnlyCollection<Guid>>().Contains(earning.UserId))
+                .Take(asked.Arg<int>())
+                .ToList());
 
     private void GivenPaymentSucceeds() =>
         _disbursements

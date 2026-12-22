@@ -5,6 +5,7 @@ using Diaspora.Contracts.Jobs.V1.Events;
 using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.Modules.Notifications.Application.Consumers;
 using Diaspora.Modules.Notifications.Application.Dispatch;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 using FluentAssertions;
 using Xunit;
@@ -437,5 +438,12 @@ public sealed class RecipientResolutionTests
             return Task.FromResult(
                 Result.Success(NotificationDispatchResult.Nothing(trigger.RecipientUserId)));
         }
+
+        public Task CallOffAsync(
+            UserId recipientUserId,
+            string sourceModule,
+            string subjectType,
+            string subjectId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

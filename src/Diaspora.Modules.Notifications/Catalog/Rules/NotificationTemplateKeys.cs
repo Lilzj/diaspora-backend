@@ -58,6 +58,21 @@ public static class NotificationTemplateKeys
     public const string JobOfferExtended = "jobs.offer.extended";
     public const string JobOfferReminder = "jobs.offer.reminder";
 
+    /// <summary>An interview still to come was called off, for the candidate. 22 Dec 2026.</summary>
+    public const string JobInterviewCancelled = "jobs.interview.cancelled";
+
+    /// <summary>The same, for the employer, when it was the candidate who called it off.</summary>
+    public const string JobInterviewCancelledByCandidate = "jobs.interview.cancelled.by-candidate";
+
+    /// <summary>A candidate withdrew. For the employer.</summary>
+    public const string JobApplicationWithdrawn = "jobs.application.withdrawn";
+
+    /// <summary>An application ended because the employer itself closed. For the candidate.</summary>
+    public const string JobApplicationEmployerClosed = "jobs.application.employer-closed";
+
+    /// <summary>An offer the candidate could still have answered was taken back.</summary>
+    public const string JobOfferWithdrawn = "jobs.offer.withdrawn";
+
     public const string MarketplaceOfferReceived = "marketplace.offer.received";
     public const string MarketplaceOfferAccepted = "marketplace.offer.accepted";
     public const string MarketplaceReservationConfirmed = "marketplace.reservation.confirmed";

@@ -343,6 +343,10 @@ public sealed class JobIntegrationEventRelay
                 ChangedBy = domainEvent.ChangedBy?.Value,
                 Reason = domainEvent.Reason,
                 IsFirstEmployerResponse = domainEvent.IsFirstEmployerResponse,
+                EmployerClosed = domainEvent.EmployerClosed,
+                JobTitle = domainEvent.EmployerClosed
+                    ? await _postings.FindTitleAsync(domainEvent.PostingId, cancellationToken)
+                    : null,
                 ChangedAt = domainEvent.ChangedAt,
                 CandidateUserId = candidateUserId,
                 EmployerUserId = employer?.NotifiableOwnerUserId.Value
@@ -392,6 +396,7 @@ public sealed class JobIntegrationEventRelay
                 CandidateId = domainEvent.CandidateId.Value,
                 PreviousStatus = JobWireNames.ToWire(domainEvent.PreviousStatus),
                 Reason = domainEvent.Reason,
+                JobTitle = await _postings.FindTitleAsync(domainEvent.PostingId, cancellationToken),
                 WithdrawnAt = domainEvent.WithdrawnAt,
                 CandidateUserId =
                     await CandidateUserOfAsync(domainEvent.ApplicationId, cancellationToken),
@@ -430,6 +435,37 @@ public sealed class JobIntegrationEventRelay
                 RoundNumber = domainEvent.RoundNumber,
                 IsReschedule = domainEvent.IsReschedule,
                 EmployerUserId = employer?.NotifiableOwnerUserId.Value
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// An interview was called off (22 Dec 2026). Whose decision it was is worked out here, from the member who
+    /// cancelled and the one who applied, so that no consumer has to compare two identifiers to know whom to tell.
+    /// </summary>
+    public async Task PublishAsync(
+        InterviewCancelledDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        var candidateUserId = await CandidateUserOfAsync(domainEvent.ApplicationId, cancellationToken);
+
+        await PublishSafelyAsync(
+            new InterviewCancelledIntegrationEvent
+            {
+                InterviewId = domainEvent.InterviewId.Value,
+                ApplicationId = domainEvent.ApplicationId.Value,
+                JobId = domainEvent.PostingId.Value,
+                EmployerId = domainEvent.EmployerId.Value,
+                CandidateId = domainEvent.CandidateId.Value,
+                JobTitle = await _postings.FindTitleAsync(domainEvent.PostingId, cancellationToken),
+                ScheduledAt = domainEvent.WasScheduledAt,
+                CancelledByCandidate =
+                    domainEvent.CancelledBy is { } cancelledBy && cancelledBy.Value == candidateUserId,
+                Reason = domainEvent.Reason,
+                CancelledAt = domainEvent.CancelledAt,
+                CandidateUserId = candidateUserId,
+                EmployerUserId = await EmployerUserOfAsync(domainEvent.EmployerId, cancellationToken)
             },
             cancellationToken);
     }
@@ -495,6 +531,8 @@ public sealed class JobIntegrationEventRelay
                 Status = JobWireNames.ToWire(domainEvent.Status),
                 AnsweredBy = domainEvent.AnsweredBy?.Value,
                 Reason = domainEvent.Reason,
+                JobTitle = await _postings.FindTitleAsync(domainEvent.PostingId, cancellationToken),
+                WasOpen = domainEvent.WasOpen,
                 AnsweredAt = domainEvent.AnsweredAt,
 
                 // Both parties, because two of the four endings — a withdrawal and an expiry —

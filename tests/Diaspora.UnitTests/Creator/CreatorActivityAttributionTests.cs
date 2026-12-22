@@ -261,6 +261,7 @@ public sealed class CreatorActivityAttributionTests
                 Substitute.For<ICreatorReferralRepository>(),
                 activity,
                 creators,
+                new FakeErasedMembers(),
                 NullLogger<ReferralQualificationService>.Instance,
                 guids,
                 clock),

@@ -155,6 +155,28 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         });
     }
 
+    /// <inheritdoc />
+    public async Task CallOffAsync(
+        UserId recipientUserId,
+        string sourceModule,
+        string subjectType,
+        string subjectId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recipientUserId);
+
+        // The key every message about this subject was created under, whatever event it came from.
+        var subject = NotificationSource.Create(sourceModule, eventName: null, subjectType, subjectId).DeduplicationKey;
+        var now = _clock.UtcNow;
+
+        foreach (var notification in await _notifications.ListScheduledAsync(
+                     recipientUserId, subject, now, cancellationToken))
+        {
+            notification.CallOff(SuppressionReasons.CalledOff, now);
+            _notifications.Update(notification);
+        }
+    }
+
     /// <summary>
     /// The active rules for this event and audience.
     /// <para>

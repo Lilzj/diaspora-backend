@@ -308,6 +308,29 @@ public sealed class NotificationRepository : INotificationRepository, INotificat
             .Take(limit)
             .ToListAsync(cancellationToken);
 
+    /// <summary>
+    /// A moment still to come on the inbox's own delivery is what says "scheduled": quiet hours hold back a push
+    /// and never the inbox. Deferred alone says nothing. Every message is, between being written and being sent.
+    /// </summary>
+    public async Task<IReadOnlyList<Notification>> ListScheduledAsync(
+        UserId recipientUserId,
+        string deduplicationKey,
+        DateTimeOffset asOf,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recipientUserId);
+
+        return await Notifications
+            .Include(notification => notification.Deliveries)
+            .Where(notification => notification.RecipientUserId == recipientUserId)
+            .Where(notification => notification.GroupKey == deduplicationKey)
+            .Where(notification => notification.Deliveries.Any(delivery =>
+                delivery.Channel == NotificationChannelKind.InApp
+                && delivery.Status == DeliveryStatus.Deferred
+                && delivery.DeliverAfter > asOf))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Notification>> ListExpiredAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default) =>
         await Notifications

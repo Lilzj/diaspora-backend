@@ -53,4 +53,7 @@ public sealed record ApplicationWithdrawnIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public Guid? EmployerUserId { get; init; }
+
+    /// <summary>What the job is called. Null on events published before 22 Dec 2026.</summary>
+    public string? JobTitle { get; init; }
 }

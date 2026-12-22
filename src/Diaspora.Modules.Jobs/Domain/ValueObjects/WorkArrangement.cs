@@ -104,6 +104,10 @@ public sealed class WorkArrangement : ValueObject
     /// <summary>Whether this posting is reachable by someone who needs sponsorship to move.</summary>
     public bool SupportsRelocation => OffersVisaSponsorship || OffersRelocationAssistance;
 
+    /// <summary>The same arrangement without the sentence the employer wrote about it (22 Dec 2026).</summary>
+    public WorkArrangement WithoutPolicy() =>
+        new(WorkplaceType, OffersVisaSponsorship, OffersRelocationAssistance, OnSiteDaysPerWeek, remotePolicy: null);
+
     protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return WorkplaceType;

@@ -51855,7 +51855,8 @@
           "OwnsEmployerWithMembers",
           "ProgrammeHasMembers",
           "CheckUnavailable",
-          "OwnsProviderWithMembers"
+          "OwnsProviderWithMembers",
+          "PendingEarnings"
         ]
       },
       "AccountDeletionCancelledResponse": {

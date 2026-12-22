@@ -55,6 +55,16 @@ public interface INotificationRepository
     Task<IReadOnlyList<Notification>> ListDueForDeliveryAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// A member's messages about one subject whose moment had not come by <paramref name="asOf"/>: the reminders a
+    /// scheduled rule left waiting, under the key they were created with (22 Dec 2026).
+    /// </summary>
+    Task<IReadOnlyList<Notification>> ListScheduledAsync(
+        UserId recipientUserId,
+        string deduplicationKey,
+        DateTimeOffset asOf,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Messages the retention sweep should age out.</summary>
     Task<IReadOnlyList<Notification>> ListExpiredAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);

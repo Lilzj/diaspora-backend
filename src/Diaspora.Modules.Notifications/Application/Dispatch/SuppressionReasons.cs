@@ -20,4 +20,7 @@ public static class SuppressionReasons
     public const string SilentPriority = "SilentPriority";
     public const string NoEndpoint = "NoEndpoint";
     public const string ChannelNotConfigured = "ChannelNotConfigured";
+
+    /// <summary>What it was going to remind them of is not happening (22 Dec 2026).</summary>
+    public const string CalledOff = "CalledOff";
 }

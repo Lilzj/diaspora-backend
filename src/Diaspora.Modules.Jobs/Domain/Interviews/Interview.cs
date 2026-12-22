@@ -304,6 +304,8 @@ public sealed class Interview
         {
             InterviewId = Id,
             ApplicationId = ApplicationId,
+            PostingId = PostingId,
+            EmployerId = EmployerId,
             CandidateId = CandidateId,
             WasScheduledAt = wasScheduledAt,
             Reason = CancellationReason,
@@ -358,7 +360,16 @@ public sealed class Interview
         // outcome would leave the candidate uninformed about an appointment they still hold.
         if (outcome == InterviewOutcome.Cancelled)
         {
-            return Cancel(feedback, now, recordedBy);
+            // The candidate is told, and reads the reason. It has to be what was written for them: the
+            // panel's own notes were passed here until 22 Dec 2026, and were shown to them.
+            var cancelled = Cancel(candidateFeedback, now, recordedBy);
+
+            if (cancelled.IsSuccess)
+            {
+                Feedback = Clip(feedback, JobLimits.MaxInterviewNote);
+            }
+
+            return cancelled;
         }
 
         Outcome = outcome;
@@ -380,6 +391,56 @@ public sealed class Interview
 
         return Result.Success();
     }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026, PR 5a)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>Whether this member sits on the panel under a name that still says who they are.</summary>
+    public bool NamesInterviewer(UserId member, string erasedName) =>
+        _participants.Exists(participant => participant.UserId == member && IsNamed(participant, erasedName));
+
+    /// <summary>
+    /// Takes an erased member's name off the panel. The seat stays, and what it was for: the candidate was
+    /// interviewed by somebody.
+    /// </summary>
+    public void ForgetInterviewer(UserId member, string erasedName) =>
+        _participants
+            .FindAll(participant => participant.UserId == member)
+            .ForEach(participant => participant.Rename(erasedName));
+
+    /// <summary>
+    /// Whether an interview held for an employer that has closed still says how to reach whoever ran it, or
+    /// who they are: directions, the title they gave it, and any name on the panel that is not another
+    /// member's. Nobody but the one who arranged it typed those, their own among them.
+    /// </summary>
+    public bool HoldsDetailsOf(UserId owner, string erasedName) =>
+        Title is not null
+        || Schedule.HasDirections
+        || _participants.Exists(participant => IsTheirs(participant, owner) && IsNamed(participant, erasedName));
+
+    /// <summary>
+    /// Clears what <see cref="HoldsDetailsOf"/> finds. The candidate keeps when it was, which round, how it
+    /// went, and what they were told about it.
+    /// </summary>
+    public void ForgetEmployer(UserId owner, string erasedName)
+    {
+        Title = null;
+        Schedule = Schedule.WithoutDirections();
+
+        _participants
+            .FindAll(participant => IsTheirs(participant, owner))
+            .ForEach(participant => participant.Rename(erasedName));
+    }
+
+    /// <summary>Clears what the panel wrote for itself, once nobody is left to read it.</summary>
+    public void ForgetFeedback() => Feedback = null;
+
+    private static bool IsTheirs(InterviewParticipant participant, UserId owner) =>
+        participant.UserId is null || participant.UserId == owner;
+
+    private static bool IsNamed(InterviewParticipant participant, string erasedName) =>
+        !string.Equals(participant.Name, erasedName, StringComparison.Ordinal);
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Concurrency, soft delete & auditing

@@ -81,9 +81,7 @@ public sealed class MediaModerationTarget : IModerationTarget
             // Already withheld by a decision (a removal confirmed after its hide): it stays as it
             // is, with the reason the uploader was first given.
             ModerationOutcome.HidePendingReview or ModerationOutcome.Remove
-                => asset.Status is MediaAssetStatus.Quarantined && asset.FailureReason is not null
-                    ? Result.Success()
-                    : asset.Withhold(actor.Note),
+                => asset.IsWithheldByModerator ? Result.Success() : asset.Withhold(actor.Note),
             ModerationOutcome.Restore => Release(asset, actor),
             // A file carries no automatic flag, so a case closed with no action changes nothing.
             ModerationOutcome.NoAction => Result.Success(),

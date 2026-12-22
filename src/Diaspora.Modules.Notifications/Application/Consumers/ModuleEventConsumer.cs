@@ -123,6 +123,14 @@ public abstract class ModuleEventConsumer<TIntegrationEvent> : IntegrationEventH
         NotificationTrigger trigger, CancellationToken cancellationToken) =>
         _dispatcher.DispatchAsync(trigger, cancellationToken);
 
+    /// <summary>
+    /// Takes back what a rule had scheduled to be said about a subject that is not happening any more, for the
+    /// consumers of the fact that it is off (22 Dec 2026).
+    /// </summary>
+    protected Task CallOffAsync(
+        UserId recipientUserId, string subjectType, string subjectId, CancellationToken cancellationToken) =>
+        _dispatcher.CallOffAsync(recipientUserId, SourceModule, subjectType, subjectId, cancellationToken);
+
     /// <summary>A values dictionary with the case-insensitive comparer the renderer expects.</summary>
     protected static Dictionary<string, object?> Values() =>
         new(StringComparer.OrdinalIgnoreCase);

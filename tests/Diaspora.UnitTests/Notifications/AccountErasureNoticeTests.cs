@@ -5,6 +5,7 @@ using Diaspora.Modules.Notifications.Application.Consumers.Identity;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Extensibility.Realtime;
 using Diaspora.Modules.Notifications.Realtime;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 using FluentAssertions;
 using NSubstitute;
@@ -78,5 +79,12 @@ public sealed class AccountErasureNoticeTests
             return Task.FromResult(
                 Result.Success(NotificationDispatchResult.Nothing(trigger.RecipientUserId)));
         }
+
+        public Task CallOffAsync(
+            UserId recipientUserId,
+            string sourceModule,
+            string subjectType,
+            string subjectId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

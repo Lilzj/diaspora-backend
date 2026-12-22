@@ -136,6 +136,17 @@ public sealed class InterviewSchedule : ValueObject
     /// <summary>Whether the appointment is already behind us.</summary>
     public bool HasPassed(DateTimeOffset now) => EndsAt <= now;
 
+    /// <summary>Whether it still says how to get to it, or to whoever arranged it.</summary>
+    public bool HasDirections => LocationAddress is not null || JoiningUrl is not null || Instructions is not null;
+
+    /// <summary>
+    /// The same appointment without its address, joining link and instructions, for an interview whose
+    /// employer has gone (22 Dec 2026). When it was, how long and in what form stay: that is the candidate's
+    /// record. Past <see cref="Create"/>, which would refuse a meeting on site with nowhere to go.
+    /// </summary>
+    public InterviewSchedule WithoutDirections() =>
+        new(ScheduledAt, DurationMinutes, TimeZoneId, Mode, locationAddress: null, joiningUrl: null, instructions: null);
+
     protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return ScheduledAt;

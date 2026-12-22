@@ -467,9 +467,22 @@ public interface ICreatorEarningRepository
         SumBySourceAsync(
             CreatorId creatorId, DateTimeOffset? since, CancellationToken cancellationToken = default);
 
-    /// <summary>Earnings that have cleared their waiting period and are still pending.</summary>
+    /// <summary>
+    /// Earnings that have cleared their waiting period and are still pending, oldest first, but for those of
+    /// <paramref name="except"/>: members who have been erased, whose earnings are never paid.
+    /// </summary>
     Task<IReadOnlyList<CreatorEarning>> ListClearableAsync(
-        DateTimeOffset clearedBefore, int take, CancellationToken cancellationToken = default);
+        DateTimeOffset clearedBefore,
+        int take,
+        IReadOnlyCollection<Guid> except,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What one member has earned that has not cleared yet, read-only. By member rather than by creator, because
+    /// it is asked about an account that is being deleted (22 Dec 2026).
+    /// </summary>
+    Task<IReadOnlyList<CreatorEarning>> ListPendingForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default);
 }
 
 public interface ICreatorActivityRepository
