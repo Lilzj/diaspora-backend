@@ -51,10 +51,13 @@ public sealed class LeaveOrganizationCommandHandler
             return Result.Failure(caller.Error);
         }
 
-        var membership = await _memberships.FindCurrentAsync(
+        // The tracked read, not the permission checks' FindCurrentAsync. Leaving adds a history entry
+        // and bumps the revision, and on an untracked copy EF takes both for what is already stored.
+        // It matched no row, and every member who tried to leave was answered 409 (22 Dec 2026).
+        var membership = await _memberships.FindAsync(
             OrganizationId.From(command.OrganizationId), caller.Value, cancellationToken);
 
-        if (membership is null)
+        if (membership is not { IsCurrent: true })
         {
             return Result.Failure(CommunityLifeErrors.MembershipNotFound);
         }

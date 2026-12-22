@@ -59,9 +59,15 @@ public sealed class EventCheckInCompletedEventHandler
             return;
         }
 
-        var membership = await _memberships.FindCurrentAsync(
+        // The tracked read, because the credit is a change: the save that follows the domain events
+        // writes it. FindCurrentAsync's copy is untracked, so the count went up on an object nobody
+        // saved and no attendance was ever credited (22 Dec 2026).
+        var membership = await _memberships.FindAsync(
             organizationId, domainEvent.AttendeeUserId, cancellationToken);
 
-        membership?.RecordAttendance(domainEvent.CheckedInAt);
+        if (membership is { IsCurrent: true })
+        {
+            membership.RecordAttendance(domainEvent.CheckedInAt);
+        }
     }
 }
