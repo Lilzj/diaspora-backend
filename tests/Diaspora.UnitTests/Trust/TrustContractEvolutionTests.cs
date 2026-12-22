@@ -6,10 +6,12 @@ using Diaspora.Modules.Trust.Application.EventHandlers;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Domain.Events;
+using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Primitives;
 using FluentAssertions;
+using NSubstitute;
 using Xunit;
 
 namespace Diaspora.UnitTests.Trust;
@@ -283,8 +285,11 @@ public sealed class TrustContractEvolutionTests
         JsonSerializer.Deserialize<VerificationExpiredIntegrationEvent>(expired, WireJson)!
             .TargetCountry.Should().BeNull();
 
-        JsonSerializer.Deserialize<VerificationRevokedIntegrationEvent>(revoked, WireJson)!
-            .TargetCountry.Should().BeNull();
+        var withdrawal = JsonSerializer.Deserialize<VerificationRevokedIntegrationEvent>(revoked, WireJson)!;
+
+        withdrawal.TargetCountry.Should().BeNull();
+        withdrawal.EndedMemberVerification.Should().BeNull(
+            "it did not say, and false would tell a consumer the member is still verified");
     }
 
     /// <summary>
@@ -535,7 +540,7 @@ public sealed class TrustContractEvolutionTests
     public async Task The_expiry_publisher_carries_the_country_onto_the_published_event()
     {
         var dispatcher = new CapturingDispatcher();
-        var handler = new VerificationExpiredEventHandler(dispatcher, new NoOpDecisionPublisher());
+        var handler = new VerificationExpiredEventHandler(dispatcher, new NoOpDecisionPublisher(), NoOtherChecks());
 
         var request = QueuedCountryClaim();
         request.Approve(Reviewer, "Compliance", null, Now, expiresAt: Now.AddDays(1));
@@ -555,7 +560,7 @@ public sealed class TrustContractEvolutionTests
     public async Task The_revocation_publisher_carries_the_country_onto_the_published_event()
     {
         var dispatcher = new CapturingDispatcher();
-        var handler = new VerificationRevokedEventHandler(dispatcher, new NoOpDecisionPublisher());
+        var handler = new VerificationRevokedEventHandler(dispatcher, new NoOpDecisionPublisher(), NoOtherChecks());
 
         var request = QueuedCountryClaim("MU");
         request.Approve(Reviewer, "Compliance", null, Now);
@@ -644,6 +649,18 @@ public sealed class TrustContractEvolutionTests
             _captured.Add(integrationEvent);
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>A member with nothing else granted. What else they hold is <c>MemberVerificationTests</c>.</summary>
+    private static IVerificationRequestRepository NoOtherChecks()
+    {
+        var verifications = Substitute.For<IVerificationRequestRepository>();
+
+        verifications
+            .ListGrantedAsync(Arg.Any<UserId>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns([]);
+
+        return verifications;
     }
 
     /// <summary>

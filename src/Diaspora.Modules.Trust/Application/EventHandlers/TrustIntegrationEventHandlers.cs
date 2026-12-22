@@ -4,6 +4,7 @@ using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Domain.Events;
 using Diaspora.Modules.Trust.Observability;
+using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
 using Microsoft.Extensions.Logging;
 
@@ -75,8 +76,7 @@ public sealed class VerificationSubmittedEventHandler
         // Only the types that gate community access move the member's Identity state. A
         // professional credential going to review should not put someone's whole account
         // into PendingVerification.
-        if (domainEvent.Type is VerificationType.Diaspora or VerificationType.Identity
-            or VerificationType.Country)
+        if (domainEvent.Type.VerifiesTheMember())
         {
             // Submitted, not UnderReview: nobody has picked it up yet, the request row says
             // Pending, and VerificationUnderReview is not reachable from LimitedAccess anyway.
@@ -172,8 +172,7 @@ public sealed class VerificationApprovedEventHandler
                 break;
         }
 
-        if (domainEvent.Type is VerificationType.Diaspora or VerificationType.Identity
-            or VerificationType.Country)
+        if (domainEvent.Type.VerifiesTheMember())
         {
             await _decisions.PublishAsync(
                 domainEvent.UserId,
@@ -219,8 +218,7 @@ public sealed class VerificationRejectedEventHandler
             },
             cancellationToken);
 
-        if (domainEvent.Type is VerificationType.Diaspora or VerificationType.Identity
-            or VerificationType.Country)
+        if (domainEvent.Type.VerifiesTheMember())
         {
             await _decisions.PublishAsync(
                 domainEvent.UserId,
@@ -237,11 +235,16 @@ public sealed class VerificationExpiredEventHandler
 {
     private readonly IIntegrationEventPublisher _events;
     private readonly ITrustDecisionPublisher _decisions;
+    private readonly IVerificationRequestRepository _verifications;
 
-    public VerificationExpiredEventHandler(IIntegrationEventPublisher events, ITrustDecisionPublisher decisions)
+    public VerificationExpiredEventHandler(
+        IIntegrationEventPublisher events,
+        ITrustDecisionPublisher decisions,
+        IVerificationRequestRepository verifications)
     {
         _events = events;
         _decisions = decisions;
+        _verifications = verifications;
     }
 
     protected override async Task HandleAsync(
@@ -265,8 +268,11 @@ public sealed class VerificationExpiredEventHandler
 
         // A lapse revokes rather than rejects. The distinction matters to Identity: a member
         // whose permit expired has not been refused, and should be able to re-verify without
-        // the account history of a rejection.
-        if (domainEvent.Type is VerificationType.Diaspora or VerificationType.Country)
+        // the account history of a rejection. Like a withdrawal, it ends nothing while another check
+        // verifies them.
+        if (domainEvent.Type.VerifiesTheMember()
+            && !await _verifications.IsVerifiedByAnotherAsync(
+                domainEvent.UserId, domainEvent.RequestId, domainEvent.At, cancellationToken))
         {
             await _decisions.PublishAsync(
                 domainEvent.UserId,
@@ -283,17 +289,28 @@ public sealed class VerificationRevokedEventHandler
 {
     private readonly IIntegrationEventPublisher _events;
     private readonly ITrustDecisionPublisher _decisions;
+    private readonly IVerificationRequestRepository _verifications;
 
-    public VerificationRevokedEventHandler(IIntegrationEventPublisher events, ITrustDecisionPublisher decisions)
+    public VerificationRevokedEventHandler(
+        IIntegrationEventPublisher events,
+        ITrustDecisionPublisher decisions,
+        IVerificationRequestRepository verifications)
     {
         _events = events;
         _decisions = decisions;
+        _verifications = verifications;
     }
 
     protected override async Task HandleAsync(
         VerificationRevokedDomainEvent domainEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
+
+        // Withdrawing a check on a business, a home or an organisation says nothing about the person who asked
+        // for it, and neither does losing one of two that verify them.
+        var ended = domainEvent.Type.VerifiesTheMember()
+            && !await _verifications.IsVerifiedByAnotherAsync(
+                domainEvent.UserId, domainEvent.RequestId, domainEvent.At, cancellationToken);
 
         await _events.PublishAsync(
             new VerificationRevokedIntegrationEvent
@@ -305,16 +322,23 @@ public sealed class VerificationRevokedEventHandler
                 // B3.0.1, for the same reason as the expiry above.
                 TargetCountry = domainEvent.TargetCountry,
                 Reason = domainEvent.Reason,
-                RevokedAt = domainEvent.At
+                RevokedAt = domainEvent.At,
+
+                // Carried because no consumer could work it out: they see the kind of check, and not
+                // whether another one still verifies the member.
+                EndedMemberVerification = ended
             },
             cancellationToken);
 
-        await _decisions.PublishAsync(
-            domainEvent.UserId,
-            TrustDecisionOutcome.Revoked,
-            domainEvent.Reason,
-            "trust-engine",
-            cancellationToken);
+        if (ended)
+        {
+            await _decisions.PublishAsync(
+                domainEvent.UserId,
+                TrustDecisionOutcome.Revoked,
+                domainEvent.Reason,
+                "trust-engine",
+                cancellationToken);
+        }
     }
 }
 
@@ -610,10 +634,9 @@ public sealed class VerificationStatusChangedEventHandler
             return;
         }
 
-        // The same three types that gate community access on the way in. A professional
-        // credential reaching a reviewer's desk should not move somebody's whole account.
-        if (domainEvent.Type is not (VerificationType.Diaspora or VerificationType.Identity
-            or VerificationType.Country))
+        // The same types that move the account on the way in. A professional credential
+        // reaching a reviewer's desk should not move somebody's whole account.
+        if (!domainEvent.Type.VerifiesTheMember())
         {
             return;
         }
