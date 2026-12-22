@@ -100,7 +100,8 @@ public sealed class SavedSearchMatcher
                 continue;
             }
 
-            _searches.AddMatch(SavedSearchMatch.Record(search.Id, candidate.ItemId, change, now));
+            var match = SavedSearchMatch.Record(search.Id, candidate.ItemId, change, now);
+            _searches.AddMatch(match);
             search.RecordMatch(now);
 
             if (search.AlertFrequency != SavedSearchAlertFrequency.Off)
@@ -134,6 +135,7 @@ public sealed class SavedSearchMatcher
                     },
                     cancellationToken);
 
+                match.MarkNotified();
                 notified++;
             }
         }

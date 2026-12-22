@@ -114,6 +114,21 @@ public sealed class SavedSearchAlertTests
         _published.Should().ContainSingle("a receipt would be a second event").Which.Should().BeSameAs(request);
     }
 
+    /// <summary>The member's data export repeats this, and used to say that nothing was ever announced.</summary>
+    [Theory]
+    [InlineData(SavedSearchAlertFrequency.Instant, true)]
+    [InlineData(SavedSearchAlertFrequency.Off, false)]
+    public async Task A_match_records_whether_an_alert_was_asked_for(
+        SavedSearchAlertFrequency frequency, bool announced)
+    {
+        Watching(Search("Bicycles", frequency: frequency));
+
+        await PublishItemAsync("Road bike");
+
+        Requested.Should().HaveCount(announced ? 1 : 0);
+        _recorded.Should().ContainSingle().Which.Notified.Should().Be(announced);
+    }
+
     private List<AutomationDeliveryRequestedIntegrationEvent> Requested =>
         [.. _published.OfType<AutomationDeliveryRequestedIntegrationEvent>()];
 
@@ -148,7 +163,10 @@ public sealed class SavedSearchAlertTests
         return dispatcher.Triggers.Should().ContainSingle().Subject;
     }
 
-    private static SavedSearch Search(string name, UserId? member = null)
+    private static SavedSearch Search(
+        string name,
+        UserId? member = null,
+        SavedSearchAlertFrequency frequency = SavedSearchAlertFrequency.Instant)
     {
         const string criteria = """{"category":"bicycles"}""";
 
@@ -160,7 +178,7 @@ public sealed class SavedSearchAlertTests
             SavedSearchMatcher.Fingerprint(criteria),
             name,
             alertsEnabled: true,
-            SavedSearchAlertFrequency.Instant,
+            frequency,
             ["newMatch"],
             Now);
     }
