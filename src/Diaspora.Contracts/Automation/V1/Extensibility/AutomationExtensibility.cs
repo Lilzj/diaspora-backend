@@ -79,6 +79,12 @@ public enum AutomationOwnerKind
 /// <param name="Capabilities">
 /// The capability keys this scope grants — <c>automations.community</c> and its siblings. Read by the
 /// capability endpoint and re-checked on every write.
+/// <para>
+/// <b>The one a rule's trigger asks for is checked again at every run, and losing it switches the rule
+/// off.</b> So withhold one here only when this member's standing changed. Something that comes right by
+/// itself, such as a community waiting to be opened, is <paramref name="CanReachMembers"/> and a
+/// <paramref name="ReachRefusal"/>.
+/// </para>
 /// </param>
 /// <param name="ReachRefusal">
 /// Why <paramref name="CanReachMembers"/> is false, when the reason is not the owner's standing.

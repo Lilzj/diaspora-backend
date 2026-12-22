@@ -347,7 +347,7 @@ public sealed class AutomationEngine
         var grant = await authority.EvaluateAsync(
             rule.RunsAs(), rule.OwnerKind, rule.OwnerId, cancellationToken);
 
-        if (!grant.CanOwn)
+        if (!MayStillRun(rule, grant))
         {
             run.Fail(
                 AutomationFailureKind.PermissionDenied,
@@ -491,6 +491,26 @@ public sealed class AutomationEngine
 
         return run;
     }
+
+    /// <summary>
+    /// Whether the person a rule runs as could still turn it on: they may own one here, and they hold the
+    /// capability its trigger asks for. It is what the write path asked when they did turn it on.
+    /// <para>
+    /// <b>Both, because a lesser role can keep the first and lose the second.</b> An organization's
+    /// organizer may open, pause and delete its automations and may not turn one on. While only the first
+    /// was asked, an administrator made an organizer left one running whose broadcast the dispatcher
+    /// refused at every run, and nobody was told.
+    /// </para>
+    /// <para>
+    /// <b>Never <c>CanReachMembers</c>.</b> That is also false in a community staff have not opened yet, or
+    /// have suspended. Whoever runs it has lost nothing and it comes right by itself, so the dispatcher
+    /// refuses that one broadcast and the rule stays on.
+    /// </para>
+    /// </summary>
+    private static bool MayStillRun(AutomationDefinition rule, AutomationScopeGrant grant) =>
+        grant.CanOwn
+        && (AutomationCatalog.FindTrigger(rule.TriggerKey)?.RequiredCapability is not { } capability
+            || grant.Capabilities.Contains(capability, StringComparer.Ordinal));
 
     /// <summary>
     /// Writes the run, and reports it when it has finished.

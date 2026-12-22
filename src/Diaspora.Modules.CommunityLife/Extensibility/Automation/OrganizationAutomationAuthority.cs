@@ -16,16 +16,17 @@ namespace Diaspora.Modules.CommunityLife.Extensibility.Automation;
 /// authority cannot tell a moderator from a member — that is B6, B12 and B18's knowledge". This is
 /// B12 answering, for the scope it owns.</para>
 ///
-/// <para><b>Two roles, two different permissions, and the split is the point.</b> An organizer may
-/// write and run automations for the body — reminders, registration alerts — because organizing
-/// events is what the role is for. Only an administrator may write one that <em>notifies the
-/// members</em>, because a message to everybody who joined is the strongest thing an organization can
-/// do to its own people and the platform already reserves it for administrators everywhere else.</para>
+/// <para><b>Two roles, two different permissions, and the split is the point.</b> Only an administrator
+/// may write an automation, turn one on, or have one run as them. Every trigger an organization can use
+/// asks for <c>automations.organization</c>, because a message to everybody who joined is the strongest
+/// thing an organization can do to its own people and the platform already reserves it for administrators
+/// everywhere else. An organizer may look after the ones it has: open them, read what they did, pause
+/// them and delete them. That is <c>CanOwn</c> with no capability beside it.</para>
 ///
-/// <para><b>The role is re-read in the moment before every dispatch.</b> The automation engine calls
-/// <c>EvaluateAsync</c> per run rather than trusting what was true when the rule was written, which is
-/// the only place an organizer removed since then can be stopped. An automation whose author lost the
-/// role is flagged and disabled rather than silently skipped, so somebody is told.</para>
+/// <para><b>The role is re-read at every run.</b> The automation engine calls <c>EvaluateAsync</c> per run
+/// rather than trusting what was true when the rule was turned on, which is the only place an
+/// administrator removed since then, or made an organizer, can be stopped. Their automation is switched
+/// off rather than silently skipped, and the administrators are told.</para>
 /// </summary>
 public sealed class OrganizationAutomationAuthority : IAutomationScopeAuthority
 {
@@ -97,9 +98,9 @@ public sealed class OrganizationAutomationAuthority : IAutomationScopeAuthority
         return new AutomationScopeGrant(
             CanOwn: true,
 
-            // An administrator may take over an organizer's automation. An organization's rules
-            // outlive whoever wrote them, and a body whose only organizer left would otherwise hold
-            // an automation nobody could turn off.
+            // An organizer may look after one an administrator wrote. An organization's rules outlive
+            // whoever wrote them, and stopping one that is misbehaving should not have to wait for an
+            // administrator.
             CanManage: isAdministrator || membership.CanOrganize,
             CanReachMembers: isAdministrator,
             Label: organization.Name.DisplayName,
