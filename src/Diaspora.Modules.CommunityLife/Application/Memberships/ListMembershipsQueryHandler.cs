@@ -16,11 +16,15 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// <summary>
 /// An organization's members.
 /// <para>
-/// <b>Who may read the list is the body's decision, and the default is closed.</b> Who belongs to a
-/// support group, a political association or a congregation is among the most consequential facts
-/// this module holds about a person, and a directory that leaked it would do so to everybody holding
-/// a link. A body that publishes its membership shows it to its own members; an administrator sees
-/// it either way.
+/// <b>Who may read the list is the body's decision, and the default is open to its members.</b>
+/// <c>IsMembershipPublic</c> starts true. Closing it leaves the list to the administrators, who see it
+/// either way.
+/// </para>
+/// <para>
+/// <b>So another member reads who belongs, as what and since when, and nothing more.</b> An open body
+/// admits anybody at once, and who belongs to a support group, a political association or a
+/// congregation is among the most consequential facts this module holds about a person. The rest,
+/// names included, is for whoever runs it.
 /// </para>
 /// <para>
 /// <b>Pending rows are for administrators only</b>, whatever the body's list policy. Somebody's
@@ -94,26 +98,30 @@ public sealed class ListMembershipsQueryHandler
             },
             cancellationToken);
 
-        // Names go to whoever runs it, and to nobody else. Every member may read this list unless
-        // the organization closes it, and an open organization admits anybody at once, so with names
-        // for them all a stranger could join to learn who belongs. One call for the page.
-        var profiles = isAdministrator
-            ? await _members.ResolveAsync(
-                [.. page.Items.Select(membership => membership.MemberUserId)], cancellationToken)
-            : new Dictionary<Guid, MemberProfile>();
-
         return Result.Success(new MembershipPageResponse
         {
-            Items =
-            [
-                .. page.Items.Select(membership => OrganizationMapper.ToResponse(membership) with
-                {
-                    DisplayName = profiles.GetValueOrDefault(membership.MemberUserId.Value)?.DisplayName
-                })
-            ],
+            Items = isAdministrator
+                ? await ToNamedAsync(page.Items, cancellationToken)
+                : [.. page.Items.Select(OrganizationMapper.ToFellowMember)],
             NextCursor = page.NextCursor,
             HasMore = page.HasMore
         });
+    }
+
+    /// <summary>Everything about each of them, with their name. One call for the page.</summary>
+    private async Task<IReadOnlyList<MembershipResponse>> ToNamedAsync(
+        IReadOnlyList<OrganizationMembership> memberships, CancellationToken cancellationToken)
+    {
+        var profiles = await _members.ResolveAsync(
+            [.. memberships.Select(membership => membership.MemberUserId)], cancellationToken);
+
+        return
+        [
+            .. memberships.Select(membership => OrganizationMapper.ToResponse(membership) with
+            {
+                DisplayName = profiles.GetValueOrDefault(membership.MemberUserId.Value)?.DisplayName
+            })
+        ];
     }
 
     /// <summary>
