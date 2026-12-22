@@ -18,6 +18,12 @@ namespace Diaspora.Modules.Notifications.Application.Dispatch;
 /// </summary>
 public sealed record NotificationTrigger
 {
+    /// <summary>
+    /// The published fact's own identifier, the same each time it is delivered. It is what tells one fact
+    /// that arrived twice from two facts with everything else in common (22 Dec 2026).
+    /// </summary>
+    public required Guid EventId { get; init; }
+
     /// <summary>The published contract's type name. The rule catalogue is keyed on it.</summary>
     public required string EventName { get; init; }
 
@@ -65,8 +71,13 @@ public sealed record NotificationTrigger
     public int? Count { get; init; }
 
     /// <summary>
-    /// Groups messages that are really the same thing — three reactions to one post.
-    /// Falls back to the subject when the handler states none.
+    /// Names messages that belong together — three reactions to one post. Falls back to the subject when
+    /// the handler states none.
+    /// <para>
+    /// Recorded, and nothing folds on it: each of them is an entry of its own. A handler that states one
+    /// also opts out of the rule's de-duplication window, because belonging together is not being the
+    /// same message.
+    /// </para>
     /// </summary>
     public string? GroupKey { get; init; }
 

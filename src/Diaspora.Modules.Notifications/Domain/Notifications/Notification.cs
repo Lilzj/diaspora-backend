@@ -118,8 +118,8 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
     public DateTimeOffset? ExpiresAt { get; private set; }
 
     /// <summary>
-    /// A key shared by messages that are really the same thing — three reactions to one post.
-    /// Grouping and de-duplication both key on it.
+    /// A key shared by messages that belong together — three reactions to one post. Where the consumer
+    /// stated none it is what the message is about, which is what a rule's window compares.
     /// </summary>
     public string? GroupKey { get; private set; }
 

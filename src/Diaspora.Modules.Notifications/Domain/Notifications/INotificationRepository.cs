@@ -33,11 +33,16 @@ public interface INotificationRepository
         NotificationId id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether an equivalent message already reached this member inside the window.
-    /// <para>
-    /// The de-duplication check. At-least-once delivery guarantees a handler sees the same event
-    /// twice; without this, so does the member.
-    /// </para>
+    /// Whether this very message was already made, by an earlier delivery of the same fact. One its
+    /// reader has deleted counts: a repeat must not bring it back.
+    /// </summary>
+    Task<bool> ExistsIncludingDeletedAsync(
+        NotificationId id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether this member already has a recent message from the same template about the same subject.
+    /// Only messages created without a group key of their own can be found by it: the key is stored in
+    /// the subject's place.
     /// </summary>
     Task<bool> ExistsRecentlyAsync(
         UserId recipientUserId,

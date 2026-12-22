@@ -19,9 +19,8 @@ namespace Diaspora.Modules.Notifications.Catalog.Rules;
 /// depending on contracts rather than modules, demonstrated rather than asserted.
 /// </para>
 /// <para>
-/// <b>Money messages do not deduplicate and do not batch.</b> Every other category on the platform
-/// collapses a burst into one line, because six reactions in an evening are one conversation. Two
-/// failed payments are two facts about a member's money and the second is not a repeat of the first.
+/// <b>Money messages do not deduplicate and do not batch.</b> Two failed payments are two facts about
+/// a member's money and the second is not a repeat of the first.
 /// A rule with no window still collapses one subject's messages for the platform default (an hour),
 /// which is harmless where each message has its own subject (a payment, a refund). The two rules
 /// whose subject repeats set their own (7 Nov 2026): the refund request one minute, enough to
@@ -204,8 +203,8 @@ public sealed class FinancialNotificationRuleContributor : INotificationRuleCont
             // No window (7 Nov 2026). The key is the wallet, not the transition, so the ten minutes
             // this had swallowed a genuine unfreeze that followed a freeze, and the member was left
             // believing their money was still frozen. Every transition that reaches a member is now a
-            // staff decision (an opening is not announced), and a rare duplicate of a true notice is
-            // better than a missing one. Zero, not null: null means the platform's hour.
+            // staff decision (an opening is not announced), and one delivered twice is still told
+            // once: the dispatcher knows the fact. Zero, not null: null means the platform's hour.
             DeduplicationWindow = TimeSpan.Zero
         };
 

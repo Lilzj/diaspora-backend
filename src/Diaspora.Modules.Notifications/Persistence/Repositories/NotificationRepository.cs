@@ -220,6 +220,17 @@ public sealed class NotificationRepository
         return query;
     }
 
+    public Task<bool> ExistsIncludingDeletedAsync(
+        NotificationId id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        return Notifications
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .AnyAsync(notification => notification.Id == id, cancellationToken);
+    }
+
     public Task<bool> ExistsRecentlyAsync(
         UserId recipientUserId,
         string templateKey,
