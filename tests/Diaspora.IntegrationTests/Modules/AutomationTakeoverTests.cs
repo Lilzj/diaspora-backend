@@ -12,16 +12,21 @@ using Diaspora.Modules.Automation.Domain.Runs;
 using Diaspora.Modules.CommunityProgramme.Domain.Communities;
 using Diaspora.Modules.CommunityProgramme.Domain.Identifiers;
 using Diaspora.Modules.CommunityProgramme.Domain.Repositories;
+using Diaspora.Modules.Creator.Application.Services;
 using Diaspora.Modules.Creator.Domain.Creators;
 using Diaspora.Modules.Creator.Domain.Enums;
 using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Repositories;
+using Diaspora.Modules.Creator.Domain.Verification;
+using Diaspora.Modules.Creator.Infrastructure.Hosting;
 using Diaspora.Modules.Notifications.Domain.Notifications;
+using Diaspora.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 using CommunityAggregate = Diaspora.Modules.CommunityProgramme.Domain.Communities.Community;
@@ -53,6 +58,9 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
 
     /// <summary>Its message to every member of the organisation, which needs an administrator.</summary>
     private const string TellTheOrganisation = "automation.organization";
+
+    /// <summary>Its message to everybody who follows a creator, which needs one who is verified.</summary>
+    private const string TellTheirFollowers = "automation.creator";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -319,17 +327,64 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
 
         await WithCreatorAsync(member, creator => creator.ApplyStanding(
             isRestricted: false, isSuspended: true, "Under review", DateTimeOffset.UtcNow));
-
-        (await member.Client.PostAsJsonAsync(
-                $"{Automations}/{automation.Value}/run", new { reason = "manual" }, JsonOptions))
-            .EnsureSuccessStatusCode();
-        await DrainAsync();
+        await RunAsync(member, automation);
 
         (await AutomationAsync(automation)).Status.Should().Be(AutomationStatus.Disabled);
 
         var message = (await StoppedAsync(member)).Should().ContainSingle().Subject;
         message.Content.Title.Should().Contain("Welcome new members");
         message.Content.Body.Should().Contain("turn it on");
+    }
+
+    /// <summary>
+    /// An approval ends by itself after a year, and only the message to their followers needed it. So this
+    /// one stays on, and nobody has to turn anything on again.
+    /// </summary>
+    [Fact]
+    public async Task A_creator_whose_verification_ends_is_told_once_and_reaches_their_followers_again_when_it_is_back()
+    {
+        var creator = await PersonAsync();
+        await WithCreatorAsync(creator, _ => { });
+        await ApproveAsync(creator);
+
+        var follower = await PersonAsync();
+        (await follower.Client.PostAsJsonAsync(
+                $"/api/v1/community/follows/{creator.Id}", new { targetType = "member" }, JsonOptions))
+            .EnsureSuccessStatusCode();
+
+        var automation = await CreateAsync(
+            creator, "creator", creator.Id, "manual.run", "notify.self", "notify.followers");
+
+        await RunAsync(creator, automation);
+        (await InboxAsync(follower)).Count(message => message.RuleKey == TellTheirFollowers).Should().Be(1);
+
+        await LetTheApprovalLapseAsync(creator);
+        await RunAsync(creator, automation);
+        await RunAsync(creator, automation);
+
+        (await InboxAsync(follower)).Count(message => message.RuleKey == TellTheirFollowers).Should().Be(1);
+
+        var inbox = await InboxAsync(creator);
+        inbox.Count(message => message.RuleKey == TellMe).Should().Be(3, "its step for them alone still works");
+
+        var told = inbox.Should().ContainSingle(message => message.RuleKey == "automation.unverified-creator").Subject;
+        told.Content.Title.Should().Be("“Welcome new members” is not reaching your followers");
+        told.Content.Body.Should().Be(
+            "Your creator verification has ended, so its messages to your followers are not being sent. "
+            + "Once you are verified again, they will be. You do not need to turn it on again.");
+        told.PrimaryLink!.Route.Should().Be("/creator/verification");
+
+        var waiting = await AutomationAsync(automation);
+        waiting.Status.Should().Be(AutomationStatus.Active);
+        waiting.AttentionReason.Should().Contain("your followers were not messaged");
+
+        await ApproveAsync(creator);
+        await RunAsync(creator, automation);
+
+        (await InboxAsync(follower)).Count(message => message.RuleKey == TellTheirFollowers).Should().Be(2);
+        (await AutomationAsync(automation)).AttentionReason.Should().BeNull();
+        (await InboxAsync(creator)).Count(message => message.RuleKey == "automation.unverified-creator")
+            .Should().Be(1, "that is over, and they know");
     }
 
     // ── The people and the groups ───────────────────────────────────────────────────────────
@@ -533,18 +588,69 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
         await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
     }
 
+    /// <summary>They apply to the creator programme, or apply again, and staff say yes.</summary>
+    private async Task ApproveAsync(Person member)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var applications = scope.ServiceProvider.GetRequiredService<ICreatorVerificationRepository>();
+        var creator = (await scope.ServiceProvider.GetRequiredService<ICreatorProfileRepository>()
+            .FindByUserAsync(member.Id))!;
+        var staff = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        var application = await applications.FindForCreatorAsync(creator.Id);
+
+        if (application is null)
+        {
+            application = CreatorVerificationApplication.Start(
+                CreatorVerificationApplicationId.New(), creator.Id, member.Id, now);
+            applications.Add(application);
+        }
+        else
+        {
+            application.ReturnToDraft(now).IsSuccess.Should().BeTrue("it has ended, so they may apply again");
+        }
+
+        application.Submit([], [], note: null, idempotencyKey: null, now).IsSuccess.Should().BeTrue();
+        application.BeginReview(staff, now).IsSuccess.Should().BeTrue();
+        application.Approve(staff, reason: null, now).IsSuccess.Should().BeTrue();
+
+        await scope.ServiceProvider.GetRequiredService<CreatorStatusService>().RefreshAsync(creator);
+        creator.IsVerifiedCreator.Should().BeTrue();
+
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+    }
+
+    /// <summary>The year is up, and the platform ends the approval as it does for everybody.</summary>
+    private async Task LetTheApprovalLapseAsync(Person member)
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+                .Set<CreatorVerificationApplication>()
+                .Where(application => application.UserId == member.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(
+                    application => application.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        }
+
+        await Factory.Services.GetServices<IHostedService>().OfType<CreatorLifecycleSweep>().Single()
+            .RunOnceAsync(CancellationToken.None);
+
+        await WithCreatorAsync(member, creator => creator.IsVerifiedCreator.Should().BeFalse("it has ended"));
+    }
+
     // ── The automation, and what people were told ───────────────────────────────────────────
 
     /// <summary>"Welcome new members", switched on. It tells whoever it runs as, unless told otherwise.</summary>
     private static async Task<AutomationId> CreateAsync(
-        Person person, string ownerKind, Guid ownerId, string trigger, string action = "notify.self") =>
+        Person person, string ownerKind, Guid ownerId, string trigger, params string[] actions) =>
         AutomationId.From(await ReadIdAsync(await person.Client.PostAsJsonAsync(Automations, new
         {
             name = "Welcome new members",
             scope = new { ownerKind, ownerId },
             trigger = new { key = trigger },
             conditions = Array.Empty<object>(),
-            actions = new[] { new { key = action } },
+            actions = actions.DefaultIfEmpty("notify.self").Select(key => new { key }),
             status = "ACTIVE",
             idempotencyKey = Guid.NewGuid().ToString("N")
         }, JsonOptions), "id"));
@@ -552,6 +658,15 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
     private static Task<HttpResponseMessage> TurnOnAsync(Person person, AutomationId automation) =>
         person.Client.PatchAsJsonAsync(
             $"{Automations}/{automation.Value}/status", new { status = "ACTIVE" }, JsonOptions);
+
+    private async Task RunAsync(Person person, AutomationId automation)
+    {
+        (await person.Client.PostAsJsonAsync(
+                $"{Automations}/{automation.Value}/run", new { reason = "manual" }, JsonOptions))
+            .EnsureSuccessStatusCode();
+
+        await DrainAsync();
+    }
 
     private Task<AutomationDefinition> AutomationAsync(AutomationId automation) =>
         Factory.ReadAsync(db => db.Set<AutomationDefinition>().AsNoTracking()

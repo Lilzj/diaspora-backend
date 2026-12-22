@@ -124,9 +124,10 @@ public sealed class CreatorAutomationAuthority : IAutomationScopeAuthority
             CanReachMembers: mayBroadcast,
             Label: creator.DisplayName,
 
-            // The capability the four creator triggers and `notify.followers` are gated on. Granted
-            // only where the creator may reach members, so a contributor's automations work on their
-            // own affairs and cannot broadcast.
+            // What `notify.followers` asks for, and nothing else does: no creator trigger asks for a
+            // capability. Granted only where the creator may reach members, so a contributor's
+            // automations work on their own affairs and cannot broadcast. When a creator's verification
+            // ends, the engine leaves theirs on, refuses that step and tells them once.
             Capabilities: mayBroadcast ? ["automations.creator"] : []);
     }
 

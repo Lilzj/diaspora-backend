@@ -71,6 +71,13 @@ public sealed class AutomationEngine
     private const string AuthorityLostReason =
         "Whoever turned this on no longer has permission to run it.";
 
+    /// <summary>
+    /// Why a creator's followers were not messaged, kept on an automation that stays on. In the past tense
+    /// because the next run is what takes it back, and they may be verified again before there is one.
+    /// </summary>
+    private const string NotVerifiedReason =
+        "Your creator verification had ended when this last ran, so your followers were not messaged.";
+
     private readonly IAutomationRepository _automations;
     private readonly IAutomationRunRepository _runs;
     private readonly AutomationActionDispatcher _actions;
@@ -367,6 +374,14 @@ public sealed class AutomationEngine
             return run;
         }
 
+        // Asked here and said at the end: a run that a condition holds back has refused nothing.
+        var refusesFollowers = MayNotMessageFollowers(rule, grant);
+
+        if (!isSimulated && !refusesFollowers)
+        {
+            rule.ForgetRefusal(now);
+        }
+
         // ── Conditions ──────────────────────────────────────────────────────────────────────────
         //
         // Wave 12: the answers a payload cannot give are fetched first, from the modules that own
@@ -486,6 +501,13 @@ public sealed class AutomationEngine
 
         if (!isSimulated)
         {
+            // Before the save and not after it, so the run, the reason and the message to its creator are
+            // kept together or not at all.
+            if (refusesFollowers && rule.NoteRefusal(NotVerifiedReason, now))
+            {
+                await AnnounceAsync(rule, NotVerifiedReason, wasDisabled: false, now, cancellationToken);
+            }
+
             await PersistAsync(rule, run, _clock.UtcNow, cancellationToken);
         }
 
@@ -505,8 +527,8 @@ public sealed class AutomationEngine
     /// <b>The trigger's capability, and not its actions'.</b> The write path asks for both. In a group they
     /// are the same one, so this is exactly whether that person could still turn it on. A creator's are
     /// not: their triggers ask for none and <c>notify.followers</c> does. One who is no longer verified
-    /// keeps a rule they could not turn on again: its steps for themselves still work, and the dispatcher
-    /// refuses the other at every run.
+    /// keeps a rule they could not turn on again, because its steps for themselves still work: see
+    /// <see cref="MayNotMessageFollowers"/>.
     /// </para>
     /// <para>
     /// <b>Never <c>CanReachMembers</c>.</b> That is also false in a community staff have not opened yet, or
@@ -518,6 +540,25 @@ public sealed class AutomationEngine
         grant.CanOwn
         && (AutomationCatalog.FindTrigger(rule.TriggerKey)?.RequiredCapability is not { } capability
             || grant.Capabilities.Contains(capability, StringComparer.Ordinal));
+
+    /// <summary>
+    /// Whether a rule would message a creator's followers and the creator is not verified, so the dispatcher
+    /// refuses that step (22 Dec 2026).
+    /// <para>
+    /// <b>The rule stays on.</b> An approval ends by itself after a year, and one given again is all it takes
+    /// to put this right, so they are told once and have nothing to turn back on. Until this was asked, the
+    /// step was refused at every run and nobody told them.
+    /// </para>
+    /// <para>
+    /// <b>It names the one capability, because the words do.</b> No other action asks for more than its
+    /// triggers do: <c>AutomationUnverifiedCreatorTests</c> fails when one does, and it will need words of
+    /// its own.
+    /// </para>
+    /// </summary>
+    private static bool MayNotMessageFollowers(AutomationDefinition rule, AutomationScopeGrant grant) =>
+        !grant.Capabilities.Contains(AutomationCapabilities.Creator, StringComparer.Ordinal)
+        && rule.Actions.Any(step =>
+            AutomationCatalog.FindAction(step.Key)?.RequiredCapability == AutomationCapabilities.Creator);
 
     /// <summary>
     /// Writes the run, and reports it when it has finished.
@@ -573,7 +614,19 @@ public sealed class AutomationEngine
         AutomationTelemetry.LifecycleChanged(
             AutomationTelemetry.Tags.Change.Flagged, automation.OwnerKind.ToString());
 
-        await _publisher.PublishAsync(
+        await AnnounceAsync(automation, reason, disable, now, cancellationToken);
+
+        await _automations.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>Asks for the people who can put it right to be told. Staged, and saved by the caller.</summary>
+    private Task AnnounceAsync(
+        AutomationDefinition automation,
+        string reason,
+        bool wasDisabled,
+        DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        _publisher.PublishAsync(
             new AutomationNeedsAttentionIntegrationEvent
             {
                 AutomationId = automation.Id.Value,
@@ -581,13 +634,10 @@ public sealed class AutomationEngine
                 OwnerKind = automation.OwnerKind.ToString(),
                 AutomationName = automation.Name,
                 Reason = reason,
-                WasDisabled = disable,
+                WasDisabled = wasDisabled,
                 OccurredAt = now
             },
             cancellationToken);
-
-        await _automations.SaveChangesAsync(cancellationToken);
-    }
 
     private async Task<bool> WithinRateCeilingsAsync(
         AutomationDefinition automation, DateTimeOffset now, CancellationToken cancellationToken)
