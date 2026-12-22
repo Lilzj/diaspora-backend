@@ -26,7 +26,7 @@ namespace Diaspora.UnitTests.Notifications;
 /// </summary>
 public sealed class DailyPushPolicyTests
 {
-    private const string Search = "saved-search:1";
+    private static readonly NotificationStream Search = new("saved-search:1", HasOwnTiming: true);
 
     private static readonly DateTimeOffset Now = new(2026, 12, 22, 19, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Morning = new(2026, 12, 23, 8, 0, 0, TimeSpan.Zero);
@@ -56,11 +56,7 @@ public sealed class DailyPushPolicyTests
     [Fact]
     public async Task So_does_one_in_a_category_the_member_wants_once_a_day()
     {
-        var member = NewMember();
-        member.SetCategory(CategoryPreference.Create(
-            "communities", useDigest: true));
-
-        (await PushAsync(member, DeliveryPolicy.Immediate)).Outcome.Should().Be(DeliveryStatus.Digested);
+        (await PushAsync(OnceADay(), DeliveryPolicy.Immediate)).Outcome.Should().Be(DeliveryStatus.Digested);
     }
 
     [Fact]
@@ -93,11 +89,7 @@ public sealed class DailyPushPolicyTests
     [Fact]
     public async Task A_push_with_a_time_of_its_own_never_waits()
     {
-        var member = NewMember();
-        member.SetCategory(CategoryPreference.Create(
-            "communities", useDigest: true));
-
-        var push = await PushAsync(member, DeliveryPolicy.Scheduled, scheduledFor: Now.AddHours(2));
+        var push = await PushAsync(OnceADay(), DeliveryPolicy.Scheduled, scheduledFor: Now.AddHours(2));
 
         push.Outcome.Should().Be(DeliveryStatus.Deferred);
         push.DeliverAfter.Should().Be(Now.AddHours(2));
@@ -124,9 +116,31 @@ public sealed class DailyPushPolicyTests
     {
         await PushAsync(NewMember(), DeliveryPolicy.Immediate, Search);
         await PushAsync(NewMember(), DeliveryPolicy.Immediate, Search);
-        await PushAsync(NewMember(), DeliveryPolicy.Immediate, "saved-search:2");
+        await PushAsync(NewMember(), DeliveryPolicy.Immediate, Search with { Key = "saved-search:2" });
 
         _throttle.Pushes.Should().Be(2);
+    }
+
+    /// <summary>The member asked to hear about that one search at once.</summary>
+    [Fact]
+    public async Task A_category_wanted_once_a_day_does_not_hold_back_a_search_wanted_at_once()
+    {
+        (await PushAsync(OnceADay(), DeliveryPolicy.Immediate, Search))
+            .Outcome.Should().Be(DeliveryStatus.Pending);
+    }
+
+    /// <summary>
+    /// The limit alone says nothing about what the member wants. An administrator hears about the requests
+    /// to join their organisation without having asked to hear of them at once.
+    /// </summary>
+    [Fact]
+    public async Task It_does_hold_back_what_the_member_did_not_choose_the_timing_of()
+    {
+        var push = await PushAsync(OnceADay(), DeliveryPolicy.Immediate, Search with { HasOwnTiming = false });
+
+        push.Outcome.Should().Be(DeliveryStatus.Digested);
+        push.DeliverAfter.Should().Be(Morning);
+        _throttle.Streams.Should().BeEmpty("it has not used its push for the hour");
     }
 
     /// <summary>Only the member can choose this, and then nothing collects what the hour holds back.</summary>
@@ -163,10 +177,10 @@ public sealed class DailyPushPolicyTests
         var limiter = Substitute.For<ISubjectRateLimiter>();
 
         await new SubjectRateLimitNotificationThrottle(limiter, Defaults)
-            .TryAcquireStreamAsync(Member, NotificationChannelKind.Push, Search);
+            .TryAcquireStreamAsync(Member, NotificationChannelKind.Push, Search.Key);
 
         await limiter.Received(1).AcquireAsync(
-            $"notification-streams:Push:{Member.Value}:{Search}",
+            $"notification-streams:Push:{Member.Value}:{Search.Key}",
             1,
             TimeSpan.FromHours(1),
             Arg.Any<CancellationToken>());
@@ -176,6 +190,15 @@ public sealed class DailyPushPolicyTests
 
     private static NotificationPreference NewMember() =>
         NotificationPreference.CreateDefault(NotificationPreferenceId.New(), Member, Now);
+
+    /// <summary>A member who wants everything in the messages' category once a day.</summary>
+    private static NotificationPreference OnceADay()
+    {
+        var member = NewMember();
+        member.SetCategory(CategoryPreference.Create("communities", useDigest: true));
+
+        return member;
+    }
 
     private static NotificationPreference WithoutDigest()
     {
@@ -188,15 +211,15 @@ public sealed class DailyPushPolicyTests
     private Task<ChannelPlan> PushAsync(
         NotificationPreference? settings,
         DeliveryPolicy policy,
-        string? streamKey = null,
+        NotificationStream? stream = null,
         DateTimeOffset? scheduledFor = null) =>
-        PlanAsync(NotificationChannelKind.Push, settings, policy, streamKey, scheduledFor);
+        PlanAsync(NotificationChannelKind.Push, settings, policy, stream, scheduledFor);
 
     private async Task<ChannelPlan> PlanAsync(
         NotificationChannelKind kind,
         NotificationPreference? settings,
         DeliveryPolicy policy,
-        string? streamKey = null,
+        NotificationStream? stream = null,
         DateTimeOffset? scheduledFor = null)
     {
         var channel = Substitute.For<INotificationChannel>();
@@ -226,7 +249,7 @@ public sealed class DailyPushPolicyTests
                 category: null,
                 NotificationPriority.Normal,
                 scheduledFor,
-                streamKey);
+                stream);
 
         return plans.Single(plan => plan.Channel == kind);
     }

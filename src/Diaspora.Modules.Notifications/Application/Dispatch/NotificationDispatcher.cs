@@ -250,7 +250,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         await _notifications.AddAsync(notification.Value, cancellationToken);
 
         var queued = await QueueAsync(
-            notification.Value, rule, category, recipient, priority, scheduledFor, trigger.StreamKey, now,
+            notification.Value, rule, category, recipient, priority, scheduledFor, trigger.Stream, now,
             cancellationToken);
 
         NotificationTelemetry.Created.Add(
@@ -373,7 +373,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         NotificationRecipientContext recipient,
         NotificationPriority priority,
         DateTimeOffset? scheduledFor,
-        string? streamKey,
+        NotificationStream? stream,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -383,7 +383,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             category,
             priority,
             scheduledFor,
-            streamKey,
+            stream,
             cancellationToken);
 
         var queued = new List<NotificationChannelKind>(plans.Count);

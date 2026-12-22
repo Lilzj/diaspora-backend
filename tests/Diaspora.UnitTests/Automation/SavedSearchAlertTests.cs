@@ -147,7 +147,10 @@ public sealed class SavedSearchAlertTests
         Requested.Should().ContainSingle().Which.Audience.Should().Be(audience);
     }
 
-    /// <summary>A search is pushed once an hour at most, so the limit has to know one from another.</summary>
+    /// <summary>
+    /// A search is pushed once an hour at most, so the limit has to know one from another. The member chose
+    /// how soon they hear about it, and a digest setting for the whole category must not undo that.
+    /// </summary>
     [Fact]
     public async Task Everything_one_search_finds_is_one_stream()
     {
@@ -158,15 +161,15 @@ public sealed class SavedSearchAlertTests
         await PublishItemAsync("Road bike");
         await PublishItemAsync("Child's bicycle");
 
-        var streams = new List<string?>();
+        var streams = new List<NotificationStream?>();
 
         foreach (var request in Requested)
         {
-            streams.Add((await DeliverAsync(request)).StreamKey);
+            streams.Add((await DeliverAsync(request)).Stream);
         }
 
-        var first = $"saved-search:{bicycles.Id.Value:N}";
-        var second = $"saved-search:{anything.Id.Value:N}";
+        var first = new NotificationStream($"saved-search:{bicycles.Id.Value:N}", HasOwnTiming: true);
+        var second = new NotificationStream($"saved-search:{anything.Id.Value:N}", HasOwnTiming: true);
         streams.Should().Equal(first, second, first, second);
     }
 

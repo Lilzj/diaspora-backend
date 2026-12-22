@@ -90,8 +90,11 @@ public sealed class AutomationNotificationConsumer
                 : integrationEvent.RunId.ToString("N"))
             with
             {
-                // Everything one saved search finds. It is not a group: each item is its own entry.
-                StreamKey = integrationEvent.SavedSearchId is { } search ? $"saved-search:{search:N}" : null
+                // Everything one saved search finds. It is not a group: each item is its own entry. The
+                // member chose how soon they hear about it, and the audience picks the rule that says so.
+                Stream = integrationEvent.SavedSearchId is { } search
+                    ? new NotificationStream($"saved-search:{search:N}", HasOwnTiming: true)
+                    : null
             };
     }
 
