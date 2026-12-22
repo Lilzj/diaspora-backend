@@ -106,6 +106,7 @@ public static class CommunityLifeErrorCodes
     public const string MembershipInviteOnly = Prefix + ".membership.invite-only";
     public const string MembershipRemoved = Prefix + ".membership.removed";
     public const string MembershipNotPending = Prefix + ".membership.not-pending";
+    public const string MembershipNotRemoved = Prefix + ".membership.not-removed";
     public const string MembershipRequirementsNotMet = Prefix + ".membership.requirements-not-met";
     public const string MembershipPolicyInvalid = Prefix + ".membership.policy-invalid";
     public const string TooManyMembershipRequests = Prefix + ".membership.too-many-requests";
@@ -117,6 +118,8 @@ public static class CommunityLifeErrorCodes
     public const string ModerationActionInvalid = Prefix + ".moderation.action-invalid";
     public const string LastOwner = Prefix + ".membership.last-owner";
     public const string RoleNotAssignable = Prefix + ".membership.role-not-assignable";
+    public const string MemberOutranksCaller = Prefix + ".membership.outranks-caller";
+    public const string OwnerCannotBeRemoved = Prefix + ".membership.owner-cannot-be-removed";
 
     // ── RSVP & check-in ─────────────────────────────────────────────────────────────────────
 

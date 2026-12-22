@@ -144,6 +144,17 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             Channels = InAppAndPush
         };
 
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.membership.restored",
+            EventName = typeof(OrganizationMemberJoinedIntegrationEvent).FullName!,
+            Audience = "restored-member",
+            TemplateKey = NotificationTemplateKeys.OrganizationMembershipRestored,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush
+        };
+
         // ── B13.3 ───────────────────────────────────────────────────────────────────────────
 
         yield return new NotificationRuleSeed

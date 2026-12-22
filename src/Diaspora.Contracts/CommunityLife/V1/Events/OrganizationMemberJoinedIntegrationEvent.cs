@@ -27,6 +27,16 @@ public sealed record OrganizationMemberJoinedIntegrationEvent : IntegrationEvent
     /// <summary>The role granted on admission, as its name. Almost always <c>Member</c>.</summary>
     public required string Role { get; init; }
 
+    /// <summary>
+    /// Whether an administrator brought them back after a removal — 22 Dec 2026.
+    /// <para>
+    /// They asked for nothing and accepted nothing, and they are not new. A consumer that greets a
+    /// newcomer, or tells somebody their request was approved, has to leave them out. False on
+    /// events published before it existed, when nobody could be brought back.
+    /// </para>
+    /// </summary>
+    public bool WasRestored { get; init; }
+
     /// <summary>Whether the organization publishes who belongs. See the summary.</summary>
     public required bool IsMembershipPublic { get; init; }
 

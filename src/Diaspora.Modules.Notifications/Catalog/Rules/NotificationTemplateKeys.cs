@@ -82,6 +82,9 @@ public static class NotificationTemplateKeys
     public const string EventCheckedIn = "events.checkin.recorded";
     public const string OrganizationMembershipApproved = "organizations.membership.approved";
 
+    /// <summary>An administrator brought them back after a removal — 22 Dec 2026.</summary>
+    public const string OrganizationMembershipRestored = "organizations.membership.restored";
+
     // ── Community Life, B13.3 ────────────────────────────────────────────
     //
     // The frontend's Phase 12 register named sixteen types the client already routes and tested.
