@@ -129,6 +129,47 @@ public sealed class SavedSearchAlertTests
         _recorded.Should().ContainSingle().Which.Notified.Should().Be(announced);
     }
 
+    /// <summary>
+    /// The audience picks the rule, and the rule says whether the push goes out now or waits for the
+    /// member's daily one. The app saves every search as "instant", and that choice went no further.
+    /// </summary>
+    [Theory]
+    [InlineData(SavedSearchAlertFrequency.Instant, "saved-search-instant")]
+    [InlineData(SavedSearchAlertFrequency.Daily, "saved-search")]
+    [InlineData(SavedSearchAlertFrequency.Weekly, "saved-search")]
+    public async Task How_soon_the_member_wants_to_hear_picks_the_rule(
+        SavedSearchAlertFrequency frequency, string audience)
+    {
+        Watching(Search("Bicycles", frequency: frequency));
+
+        await PublishItemAsync("Road bike");
+
+        Requested.Should().ContainSingle().Which.Audience.Should().Be(audience);
+    }
+
+    /// <summary>A search is pushed once an hour at most, so the limit has to know one from another.</summary>
+    [Fact]
+    public async Task Everything_one_search_finds_is_one_stream()
+    {
+        var bicycles = Search("Bicycles");
+        var anything = Search("Anything in Rose Hill");
+        Watching(bicycles, anything);
+
+        await PublishItemAsync("Road bike");
+        await PublishItemAsync("Child's bicycle");
+
+        var streams = new List<string?>();
+
+        foreach (var request in Requested)
+        {
+            streams.Add((await DeliverAsync(request)).StreamKey);
+        }
+
+        var first = $"saved-search:{bicycles.Id.Value:N}";
+        var second = $"saved-search:{anything.Id.Value:N}";
+        streams.Should().Equal(first, second, first, second);
+    }
+
     private List<AutomationDeliveryRequestedIntegrationEvent> Requested =>
         [.. _published.OfType<AutomationDeliveryRequestedIntegrationEvent>()];
 

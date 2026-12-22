@@ -4,10 +4,10 @@ namespace Diaspora.Modules.Notifications.Domain.Enums;
 /// What one channel did with one message.
 /// <para>
 /// Per channel, and that is the point: a message can be sitting unread in the inbox
-/// (<see cref="Delivered"/>), suppressed on push because the member is asleep
-/// (<see cref="Suppressed"/>) and waiting for tomorrow's digest on email
-/// (<see cref="Deferred"/>) all at once. A single status on the notification could express none of
-/// that, and every question an operator asks during an incident is about exactly this distinction.
+/// (<see cref="Delivered"/>), suppressed on email because the member switched it off
+/// (<see cref="Suppressed"/>) and waiting for tomorrow morning's push (<see cref="Deferred"/>) all at
+/// once. A single status on the notification could express none of that, and every question an operator
+/// asks during an incident is about exactly this distinction.
 /// </para>
 /// </summary>
 public enum DeliveryStatus
@@ -15,7 +15,7 @@ public enum DeliveryStatus
     /// <summary>Accepted for delivery, not yet attempted.</summary>
     Pending = 0,
 
-    /// <summary>Held until a later moment — quiet hours ending, a digest window, a scheduled reminder.</summary>
+    /// <summary>Held until a later moment — quiet hours ending, the daily or weekly push, a scheduled reminder.</summary>
     Deferred = 1,
 
     /// <summary>Handed to the transport, waiting for its answer.</summary>

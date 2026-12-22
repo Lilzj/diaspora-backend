@@ -123,7 +123,7 @@ public sealed class SavedSearchAlertTests : PooledIdentityTestBase
 
         await PublishAsync(Listing("Road bike", _category));
 
-        var sections = await Factory.ExportModuleAsync("Automation", member);
+        var sections = await Factory.ExportModuleAsync("AutomationDefinition", member);
 
         sections.Records("saved searches").Should().ContainSingle()
             .Which["matches"].Should().BeAssignableTo<IEnumerable<Dictionary<string, object?>>>()

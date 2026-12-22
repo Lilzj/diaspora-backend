@@ -12,6 +12,6 @@ public enum DigestStatus
     /// <summary>The member opened it.</summary>
     Opened = 2,
 
-    /// <summary>The window closed with nothing worth summarising. Recorded rather than skipped, so a member who never receives one can be told why.</summary>
+    /// <summary>The window closed with nothing worth summarising. Only on rows from before 22 Dec 2026: one with nothing in it is no longer made.</summary>
     Empty = 3
 }

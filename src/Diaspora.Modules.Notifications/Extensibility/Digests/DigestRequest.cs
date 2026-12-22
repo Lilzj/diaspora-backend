@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Notifications.V1;
+using Diaspora.Modules.Notifications.Domain.Notifications;
 using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Notifications.Extensibility.Digests;
@@ -24,12 +25,10 @@ public sealed record DigestRequest
     public string? Language { get; init; }
 
     /// <summary>
-    /// Whether a window with nothing in it still produces a record.
+    /// The messages it is made of. Null collects everything that was put aside for a digest in the window.
     /// <para>
-    /// True from the sweep, so "why do I never get my daily summary" has an answer. False from a
-    /// member pressing a button, who would rather be told there is nothing than be handed an empty
-    /// page.
+    /// The daily push names them, because it has just decided about each one.
     /// </para>
     /// </summary>
-    public bool RecordWhenEmpty { get; init; } = true;
+    public IReadOnlyList<Notification>? Messages { get; init; }
 }

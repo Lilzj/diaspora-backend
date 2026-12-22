@@ -87,7 +87,12 @@ public sealed class AutomationNotificationConsumer
             // is still an entry of its own.
             groupKey: integrationEvent.RunId == Guid.Empty
                 ? null
-                : integrationEvent.RunId.ToString("N"));
+                : integrationEvent.RunId.ToString("N"))
+            with
+            {
+                // Everything one saved search finds. It is not a group: each item is its own entry.
+                StreamKey = integrationEvent.SavedSearchId is { } search ? $"saved-search:{search:N}" : null
+            };
     }
 
     protected override async Task HandleAsync(

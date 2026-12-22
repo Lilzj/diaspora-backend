@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Notifications.Application.Dispatch;
+using Diaspora.Modules.Notifications.Application.Services;
 using Diaspora.Modules.Notifications.Domain.Catalog;
 using Diaspora.Modules.Notifications.Domain.Enums;
 using Diaspora.Modules.Notifications.Domain.Identifiers;
@@ -8,9 +9,11 @@ using Diaspora.Modules.Notifications.Domain.ValueObjects;
 using Diaspora.Modules.Notifications.Extensibility.Channels;
 using Diaspora.Modules.Notifications.Extensibility.Throttling;
 using Diaspora.Modules.Notifications.Infrastructure.Channels;
+using Diaspora.Modules.Notifications.Options;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
 
@@ -108,7 +111,11 @@ public sealed class AccountMailTests
         var resolver = new DeliveryPolicyResolver(new NotificationChannelRegistry([channel]), throttle, clock);
 
         var plans = await resolver.ResolveAsync(
-            Member, rule, category: null, preference, NotificationPriority.High, scheduledFor: null);
+            NotificationRecipientContext.For(Member, preference, Options.Create(new NotificationOptions())),
+            rule,
+            category: null,
+            NotificationPriority.High,
+            scheduledFor: null);
 
         return plans.Single(plan => plan.Channel == NotificationChannelKind.Email);
     }
@@ -121,5 +128,11 @@ file sealed class OpenThrottle : INotificationThrottle
         UserId userId,
         NotificationChannelKind channel,
         NotificationPriority priority,
+        CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+
+    public ValueTask<bool> TryAcquireStreamAsync(
+        UserId userId,
+        NotificationChannelKind channel,
+        string streamKey,
         CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
 }

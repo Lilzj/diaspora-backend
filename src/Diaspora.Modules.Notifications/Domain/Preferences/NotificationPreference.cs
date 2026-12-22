@@ -152,6 +152,76 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
     public bool IsFullyOptedOut =>
         DoNotDisturb || _channels.TrueForAll(preference => !preference.IsEnabled);
 
+    /// <summary>
+    /// The first moment after <paramref name="moment"/> at which the member's daily or weekly push goes out,
+    /// or null when they have switched it off.
+    /// <para>
+    /// Their hour, on their own clock. When that hour falls inside their quiet hours, it is the end of
+    /// those. A zone the platform does not know is read as UTC: an odd hour is better than no push.
+    /// </para>
+    /// </summary>
+    public DateTimeOffset? NextDigestAfter(DateTimeOffset moment)
+    {
+        if (!Digest.IsActive)
+        {
+            return null;
+        }
+
+        var zone = TimeZoneInfo.TryFindSystemTimeZoneById(TimeZoneId, out var known) ? known : TimeZoneInfo.Utc;
+        var today = TimeZoneInfo.ConvertTime(moment, zone).Date;
+
+        // From the day before, whose push quiet hours may have moved into today, to a week from tomorrow, by
+        // when the day of a weekly one has come round again.
+        return Enumerable.Range(-1, 10)
+            .Select(days => today.AddDays(days))
+            .Where(Digest.FallsOn)
+            .Select(day => AfterQuietHours(AtWallClock(day.AddHours(Digest.HourOfDay), zone)))
+            .First(goesOut => goesOut > moment);
+    }
+
+    /// <summary>
+    /// <paramref name="moment"/>, or the end of the member's quiet hours when it falls inside them.
+    /// <para>
+    /// <b>Computed in the member's own wall clock and converted back, which is the only way this can
+    /// be right.</b> "22:00 to 07:00" is a statement about when somebody sleeps; a member in Lagos
+    /// and one in Toronto who both say it mean instants five hours apart, and either would be woken
+    /// by a policy evaluated in UTC. It also has to survive the clocks changing: the end is read on the
+    /// clock of the morning it falls on, not on the clock of the night it was asked in, which was an hour
+    /// out in autumn (22 Dec 2026).
+    /// </para>
+    /// <para>
+    /// An unknown time zone leaves the moment alone rather than failing. A stale zone identifier
+    /// must never cost somebody their message.
+    /// </para>
+    /// </summary>
+    public DateTimeOffset AfterQuietHours(DateTimeOffset moment)
+    {
+        if (!QuietHours.IsEnabled || !TimeZoneInfo.TryFindSystemTimeZoneById(TimeZoneId, out var zone))
+        {
+            return moment;
+        }
+
+        var local = TimeZoneInfo.ConvertTime(moment, zone);
+
+        return QuietHours.Contains(local.Hour)
+            ? AtWallClock(QuietHours.NextEndAfter(local).DateTime, zone)
+            : moment;
+    }
+
+    /// <summary>
+    /// When a clock in this zone shows this. An hour the clocks jump over in spring never comes, so it
+    /// becomes the one after it.
+    /// </summary>
+    private static DateTimeOffset AtWallClock(DateTime wallClock, TimeZoneInfo zone)
+    {
+        while (zone.IsInvalidTime(wallClock))
+        {
+            wallClock = wallClock.AddHours(1);
+        }
+
+        return new DateTimeOffset(wallClock, zone.GetUtcOffset(wallClock)).ToUniversalTime();
+    }
+
     // ── Writes ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>

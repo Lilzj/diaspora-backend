@@ -16,16 +16,15 @@ namespace Diaspora.Modules.Notifications.Domain.Digests;
 /// One member's collected messages for one window.
 /// <para>
 /// <b>Assembled channel-independently, which is the brief's requirement and also the only shape that
-/// works.</b> A digest is a list of things that happened; whether it becomes an email, a single push
-/// or a card at the top of the inbox is decided afterwards by the same preference logic every other
-/// message goes through. Building it per channel would mean building it three times and having the
-/// three disagree about what "yesterday" meant.
+/// works.</b> A digest is a list of things that happened. Today one push takes it to the member, sent by
+/// the newest of its messages; an email or a card at the top of the inbox would be made from the same
+/// list. Building it per channel would mean building it three times and having the three disagree about
+/// what "yesterday" meant.
 /// </para>
 /// <para>
-/// <b>An empty window still produces a record.</b> <see cref="DigestStatus.Empty"/> exists because a
-/// member asking "why do I never get my daily summary" deserves an answer, and "there was nothing to
-/// summarise on the 3rd, 4th and 5th" is one. It costs a row a day per digest-enabled member and
-/// buys the difference between a support conversation and a bug hunt.
+/// <b>Rows from before 22 Dec 2026 are different.</b> One was made for every member every day, with
+/// something in it or not (<see cref="DigestStatus.Empty"/>), and none was ever sent. Nothing sends them
+/// now: a digest goes out only when a message carries it, and no message carries those.
 /// </para>
 /// <para>
 /// <b>Category and country digests are the same aggregate.</b> A "new guides for Canada" digest is a

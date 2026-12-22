@@ -13,10 +13,8 @@ namespace Diaspora.Modules.Notifications.Application.Digests;
 /// <summary>
 /// The member asked for a summary now.
 /// <para>
-/// <c>RecordWhenEmpty</c> is false here and true from the sweep, and the difference is who is
-/// waiting: somebody who pressed a button would rather be told there is nothing than handed an empty
-/// page, while the sweep records the empty window so "why do I never get my daily summary" has an
-/// answer.
+/// It lists what was put aside for a digest, whether the daily or weekly push has gone out with it or
+/// not, and takes nothing from the next one.
 /// </para>
 /// </summary>
 public sealed class GenerateDigestCommandHandler
@@ -64,8 +62,7 @@ public sealed class GenerateDigestCommandHandler
                 Frequency = DigestFrequency.Manual,
                 WindowStart = now.AddHours(-hours),
                 WindowEnd = now,
-                CategoryKey = command.Request.CategoryKey,
-                RecordWhenEmpty = false
+                CategoryKey = command.Request.CategoryKey
             },
             cancellationToken);
 
