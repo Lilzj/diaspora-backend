@@ -246,7 +246,7 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
     [Fact]
     public async Task Every_message_a_fact_makes_has_a_link_with_nothing_missing_from_it()
     {
-        var consumers = Consumers().Select(row => (Type)row[0]).ToList();
+        IEnumerable<Type> consumers = Consumers();
         var people = new HashSet<Guid>();
 
         foreach (var consumer in consumers)
@@ -259,14 +259,16 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
 
         var messages = await MessagesForAsync([.. people]);
 
-        messages.Should().HaveCountGreaterThanOrEqualTo(consumers.Count, "each of them tells somebody something");
+        messages.Should().HaveCountGreaterThanOrEqualTo(consumers.Count(), "each of them tells somebody something");
 
-        messages
+        var broken = messages
             .Where(message => message.TemplateKey != NotificationTemplateKeys.LearningPathUpdated)
             .Where(message => message.PrimaryLink is not { } link || link.Route.Split('/').Skip(1).Contains(string.Empty))
             .Select(message => $"{message.TemplateKey}: {message.PrimaryLink?.Route ?? "no link"}")
             .Distinct()
-            .Should().BeEmpty("tapping one of these opens nothing");
+            .ToList();
+
+        broken.Should().BeEmpty("tapping one of these opens nothing: {0}", string.Join(", ", broken));
     }
 
     // ── Delivering ───────────────────────────────────────────────────────────────────────────
