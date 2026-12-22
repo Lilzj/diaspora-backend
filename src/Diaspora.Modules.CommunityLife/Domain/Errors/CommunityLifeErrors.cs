@@ -466,6 +466,58 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.EventNotMemberVisible,
         "That event is for members of the organization.");
 
+    // ── Invitations ─────────────────────────────────────────────────────────────────────────
+    //
+    // The first four are read by whoever opens a link. None of them says which organization it was for,
+    // because the link may have reached somebody it was not meant for.
+
+    public static readonly Error InvitationNotFound = Error.NotFound(
+        CommunityLifeErrorCodes.InvitationNotFound,
+        "We could not find that invitation. Open the whole link you were sent.");
+
+    public static readonly Error InvitationUsed = Error.Conflict(
+        CommunityLifeErrorCodes.InvitationUsed,
+        "That invitation has already been used. Ask for a new one.");
+
+    public static readonly Error InvitationExpired = Error.Conflict(
+        CommunityLifeErrorCodes.InvitationExpired,
+        "That invitation has run out. Ask for a new one.");
+
+    /// <summary>
+    /// Cancelled, or made by somebody who no longer runs the organization, or for one that is gone. The
+    /// person holding the link can do the same thing about all three.
+    /// </summary>
+    public static readonly Error InvitationCancelled = Error.Conflict(
+        CommunityLifeErrorCodes.InvitationCancelled,
+        "That invitation is no longer open. Ask for a new one.");
+
+    /// <summary>To an administrator. A link is deleted a month after it ended.</summary>
+    public static readonly Error InvitationLinkNotFound = Error.NotFound(
+        CommunityLifeErrorCodes.InvitationLinkNotFound,
+        "That link does not exist any more.");
+
+    /// <summary>To an administrator who cancels a link too late.</summary>
+    public static readonly Error InvitationLinkOpened = Error.Conflict(
+        CommunityLifeErrorCodes.InvitationLinkOpened,
+        "Somebody has already opened that link, so it cannot be cancelled.");
+
+    /// <summary>To an administrator who takes back an invitation that is no longer waiting.</summary>
+    public static readonly Error InvitationAnswered = Error.Conflict(
+        CommunityLifeErrorCodes.InvitationAnswered,
+        "That invitation is not waiting for an answer any more.");
+
+    public static readonly Error InvitationNeedsPublishing = Error.Conflict(
+        CommunityLifeErrorCodes.InvitationNeedsPublishing,
+        "Publish your organization before you invite people.");
+
+    public static readonly Error InvitationsClosed = Error.Conflict(
+        CommunityLifeErrorCodes.InvitationsClosed,
+        "Your organization is closed to new members. Change who can join before you invite people.");
+
+    public static Error TooManyInvitations(int inADay) => Error.Conflict(
+        CommunityLifeErrorCodes.TooManyInvitations,
+        $"An organization can invite {inADay} people in a day. Try again tomorrow.");
+
     // ── Media ───────────────────────────────────────────────────────────────────────────────
 
     public static readonly Error MediaInvalid = Error.Validation(

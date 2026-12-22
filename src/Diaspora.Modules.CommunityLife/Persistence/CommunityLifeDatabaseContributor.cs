@@ -13,16 +13,17 @@ namespace Diaspora.Modules.CommunityLife.Persistence;
 /// persistence layer: if a table can be reached without loading its root, it should not be owned.
 /// </para>
 /// <para>
-/// <b>Three of the nine aggregates are <c>ISoftDeletable</c></b> — the organization, the event and
+/// <b>Three of the ten aggregates are <c>ISoftDeletable</c></b> — the organization, the event and
 /// the series — so the shared context applies the global query filter and
 /// <c>SoftDeleteConverter</c> handles the owned rows on delete. Nothing here declares either,
 /// deliberately: B1.0.1 exists so a module never has to.
 /// </para>
 /// <para>
-/// The six that are not are deliberate. A <b>membership</b> and an <b>RSVP</b> are records of what
+/// The seven that are not are deliberate. A <b>membership</b> and an <b>RSVP</b> are records of what
 /// somebody did and are ended by a status rather than a delete, because deleting either would erase
 /// the history that makes readmission decisions possible and would leave the counters they settled
-/// permanently wrong. A <b>report</b> is the record of a moderator's decision. The two
+/// permanently wrong. A <b>report</b> is the record of a moderator's decision. An <b>invitation
+/// link</b> is worth nothing once it has ended, and is deleted for good a month later. The two
 /// <b>catalogues</b> are reference data retired with a flag, because events and organizations store
 /// their keys. And <b>analytics</b> outlives the thing it measures, because a category's attendance
 /// rate is computed from events that finished years ago.
@@ -45,6 +46,9 @@ public sealed class CommunityLifeDatabaseContributor : IDatabaseContributor
         // Who belongs. Its own aggregate keyed by organization: a national association has tens of
         // thousands of members, and loading them to render a name would be absurd.
         modelBuilder.ApplyConfiguration(new OrganizationMembershipConfiguration());
+
+        // The private links an administrator sends to invite somebody. Each turns into a membership.
+        modelBuilder.ApplyConfiguration(new OrganizationInvitationLinkConfiguration());
 
         // The event aggregate — owns its agenda, speakers, media, guide and provider references,
         // linked resources and moderation trail.

@@ -135,6 +135,19 @@ public static class CommunityLifeErrorCodes
     public const string NotAttending = Prefix + ".checkin.not-attending";
     public const string EventNotMemberVisible = Prefix + ".event.members-only";
 
+    // ── Invitations ─────────────────────────────────────────────────────────────────────────
+
+    public const string InvitationNotFound = Prefix + ".invitation.not-found";
+    public const string InvitationUsed = Prefix + ".invitation.used";
+    public const string InvitationExpired = Prefix + ".invitation.expired";
+    public const string InvitationCancelled = Prefix + ".invitation.cancelled";
+    public const string InvitationLinkNotFound = Prefix + ".invitation.link-not-found";
+    public const string InvitationLinkOpened = Prefix + ".invitation.link-opened";
+    public const string InvitationAnswered = Prefix + ".invitation.answered";
+    public const string InvitationNeedsPublishing = Prefix + ".invitation.needs-publishing";
+    public const string InvitationsClosed = Prefix + ".invitation.closed";
+    public const string TooManyInvitations = Prefix + ".invitation.too-many";
+
     // ── Media ───────────────────────────────────────────────────────────────────────────────
 
     public const string MediaInvalid = Prefix + ".media.invalid";

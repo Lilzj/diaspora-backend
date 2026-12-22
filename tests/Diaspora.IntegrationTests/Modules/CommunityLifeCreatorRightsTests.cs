@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Analytics.Application.Projection;
+using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Persistence;
@@ -256,16 +257,9 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
         var owner = await PersonAsync();
         var organizationId = await DraftAsync(creator);
 
-        // Nobody can join a draft, so its next owner is invited to it.
-        var invitation = await DataAsync(await creator.Client.PostAsJsonAsync(
-            $"{Root}/organizations/{organizationId}/members/invitations",
-            new { memberUserId = owner.Id, role = "Owner" },
-            JsonOptions));
-
-        await DataAsync(await owner.Client.PostAsJsonAsync(
-            $"{Root}/organizations/{organizationId}/members/{Id(invitation, "membershipId")}/decision",
-            new { approve = true },
-            JsonOptions));
+        // Nobody joins a draft or is invited to one. Until 22 Dec 2026 a draft could invite its next
+        // owner, and those who accepted are still in it.
+        await AlreadyOwnsItAsync(owner, organizationId);
 
         await GiveRoleAsync(
             owner, organizationId, await MembershipIdAsync(creator, organizationId), "Member");
@@ -671,6 +665,24 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
             JsonOptions));
 
         return Id(created, "eventId");
+    }
+
+    /// <summary>Puts a second owner in the database, from before there was a rule against it.</summary>
+    private async Task AlreadyOwnsItAsync(Person person, Guid organizationId)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<DiasporaDbContext>();
+
+        context.Add(OrganizationMembership.Open(
+            OrganizationMembershipId.From(Guid.NewGuid()),
+            OrganizationId.From(organizationId),
+            UserId.From(person.Id),
+            MembershipStatus.Active,
+            MembershipRole.Owner,
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow).Value);
+
+        await context.SaveChangesAsync();
     }
 
     /// <summary>
