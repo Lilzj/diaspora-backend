@@ -11,8 +11,8 @@ namespace Diaspora.Modules.Housing.Application.Listings;
 /// Lodges a verification claim for one property with Trust.
 /// <para>
 /// Trust is asked before the aggregate is marked pending, and the order matters: marking first
-/// would leave a property stuck in Pending whenever Trust was unavailable, and a pending mark is
-/// exactly what refuses a second submission — so the landlord could never retry.
+/// would leave a property in Pending with no case behind it whenever Trust was unavailable, and only
+/// Trust's answer says whether the last case is still open.
 /// </para>
 /// </summary>
 public sealed class SubmitListingVerificationCommandHandler

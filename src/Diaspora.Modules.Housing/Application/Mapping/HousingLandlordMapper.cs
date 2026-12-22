@@ -1,5 +1,6 @@
 ﻿using Diaspora.Modules.Housing.Contracts.V1.Responses;
 using Diaspora.Modules.Housing.Domain.Landlords;
+using Diaspora.Modules.Housing.Domain.ValueObjects;
 
 namespace Diaspora.Modules.Housing.Application.Mapping;
 
@@ -91,13 +92,7 @@ public static class HousingLandlordMapper
             Status = landlord.Status.ToString(),
             SuspensionReason = privileged ? landlord.SuspensionReason : null,
 
-            Trust = new HousingTrustResponse
-            {
-                State = landlord.TrustMark.State.ToString(),
-                IsVerified = landlord.IsVerified,
-                Badge = landlord.TrustMark.Badge,
-                DecidedAt = landlord.TrustMark.DecidedAt
-            },
+            Trust = ToTrust(landlord.TrustMark, privileged),
 
             Statistics = ToStatistics(landlord, privileged),
 
@@ -113,6 +108,28 @@ public static class HousingLandlordMapper
             IsOwner = isOwner,
             Revision = landlord.Revision,
             CreatedAt = landlord.CreatedAt
+        };
+    }
+
+    /// <summary>
+    /// What one reader is told about a landlord's or a property's check.
+    /// <para>
+    /// Everybody is told what Trust stands behind. That a check is waiting, was refused or was taken back is
+    /// between the landlord and the safety team, so any other reader is told "Unverified" and no date.
+    /// </para>
+    /// </summary>
+    public static HousingTrustResponse ToTrust(HousingTrustMark mark, bool privileged)
+    {
+        ArgumentNullException.ThrowIfNull(mark);
+
+        var told = privileged || mark.IsVerified ? mark : HousingTrustMark.Unverified;
+
+        return new HousingTrustResponse
+        {
+            State = told.State.ToString(),
+            IsVerified = told.IsVerified,
+            Badge = told.Badge,
+            DecidedAt = told.DecidedAt
         };
     }
 

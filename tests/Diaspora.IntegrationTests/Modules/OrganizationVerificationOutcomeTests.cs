@@ -1,0 +1,254 @@
+using System.Net;
+using System.Net.Http.Json;
+using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.CommunityLife;
+using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Diaspora.IntegrationTests.Modules;
+
+/// <summary>
+/// An organisation, from asking Trust for a check to what its page then says — 22 Dec 2026.
+/// <para>
+/// Until this date none could become verified. Trust refused every ask, because this module did not say what
+/// kind of document it was sending, and had one been approved the page would have stayed "Pending" for good:
+/// nothing here listened for the answer.
+/// </para>
+/// <para>
+/// A decision against an organisation is between the people who run it and the safety team. Every reader is
+/// told what Trust stands behind; its creator, its administrators and staff are told the rest.
+/// </para>
+/// </summary>
+[Collection(CommunityCollection.Name)]
+public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
+{
+    private const string Root = "/api/v1/community-life/organizations";
+
+    /// <summary>What a reader is told about a page nothing stands behind, whatever has been asked or decided.</summary>
+    private static readonly Mark NothingProven = new(false, "Unverified", null);
+
+    public OrganizationVerificationOutcomeTests(CustomWebApplicationFactory factory) : base(factory) { }
+
+    [Fact]
+    public async Task An_approved_check_reads_verified_to_everybody()
+    {
+        var creator = await MemberAsync();
+        var stranger = await MemberAsync();
+        var organization = await PublishAsync(creator);
+
+        var asked = await AskAsync(creator, organization);
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Pending");
+        (await ReadAsync(stranger, organization)).Should().Be(NothingProven, "nobody has decided anything yet");
+
+        await DecideAsync(asked, Approve);
+
+        foreach (var reader in new[] { creator, stranger, SignedOut() })
+        {
+            (await ReadAsync(reader, organization)).Should().Be(new Mark(true, "Verified", "Organization"));
+        }
+    }
+
+    [Theory]
+    [InlineData("Rejected")]
+    [InlineData("Revoked")]
+    [InlineData("Expired")]
+    public async Task A_check_that_failed_is_told_to_those_who_run_it_and_to_no_other_reader(string outcome)
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var administrator = await JoinAsync(creator, organization, "Administrator");
+        var member = await JoinAsync(creator, organization, "Member");
+
+        // Asked by an administrator who did not create it, who is then told the answer too.
+        var asked = await AskAsync(administrator, organization);
+
+        if (outcome == "Rejected")
+        {
+            await DecideAsync(asked, Refuse);
+        }
+        else
+        {
+            await DecideAsync(asked, Approve);
+            await (outcome == "Revoked" ? DecideAsync(asked, Withdraw) : LapseAsync(asked));
+        }
+
+        foreach (var reader in new[] { creator, administrator, await StaffAsync() })
+        {
+            (await ReadAsync(reader, organization)).Should().Be(new Mark(false, outcome, null));
+        }
+
+        foreach (var reader in new[] { member, await MemberAsync(), SignedOut() })
+        {
+            (await ReadAsync(reader, organization)).Should().Be(NothingProven);
+        }
+    }
+
+    [Fact]
+    public async Task Asking_again_after_a_refusal_opens_a_new_check()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var refused = await AskAsync(creator, organization);
+        await DecideAsync(refused, Refuse);
+
+        var asked = await AskAsync(creator, organization);
+
+        asked.Should().NotBe(refused, "a decided case is never looked at again");
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Pending");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Verified");
+    }
+
+    [Fact]
+    public async Task Asking_twice_is_refused_while_the_first_check_is_open()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var administrator = await JoinAsync(creator, organization, "Administrator");
+        var asked = await AskAsync(creator, organization);
+
+        // By somebody else who runs it: the check is the organisation's, not the person's.
+        var again = await administrator.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence());
+
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await again.Content.ReadAsStringAsync()).Should().Contain(CommunityLifeErrorCodes.VerificationAlreadyPending);
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Verified", "the first ask still stands");
+    }
+
+    /// <summary>
+    /// The repair for a page stuck at "Pending" since before this module listened. Trust's own
+    /// <c>reapply-outcome</c> cannot do it: it settles the member's standing and publishes no outcome.
+    /// </summary>
+    [Fact]
+    public async Task A_decision_nobody_heard_is_repaired_by_asking_again()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var unheard = await AskAsync(creator, organization);
+        await DecideUnheardAsync(unheard);
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Pending");
+
+        var asked = await AskAsync(creator, organization);
+
+        asked.Should().NotBe(unheard);
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Verified");
+    }
+
+    [Fact]
+    public async Task An_approval_delivered_late_does_not_undo_a_withdrawal()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var asked = await AskAsync(creator, organization);
+
+        await DecideAsync(asked, Approve);
+        var grantedAt = await StoredAsync(organization, found => found.TrustMark.DecidedAt!.Value);
+
+        await DecideAsync(asked, Withdraw);
+        await RedeliverApprovalAsync(asked, creator, "Organization", grantedAt);
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Revoked");
+        (await ReadAsync(SignedOut(), organization)).Should().Be(NothingProven);
+    }
+
+    [Fact]
+    public async Task A_partial_approval_earns_no_badge_until_the_rest_is_approved()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var asked = await AskAsync(creator, organization);
+
+        await DecideAsync(asked, ApproveInPart);
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be(
+            "Unverified", "it has been decided, so it is not pending");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), organization)).VerificationState.Should().Be("Verified");
+    }
+
+    /// <summary>Trust reviews people and names a case, so the case is all there is to match on.</summary>
+    [Fact]
+    public async Task Two_organisations_run_by_one_person_are_checked_separately()
+    {
+        var creator = await MemberAsync();
+        var waiting = await PublishAsync(creator);
+        var approved = await PublishAsync(creator);
+
+        await AskAsync(creator, waiting);
+        await DecideAsync(await AskAsync(creator, approved), Approve);
+
+        (await ReadAsync(creator, approved)).VerificationState.Should().Be("Verified");
+        (await ReadAsync(creator, waiting)).VerificationState.Should().Be("Pending", "that case is still open");
+    }
+
+    // ── Asking and reading ───────────────────────────────────────────────────────────────────
+
+    /// <summary>Asks, and returns Trust's case. The route answers with the page, so the case is read from the row.</summary>
+    private async Task<Guid> AskAsync(Person asker, Guid organization)
+    {
+        await SucceededAsync(await asker.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence()));
+
+        return await StoredAsync(organization, found => found.TrustMark.VerificationId!.Value);
+    }
+
+    private static async Task<Mark> ReadAsync(Person reader, Guid organization) =>
+        await IdentityApiClient.ReadDataAsync<Mark>(await reader.Client.GetAsync($"{Root}/{organization}"));
+
+    private Task<T> StoredAsync<T>(Guid organization, Func<Organization, T> read) =>
+        Factory.ReadAsync(async context => read(await context.Set<Organization>()
+            .SingleAsync(found => found.Id == OrganizationId.From(organization))));
+
+    // ── Seeding ──────────────────────────────────────────────────────────────────────────────
+
+    private static async Task<Guid> PublishAsync(Person creator)
+    {
+        var created = await IdentityApiClient.ReadDataAsync<Created>(await creator.Client.PostAsJsonAsync(Root, new
+        {
+            name = $"Harbour Association {Guid.NewGuid():N}",
+            summary = "A body seeded for the verification tests.",
+            organizationTypeKey = "cultural-association",
+            countryCode = "GB",
+            cityName = "London"
+        }));
+
+        await SucceededAsync(await creator.Client.PostAsJsonAsync($"{Root}/{created.OrganizationId}/publish", new { }));
+
+        return created.OrganizationId;
+    }
+
+    /// <summary>A new member invited into the organisation in a role, who accepts.</summary>
+    private async Task<Person> JoinAsync(Person creator, Guid organization, string role)
+    {
+        var person = await MemberAsync();
+
+        var invited = await IdentityApiClient.ReadDataAsync<Invited>(await creator.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/members/invitations", new { memberUserId = person.Id, role }));
+
+        await SucceededAsync(await person.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/members/{invited.MembershipId}/decision", new { approve = true }));
+
+        return person;
+    }
+
+    // ── Wire shapes, re-declared by hand ─────────────────────────────────────────────────────
+
+    private sealed record Created(Guid OrganizationId);
+
+    private sealed record Invited(Guid MembershipId);
+
+    private sealed record Mark(bool IsVerified, string VerificationState, string? VerificationBadge);
+}

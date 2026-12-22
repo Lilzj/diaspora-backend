@@ -50,14 +50,15 @@ public sealed class CommunityLifeTrustProvider
     /// <summary>
     /// Asks Trust to verify an organization.
     /// <para>
-    /// Submitted as a business claim against the organization's own identifier, with the legal name
+    /// Submitted as an organization claim against the organization's own identifier, with the legal name
     /// and registration number in the opaque metadata bag where Trust displays them to a reviewer
     /// and never parses them. The moment Trust interpreted a key there it would have learned what an
     /// organization is, and the next vertical would need a Trust change.
     /// </para>
     /// <para>
-    /// The correlation identifier is the organization's, so a retry after a timeout returns the
-    /// original case rather than opening a second.
+    /// There is no correlation identifier. Trust already answers a repeated ask with the open case for the
+    /// same organization, and an identifier made from the organization would find a decided case as well, so
+    /// one that was refused could never be checked again.
     /// </para>
     /// </summary>
     public async Task<Result<Guid>> SubmitAsync(
@@ -110,21 +111,15 @@ public sealed class CommunityLifeTrustProvider
             Subject = TrustVerificationSubject.For(
                 TrustVerificationSubjectTypes.Organization, organization.Id.Value),
 
-            // Untyped evidence, deliberately. Trust refuses a submission whose evidence carries a
-            // document type the verification type does not accept, and this module has no business
-            // knowing Trust's document vocabulary — B3.0.2 records the trap. An untyped reference is
-            // accepted wherever <c>Other</c> is.
+            // Named as the kind of document that proves an organization. Trust refuses every other kind,
+            // and reads one sent without a name as "Other", which this claim does not accept.
             Evidence =
             [
                 .. evidenceMediaIds
                     .Where(id => id != Guid.Empty)
-                    .Select(TrustVerificationEvidence.Media)
+                    .Select(id => TrustVerificationEvidence.Document(id, "OrganizationDocument"))
             ],
             SupportingNotes = notes,
-
-            // The organization's own identifier, so a retry after a timeout returns the original
-            // case rather than opening a second.
-            CorrelationId = organization.Id.Value,
             RequestedBy = CommunityLifeModuleMetadata.Name,
             CountryCode = organization.Location.CountryCode,
             Metadata = metadata

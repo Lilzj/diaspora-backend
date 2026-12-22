@@ -10,8 +10,8 @@ namespace Diaspora.Modules.Housing.Application.Landlords;
 /// Lodges a verification claim for the caller's landlord profile with Trust.
 /// <para>
 /// <b>Trust is asked before the aggregate is marked pending, and the order matters.</b> Marking
-/// first would leave a profile permanently stuck in Pending whenever Trust was unavailable — and a
-/// pending mark is what refuses a second submission, so the member could never retry.
+/// first would leave a profile in Pending with no case behind it whenever Trust was unavailable, and
+/// only Trust's answer says whether the last case is still open.
 /// </para>
 /// </summary>
 public sealed class SubmitLandlordVerificationCommandHandler
