@@ -108,6 +108,7 @@ public static class CommunityLifeErrorCodes
     public const string MembershipNotPending = Prefix + ".membership.not-pending";
     public const string MembershipRequirementsNotMet = Prefix + ".membership.requirements-not-met";
     public const string MembershipPolicyInvalid = Prefix + ".membership.policy-invalid";
+    public const string MemberListPrivate = Prefix + ".membership.list-private";
     public const string TooManyMembershipRequests = Prefix + ".membership.too-many-requests";
     public const string EventHasAttendees = Prefix + ".event.has-attendees";
     public const string TooManyRsvps = Prefix + ".rsvp.too-many";

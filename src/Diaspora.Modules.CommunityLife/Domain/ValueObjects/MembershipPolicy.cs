@@ -38,9 +38,9 @@ public sealed class MembershipPolicy : ValueObject
 
     private MembershipPolicy() { }
 
-    /// <summary>Anyone may join, nothing is asked, and the member list is public.</summary>
+    /// <summary>Anyone may join, nothing is asked, and the member list is closed.</summary>
     public static MembershipPolicy Open =>
-        new(MembershipPolicyKind.Open, null, false, null, true);
+        new(MembershipPolicyKind.Open, null, false, null, false);
 
     public MembershipPolicyKind Kind { get; private set; }
 
@@ -57,12 +57,14 @@ public sealed class MembershipPolicy : ValueObject
     public int? RenewalMonths { get; private set; }
 
     /// <summary>
-    /// Whether anybody may see who belongs.
+    /// Whether its members may see who else belongs. Whoever runs it always may, and nobody outside
+    /// it ever does.
     /// <para>
-    /// <b>Defaults to visible and is genuinely a safety setting when it is not.</b> Membership of a
-    /// religious or political association is sensitive information in some of the countries this
-    /// platform's members come from, and an organization that turns this off must have the member
-    /// list hidden from everyone outside it — which the query handlers enforce, not just the client.
+    /// <b>Closed until the organization opens it</b> (the owner's decision, 22 Dec 2026), as a
+    /// community's members are private until they choose otherwise. Membership of a religious or
+    /// political association is sensitive information in some of the countries this platform's members
+    /// come from, and an open organization admits anybody at once. The query handler enforces it, not
+    /// just the client.
     /// </para>
     /// </summary>
     public bool IsMembershipPublic { get; private set; }
@@ -74,7 +76,7 @@ public sealed class MembershipPolicy : ValueObject
         MembershipPolicyKind kind,
         string? requirements = null,
         int? renewalMonths = null,
-        bool isMembershipPublic = true)
+        bool isMembershipPublic = false)
     {
         if (renewalMonths is { } months && (months < 1 || months > 120))
         {

@@ -12,8 +12,8 @@ namespace Diaspora.Contracts.CommunityLife.V1.Events;
 /// </para>
 /// <para>
 /// <see cref="IsMembershipPublic"/> travels with the event so a consumer knows whether it may
-/// render the fact at all. A consumer that ignores it is doing something the organization
-/// explicitly turned off.
+/// render the fact at all. It is false until the organization opens its member list, so a consumer
+/// that ignores it publishes what nobody agreed to.
 /// </para>
 /// </summary>
 public sealed record OrganizationMemberJoinedIntegrationEvent : IntegrationEvent

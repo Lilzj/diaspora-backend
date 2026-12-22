@@ -16,15 +16,14 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// <summary>
 /// An organization's members.
 /// <para>
-/// <b>Who may read the list is the body's decision, and the default is open to its members.</b>
-/// <c>IsMembershipPublic</c> starts true. Closing it leaves the list to the administrators, who see it
-/// either way.
+/// <b>Who may read the list is the body's decision, and the default is closed.</b> Who belongs to a
+/// support group, a political association or a congregation is among the most consequential facts this
+/// module holds about a person. A body that opens its list shows it to its own members; whoever runs
+/// it sees it either way.
 /// </para>
 /// <para>
-/// <b>So another member reads who belongs, as what and since when, and nothing more.</b> An open body
-/// admits anybody at once, and who belongs to a support group, a political association or a
-/// congregation is among the most consequential facts this module holds about a person. The rest,
-/// names included, is for whoever runs it.
+/// <b>Another member reads who belongs, as what and since when, and nothing more.</b> A body anybody
+/// may join admits a stranger at once. The rest, names included, is for whoever runs it.
 /// </para>
 /// <para>
 /// <b>Pending rows are for administrators only</b>, whatever the body's list policy. Somebody's
@@ -79,8 +78,9 @@ public sealed class ListMembershipsQueryHandler
         if (!isAdministrator
             && !(organization.MembershipPolicy.IsMembershipPublic && viewer?.IsCurrent == true))
         {
-            return Result.Failure<MembershipPageResponse>(
-                CommunityLifeErrors.NotOrganizationMember);
+            return Result.Failure<MembershipPageResponse>(viewer?.IsCurrent == true
+                ? CommunityLifeErrors.MemberListPrivate
+                : CommunityLifeErrors.NotOrganizationMember);
         }
 
         var statuses = ResolveStatuses(query, isAdministrator);
