@@ -83,14 +83,22 @@ public sealed class JoinOrganizationCommandHandler
             return Result.Failure<MembershipResponse>(CommunityLifeErrors.OrganizationNotFound);
         }
 
+        var existing = await _memberships.FindAsync(
+            organization.Id, caller.Value, cancellationToken);
+
+        // Nobody walks into a private organization. Its page tells them it does not exist, and
+        // joining it by its identifier would open that page.
+        if (organization.Visibility == OrganizationVisibility.Private
+            && existing?.OpensPrivateOrganization != true)
+        {
+            return Result.Failure<MembershipResponse>(CommunityLifeErrors.OrganizationNotFound);
+        }
+
         if (!organization.AcceptsMembership)
         {
             return Result.Failure<MembershipResponse>(
                 CommunityLifeErrors.MembershipClosed);
         }
-
-        var existing = await _memberships.FindAsync(
-            organization.Id, caller.Value, cancellationToken);
 
         // Asking twice is not an error. A client that retried after a timeout gets the membership
         // it already has rather than a conflict it cannot act on.
