@@ -50,8 +50,7 @@ public sealed class JobTrustVerificationProvider
     /// <para>
     /// Submitted as <c>Business</c> against the employer's own identifier, so two employers owned
     /// by one member are distinguishable — which is exactly the gap B3.0.2's subject model
-    /// closed. The correlation identifier is the employer's, so a retry after a timeout returns
-    /// the original case rather than opening a second.
+    /// closed.
     /// </para>
     /// <para>
     /// The registration number and legal name go in the opaque metadata bag, where Trust displays
@@ -89,9 +88,8 @@ public sealed class JobTrustVerificationProvider
                 SubmittedBy = requestedBy.Value,
                 Subject = TrustVerificationSubject.For(
                     TrustVerificationSubjectTypes.Business, employer.Id.Value),
-                Evidence = [.. evidenceMediaIds.Select(TrustVerificationEvidence.Media)],
+                Evidence = Documents(evidenceMediaIds, "BusinessRegistration"),
                 SupportingNotes = notes,
-                CorrelationId = employer.Id.Value,
                 RequestedBy = JobsModuleMetadata.Name,
                 CountryCode = employer.PrimaryCountryCode,
                 Metadata = metadata
@@ -126,9 +124,8 @@ public sealed class JobTrustVerificationProvider
                 SubmittedBy = requestedBy.Value,
                 Subject = TrustVerificationSubject.For(
                     TrustVerificationSubjectTypes.Organization, posting.Id.Value),
-                Evidence = [.. evidenceMediaIds.Select(TrustVerificationEvidence.Media)],
+                Evidence = Documents(evidenceMediaIds, "OrganizationDocument"),
                 SupportingNotes = notes,
-                CorrelationId = posting.Id.Value,
                 RequestedBy = JobsModuleMetadata.Name,
                 CountryCode = posting.Location.CountryCode,
                 Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -141,6 +138,19 @@ public sealed class JobTrustVerificationProvider
             cancellationToken);
     }
 
+    /// <summary>
+    /// The evidence, named as the kind of document that proves the claim. Trust reads one sent without
+    /// a name as "Other", which neither claim accepts.
+    /// </summary>
+    private static IReadOnlyList<TrustVerificationEvidence> Documents(
+        IReadOnlyList<Guid> mediaIds, string documentType) =>
+        [.. mediaIds.Select(mediaId => TrustVerificationEvidence.Document(mediaId, documentType))];
+
+    /// <summary>
+    /// Sends the claim, with no correlation identifier. Trust already answers a repeated ask with the
+    /// open case for the same subject. An identifier made from the employer or the posting would find a
+    /// decided case as well, so whoever was refused once could never be checked again.
+    /// </summary>
     private async Task<Result<Guid>> SubmitAsync(
         TrustVerificationSubmissionRequest request, CancellationToken cancellationToken)
     {

@@ -50,8 +50,12 @@ public sealed class MarketplaceTrustVerificationProvider
     /// <para>
     /// Submitted as <c>Business</c> or <c>Identity</c> according to what the seller declared,
     /// against the seller profile's own identifier — which is exactly the gap B3.0.2's subject
-    /// model closed. The correlation identifier is the profile's, so a retry after a timeout
-    /// returns the original case rather than opening a second.
+    /// model closed.
+    /// </para>
+    /// <para>
+    /// An identity check also needs a selfie, and the contract between modules has no field for one.
+    /// So somebody selling as themselves files the check with Trust first, and an ask from here
+    /// joins it while it is open. On its own the ask is refused, and Trust says why.
     /// </para>
     /// <para>
     /// The registration number and legal name go in the opaque metadata bag, where Trust displays
@@ -102,9 +106,8 @@ public sealed class MarketplaceTrustVerificationProvider
                         ? TrustVerificationSubjectTypes.Business
                         : TrustVerificationSubjectTypes.Member,
                     isBusiness ? seller.Id.Value : seller.OwnerUserId.Value),
-                Evidence = [.. evidenceMediaIds.Select(TrustVerificationEvidence.Media)],
+                Evidence = Documents(evidenceMediaIds, isBusiness ? "BusinessRegistration" : "NationalId"),
                 SupportingNotes = notes,
-                CorrelationId = seller.Id.Value,
                 RequestedBy = MarketplaceModuleMetadata.Name,
                 CountryCode = seller.PrimaryCountryCode,
                 Metadata = metadata
@@ -140,9 +143,8 @@ public sealed class MarketplaceTrustVerificationProvider
                 SubmittedBy = requestedBy.Value,
                 Subject = TrustVerificationSubject.For(
                     TrustVerificationSubjectTypes.Organization, listing.Id.Value),
-                Evidence = [.. evidenceMediaIds.Select(TrustVerificationEvidence.Media)],
+                Evidence = Documents(evidenceMediaIds, "OrganizationDocument"),
                 SupportingNotes = notes,
-                CorrelationId = listing.Id.Value,
                 RequestedBy = MarketplaceModuleMetadata.Name,
                 CountryCode = listing.Location.CountryCode,
                 Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -156,6 +158,19 @@ public sealed class MarketplaceTrustVerificationProvider
             cancellationToken);
     }
 
+    /// <summary>
+    /// The evidence, named as the kind of document that proves the claim. Trust reads one sent without
+    /// a name as "Other", which none of these claims accepts.
+    /// </summary>
+    private static IReadOnlyList<TrustVerificationEvidence> Documents(
+        IReadOnlyList<Guid> mediaIds, string documentType) =>
+        [.. mediaIds.Select(mediaId => TrustVerificationEvidence.Document(mediaId, documentType))];
+
+    /// <summary>
+    /// Sends the claim, with no correlation identifier. Trust already answers a repeated ask with the
+    /// open case for the same subject. An identifier made from the profile or the listing would find a
+    /// decided case as well, so whoever was refused once could never be checked again.
+    /// </summary>
     private async Task<Result<Guid>> SubmitAsync(
         TrustVerificationSubmissionRequest request, CancellationToken cancellationToken)
     {

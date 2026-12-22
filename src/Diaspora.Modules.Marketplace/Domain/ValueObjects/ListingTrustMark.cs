@@ -57,7 +57,7 @@ public sealed class ListingTrustMark : ValueObject
 
     public DateTimeOffset? VerifiedAt { get; private set; }
 
-    /// <summary>When the state last moved. The staleness guard compares against this.</summary>
+    /// <summary>When Trust decided, which the staleness guard compares. While a case is open, when the seller asked.</summary>
     public DateTimeOffset? ChangedAt { get; private set; }
 
     /// <summary>Never claimed.</summary>
@@ -66,9 +66,12 @@ public sealed class ListingTrustMark : ValueObject
 
     public bool IsVerified => State == ListingVerificationState.Verified;
 
-    /// <summary>Whether a decision that arrived is older than the one already applied.</summary>
+    /// <summary>
+    /// Whether a decision that arrived is older than the one already applied. A pending mark holds the
+    /// moment of asking and not of a decision, so no decision is ever older than it.
+    /// </summary>
     public bool IsNewerThan(DateTimeOffset decidedAt) =>
-        ChangedAt is { } changed && changed > decidedAt;
+        State != ListingVerificationState.Pending && ChangedAt is { } changed && changed > decidedAt;
 
     public static ListingTrustMark Pending(DateTimeOffset now, Guid? verificationId) =>
         new(ListingVerificationState.Pending, verificationId, null, null, null, now);
@@ -101,9 +104,14 @@ public sealed class ListingTrustMark : ValueObject
             null,
             decidedAt);
 
-    public static ListingTrustMark Cleared(string? reason, DateTimeOffset decidedAt) =>
+    /// <summary>
+    /// Nothing stands and nothing is open: the check ran out, or only part of it was approved. The case
+    /// is kept, because Trust may still approve the rest of it.
+    /// </summary>
+    public static ListingTrustMark Cleared(
+        Guid? verificationId, string? reason, DateTimeOffset decidedAt) =>
         new(ListingVerificationState.None,
-            null,
+            verificationId,
             null,
             Clamp(reason, MarketplacePersistenceLimits.Reason),
             null,
