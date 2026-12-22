@@ -22,6 +22,10 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.CommunityLife;
 /// The going count refreshes the event's popularity either way — how many people are attending is
 /// true regardless of what this particular member decided.
 /// </para>
+/// <para>
+/// <b>It does not say that anybody else may find it.</b> People respond to an event that only those with
+/// the link can open. So it rates what is recommended already and adds nothing.
+/// </para>
 /// </summary>
 public sealed class RsvpSubmittedConsumer : RecommendationEventConsumer<RsvpSubmittedIntegrationEvent>
 {
@@ -56,16 +60,12 @@ public sealed class RsvpSubmittedConsumer : RecommendationEventConsumer<RsvpSubm
                 cancellationToken);
         }
 
-        await Projector.ProjectAsync(
-            new CandidateProjectionRequest
-            {
-                TargetType = RecommendationTargetType.Event,
-                TargetId = integrationEvent.CommunityEventId,
-                SourceModule = SourceModule,
-                PopularityScore = ToScore(integrationEvent.GoingCount),
-                EngagementCount = integrationEvent.GoingCount,
-                SourceUpdatedAt = integrationEvent.RespondedAt
-            },
+        await Projector.RateAsync(
+            RecommendationTargetType.Event,
+            integrationEvent.CommunityEventId,
+            ToScore(integrationEvent.GoingCount),
+            integrationEvent.GoingCount,
+            integrationEvent.RespondedAt,
             cancellationToken);
     }
 
