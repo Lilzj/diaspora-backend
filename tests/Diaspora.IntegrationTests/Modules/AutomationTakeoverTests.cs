@@ -16,6 +16,7 @@ using Diaspora.Modules.Creator.Application.Services;
 using Diaspora.Modules.Creator.Domain.Creators;
 using Diaspora.Modules.Creator.Domain.Enums;
 using Diaspora.Modules.Creator.Domain.Identifiers;
+using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Domain.Verification;
 using Diaspora.Modules.Creator.Infrastructure.Hosting;
@@ -344,7 +345,11 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
     public async Task A_creator_whose_verification_ends_is_told_once_and_reaches_their_followers_again_when_it_is_back()
     {
         var creator = await PersonAsync();
-        await WithCreatorAsync(creator, _ => { });
+
+        // Nobody is verified without having published. With nothing to their name they could not own an
+        // automation once the approval ended, and it would be switched off instead.
+        await WithCreatorAsync(creator, profile =>
+            profile.RecordActivity(CreatorActivityTypes.PostPublished, 1, DateTimeOffset.UtcNow));
         await ApproveAsync(creator);
 
         var follower = await PersonAsync();

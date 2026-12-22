@@ -61,7 +61,7 @@ public sealed class AutomationUnverifiedCreatorTests
     public AutomationUnverifiedCreatorTests()
     {
         _creator = CreatorProfile.Open(CreatorId.New(), Guid.NewGuid(), "Ama Serwaa", "GH", _clock.UtcNow);
-        _creator.RecordActivity("post.published", 1, _clock.UtcNow);
+        _creator.RecordActivity(CreatorActivityTypes.PostPublished, 1, _clock.UtcNow);
         Verified(true);
 
         _engine = Engine();
