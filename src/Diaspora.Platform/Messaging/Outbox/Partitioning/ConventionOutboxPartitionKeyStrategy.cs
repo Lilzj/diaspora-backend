@@ -87,8 +87,7 @@ public sealed class ConventionOutboxPartitionKeyStrategy : IOutboxPartitionKeySt
 
         foreach (var noun in SubjectNouns(name))
         {
-            var match = properties.FirstOrDefault(property =>
-                string.Equals(property.Name, $"{noun}Id", StringComparison.Ordinal));
+            var match = properties.FirstOrDefault(property => Identifies(property, noun));
 
             if (match is not null)
             {
@@ -97,6 +96,23 @@ public sealed class ConventionOutboxPartitionKeyStrategy : IOutboxPartitionKeySt
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Whether the property identifies what the noun names.
+    /// <para>
+    /// <b>The word "event" means two things here.</b> <c>EventId</c> is the message's own identity on every
+    /// contract, and no two messages share it. A contract about an event that people go to spells its
+    /// subject out, as <c>CommunityEventId</c>.
+    /// </para>
+    /// </summary>
+    private static bool Identifies(PropertyInfo property, string noun)
+    {
+        var identifier = $"{noun}Id";
+
+        return identifier == nameof(IIntegrationEvent.EventId)
+            ? property.Name != identifier && property.Name.EndsWith(identifier, StringComparison.Ordinal)
+            : property.Name == identifier;
     }
 
     /// <summary>
