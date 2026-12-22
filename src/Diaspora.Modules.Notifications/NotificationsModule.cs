@@ -1,4 +1,5 @@
 ﻿using Diaspora.Modules.Notifications.Application.Delivery;
+using Diaspora.Modules.Notifications.Application.Digests;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Application.EventHandlers;
 using Diaspora.Modules.Notifications.Application.Preferences;
@@ -117,6 +118,7 @@ public sealed class NotificationsModule : IPlatformModule
         services.AddScoped<INotificationRepository>(services => services.GetRequiredService<NotificationRepository>());
         services.AddScoped<INotificationChannels>(services => services.GetRequiredService<NotificationRepository>());
         services.AddScoped<INotificationInbox>(services => services.GetRequiredService<NotificationRepository>());
+        services.AddScoped<IHeldNotifications>(services => services.GetRequiredService<NotificationRepository>());
         services.AddScoped<Realtime.AccessStateRealtimeRelay>();
         services.AddScoped<IUserInboxRepository, UserInboxRepository>();
         services.AddScoped<INotificationPreferenceRepository, NotificationPreferenceRepository>();
@@ -156,6 +158,10 @@ public sealed class NotificationsModule : IPlatformModule
         services.AddScoped<DeliveryPolicyResolver>();
         services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
         services.AddScoped<NotificationDeliveryRunner>();
+
+        // The daily and weekly push: one puts it together, the other writes its words when it is sent.
+        services.AddScoped<NotificationDigestRunner>();
+        services.AddScoped<DigestPushWriter>();
 
         // The single translation point where a domain fact becomes a published contract.
         services.AddScoped<NotificationIntegrationEventRelay>();

@@ -11,7 +11,7 @@ namespace Diaspora.Modules.Notifications.Domain.Notifications;
 /// <para>
 /// Declared in the domain and implemented in <c>Persistence</c>, so the aggregate's collaborators
 /// are expressed in the domain's own language and no handler ever holds a <c>DbContext</c>. That
-/// holds for all three roles here.
+/// holds for all three roles here, and for <see cref="IHeldNotifications"/>.
 /// </para>
 /// <para>
 /// Those two return tracked aggregates whose caller moves them through their delivery states, so
@@ -51,7 +51,10 @@ public interface INotificationRepository
         DateTimeOffset since,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Deliveries the dispatcher should act on now, across every member.</summary>
+    /// <summary>
+    /// Deliveries the dispatcher should act on now, across every member. One that waits for the daily or
+    /// weekly push is not among them.
+    /// </summary>
     Task<IReadOnlyList<Notification>> ListDueForDeliveryAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);
 
@@ -70,7 +73,7 @@ public interface INotificationRepository
 /// </summary>
 public interface INotificationChannels
 {
-    /// <summary>Everything a digest window holds, oldest first, already limited.</summary>
+    /// <summary>Everything put aside for a digest in a window, newest first, already limited.</summary>
     Task<IReadOnlyList<Notification>> ListForDigestAsync(
         UserId recipientUserId,
         DateTimeOffset windowStart,
