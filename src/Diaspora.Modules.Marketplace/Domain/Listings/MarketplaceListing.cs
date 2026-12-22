@@ -1465,6 +1465,17 @@ public sealed class MarketplaceListing
     // ════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>
+    /// Whether this listing may be checked at all. Settle it before asking Trust: a case Trust opens goes
+    /// to a reviewer, and this listing would not be waiting for the answer.
+    /// </summary>
+    public Result EnsureVerifiable() => (IsDeleted, ListingStatusTransitions.IsPubliclyVisible(Status)) switch
+    {
+        (true, _) => Result.Failure(MarketplaceErrors.ListingDeleted),
+        (_, false) => Result.Failure(MarketplaceErrors.ListingNotPublished),
+        _ => Result.Success()
+    };
+
+    /// <summary>
     /// Records that a verification claim has gone to Trust. Says nothing about the outcome.
     /// <para>
     /// Refused only when Trust answered with the case already on the mark, because Trust answers with
@@ -1481,14 +1492,11 @@ public sealed class MarketplaceListing
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
-        if (IsDeleted)
-        {
-            return Result.Failure(MarketplaceErrors.ListingDeleted);
-        }
+        var verifiable = EnsureVerifiable();
 
-        if (!ListingStatusTransitions.IsPubliclyVisible(Status))
+        if (verifiable.IsFailure)
         {
-            return Result.Failure(MarketplaceErrors.ListingNotPublished);
+            return verifiable;
         }
 
         if (TrustMark.VerificationId == verificationId)
