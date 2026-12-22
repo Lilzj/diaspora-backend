@@ -86,11 +86,12 @@ public sealed class AutomationAttentionTabTests : PooledIdentityTestBase
             automation.FlagForAttention("Something it needs has gone.", disable: false, DateTimeOffset.UtcNow));
 
         var first = await ListAsync(member, "status=attention&limit=2");
+        first.Items.Select(row => row.Name).Should().Equal(
+            "Flagged, and not switched off", "Switched off, and paused since");
+
         var second = await ListAsync(
             member, $"status=attention&limit=2&cursor={Uri.EscapeDataString(first.NextCursor!)}");
-
-        first.Items.Concat(second.Items).Select(row => row.Name).Should().Equal(
-            "Flagged, and not switched off", "Switched off, and paused since", "Switched off");
+        second.Items.Select(row => row.Name).Should().Equal("Switched off");
         second.NextCursor.Should().BeNull("that was the last page");
 
         // A state is still a state, whoever put the automation in it.
