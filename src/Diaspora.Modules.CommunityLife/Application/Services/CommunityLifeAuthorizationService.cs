@@ -97,6 +97,17 @@ public sealed class CommunityLifeAuthorizationService
     }
 
     /// <summary>
+    /// Whether the caller's own membership opens a private organization to them:
+    /// <see cref="OrganizationMembership.OpensPrivateOrganization"/>. Staff, and a page that is not
+    /// published, are for <see cref="RequireOrganizationManagementReadAsync"/>.
+    /// </summary>
+    public async Task<bool> OpensPrivateOrganizationAsync(
+        OrganizationId organizationId, CancellationToken cancellationToken = default) =>
+        _currentUser.UserId is { } userId
+        && (await _memberships.FindAsync(organizationId, userId, cancellationToken))
+            ?.OpensPrivateOrganization == true;
+
+    /// <summary>
     /// Requires the caller to hold at least a given role in an organization.
     /// <para>
     /// Staff are held to the same rule as everybody else: their membership decides, and without one
@@ -134,12 +145,42 @@ public sealed class CommunityLifeAuthorizationService
     }
 
     /// <summary>
-    /// Whether the caller may write to an organization page.
+    /// Whether the caller administers an organization. Every check that asks this asks it here.
     /// <para>
-    /// The creator counts even without a membership row, which matters for exactly one moment: the
-    /// instant between a draft being created and its owner membership committing. Without it a
-    /// failed second write in the create transaction would leave a page nobody could edit.
+    /// <b>Their membership decides, whoever created the organization.</b> Who created it is written
+    /// once and never changes, so letting the creator in on that alone left them running it after
+    /// they had handed it on, been stood down, been removed or left.
     /// </para>
+    /// <para>
+    /// The creator is let in without a membership only while they have no record there at all. That
+    /// means the owner's was never written, and without this nobody could edit the page or take it
+    /// down. A membership that ends is kept rather than deleted, so a creator who has gone still has
+    /// a record, and it says so.
+    /// </para>
+    /// <para>
+    /// <paramref name="membership"/> is what <see cref="FindMembershipAsync"/> answered for the
+    /// organization, passed in because most callers need it for something else as well.
+    /// </para>
+    /// </summary>
+    public async Task<bool> AdministersAsync(
+        Organization organization,
+        OrganizationMembership? membership,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+
+        if (membership is not null)
+        {
+            return membership.HasAtLeast(MembershipRole.Administrator);
+        }
+
+        return _currentUser.UserId is { } caller
+            && organization.CreatedByUserId == caller
+            && await _memberships.FindAsync(organization.Id, caller, cancellationToken) is null;
+    }
+
+    /// <summary>
+    /// Whether the caller may write to an organization page, which is to say administers it.
     /// </summary>
     public async Task<Result<UserId>> RequireOrganizationWriteAsync(
         Organization organization, CancellationToken cancellationToken = default)
@@ -153,13 +194,17 @@ public sealed class CommunityLifeAuthorizationService
             return caller;
         }
 
-        if (organization.CreatedByUserId == caller.Value)
+        var membership = await FindMembershipAsync(organization.Id, cancellationToken);
+
+        if (await AdministersAsync(organization, membership, cancellationToken))
         {
             return caller;
         }
 
-        return await RequireRoleAsync(
-            organization.Id, MembershipRole.Administrator, cancellationToken);
+        return Result.Failure<UserId>(
+            membership is null
+                ? CommunityLifeErrors.NotOrganizationMember
+                : CommunityLifeErrors.NotOrganizationAdministrator);
     }
 
     /// <summary>

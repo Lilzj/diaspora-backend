@@ -23,12 +23,12 @@ public sealed record OrganizationReportedIntegrationEvent : IntegrationEvent
     public required DateTimeOffset ReportedAt { get; init; }
 
     /// <summary>
-    /// The organization's registered administrator — B13.1. The member who created it.
+    /// The member who owns the organization — B13.1. Until 22 Dec 2026, whoever had created it.
     /// <para>
     /// The subject of the report, never the person who filed it. See the summary: the reporter's
     /// identity does not cross this boundary, and adding a recipient does not change that.
     /// </para>
-    /// <para>Null on events published before B13.1, and null when the organization could not be read.</para>
+    /// <para>Null on events published before B13.1, and null when the organization has no owner.</para>
     /// </summary>
     public Guid? OrganizerUserId { get; init; }
 }

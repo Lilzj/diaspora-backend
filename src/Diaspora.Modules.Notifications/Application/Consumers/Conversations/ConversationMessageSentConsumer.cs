@@ -16,9 +16,8 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Conversations;
 /// filtering is itself a privacy rule rather than a routing one.
 /// </para>
 /// <para>
-/// <b>Grouped on the conversation.</b> Six messages in an evening are one conversation, not six
-/// interruptions — the group key collapses them into a single notification that updates, which is
-/// the difference between a chat platform and a phone that buzzes all night.
+/// <b>Grouped on the conversation, and each one told.</b> The group key says which messages belong
+/// together. Nothing folds them: six messages in an evening are six entries (22 Dec 2026).
 /// </para>
 /// <para>
 /// <b>No message body reaches a notification.</b> The event does not carry one, deliberately: a

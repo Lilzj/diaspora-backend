@@ -1,0 +1,446 @@
+using System.Globalization;
+using System.Reflection;
+using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Automation.V1.Events;
+using Diaspora.Contracts.Community.V1.Events;
+using Diaspora.Contracts.Community.V1.Follows;
+using Diaspora.Contracts.CommunityProgramme.V1.Events;
+using Diaspora.Contracts.Conversations.V1.Events;
+using Diaspora.Contracts.Events;
+using Diaspora.Contracts.Financial.V1.Events;
+using Diaspora.Contracts.Housing.V1.Events;
+using Diaspora.Contracts.Intelligence.V1.Events;
+using Diaspora.Contracts.Knowledge.V1.Events;
+using Diaspora.Contracts.Marketplace.V1.Events;
+using Diaspora.Contracts.Moderation.V1.Events;
+using Diaspora.Domain.Abstractions;
+using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Automation.Catalog;
+using Diaspora.Modules.Notifications.Application.Consumers.Automation;
+using Diaspora.Modules.Notifications.Application.Consumers.Community;
+using Diaspora.Modules.Notifications.Application.Consumers.Conversations;
+using Diaspora.Modules.Notifications.Application.Consumers.Intelligence;
+using Diaspora.Modules.Notifications.Application.Consumers.Marketplace;
+using Diaspora.Modules.Notifications.Application.Dispatch;
+using Diaspora.Modules.Notifications.Domain.Notifications;
+using Diaspora.Modules.Notifications.Extensibility.Audiences;
+using Diaspora.Modules.Notifications.Infrastructure.Realtime;
+using Diaspora.Persistence;
+using Diaspora.Platform.Communication;
+using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Diaspora.IntegrationTests.Modules;
+
+/// <summary>
+/// The outbox delivers a fact at least once, and a member is told about it once — 22 Dec 2026. A consumer
+/// that named a group key had every repeat sent again.
+/// <para>
+/// The consumers are found rather than listed, so a new one is held to this from the day it is written. One
+/// that chooses by a field needs that field stated in <see cref="State"/>, and fails until it is: a consumer
+/// that tells nobody proves nothing.
+/// </para>
+/// </summary>
+[Collection(SignalsCollection.Name)]
+public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
+{
+    /// <summary>One moment for every date in a fact, so a consumer that compares two always decides alike.</summary>
+    private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+
+    /// <summary>Whoever a consumer looks up, when the fact itself names nobody.</summary>
+    private readonly Guid _person = Guid.NewGuid();
+
+    public NotificationRedeliveryTests(CustomWebApplicationFactory factory) : base(factory) { }
+
+    /// <summary>Everything in the module that can tell a member something.</summary>
+    public static TheoryData<Type> Consumers()
+    {
+        return new TheoryData<Type>(typeof(INotificationDispatcher).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && type.GetConstructors().Any(TakesADispatcher))
+            .OrderBy(type => type.Name, StringComparer.Ordinal));
+
+        static bool TakesADispatcher(ConstructorInfo constructor) =>
+            constructor.GetParameters().Any(parameter => parameter.ParameterType == typeof(INotificationDispatcher));
+    }
+
+    /// <summary>
+    /// Ten days later, as a fact replayed from the dead letters can be. No rule's window reaches back that
+    /// far, so what recognises the repeat is the fact itself.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Consumers))]
+    public async Task A_fact_delivered_again_tells_nobody_again(Type consumer)
+    {
+        var fact = Sample(ContractOf(consumer));
+        var people = PeopleIn(fact);
+
+        await DeliverAsync(consumer, fact);
+        var told = (await MessagesForAsync(people)).Count;
+
+        await LetTenDaysPassAsync(people);
+        await DeliverAsync(consumer, fact);
+        var toldAgain = (await MessagesForAsync(people)).Count;
+
+        told.Should().BePositive(
+            "{0} told nobody about the sample, so this proves nothing: state the field it chooses by",
+            consumer.Name);
+        toldAgain.Should().Be(told);
+    }
+
+    // ── Two facts are two messages, however much they have in common ─────────────────────────
+
+    [Fact]
+    public async Task A_second_message_in_a_conversation_is_a_second_entry()
+    {
+        var conversation = Guid.NewGuid();
+        var reader = Guid.NewGuid();
+
+        await DeliverAsync<ConversationMessageSentConsumer>(Message(), Message());
+
+        (await MessagesForAsync(reader)).Should().HaveCount(2);
+
+        ConversationMessageSentIntegrationEvent Message() =>
+            Sample<ConversationMessageSentIntegrationEvent>() with
+            {
+                ConversationId = conversation,
+                RecipientUserIds = [reader]
+            };
+    }
+
+    [Fact]
+    public async Task A_second_comment_on_a_post_is_a_second_entry()
+    {
+        var post = Guid.NewGuid();
+        var author = Guid.NewGuid();
+
+        await DeliverAsync<CommunityCommentConsumer>(Comment(), Comment());
+
+        (await MessagesForAsync(author)).Should().HaveCount(2);
+
+        CommunityCommentAddedIntegrationEvent Comment() =>
+            Sample<CommunityCommentAddedIntegrationEvent>() with { ContentId = post, ContentAuthorId = author };
+    }
+
+    [Fact]
+    public async Task A_second_reaction_to_a_post_is_a_second_entry()
+    {
+        var post = Guid.NewGuid();
+        var author = Guid.NewGuid();
+
+        await DeliverAsync<CommunityReactionConsumer>(Reaction(), Reaction());
+
+        (await MessagesForAsync(author)).Should().HaveCount(2);
+
+        CommunityReactionAddedIntegrationEvent Reaction() =>
+            Sample<CommunityReactionAddedIntegrationEvent>() with { ContentId = post, ContentAuthorId = author };
+    }
+
+    [Fact]
+    public async Task A_second_offer_on_a_listing_is_a_second_entry()
+    {
+        var listing = Guid.NewGuid();
+        var seller = Guid.NewGuid();
+
+        await DeliverAsync<MarketplaceOfferCreatedConsumer>(Offer(), Offer());
+
+        (await MessagesForAsync(seller)).Should().HaveCount(2);
+
+        OfferCreatedIntegrationEvent Offer() =>
+            Sample<OfferCreatedIntegrationEvent>() with { ListingId = listing, SellerUserId = seller };
+    }
+
+    [Fact]
+    public async Task A_second_official_notice_for_a_country_is_a_second_entry()
+    {
+        await DeliverAsync<OfficialNoticePublishedConsumer>(Notice(), Notice());
+
+        (await MessagesForAsync(_person)).Should().HaveCount(2);
+
+        static OfficialNoticePublishedIntegrationEvent Notice() =>
+            Sample<OfficialNoticePublishedIntegrationEvent>() with { CountryCode = "MU" };
+    }
+
+    /// <summary>An automation that tells its owner two things in one run says both.</summary>
+    [Fact]
+    public async Task A_second_message_from_an_automation_run_is_a_second_entry()
+    {
+        var run = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+
+        await DeliverAsync<AutomationNotificationConsumer>(Request(), Request());
+
+        (await MessagesForAsync(owner)).Should().HaveCount(2);
+
+        AutomationDeliveryRequestedIntegrationEvent Request() =>
+            Sample<AutomationDeliveryRequestedIntegrationEvent>() with { RunId = run, RecipientUserId = owner };
+    }
+
+    // ── The ways one fact could still become two messages ────────────────────────────────────
+
+    [Fact]
+    public async Task A_fact_that_names_somebody_twice_tells_them_once()
+    {
+        var reader = Guid.NewGuid();
+
+        await DeliverAsync<ConversationMessageSentConsumer>(
+            Sample<ConversationMessageSentIntegrationEvent>() with { RecipientUserIds = [reader, reader] });
+
+        (await MessagesForAsync(reader)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_message_its_reader_deleted_does_not_come_back()
+    {
+        var (_, reader) = await RegisterAndVerifyAsync();
+        Api.Authenticate(reader.Tokens.AccessToken);
+
+        var fact = Sample<ConversationMessageSentIntegrationEvent>() with { RecipientUserIds = [reader.User.Id] };
+
+        await DeliverAsync<ConversationMessageSentConsumer>(fact);
+        var message = (await MessagesForAsync(reader.User.Id)).Should().ContainSingle().Subject;
+
+        var deleted = await HttpClient.DeleteAsync($"/api/v1/notifications/{message.Id.Value}");
+        deleted.IsSuccessStatusCode.Should().BeTrue(await deleted.Content.ReadAsStringAsync());
+
+        await DeliverAsync<ConversationMessageSentConsumer>(fact);
+
+        (await MessagesForAsync(reader.User.Id)).Should().ContainSingle().Which.IsDeleted.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A lease that lapses while a delivery is still running lets a second one start beside it, and neither
+    /// can see what the other has not saved. The database refuses the later of the two, and the outbox tries
+    /// that one again.
+    /// </summary>
+    [Fact]
+    public async Task Two_deliveries_of_one_fact_at_the_same_moment_leave_one_message()
+    {
+        var fact = Sample<ConversationMessageSentIntegrationEvent>();
+
+        using var first = Factory.Services.CreateScope();
+        using var second = Factory.Services.CreateScope();
+
+        await ConsumeAsync(typeof(ConversationMessageSentConsumer), fact, first.ServiceProvider);
+        await ConsumeAsync(typeof(ConversationMessageSentConsumer), fact, second.ServiceProvider);
+
+        await SaveAsync(first);
+        await FluentActions.Awaiting(() => SaveAsync(second)).Should().ThrowAsync<DuplicateRecordException>();
+
+        await DeliverAsync<ConversationMessageSentConsumer>(fact);
+
+        (await MessagesForAsync([.. fact.RecipientUserIds])).Should().ContainSingle();
+    }
+
+    // ── Delivering ───────────────────────────────────────────────────────────────────────────
+
+    private async Task DeliverAsync<TConsumer>(params IIntegrationEvent[] facts)
+    {
+        foreach (var fact in facts)
+        {
+            await DeliverAsync(typeof(TConsumer), fact);
+        }
+    }
+
+    /// <summary>One consumer, in a scope of its own that is saved after it, as the outbox runs it.</summary>
+    private async Task DeliverAsync(Type consumer, IIntegrationEvent fact)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        await ConsumeAsync(consumer, fact, scope.ServiceProvider);
+        await SaveAsync(scope);
+    }
+
+    private Task ConsumeAsync(Type consumer, IIntegrationEvent fact, IServiceProvider services)
+    {
+        var instance = ActivatorUtilities.CreateInstance(new OnePersonAudience(_person, services), consumer);
+
+        return HandAsync((dynamic)instance, (dynamic)fact);
+    }
+
+    private static Task HandAsync<TFact>(IntegrationEventHandler<TFact> consumer, TFact fact)
+        where TFact : IIntegrationEvent =>
+        consumer.Handle(new IntegrationEventNotification<TFact>(fact), CancellationToken.None);
+
+    private static Task<int> SaveAsync(IServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+
+    /// <summary>
+    /// Moves what these people were told into the past. The message rather than the fact: a message is
+    /// dated when it is saved, however old the fact is.
+    /// </summary>
+    private async Task LetTenDaysPassAsync(Guid[] people)
+    {
+        var recipients = people.Select(UserId.From).ToList();
+        var then = Now.AddDays(-10);
+
+        using var scope = Factory.Services.CreateScope();
+
+        await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+            .Set<Notification>()
+            .Where(message => recipients.Contains(message.RecipientUserId))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(message => message.CreatedAt, then));
+    }
+
+    /// <summary>Every message these people have, the ones they deleted included.</summary>
+    private async Task<IReadOnlyList<Notification>> MessagesForAsync(params Guid[] people)
+    {
+        var recipients = people.Select(UserId.From).ToList();
+
+        using var scope = Factory.Services.CreateScope();
+
+        return await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+            .Set<Notification>()
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(message => recipients.Contains(message.RecipientUserId))
+            .ToListAsync();
+    }
+
+    // ── Facts ────────────────────────────────────────────────────────────────────────────────
+
+    private static Type ContractOf(Type consumer)
+    {
+        for (var type = consumer; type is not null; type = type.BaseType)
+        {
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IntegrationEventHandler<>))
+            {
+                return type.GetGenericArguments()[0];
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"{consumer.Name} takes the dispatcher and consumes no published fact, so nothing says what it repeats.");
+    }
+
+    private static TFact Sample<TFact>() where TFact : IIntegrationEvent => (TFact)Sample(typeof(TFact));
+
+    /// <summary>A fact with every field filled. Each identifier in it is new, so nobody in it is anybody else.</summary>
+    private static IIntegrationEvent Sample(Type contract)
+    {
+        var fact = (IIntegrationEvent)Activator.CreateInstance(contract)!;
+
+        foreach (var property in contract.GetProperties().Where(property => property.CanWrite))
+        {
+            property.SetValue(fact, MadeUp(property.PropertyType));
+        }
+
+        return State(fact);
+    }
+
+    /// <summary>
+    /// What a fact has to say before its consumer tells anybody. A consumer whose contract is not here is
+    /// content with whatever was made up.
+    /// </summary>
+    private static IIntegrationEvent State(IIntegrationEvent fact) => fact switch
+    {
+        AutomationDeliveryRequestedIntegrationEvent request =>
+            request with { Audience = AutomationNotificationKeys.OwnerAudience },
+        CommunityContributionCompletedIntegrationEvent contribution => contribution with { IsAnonymous = false },
+        CommunityMentionCreatedIntegrationEvent mention => mention with { TargetType = "User" },
+        CommunityModerationDecidedIntegrationEvent decision => decision with { Action = "hide" },
+        DonationCompletedIntegrationEvent donation => donation with { IsAnonymous = false },
+        LandlordVerifiedIntegrationEvent landlord => landlord with { ListingId = null },
+        LearningPathUpdatedIntegrationEvent path => path with { Status = "Published" },
+        ModerationActionTakenIntegrationEvent action => action with { Outcome = "Remove" },
+        ProgrammeMembershipStatusChangedIntegrationEvent membership => membership with { CurrentStatus = "Approved" },
+        RefundRequestDecidedIntegrationEvent decision => decision with { Decision = "Approved" },
+        SubscriptionActivatedIntegrationEvent subscription => subscription with { IsRenewal = false },
+        WalletStatusChangedIntegrationEvent wallet => wallet with { OwnerType = "Personal" },
+        WithdrawalStatusChangedIntegrationEvent withdrawal => withdrawal with { PreviousStatus = null },
+        _ => fact
+    };
+
+    private static object MadeUp(Type type) => (Nullable.GetUnderlyingType(type) ?? type) switch
+    {
+        var kind when kind == typeof(Guid) => Guid.NewGuid(),
+        var kind when kind == typeof(string) => "sample",
+        var kind when kind == typeof(bool) => true,
+        var kind when kind == typeof(DateTimeOffset) => Now,
+        var kind when kind == typeof(DateOnly) => DateOnly.FromDateTime(Now.UtcDateTime),
+        var kind when kind == typeof(TimeSpan) => TimeSpan.FromHours(1),
+        var kind when kind == typeof(IReadOnlyList<Guid>) => new[] { Guid.NewGuid() },
+        var kind when kind == typeof(IReadOnlyList<string>) => new[] { "sample" },
+        var kind => Convert.ChangeType(1, kind, CultureInfo.InvariantCulture)
+    };
+
+    /// <summary>Everybody a fact names, and whoever its consumer would look up.</summary>
+    private Guid[] PeopleIn(IIntegrationEvent fact) =>
+    [
+        _person,
+        .. fact.GetType().GetProperties()
+            .Select(property => property.GetValue(fact))
+            .SelectMany(value => value switch
+            {
+                Guid id => new[] { id },
+                IEnumerable<Guid> ids => ids,
+                _ => Enumerable.Empty<Guid>()
+            })
+    ];
+
+    /// <summary>
+    /// The application's own services, except where a consumer asks who to tell: everybody who lives in a
+    /// country, follows an author or is going to an event is the same one person.
+    /// </summary>
+    private sealed class OnePersonAudience :
+        IServiceProvider,
+        INotificationAudienceResolver,
+        IMemberFollowerDirectory,
+        IMemberProfileService,
+        IRealtimeChannelAuthorizer
+    {
+        private readonly Guid _person;
+        private readonly IServiceProvider _services;
+
+        public OnePersonAudience(Guid person, IServiceProvider services)
+        {
+            _person = person;
+            _services = services;
+        }
+
+        public bool IsAvailable => true;
+
+        public string Module => "CommunityLife";
+
+        public string ChannelPrefix => RealtimeChannels.CommunityEventPrefix;
+
+        public object? GetService(Type serviceType)
+        {
+            if (serviceType == typeof(RealtimeChannelRegistry))
+            {
+                return new RealtimeChannelRegistry([this], NullLogger<RealtimeChannelRegistry>.Instance);
+            }
+
+            return serviceType.IsInstanceOfType(this) ? this : _services.GetService(serviceType);
+        }
+
+        public Task<IReadOnlyList<UserId>> ResolveCountryAudienceAsync(
+            string countryCode, string categoryKey, int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserId>>([UserId.From(_person)]);
+
+        public Task<IReadOnlyList<UserId>> ListSubscribersAsync(
+            string channel, int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<UserId>>([UserId.From(_person)]);
+
+        public Task<IReadOnlyList<Guid>> ListFollowerPageAsync(
+            Guid memberUserId, int skip, int take, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Guid>>([_person]);
+
+        public Task<int> CountFollowersAsync(Guid memberUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(1);
+
+        public Task<IReadOnlyDictionary<Guid, MemberProfile>> ResolveAsync(
+            IReadOnlyCollection<UserId> userIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, MemberProfile>>(userIds.ToDictionary(
+                member => member.Value,
+                member => new MemberProfile { UserId = member.Value, DisplayName = "Amara Okafor" }));
+
+        public Task<bool> CanJoinAsync(
+            UserId userId, string channel, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+    }
+}

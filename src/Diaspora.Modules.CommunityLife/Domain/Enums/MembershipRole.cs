@@ -30,6 +30,6 @@ public enum MembershipRole
     /// <summary>Manages the page, the members and the events.</summary>
     Administrator = 40,
 
-    /// <summary>Created it, or had it handed to them. Exactly one at a time.</summary>
+    /// <summary>Created it, or had it handed to them. Two while it is being handed on.</summary>
     Owner = 50
 }

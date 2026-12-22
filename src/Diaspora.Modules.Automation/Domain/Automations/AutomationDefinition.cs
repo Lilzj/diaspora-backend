@@ -204,7 +204,10 @@ public sealed class AutomationDefinition : AggregateRoot<AutomationId>
 
     public AutomationRunStatus? LastRunStatus { get; private set; }
 
-    /// <summary>Why it is <see cref="AutomationStatus.NeedsAttention"/>. Null otherwise.</summary>
+    /// <summary>
+    /// Why the platform stopped it: it was switched off, it finished, or something it depends on needs
+    /// putting right. Kept until somebody turns it on again. Null otherwise.
+    /// </summary>
     public string? AttentionReason { get; private set; }
 
     /// <summary>

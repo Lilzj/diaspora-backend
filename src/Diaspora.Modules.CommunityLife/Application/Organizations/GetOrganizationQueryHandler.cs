@@ -102,6 +102,11 @@ public sealed class GetOrganizationQueryHandler
     /// moderator has hidden — resolves only for somebody who could write to it, or for staff
     /// reviewing it: a moderator who cannot open a page they hid cannot decide whether to lift it.
     /// </para>
+    /// <para>
+    /// <b>A published body kept private also opens to the people in it, and to whoever it
+    /// invited.</b> The invitation is answered on this page, and until 22 Dec 2026 the page told
+    /// the person invited that the organization did not exist.
+    /// </para>
     /// </summary>
     private async Task<bool> CanReadAsync(
         Organization organization, CancellationToken cancellationToken)
@@ -109,7 +114,9 @@ public sealed class GetOrganizationQueryHandler
         if (organization is { Status: OrganizationStatus.Published or OrganizationStatus.Active }
             && organization.ModerationState is CommunityLifeModerationState.Clear
                 or CommunityLifeModerationState.Flagged
-            && organization.Visibility != OrganizationVisibility.Private)
+            && (organization.Visibility != OrganizationVisibility.Private
+                || await _authorization.OpensPrivateOrganizationAsync(
+                    organization.Id, cancellationToken)))
         {
             return true;
         }
@@ -134,8 +141,11 @@ public sealed class GetOrganizationQueryHandler
     private async Task RecordViewAsync(
         Organization organization, CancellationToken cancellationToken)
     {
+        var membership = await _authorization.FindMembershipAsync(
+            organization.Id, cancellationToken);
+
         if (_authorization.IsStaff
-            || organization.CreatedByUserId == _authorization.CallerId)
+            || await _authorization.AdministersAsync(organization, membership, cancellationToken))
         {
             return;
         }
