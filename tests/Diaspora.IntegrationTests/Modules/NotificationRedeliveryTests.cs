@@ -14,6 +14,7 @@ using Diaspora.Contracts.Jobs.V1.Events;
 using Diaspora.Contracts.Knowledge.V1.Events;
 using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.Contracts.Moderation.V1.Events;
+using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Automation.Catalog;
@@ -21,6 +22,7 @@ using Diaspora.Modules.Notifications.Application.Consumers.Automation;
 using Diaspora.Modules.Notifications.Application.Consumers.Community;
 using Diaspora.Modules.Notifications.Application.Consumers.Conversations;
 using Diaspora.Modules.Notifications.Application.Consumers.Intelligence;
+using Diaspora.Modules.Notifications.Application.Consumers.Jobs;
 using Diaspora.Modules.Notifications.Application.Consumers.Marketplace;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Catalog.Rules;
@@ -56,6 +58,8 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
 
     /// <summary>Whoever a consumer looks up, when the fact itself names nobody.</summary>
     private readonly Guid _person = Guid.NewGuid();
+
+    private readonly Guid _interview = Guid.NewGuid();
 
     public NotificationRedeliveryTests(CustomWebApplicationFactory factory) : base(factory) { }
 
@@ -238,6 +242,64 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         (await MessagesForAsync([.. fact.RecipientUserIds])).Should().ContainSingle();
     }
 
+    // ── What moves takes its reminder with it ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// An interview in 5 days, moved to 15 and then to 25. Whatever arrives twice, and after what, the candidate
+    /// hears of each once and has one reminder waiting: the day before the last of them. They are all minutes
+    /// apart, which is when a move used to be taken for the same news again.
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { 0, 1 })]
+    [InlineData(new[] { 0, 1, 1 })]
+    [InlineData(new[] { 0, 1, 0 })]
+    [InlineData(new[] { 0, 1, 2, 1 })]
+    public async Task A_moved_interview_has_one_reminder_and_it_is_for_the_new_time(int[] deliveries)
+    {
+        var facts = new[] { Interview(5, moved: false), Interview(15), Interview(25) };
+
+        await DeliverAsync<InterviewScheduledConsumer>([.. deliveries.Select(each => facts[each])]);
+
+        var messages = await MessagesForAsync(_person);
+
+        messages.Count(message => message.RuleKey == "jobs.interview.scheduled")
+            .Should().Be(deliveries.Distinct().Count());
+
+        RemindersWaiting(messages).Should().ContainSingle()
+            .Which.Should().BeCloseTo(facts[deliveries.Max()].ScheduledAt.AddDays(-1), TimeSpan.FromSeconds(1));
+    }
+
+    /// <summary>One booked for the same day is reminded of at once, and moving it does not take that back.</summary>
+    [Fact]
+    public async Task A_reminder_that_has_arrived_stays_when_the_interview_moves()
+    {
+        await DeliverAsync<InterviewScheduledConsumer>(Interview(0.5, moved: false), Interview(5));
+
+        var reminders = (await MessagesForAsync(_person))
+            .Where(message => message.RuleKey == "jobs.interview.reminder").ToList();
+
+        reminders.Should().HaveCount(2).And.OnlyContain(message => !message.IsExpired);
+        RemindersWaiting(reminders).Should().ContainSingle();
+    }
+
+    /// <summary>The same interview each time, so many days from now.</summary>
+    private InterviewScheduledIntegrationEvent Interview(double days, bool moved = true) =>
+        Sample<InterviewScheduledIntegrationEvent>() with
+        {
+            InterviewId = _interview,
+            CandidateUserId = _person,
+            ScheduledAt = Now.AddDays(days),
+            IsReschedule = moved
+        };
+
+    /// <summary>When each reminder is due that was not taken back and has not come yet.</summary>
+    private static List<DateTimeOffset> RemindersWaiting(IEnumerable<Notification> messages) =>
+        [.. messages
+            .Where(message => message.RuleKey == "jobs.interview.reminder" && !message.IsExpired)
+            .Select(message => message.Deliveries
+                .Single(delivery => delivery.Channel == NotificationChannelKind.InApp).DeliverAfter)
+            .Where(due => due > Now.AddHours(1))];
+
     // ── Where a message takes its reader ────────────────────────────────────────────────────────
 
     /// <summary>
@@ -333,6 +395,7 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
             .Set<Notification>()
             .AsNoTracking()
             .IgnoreQueryFilters()
+            .Include(message => message.Deliveries)
             .Where(message => recipients.Contains(message.RecipientUserId))
             .ToListAsync();
     }
