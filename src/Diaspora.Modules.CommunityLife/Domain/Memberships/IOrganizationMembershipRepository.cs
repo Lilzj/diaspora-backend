@@ -38,6 +38,11 @@ public interface IOrganizationMembershipRepository
     /// The single most-called method in the module: every event write, every membership decision
     /// and every media change asks it. Current only — an ended membership grants nothing.
     /// </para>
+    /// <para>
+    /// <b>For reading only: what it returns is not tracked.</b> A change made to it is dropped, or
+    /// refused as a concurrency conflict once it is passed to <see cref="Update"/>. To change a
+    /// membership, load it with <see cref="FindAsync"/> or <see cref="GetAsync"/>.
+    /// </para>
     /// </summary>
     Task<OrganizationMembership?> FindCurrentAsync(
         OrganizationId organizationId,

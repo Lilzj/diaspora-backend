@@ -16,8 +16,7 @@ namespace Diaspora.Modules.CommunityLife.Persistence.Repositories;
 /// <para>
 /// <b><see cref="FindCurrentAsync"/> is the busiest method in the module.</b> Every event write,
 /// every membership decision, every media change and every members-only visibility check asks it, so
-/// it is a single indexed seek on the unique (organization, member) pair and it deliberately does
-/// not load the history.
+/// it is a single indexed seek on the unique (organization, member) pair and it is not tracked.
 /// </para>
 /// <para>
 /// Paging is on the timestamp with a <c>CursorBoundary</c> exclusion rather than on a slug, because
@@ -71,9 +70,9 @@ public sealed class OrganizationMembershipRepository
         ArgumentNullException.ThrowIfNull(organizationId);
         ArgumentNullException.ThrowIfNull(memberUserId);
 
-        // Not tracked and no history: this answers an authorisation question on nearly every write
-        // in the module, and loading a member's whole record to ask whether they are an
-        // administrator would make every event edit pay for it.
+        // Not tracked: this answers an authorisation question on nearly every write in the module and
+        // changes nothing. The history is read with it all the same, because it is an owned
+        // collection and EF always loads one of those with its owner.
         return await Memberships
             .AsNoTracking()
             .FirstOrDefaultAsync(
