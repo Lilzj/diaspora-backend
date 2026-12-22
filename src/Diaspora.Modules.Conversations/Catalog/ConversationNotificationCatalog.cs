@@ -81,14 +81,15 @@ public sealed class ConversationNotificationCategoryContributor : INotificationC
 /// <summary>
 /// How a conversation fact becomes a notification.
 /// <para>
-/// <b>Every rule deduplicates on a window, and the window is the whole design.</b> Somebody typing
-/// four messages in a row is one conversation, not four interruptions — B13's grouping collapses
-/// them on the conversation identifier, so the member gets one notification that updates. Without a
-/// window, an animated back-and-forth would be a phone buzzing thirty times.
+/// <b>Every message is told, however quickly they come.</b> The consumer groups them on the
+/// conversation, but nothing folds a group into one entry, and B13 does not apply a rule's window to a
+/// message with a group key: two different messages would look like one, and the second would be lost.
+/// So the windows below have no effect, and somebody typing four messages in a row is four entries
+/// (22 Dec 2026).
 /// </para>
 /// <para>
-/// A reply gets its own rule and its own shorter window: being answered directly is a stronger
-/// signal than a message arriving, and collapsing it into the general one would lose that.
+/// A reply gets its own rule: being answered directly is a stronger signal than a message arriving,
+/// and the general one would lose that.
 /// </para>
 /// </summary>
 public sealed class ConversationNotificationRuleContributor : INotificationRuleContributor
@@ -107,8 +108,7 @@ public sealed class ConversationNotificationRuleContributor : INotificationRuleC
             Policy = DeliveryPolicy.Immediate,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
 
-            // Five minutes. Long enough to collapse a burst, short enough that a reply half an hour
-            // later still reaches somebody who has put their phone down.
+            // No effect. See the class summary.
             DeduplicationWindow = TimeSpan.FromMinutes(5)
         };
 

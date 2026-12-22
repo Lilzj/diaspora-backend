@@ -1,6 +1,9 @@
 using Diaspora.Contracts.Notifications.V1;
 using System.Diagnostics;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Notifications.Application.Digests;
+using Diaspora.Modules.Notifications.Domain.Digests;
+using Diaspora.Modules.Notifications.Domain.Identifiers;
 using Diaspora.Modules.Notifications.Domain.Notifications;
 using Diaspora.Modules.Notifications.Extensibility.Channels;
 using Diaspora.Modules.Notifications.Extensibility.Devices;
@@ -30,6 +33,8 @@ namespace Diaspora.Modules.Notifications.Application.Delivery;
 public sealed class NotificationDeliveryRunner
 {
     private readonly INotificationRepository _notifications;
+    private readonly INotificationDigestRepository _digests;
+    private readonly DigestPushWriter _digestPushes;
     private readonly NotificationChannelRegistry _channels;
     private readonly IDeviceRegistry _devices;
     private readonly IUnitOfWork _unitOfWork;
@@ -39,6 +44,8 @@ public sealed class NotificationDeliveryRunner
 
     public NotificationDeliveryRunner(
         INotificationRepository notifications,
+        INotificationDigestRepository digests,
+        DigestPushWriter digestPushes,
         NotificationChannelRegistry channels,
         IDeviceRegistry devices,
         IUnitOfWork unitOfWork,
@@ -47,6 +54,8 @@ public sealed class NotificationDeliveryRunner
         ILogger<NotificationDeliveryRunner> logger)
     {
         _notifications = notifications;
+        _digests = digests;
+        _digestPushes = digestPushes;
         _channels = channels;
         _devices = devices;
         _unitOfWork = unitOfWork;
@@ -90,7 +99,10 @@ public sealed class NotificationDeliveryRunner
 
         foreach (var delivery in notification.Deliveries.ToList())
         {
-            if (delivery.IsTerminal || delivery.NextAttemptAt is not { } due || due > now)
+            if (delivery.IsTerminal
+                || delivery.IsHeldForDigest
+                || delivery.NextAttemptAt is not { } due
+                || due > now)
             {
                 continue;
             }
@@ -133,6 +145,21 @@ public sealed class NotificationDeliveryRunner
             notification.RecipientUserId, delivery.Channel, cancellationToken);
 
         var request = BuildRequest(notification, delivery, endpoints);
+        var digest = delivery.CarriesDigest
+            ? await _digests.GetAsync(
+                NotificationDigestId.From(delivery.DigestId.GetValueOrDefault()), cancellationToken)
+            : null;
+
+        if (digest is not null)
+        {
+            request = await _digestPushes.WriteAsync(request, digest, cancellationToken);
+
+            // Saved before it is sent. A server that stops in between has lost one push, whose messages are
+            // all in the inbox, and the next one does not send it a second time.
+            _notifications.Update(notification);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
         var stopwatch = Stopwatch.StartNew();
 
         NotificationChannelOutcome outcome;
@@ -143,8 +170,9 @@ public sealed class NotificationDeliveryRunner
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // A shutdown mid-flight. The delivery stays where it is and the next pass picks it up;
-            // recording a failure here would consume an attempt for something that never happened.
+            // A shutdown mid-flight. The delivery stays where it is and the next pass picks it up, a
+            // digest excepted; recording a failure here would consume an attempt for something that never
+            // happened.
             throw;
         }
 #pragma warning disable CA1031
@@ -169,6 +197,11 @@ public sealed class NotificationDeliveryRunner
         }
 
         await RecordAsync(notification, delivery, outcome, endpoints, cancellationToken);
+
+        if (outcome.Succeeded)
+        {
+            digest?.MarkSent(_clock.UtcNow);
+        }
     }
 
     private async Task RecordAsync(

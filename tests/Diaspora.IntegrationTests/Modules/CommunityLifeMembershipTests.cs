@@ -129,7 +129,7 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// A private organization opens only for the people who run it, so leaving closes it to them. The
+    /// A private organization opens only for the people in it, so leaving closes it to them. The
     /// app reads the page again after somebody leaves, and this is the answer it has to expect.
     /// </summary>
     [Fact]

@@ -31,4 +31,18 @@ public interface INotificationThrottle
         NotificationChannelKind channel,
         NotificationPriority priority,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether one more message about the same thing, such as one saved search, may go out on its own on
+    /// this channel. One an hour may.
+    /// <para>
+    /// The hour starts when one goes out, and a refusal does not start it again. A broad search can match
+    /// twenty listings in an evening, and twenty pushes is how a member switches the feature off.
+    /// </para>
+    /// </summary>
+    ValueTask<bool> TryAcquireStreamAsync(
+        UserId userId,
+        NotificationChannelKind channel,
+        string streamKey,
+        CancellationToken cancellationToken = default);
 }

@@ -7,7 +7,8 @@ namespace Diaspora.Modules.Notifications.Domain.ValueObjects;
 /// When a member wants their collected messages.
 /// <para>
 /// Expressed in the member's own wall clock for the same reason quiet hours are: "8am" is a
-/// statement about breakfast, not about UTC. The sweep converts, once, at the moment it runs.
+/// statement about breakfast, not about UTC. <c>NotificationPreference.NextDigestAfter</c> turns it into
+/// a moment, because the preference knows the member's zone.
 /// </para>
 /// </summary>
 public sealed class DigestSchedule : ValueObject
@@ -57,17 +58,11 @@ public sealed class DigestSchedule : ValueObject
 
     public bool IsActive => Frequency is DigestFrequency.Daily or DigestFrequency.Weekly;
 
-    /// <summary>
-    /// Whether the schedule fires at this local moment.
-    /// <para>
-    /// Hour granularity, matching the sweep's cadence. A schedule that fired on the minute would
-    /// need a sweep that ran every minute to be honoured, and a digest is not worth that.
-    /// </para>
-    /// </summary>
-    public bool FiresAt(DateTimeOffset localNow) => Frequency switch
+    /// <summary>Whether there is one on this day of the member's calendar.</summary>
+    public bool FallsOn(DateTime localDay) => Frequency switch
     {
-        DigestFrequency.Daily => localNow.Hour == HourOfDay,
-        DigestFrequency.Weekly => localNow.Hour == HourOfDay && localNow.DayOfWeek == DayOfWeek,
+        DigestFrequency.Daily => true,
+        DigestFrequency.Weekly => localDay.DayOfWeek == DayOfWeek,
         _ => false
     };
 

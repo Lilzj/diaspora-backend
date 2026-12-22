@@ -72,8 +72,7 @@ public sealed class ListMembershipsQueryHandler
         // asked about. A read only: every change to a membership goes through the role checks,
         // which staff never pass.
         var isAdministrator = _authorization.IsStaff
-            || organization.CreatedByUserId == _authorization.CallerId
-            || viewer?.HasAtLeast(MembershipRole.Administrator) == true;
+            || await _authorization.AdministersAsync(organization, viewer, cancellationToken);
 
         if (!isAdministrator
             && !(organization.MembershipPolicy.IsMembershipPublic && viewer?.IsCurrent == true))

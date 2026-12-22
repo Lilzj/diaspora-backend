@@ -9,6 +9,11 @@ namespace Diaspora.Modules.Notifications.Application.Dispatch;
 /// screens; <see cref="DoNotDisturb"/> is temporary; <see cref="Throttled"/> is the platform
 /// protecting them from a thread they are subscribed to; <see cref="NoEndpoint"/> is nobody's fault.
 /// </para>
+/// <para>
+/// Two are given to a push that was waiting for the daily or weekly one: <see cref="DigestDisabled"/>
+/// when the member switched that off first, and <see cref="NoLongerNew"/> when they had already read or
+/// filed the message, or it had expired.
+/// </para>
 /// </summary>
 public static class SuppressionReasons
 {
@@ -20,4 +25,6 @@ public static class SuppressionReasons
     public const string SilentPriority = "SilentPriority";
     public const string NoEndpoint = "NoEndpoint";
     public const string ChannelNotConfigured = "ChannelNotConfigured";
+    public const string DigestDisabled = "DigestDisabled";
+    public const string NoLongerNew = "NoLongerNew";
 }

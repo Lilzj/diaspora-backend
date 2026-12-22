@@ -1,11 +1,12 @@
 using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Notifications.Catalog.Rules;
+using Diaspora.Modules.Notifications.Domain.ValueObjects;
 using Diaspora.Modules.Notifications.Extensibility.Templates;
 
 namespace Diaspora.Modules.Notifications.Catalog.Templates;
 
 /// <summary>
-/// The wording for the platform's own messages: the welcome, and the security warning.
+/// The wording for the platform's own messages: the welcome, the security warning, and the daily push.
 /// <para>
 /// <b>The access-state template is the most consequential text in the module.</b> It is Critical, it
 /// bypasses every preference, and it is the only thing a suspended member receives. It says what
@@ -94,6 +95,39 @@ public sealed class PlatformNotificationTemplateContributor : INotificationTempl
                     Key = "verify",
                     Label = "Verify your account",
                     RouteTemplate = "/verification/country"
+                }
+            ]
+        };
+
+        // The daily or weekly push, when it stands for more than one message (22 Dec 2026). It has no words
+        // for one: that keeps its own.
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.Digest,
+            CategoryKey = NotificationCategoryKeys.Platform,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/notifications",
+            Description = "The one push a day or a week that stands for several messages in the inbox.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "count", Format = TemplateVariable.NumberFormat, Sample = "3" },
+                new TemplateVariableSeed { Name = "newest", Sample = "New match for Bicycles" },
+                new TemplateVariableSeed { Name = "others", Format = TemplateVariable.NumberFormat, Sample = "2" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "{count} new notifications",
+                    Body = "{newest}, and {others} more."
+                },
+                new TemplateLocalizationSeed
+                {
+                    Language = "fr",
+                    Title = "{count} nouvelles notifications",
+                    Body = "{newest}, et {others} autre.",
+                    PluralBody = "{newest}, et {others} autres."
                 }
             ]
         };

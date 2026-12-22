@@ -51,8 +51,8 @@ public sealed class SavedSearchAlertTests
 
     /// <summary>
     /// Through the consumer, because the defect sat between two modules that were each right: this one
-    /// chooses the identity and the notification module compares it. A message with a group key is
-    /// compared by that instead, so an alert must not have one.
+    /// chooses the identity and the notification module compares it. A message with a group key is not
+    /// compared at all, so an alert must not have one.
     /// </summary>
     [Fact]
     public async Task Two_items_are_two_messages_and_one_delivered_twice_is_one()
@@ -114,6 +114,65 @@ public sealed class SavedSearchAlertTests
         _published.Should().ContainSingle("a receipt would be a second event").Which.Should().BeSameAs(request);
     }
 
+    /// <summary>The member's data export repeats this, and used to say that nothing was ever announced.</summary>
+    [Theory]
+    [InlineData(SavedSearchAlertFrequency.Instant, true)]
+    [InlineData(SavedSearchAlertFrequency.Off, false)]
+    public async Task A_match_records_whether_an_alert_was_asked_for(
+        SavedSearchAlertFrequency frequency, bool announced)
+    {
+        Watching(Search("Bicycles", frequency: frequency));
+
+        await PublishItemAsync("Road bike");
+
+        Requested.Should().HaveCount(announced ? 1 : 0);
+        _recorded.Should().ContainSingle().Which.Notified.Should().Be(announced);
+    }
+
+    /// <summary>
+    /// The audience picks the rule, and the rule says whether the push goes out now or waits for the
+    /// member's daily one. The app saves every search as "instant", and that choice went no further.
+    /// </summary>
+    [Theory]
+    [InlineData(SavedSearchAlertFrequency.Instant, "saved-search-instant")]
+    [InlineData(SavedSearchAlertFrequency.Daily, "saved-search")]
+    [InlineData(SavedSearchAlertFrequency.Weekly, "saved-search")]
+    public async Task How_soon_the_member_wants_to_hear_picks_the_rule(
+        SavedSearchAlertFrequency frequency, string audience)
+    {
+        Watching(Search("Bicycles", frequency: frequency));
+
+        await PublishItemAsync("Road bike");
+
+        Requested.Should().ContainSingle().Which.Audience.Should().Be(audience);
+    }
+
+    /// <summary>
+    /// A search is pushed once an hour at most, so the limit has to know one from another. The member chose
+    /// how soon they hear about it, and a digest setting for the whole category must not undo that.
+    /// </summary>
+    [Fact]
+    public async Task Everything_one_search_finds_is_one_stream()
+    {
+        var bicycles = Search("Bicycles");
+        var anything = Search("Anything in Rose Hill");
+        Watching(bicycles, anything);
+
+        await PublishItemAsync("Road bike");
+        await PublishItemAsync("Child's bicycle");
+
+        var streams = new List<NotificationStream?>();
+
+        foreach (var request in Requested)
+        {
+            streams.Add((await DeliverAsync(request)).Stream);
+        }
+
+        var first = new NotificationStream($"saved-search:{bicycles.Id.Value:N}", HasOwnTiming: true);
+        var second = new NotificationStream($"saved-search:{anything.Id.Value:N}", HasOwnTiming: true);
+        streams.Should().Equal(first, second, first, second);
+    }
+
     private List<AutomationDeliveryRequestedIntegrationEvent> Requested =>
         [.. _published.OfType<AutomationDeliveryRequestedIntegrationEvent>()];
 
@@ -148,7 +207,10 @@ public sealed class SavedSearchAlertTests
         return dispatcher.Triggers.Should().ContainSingle().Subject;
     }
 
-    private static SavedSearch Search(string name, UserId? member = null)
+    private static SavedSearch Search(
+        string name,
+        UserId? member = null,
+        SavedSearchAlertFrequency frequency = SavedSearchAlertFrequency.Instant)
     {
         const string criteria = """{"category":"bicycles"}""";
 
@@ -160,7 +222,7 @@ public sealed class SavedSearchAlertTests
             SavedSearchMatcher.Fingerprint(criteria),
             name,
             alertsEnabled: true,
-            SavedSearchAlertFrequency.Instant,
+            frequency,
             ["newMatch"],
             Now);
     }

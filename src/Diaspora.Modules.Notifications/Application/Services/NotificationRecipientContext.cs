@@ -1,3 +1,4 @@
+using Diaspora.Modules.Notifications.Domain.Identifiers;
 using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Options;
 using Diaspora.SharedKernel.Identity;
@@ -24,6 +25,12 @@ public sealed record NotificationRecipientContext
 
     public NotificationPreference? Preference { get; init; }
 
+    /// <summary>
+    /// The member's settings, or what the defaults come to for a member who has saved none. Those are never
+    /// saved from here.
+    /// </summary>
+    public required NotificationPreference Settings { get; init; }
+
     public required string Language { get; init; }
 
     public required string TimeZoneId { get; init; }
@@ -34,12 +41,20 @@ public sealed record NotificationRecipientContext
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(options);
 
+        var settings = preference ?? NotificationPreference.CreateDefault(
+            NotificationPreferenceId.From(Guid.Empty),
+            userId,
+            DateTimeOffset.UnixEpoch,
+            options.Value.DefaultLanguage,
+            options.Value.DefaultTimeZoneId);
+
         return new NotificationRecipientContext
         {
             UserId = userId,
             Preference = preference,
-            Language = preference?.Language ?? options.Value.DefaultLanguage,
-            TimeZoneId = preference?.TimeZoneId ?? options.Value.DefaultTimeZoneId
+            Settings = settings,
+            Language = settings.Language,
+            TimeZoneId = settings.TimeZoneId
         };
     }
 }

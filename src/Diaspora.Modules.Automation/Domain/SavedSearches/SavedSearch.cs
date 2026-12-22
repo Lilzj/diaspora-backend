@@ -196,7 +196,10 @@ public sealed class SavedSearchMatch : Entity<Guid>
 
     public DateTimeOffset MatchedAt { get; private set; }
 
-    /// <summary>Whether an alert was raised, so a digest can find what it has not yet sent.</summary>
+    /// <summary>
+    /// Whether the member was to be told: an alert was asked for when the match was recorded. Their data
+    /// export says so. False for every match from before 22 Dec 2026, when nothing set it.
+    /// </summary>
     public bool Notified { get; private set; }
 
     public static SavedSearchMatch Record(

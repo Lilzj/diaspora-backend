@@ -41,8 +41,8 @@ public sealed class CommerceNotificationRuleContributor : INotificationRuleContr
             Priority = NotificationPriority.Normal,
             Channels = InAppAndPush,
 
-            // Short window: a listing attracting six offers in an evening should read as one
-            // conversation, not six interruptions. The consumer groups them on the listing.
+            // No effect: the consumer groups offers on the listing, and a window is not applied to a
+            // message with a group key. A listing attracting six offers in an evening is six entries.
             DeduplicationWindow = TimeSpan.FromMinutes(15)
         };
 

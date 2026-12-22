@@ -72,7 +72,8 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             Policy = DeliveryPolicy.Digest,
             Channels = [NotificationChannelKind.InApp],
 
-            // An hour. Twelve people reacting to one post in an evening is one digest line.
+            // No effect: the consumer groups reactions on the post, and a window is not applied to a
+            // message with a group key. Twelve people reacting to one post is twelve entries.
             DeduplicationWindow = TimeSpan.FromHours(1)
         };
 
@@ -143,6 +144,19 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             Channels = InAppAndPush
         };
 
+        // The inbox, never the phone. Nobody is told that they were removed, so this may be how they
+        // find out, and a push would show it on a locked screen. See OrganizationMemberLeftConsumer.
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.membership.restored",
+            EventName = typeof(OrganizationMemberJoinedIntegrationEvent).FullName!,
+            Audience = "restored-member",
+            TemplateKey = NotificationTemplateKeys.OrganizationMembershipRestored,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = [NotificationChannelKind.InApp]
+        };
+
         // ── B13.3 ───────────────────────────────────────────────────────────────────────────
 
         yield return new NotificationRuleSeed
@@ -157,7 +171,7 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
 
             // No de-duplication window. An event is cancelled once, and the consumer resolves the
             // attendee list per delivery — a second delivery of the same outbox row produces the
-            // same recipients, which the dispatcher's own source-keyed check already collapses.
+            // same recipients, and the dispatcher knows it for the same fact.
             // Setting a window here as well would silence a genuine re-cancellation of a restored
             // event, which is rare and is exactly when somebody most needs telling.
             DeduplicationWindow = null

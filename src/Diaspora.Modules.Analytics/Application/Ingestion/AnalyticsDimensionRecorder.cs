@@ -115,6 +115,31 @@ public sealed class AnalyticsDimensionRecorder
     }
 
     /// <summary>
+    /// Records that a piece of content is somebody else's now, between one publication and the next.
+    /// <para>
+    /// Changes the row that is there and never adds one. Content analytics has not heard of has no
+    /// figures to read, and its first publication will name whoever owns it by then.
+    /// </para>
+    /// </summary>
+    public async Task ChangeOwnerAsync(
+        AnalyticsContentType contentType,
+        Guid contentId,
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (await _erased.IsErasedAsync(ownerUserId, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var existing = await _dimensions
+            .FindAsync(contentType, contentId, cancellationToken)
+            .ConfigureAwait(false);
+
+        existing?.Update(_calendar.UtcNow, ownerUserId);
+    }
+
+    /// <summary>
     /// Attributes rows that named this content before analytics knew whose it was.
     /// <para>
     /// The rows are loaded tracked and mutated in place; the caller's unit of work commits them

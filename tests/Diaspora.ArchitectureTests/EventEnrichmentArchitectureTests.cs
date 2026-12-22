@@ -66,6 +66,9 @@ public sealed class EventEnrichmentArchitectureTests
         // Contracts whose recipient is required, and can be, because the aggregate that raises
         // the domain event carries the member itself. Named individually rather than pattern
         // matched, so adding a fourth is a decision somebody writes down.
+        //
+        // The owner on OrganizationOwnerChanged is looked up instead, and is known because the
+        // event is only published when there is one.
         var alwaysKnown = new[]
         {
             "Diaspora.Contracts.Jobs.V1.Events.ApplicationSubmittedIntegrationEvent.ApplicantUserId",
@@ -75,7 +78,8 @@ public sealed class EventEnrichmentArchitectureTests
             "Diaspora.Contracts.Jobs.V1.Events.EmployerRegisteredIntegrationEvent.OwnerUserId",
             "Diaspora.Contracts.CommunityLife.V1.Events.EventCreatedIntegrationEvent.OrganizerUserId",
             "Diaspora.Contracts.CommunityLife.V1.Events.EventPublishedIntegrationEvent.OrganizerUserId",
-            "Diaspora.Contracts.CommunityLife.V1.Events.EventCompletedIntegrationEvent.OrganizerUserId"
+            "Diaspora.Contracts.CommunityLife.V1.Events.EventCompletedIntegrationEvent.OrganizerUserId",
+            "Diaspora.Contracts.CommunityLife.V1.Events.OrganizationOwnerChangedIntegrationEvent.OwnerUserId"
         };
 
         var offenders = EnrichedContracts()

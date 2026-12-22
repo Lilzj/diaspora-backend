@@ -76,7 +76,7 @@ public static class AutomationNotificationKeys
         typeof(AutomationEvents.AutomationDeliveryRequestedIntegrationEvent).FullName!;
 
     /// <summary>
-    /// The audience each rule addresses. One event, ten rules.
+    /// The audience each rule addresses. One event, eleven rules.
     /// <para>
     /// <b>The owner has three rather than one, and the split is the action catalogue's.</b>
     /// <c>notify.self</c>, <c>notify.push</c> and <c>notify.email</c> are three actions a member picks
@@ -93,6 +93,9 @@ public static class AutomationNotificationKeys
     public const string OrganizationAudience = "organization";
     public const string FollowerAudience = "follower";
     public const string SavedSearchAudience = "saved-search";
+
+    /// <summary>The same, for a search whose member asked to hear at once.</summary>
+    public const string SavedSearchInstantAudience = "saved-search-instant";
 
     /// <summary>The people who run a group, when the platform switches one of its automations off.</summary>
     public const string StoppedAudience = "stopped";
@@ -155,16 +158,21 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// <summary>
 /// How an automation's request becomes a notification.
 /// <para>
-/// <b>Ten rules over one contract, distinguished by audience.</b> The engine names an audience when
+/// <b>Eleven rules over one contract, distinguished by audience.</b> The engine names an audience when
 /// it publishes; the catalogue decides the template, the category, the priority, the channels and
 /// the de-duplication window. This module names none of them at the call site, which is what keeps
 /// "an automation decides when, B13 decides how" a structural property rather than a convention.
 /// </para>
 /// <para>
-/// <b>Every rule de-duplicates, and the windows differ by kind.</b> §39 names notification dispatch
-/// as the place a duplicate is most visible, and the engine's own idempotency on
-/// <c>(automationId, triggerEventId)</c> covers a redelivered event but not two automations reaching
-/// the same conclusion, nor a manual run beside a scheduled one. The window is the second barrier.
+/// <b>A request delivered twice is one message, and two requests are two.</b> §39 names notification
+/// dispatch as the place a duplicate is most visible. B13 knows a request by its own identifier, and
+/// the engine's idempotency on <c>(automationId, triggerEventId)</c> keeps one trigger from running an
+/// automation twice. Two automations that reach the same conclusion each say so.
+/// </para>
+/// <para>
+/// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a reminder, a saved-search
+/// alert, a stopped automation. A run's messages are grouped on the run, and B13 does not apply a window
+/// to a message with a group key, so on the other six rules it has no effect.
 /// </para>
 /// <para>
 /// <b>Nothing is <c>Critical</c>.</b> B13's critical override exists for suspensions and security
@@ -192,9 +200,7 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             Policy = DeliveryPolicy.Immediate,
             Channels = [NotificationChannelKind.InApp],
 
-            // Five minutes. Long enough that a redelivered outbox row and a retried run are one
-            // message; short enough that a genuinely repeated trigger — three offers on one listing
-            // in an hour — still reaches the member three times.
+            // No effect. See the class summary.
             DeduplicationWindow = TimeSpan.FromMinutes(5)
         };
 
@@ -254,7 +260,7 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             CategoryKey = AutomationNotificationKeys.PersonalCategory,
             Priority = NotificationPriority.Normal,
 
-            // Digest-capable, because a member with a broad saved search can match twenty listings in
+            // In the daily push, because a member with a broad saved search can match twenty listings in
             // an evening and twenty separate pushes is how a member switches the feature off.
             Policy = DeliveryPolicy.Digest,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
@@ -262,6 +268,23 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             // Half an hour, keyed on the item found. A search matches an item once, ever, so a second
             // request about one is a redelivery, or another of the member's searches finding it too, and
             // neither is news. Another item is, however soon it follows.
+            DeduplicationWindow = TimeSpan.FromMinutes(30)
+        };
+
+        // The same message for a search set to alert at once, which is how the app saves every one. The
+        // first match is pushed. What the search finds in the hour after that waits for the daily push,
+        // because the request names the search and B13 pushes about one at most once an hour (owner,
+        // 22 Dec 2026).
+        yield return new NotificationRuleSeed
+        {
+            Key = "automation.saved-search.instant",
+            EventName = AutomationNotificationKeys.DeliveryRequestedEvent,
+            Audience = AutomationNotificationKeys.SavedSearchInstantAudience,
+            TemplateKey = AutomationNotificationKeys.SavedSearchTemplate,
+            CategoryKey = AutomationNotificationKeys.PersonalCategory,
+            Priority = NotificationPriority.Normal,
+            Policy = DeliveryPolicy.Immediate,
+            Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
             DeduplicationWindow = TimeSpan.FromMinutes(30)
         };
 

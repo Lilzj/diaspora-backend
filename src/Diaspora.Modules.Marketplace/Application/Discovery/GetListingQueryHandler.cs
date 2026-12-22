@@ -145,10 +145,10 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
     private async Task<MarketplaceListing?> ResolveAsync(
         GetListingQuery query, CancellationToken cancellationToken)
     {
+        // Tracked by either address, because the view counter mutates it. On an untracked copy the
+        // visitor is shown the new count and the seller never is.
         if (query.ListingId is { } id)
         {
-            // Tracked, because the view counter mutates it. Every other read on this path is
-            // untracked.
             return await _listings.GetAsync(MarketplaceListingId.From(id), cancellationToken);
         }
 

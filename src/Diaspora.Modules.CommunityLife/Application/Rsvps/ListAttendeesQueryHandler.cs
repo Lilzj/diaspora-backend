@@ -23,7 +23,8 @@ namespace Diaspora.Modules.CommunityLife.Application.Rsvps;
 /// <para>
 /// <b>Non-organizers see only who is coming.</b> Withdrawals and no-shows are between the attendee
 /// and the organizer — a public list that showed them would tell the room who pulled out and who did
-/// not turn up.
+/// not turn up. So are the note each person wrote and the time they arrived, which are left off the
+/// rows other people are given.
 /// </para>
 /// </summary>
 public sealed class ListAttendeesQueryHandler
@@ -105,11 +106,14 @@ public sealed class ListAttendeesQueryHandler
         {
             Items =
             [
-                .. page.Items.Select(rsvp => CommunityEventMapper.ToAttendee(
-                    rsvp,
-                    names.TryGetValue(rsvp.AttendeeUserId.Value, out var profile)
-                        ? profile.DisplayName
-                        : null))
+                .. page.Items.Select(rsvp =>
+                {
+                    var name = names.GetValueOrDefault(rsvp.AttendeeUserId.Value)?.DisplayName;
+
+                    return isOrganizer
+                        ? CommunityEventMapper.ToAttendee(rsvp, name)
+                        : CommunityEventMapper.ToPublicAttendee(rsvp, name);
+                })
             ],
             NextCursor = page.NextCursor,
             HasMore = page.HasMore,

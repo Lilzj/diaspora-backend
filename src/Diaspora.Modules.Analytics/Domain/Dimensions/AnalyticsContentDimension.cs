@@ -28,6 +28,11 @@ namespace Diaspora.Modules.Analytics.Domain.Dimensions;
 /// re-attributing history — would move figures a creator has already seen, and §20 of the brief
 /// forbids exactly that.
 /// </para>
+/// <para>
+/// An organization is the exception, and changes owner as soon as it is handed on (22 Dec 2026). It
+/// may not be published again for months, and meanwhile the person who handed it on could read its
+/// figures and its new owner could not. Its history stays where it was all the same.
+/// </para>
 /// </summary>
 public sealed class AnalyticsContentDimension : AggregateRoot<AnalyticsContentDimensionId>
 {

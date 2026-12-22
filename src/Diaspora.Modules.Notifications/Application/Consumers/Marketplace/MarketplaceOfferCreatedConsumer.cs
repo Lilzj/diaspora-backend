@@ -40,8 +40,7 @@ public sealed class MarketplaceOfferCreatedConsumer
             subjectType: "listing",
             subjectId: integrationEvent.ListingId.ToString(),
 
-            // Grouped on the listing: a listing attracting six offers in an evening should read as
-            // one conversation, not six interruptions.
+            // Grouped on the listing. Nothing folds them: six offers in an evening are six entries.
             groupKey: $"marketplace:offers:{integrationEvent.ListingId}");
     }
 }
