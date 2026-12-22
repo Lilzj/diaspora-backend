@@ -156,4 +156,35 @@ public sealed class CommunityAutomationAuthority : IAutomationScopeAuthority
 
         return [.. page.Select(UserId.From)];
     }
+
+    /// <summary>
+    /// Its Owner and Administrators, by the same reading <see cref="EvaluateAsync"/> grants on, so
+    /// nobody is told to turn on an automation they would then be refused. Nobody, once it is archived.
+    /// </summary>
+    public async Task<IReadOnlyList<UserId>> ListAdministratorsAsync(
+        AutomationOwnerKind ownerKind,
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerKind != AutomationOwnerKind.Community || ownerId == Guid.Empty)
+        {
+            return [];
+        }
+
+        var community = await _communities.GetAsync(CommunityId.From(ownerId), cancellationToken);
+
+        if (community is null)
+        {
+            return [];
+        }
+
+        var administrators = await _memberships.ListAdministratorsAsync(community.Id, cancellationToken);
+
+        return
+        [
+            .. administrators
+                .Where(membership => CommunityCapabilitySet.For(community, membership).CanManageRoles)
+                .Select(membership => membership.MemberId)
+        ];
+    }
 }

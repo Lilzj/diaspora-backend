@@ -84,7 +84,7 @@ public enum AutomationOwnerKind
 /// Why <paramref name="CanReachMembers"/> is false, when the reason is not the owner's standing.
 /// <para>
 /// <b>Added 11 Sep 2026 because one sentence was covering two facts.</b> The dispatcher refused a
-/// broadcast with "Whoever set this up no longer has permission to notify these members" — true when
+/// broadcast with "Whoever turned this on no longer has permission to notify these members" — true when
 /// an administrator lost their role, and false when the scope simply cannot be addressed yet. The
 /// owner of a community that staff have not opened was told they had lost a permission they held.
 /// Null keeps the old sentence, which is still right for the case it was written for.
@@ -184,6 +184,28 @@ public interface IAutomationScopeAuthority
         Guid ownerId,
         int skip,
         int take,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The members who run this scope, and so the ones to tell when one of its automations stops.
+    /// <para>
+    /// <b>Whoever holds the role now.</b> A group's automation usually stops because the person it ran
+    /// as has gone, so whoever set it up is the last person who can put it right. Only members who
+    /// could turn it back on belong here: telling anybody else is telling them about something they can
+    /// do nothing about.
+    /// </para>
+    /// <para>
+    /// For a scope that is one person's own, that person, even while they may not run automations.
+    /// That is exactly what they need to be told.
+    /// </para>
+    /// <para>
+    /// Not paged, unlike <see cref="ListRecipientsAsync"/>. The people who run a group are appointed one
+    /// at a time and are a handful; its members are not. Empty where nobody runs it.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<UserId>> ListAdministratorsAsync(
+        AutomationOwnerKind ownerKind,
+        Guid ownerId,
         CancellationToken cancellationToken = default);
 }
 

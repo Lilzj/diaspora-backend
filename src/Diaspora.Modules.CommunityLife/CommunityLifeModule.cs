@@ -94,7 +94,9 @@ public sealed class CommunityLifeModule : IPlatformModule
         services.AddScoped<ICommunityEventSeries>(services => services.GetRequiredService<CommunityEventRepository>());
         services.AddScoped<ICommunityEventStatistics>(services => services.GetRequiredService<CommunityEventRepository>());
         services.AddScoped<IEventSeriesRepository, EventSeriesRepository>();
-        services.AddScoped<IOrganizationMembershipRepository, OrganizationMembershipRepository>();
+        services.AddScoped<OrganizationMembershipRepository>();
+        services.AddScoped<IOrganizationMembershipRepository>(services => services.GetRequiredService<OrganizationMembershipRepository>());
+        services.AddScoped<IOrganizationMembershipAudience>(services => services.GetRequiredService<OrganizationMembershipRepository>());
         services.AddScoped<EventRsvpRepository>();
         services.AddScoped<IEventRsvpRepository>(services => services.GetRequiredService<EventRsvpRepository>());
         services.AddScoped<IEventRsvpSearch>(services => services.GetRequiredService<EventRsvpRepository>());

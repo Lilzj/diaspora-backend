@@ -122,6 +122,23 @@ public sealed class SelfOnlyScopeAuthority : IAutomationScopeAuthority
         int take,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<UserId>>([]);
+
+    /// <summary>
+    /// The member whose scope it is, and nobody for a group's.
+    /// <para>
+    /// Who runs a community or an organisation is the knowledge this floor does not have, so it names
+    /// nobody rather than guessing.
+    /// </para>
+    /// </summary>
+    public Task<IReadOnlyList<UserId>> ListAdministratorsAsync(
+        AutomationOwnerKind ownerKind,
+        Guid ownerId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<UserId>>(
+            ownerId == Guid.Empty || ownerKind is AutomationOwnerKind.Community
+                or AutomationOwnerKind.Organization or AutomationOwnerKind.Platform
+                ? []
+                : [UserId.From(ownerId)]);
 }
 
 /// <summary>

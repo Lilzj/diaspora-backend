@@ -193,6 +193,25 @@ public sealed class CreatorAutomationAuthority : IAutomationScopeAuthority
     }
 
     /// <summary>
+    /// The creator themselves, whatever their standing. A suspension is the usual reason a creator's
+    /// automation stops, and the person suspended is the one who needs to know that it has.
+    /// </summary>
+    public async Task<IReadOnlyList<UserId>> ListAdministratorsAsync(
+        AutomationOwnerKind ownerKind,
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerKind != AutomationOwnerKind.Creator)
+        {
+            return [];
+        }
+
+        var creator = await ResolveAsync(ownerId, cancellationToken);
+
+        return creator is null ? [] : [UserId.From(creator.UserId)];
+    }
+
+    /// <summary>
     /// The creator a scope identifier names, by either form.
     /// <para>
     /// An automation stores whichever the client sent. Accepting both here rather than normalising on

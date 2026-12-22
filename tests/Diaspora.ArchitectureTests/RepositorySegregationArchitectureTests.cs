@@ -49,7 +49,7 @@ public sealed class RepositorySegregationArchitectureTests
     /// <summary>
     /// The role interfaces the oversized repositories were split into, by family.
     /// <para>
-    /// Twenty-one families, sixty-nine roles, none over eleven members. A member may be declared on
+    /// Twenty-two families, seventy-one roles, none over eleven members. A member may be declared on
     /// two roles of one family and that is deliberate: <c>GetManyAsync</c> is a batch identity load
     /// <em>and</em> the hydration step of a list, so a caller that only hydrates should not have to
     /// take the write side to do it. One implementation satisfies every role of its family, is
@@ -89,6 +89,7 @@ public sealed class RepositorySegregationArchitectureTests
         ["IOrganizationRepository", "IOrganizationSearch", "IOrganizationGuards",
             "IOrganizationStatistics"],
         ["IPlacementRepository", "IPlacementSchedule", "IPlacementFacts"],
+        ["IOrganizationMembershipRepository", "IOrganizationMembershipAudience"],
     ];
 
     private const int Ceiling = 12;

@@ -780,8 +780,7 @@ public sealed class DeleteAutomationCommandHandler
         }
 
         var authorized = await _access.AuthorizeAutomationAsync(
-            member.Value, automation.OwnerKind, automation.OwnerId, automation.CreatedByUserId,
-            requireManage: false, cancellationToken);
+            member.Value, automation, requireManage: false, cancellationToken);
 
         if (authorized.IsFailure)
         {
@@ -851,8 +850,7 @@ internal static class AutomationLoader
         }
 
         var authorized = await access.AuthorizeAutomationAsync(
-            member.Value, automation.OwnerKind, automation.OwnerId, automation.CreatedByUserId,
-            requireManage, cancellationToken);
+            member.Value, automation, requireManage, cancellationToken);
 
         return authorized.IsFailure
             ? Result.Failure<(AutomationDefinition, AutomationScopeGrant,

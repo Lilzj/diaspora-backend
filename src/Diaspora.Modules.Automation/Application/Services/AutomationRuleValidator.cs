@@ -105,6 +105,16 @@ public sealed class AutomationRuleValidator
                 return Result.Failure(AutomationErrors.UnknownCondition(condition.Key));
             }
 
+            // These are read for whoever the automation runs as: their balance, their subscription,
+            // their figures. On a group's that is whichever administrator turned it on, and any other
+            // could move the threshold and learn the answer from which runs went ahead.
+            if (definition.ExternalSource is not null &&
+                ownerKind is AutomationOwnerKind.Community or AutomationOwnerKind.Organization)
+            {
+                return Result.Failure(
+                    AutomationErrors.OwnerNotAllowed(definition.Key, ownerKind.ToString()));
+            }
+
             if (!definition.Operators.Contains(condition.Operator, StringComparer.Ordinal))
             {
                 return Result.Failure(

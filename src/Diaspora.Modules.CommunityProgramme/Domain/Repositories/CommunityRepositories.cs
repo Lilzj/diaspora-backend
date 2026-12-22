@@ -170,6 +170,16 @@ public interface ICommunityMembershipRepository
         CommunityId communityId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The current members holding Owner or Administrator, longest-standing first.
+    /// <para>
+    /// For reaching the people who run the community, never for showing them: a membership somebody
+    /// has since made private is here, and is not in <see cref="ListVisibleMembersAsync"/>.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<CommunityMembership>> ListAdministratorsAsync(
+        CommunityId communityId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Every current member, up to a ceiling — the recipients of a community notice.
     /// <para>
     /// Not the visible list: receiving a notice discloses nothing to anybody, so a private member is

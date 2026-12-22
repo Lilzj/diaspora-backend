@@ -1,3 +1,4 @@
+using Diaspora.Modules.Automation.Domain.Automations;
 using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Errors;
 using Diaspora.Modules.Automation.Domain.Repositories;
@@ -266,14 +267,14 @@ public sealed class AutomationAccessService
     /// </summary>
     public async Task<Result<AutomationScopeGrant>> AuthorizeAutomationAsync(
         UserId member,
-        AutomationOwnerKind ownerKind,
-        Guid ownerId,
-        UserId createdBy,
+        AutomationDefinition automation,
         bool requireManage,
         CancellationToken cancellationToken = default)
     {
-        var grant = await _scopes.For(ownerKind)
-            .EvaluateAsync(member, ownerKind, ownerId, cancellationToken);
+        ArgumentNullException.ThrowIfNull(automation);
+
+        var grant = await _scopes.For(automation.OwnerKind)
+            .EvaluateAsync(member, automation.OwnerKind, automation.OwnerId, cancellationToken);
 
         if (grant.CanOwn && (!requireManage || grant.CanManage))
         {
@@ -284,7 +285,10 @@ public sealed class AutomationAccessService
         // them the scope — otherwise a moderator who wrote a rule and stepped down cannot delete it,
         // and nobody else knows it is theirs. They keep read and delete; they do not regain the
         // capability to broadcast through it, because that is checked separately at dispatch.
-        if (createdBy == member && !requireManage)
+        //
+        // Until somebody else turns it on. It is then running for them, and somebody a community has
+        // removed must not be able to pause or delete what it runs.
+        if (automation.CreatedByUserId == member && !automation.HasBeenTakenOver() && !requireManage)
         {
             return Result<AutomationScopeGrant>.Success(
                 grant with { CanOwn = true, CanReachMembers = false });

@@ -31,13 +31,16 @@ public sealed class OrganizationAutomationAuthority : IAutomationScopeAuthority
 {
     private readonly IOrganizationRepository _organizations;
     private readonly IOrganizationMembershipRepository _memberships;
+    private readonly IOrganizationMembershipAudience _audience;
 
     public OrganizationAutomationAuthority(
         IOrganizationRepository organizations,
-        IOrganizationMembershipRepository memberships)
+        IOrganizationMembershipRepository memberships,
+        IOrganizationMembershipAudience audience)
     {
         _organizations = organizations;
         _memberships = memberships;
+        _audience = audience;
     }
 
     /// <summary>
@@ -143,9 +146,37 @@ public sealed class OrganizationAutomationAuthority : IAutomationScopeAuthority
             return [];
         }
 
-        var page = await _memberships.ListCurrentMemberPageAsync(
+        var page = await _audience.ListCurrentMemberPageAsync(
             OrganizationId.From(ownerId), skip, take, cancellationToken);
 
         return [.. page.Select(UserId.From)];
+    }
+
+    /// <summary>
+    /// Its administrators and its owners. Not its organizers: every organization trigger needs the
+    /// capability <see cref="EvaluateAsync"/> grants to administrators alone, so an organizer who was
+    /// told could not turn the automation back on. Nobody, once the organization is gone.
+    /// </summary>
+    public async Task<IReadOnlyList<UserId>> ListAdministratorsAsync(
+        AutomationOwnerKind ownerKind,
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        if (ownerKind != AutomationOwnerKind.Organization || ownerId == Guid.Empty)
+        {
+            return [];
+        }
+
+        var organization = await _organizations.GetAsync(OrganizationId.From(ownerId), cancellationToken);
+
+        if (organization is null)
+        {
+            return [];
+        }
+
+        var administrators = await _audience.ListByRoleAsync(
+            organization.Id, MembershipRole.Administrator, cancellationToken);
+
+        return [.. administrators.Select(UserId.From)];
     }
 }
