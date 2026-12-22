@@ -306,9 +306,9 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             CategoryKey = NotificationCategoryKeys.Organizations,
             Priority = NotificationPriority.Normal,
 
-            // Not on the phone yet. Nothing limits how many people an organization may invite, and they
-            // are people who never asked to hear from it. InAppAndPush is the whole change once
-            // something does.
+            // In the inbox, and meant to stay there. Inviting is to be by a private link, which the
+            // administrator sends themselves (owner, 22 Dec 2026). Opening it makes the invitation, so
+            // they are looking at it when this arrives. This is their way back to it.
             Channels = [NotificationChannelKind.InApp],
 
             // Somebody who says no and is invited again is told once a week, not each time.
