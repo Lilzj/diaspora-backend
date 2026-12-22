@@ -120,6 +120,7 @@ public sealed class OrganizationMembershipConfiguration
         builder.Ignore(membership => membership.DomainEvents);
         builder.Ignore(membership => membership.IsCurrent);
         builder.Ignore(membership => membership.IsPending);
+        builder.Ignore(membership => membership.OpensPrivateOrganization);
         builder.Ignore(membership => membership.CanOrganize);
         builder.Ignore(membership => membership.CanAdminister);
         builder.Ignore(membership => membership.CanTakeAttendance);
