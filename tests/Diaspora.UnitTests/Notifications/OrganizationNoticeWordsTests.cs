@@ -14,6 +14,7 @@ using Diaspora.Modules.Notifications.Extensibility.Templates;
 using Diaspora.Modules.Notifications.Infrastructure.DeepLinks;
 using Diaspora.Modules.Notifications.Infrastructure.Hosting;
 using Diaspora.Modules.Notifications.Infrastructure.Templates;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 using Diaspora.UnitTests.Common;
 using FluentAssertions;
@@ -388,5 +389,12 @@ public sealed class OrganizationNoticeWordsTests
             return Task.FromResult(
                 Result.Success(NotificationDispatchResult.Nothing(trigger.RecipientUserId)));
         }
+
+        public Task CallOffAsync(
+            UserId recipientUserId,
+            string sourceModule,
+            string subjectType,
+            string subjectId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }
