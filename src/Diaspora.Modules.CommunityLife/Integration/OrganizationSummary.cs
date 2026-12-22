@@ -48,6 +48,21 @@ public sealed record OrganizationSummary
     /// <summary>Whether members may currently join.</summary>
     public required bool AcceptsMembership { get; init; }
 
+    /// <summary>
+    /// Whether people who do not belong to it can find it: it is live, and neither private nor unlisted.
+    /// <para>
+    /// The directory answers for every organization there is, private ones too, because a module asks it
+    /// about its own members' organizations. So a list that others will read checks this first.
+    /// </para>
+    /// </summary>
+    public required bool IsDiscoverable { get; init; }
+
+    /// <summary>
+    /// Whether it opens only for the people in it, and those it invited. Every draft is private, and an
+    /// unlisted one is not: whoever has its address can open it.
+    /// </summary>
+    public required bool IsPrivate { get; init; }
+
     public required bool IsFeatured { get; init; }
 
     /// <summary>The B7 provider behind it, when there is one.</summary>

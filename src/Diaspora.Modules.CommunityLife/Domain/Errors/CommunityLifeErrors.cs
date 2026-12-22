@@ -277,6 +277,14 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.OrganizationNameInvalid,
         "Give it a name between 3 and 200 characters.");
 
+    /// <summary>
+    /// Refused and not passed over: somebody who asked for a private organization and was misunderstood
+    /// must not find that it opened to everybody.
+    /// </summary>
+    public static readonly Error OrganizationVisibilityInvalid = Error.Validation(
+        CommunityLifeErrorCodes.OrganizationVisibilityInvalid,
+        "Choose who can find your organization.");
+
     public static readonly Error OrganizationTypeInvalid = Error.Validation(
         CommunityLifeErrorCodes.OrganizationTypeInvalid,
         "Pick a kind of organization from the list.");

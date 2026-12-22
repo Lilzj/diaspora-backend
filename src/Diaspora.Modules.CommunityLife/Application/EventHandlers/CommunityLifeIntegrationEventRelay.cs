@@ -37,7 +37,7 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// own identifier is <c>CommunityEventId</c> throughout.
 /// </para>
 /// <para>
-/// <b>Ten of the module's thirty-three domain events are never published, and three reasons
+/// <b>Ten of the module's thirty-four domain events are never published, and three reasons
 /// cover five of them.</b> A verification <em>request</em> is Trust's to announce, not this
 /// module's — publishing it would tell every subscriber that a body is under review before anybody
 /// has decided anything (<c>OrganizationVerificationRequested</c>). A media <em>detachment</em> is
@@ -150,12 +150,22 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// suspension was cleared raises only a status change, so without this a body the platform had
     /// stopped vouching for and then reinstated would stay de-indexed in every consumer forever.
     /// </para>
+    /// <para>
+    /// <b>And it says nothing of one that people cannot find</b>, which a reinstated organization may be.
+    /// Every consumer shows what it is told of here to people who do not belong to it.
+    /// </para>
     /// </summary>
     private async Task PublishLiveAsync(
         Organization organization,
         bool isFirstPublication,
         DateTimeOffset publishedAt,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken)
+    {
+        if (!organization.IsDiscoverable)
+        {
+            return;
+        }
+
         await PublishSafelyAsync(
             new OrganizationPublishedIntegrationEvent
             {
@@ -180,6 +190,29 @@ public sealed class CommunityLifeIntegrationEventRelay
                 OrganizerUserId = await OwnerOfAsync(organization.Id, cancellationToken)
             },
             cancellationToken);
+    }
+
+    /// <summary>
+    /// An organization its administrators took out of discovery by making it private or unlisted.
+    /// <para>
+    /// The contract an archival uses, because a consumer owes it the same: stop showing this. When they
+    /// open it again it is published again, like one coming back from a suspension.
+    /// </para>
+    /// </summary>
+    public Task PublishAsync(
+        OrganizationWithdrawnDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishArchivedAsync(
+            domainEvent.OrganizationId,
+            domainEvent.CurrentVisibility.ToString(),
+            isModerationAction: false,
+            reason: null,
+            domainEvent.WithdrawnAt,
+            cancellationToken);
+    }
 
     /// <summary>
     /// An organization leaving circulation, or coming back into it.

@@ -15,6 +15,7 @@ public static class CommunityLifeErrorCodes
     // ── Existence & visibility ──────────────────────────────────────────────────────────────
 
     public const string OrganizationNotFound = Prefix + ".organization.not-found";
+    public const string OrganizationVisibilityInvalid = Prefix + ".organization.visibility-invalid";
     public const string EventNotFound = Prefix + ".event.not-found";
     public const string MembershipNotFound = Prefix + ".membership.not-found";
     public const string RsvpNotFound = Prefix + ".rsvp.not-found";

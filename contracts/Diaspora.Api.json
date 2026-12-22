@@ -112193,6 +112193,12 @@
         "properties": {
           "submitForReview": {
             "type": "boolean"
+          },
+          "visibility": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
