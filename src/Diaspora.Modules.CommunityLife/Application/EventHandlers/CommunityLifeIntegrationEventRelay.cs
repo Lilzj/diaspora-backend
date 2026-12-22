@@ -37,7 +37,7 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// own identifier is <c>CommunityEventId</c> throughout.
 /// </para>
 /// <para>
-/// <b>Ten of the module's thirty-three domain events are never published, and three reasons
+/// <b>Ten of the module's thirty-four domain events are never published, and three reasons
 /// cover five of them.</b> A verification <em>request</em> is Trust's to announce, not this
 /// module's — publishing it would tell every subscriber that a body is under review before anybody
 /// has decided anything (<c>OrganizationVerificationRequested</c>). A media <em>detachment</em> is
@@ -61,6 +61,13 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// propagates and an organization's does not. Both are contract additions rather than refactors,
 /// so BSOLID-005 records them here rather than inventing the events; what the finding fixed is the
 /// link that was simply missing, which was in B9 rather than here.
+/// </para>
+/// <para>
+/// <b>What is kept from other modules is still told to the person it concerns (22 Dec 2026).</b>
+/// Asking to join, being declined, being invited, being given a bigger role, and being asked to take the
+/// organization over or answering that each publish a notice that names one recipient, and only
+/// Notifications may consume those. They are the last region here and are not counted above, nor are the
+/// two events of an ownership offer, which exist for nothing else.
 /// </para>
 /// </summary>
 public sealed class CommunityLifeIntegrationEventRelay
@@ -150,12 +157,22 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// suspension was cleared raises only a status change, so without this a body the platform had
     /// stopped vouching for and then reinstated would stay de-indexed in every consumer forever.
     /// </para>
+    /// <para>
+    /// <b>And it says nothing of one that people cannot find</b>, which a reinstated organization may be.
+    /// Every consumer shows what it is told of here to people who do not belong to it.
+    /// </para>
     /// </summary>
     private async Task PublishLiveAsync(
         Organization organization,
         bool isFirstPublication,
         DateTimeOffset publishedAt,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken)
+    {
+        if (!organization.IsDiscoverable)
+        {
+            return;
+        }
+
         await PublishSafelyAsync(
             new OrganizationPublishedIntegrationEvent
             {
@@ -180,6 +197,29 @@ public sealed class CommunityLifeIntegrationEventRelay
                 OrganizerUserId = await OwnerOfAsync(organization.Id, cancellationToken)
             },
             cancellationToken);
+    }
+
+    /// <summary>
+    /// An organization its administrators took out of discovery by making it private or unlisted.
+    /// <para>
+    /// The contract an archival uses, because a consumer owes it the same: stop showing this. When they
+    /// open it again it is published again, like one coming back from a suspension.
+    /// </para>
+    /// </summary>
+    public Task PublishAsync(
+        OrganizationWithdrawnDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishArchivedAsync(
+            domainEvent.OrganizationId,
+            domainEvent.CurrentVisibility.ToString(),
+            isModerationAction: false,
+            reason: null,
+            domainEvent.WithdrawnAt,
+            cancellationToken);
+    }
 
     /// <summary>
     /// An organization leaving circulation, or coming back into it.
@@ -376,9 +416,10 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// <summary>
     /// A membership moving, translated into whichever published contract it corresponds to.
     /// <para>
-    /// <b>A request and an invitation are deliberately not published.</b> Somebody asking to join a
-    /// political association, a support group or a place of worship is not a fact that belongs on a
-    /// bus before that body has agreed to it. Admission is, because by then both sides have.
+    /// <b>A request and an invitation are deliberately not published here.</b> Somebody asking to join
+    /// a political association, a support group or a place of worship is not a fact that belongs on a
+    /// bus before that body has agreed to it. Admission is, because by then both sides have. The
+    /// people concerned are told through the notices at the end of this class.
     /// </para>
     /// <para>
     /// <b>The member count is passed in rather than read back.</b> The handler settles the
@@ -1296,6 +1337,156 @@ public sealed class CommunityLifeIntegrationEventRelay
                 ModuleReportId = report.Id.Value,
                 ContentTitle = title,
                 FiledAt = filedAt
+            },
+            cancellationToken);
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // Notices, each to one person
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Somebody is waiting to be let in, told to each of the people who can answer.
+    /// <para>
+    /// One event each rather than one with a list of them, which would put who runs an organization on a
+    /// bus every module can read.
+    /// </para>
+    /// </summary>
+    public async Task PublishRequestWaitingAsync(
+        Organization organization,
+        IReadOnlyCollection<Guid> administrators,
+        int waitingCount,
+        bool isFirst,
+        DateTimeOffset requestedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+        ArgumentNullException.ThrowIfNull(administrators);
+
+        foreach (var administrator in administrators)
+        {
+            await PublishSafelyAsync(
+                new OrganizationRequestWaitingIntegrationEvent
+                {
+                    OrganizationId = organization.Id.Value,
+                    OrganizationName = organization.Name.Value,
+                    RecipientUserId = administrator,
+                    WaitingCount = waitingCount,
+                    IsFirst = isFirst,
+                    RequestedAt = requestedAt
+                },
+                cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A request was declined, told to the person who made it. The reason goes with it only when whoever
+    /// wrote it knew that it would.
+    /// </summary>
+    public Task PublishRequestDeclinedAsync(
+        OrganizationMembershipStatusChangedDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationRequestDeclinedIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.MemberUserId.Value,
+                Reason = domainEvent.IsReasonShared ? domainEvent.Reason : null,
+                DeclinedAt = domainEvent.ChangedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Somebody was invited, told to them.</summary>
+    /// <param name="role">
+    /// The role they are being offered. Passed in because the event can carry the one they last held.
+    /// </param>
+    public Task PublishInvitationSentAsync(
+        OrganizationMembershipStatusChangedDomainEvent domainEvent,
+        Organization organization,
+        MembershipRole role,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationInvitationSentIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.MemberUserId.Value,
+                Role = role.ToString(),
+                InvitedAt = domainEvent.ChangedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>A member has a bigger role than they had, told to them.</summary>
+    public Task PublishRoleRaisedAsync(
+        OrganizationMembershipRoleChangedDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationRoleRaisedIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.MemberUserId.Value,
+                Role = domainEvent.CurrentRole.ToString(),
+                RaisedAt = domainEvent.ChangedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>A member was asked to take the organization over, told to them.</summary>
+    public Task PublishOwnershipOfferedAsync(
+        OrganizationOwnershipOfferedDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationOwnershipOfferedIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.OfferedTo.Value,
+                ExpiresAt = domainEvent.ExpiresAt,
+                OfferedAt = domainEvent.OfferedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>They said yes or no, told to the owner who asked.</summary>
+    public Task PublishOwnershipAnsweredAsync(
+        OrganizationOwnershipAnsweredDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationOwnershipAnsweredIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.OfferedBy.Value,
+                Accepted = domainEvent.Accepted,
+                AnsweredAt = domainEvent.AnsweredAt
             },
             cancellationToken);
     }

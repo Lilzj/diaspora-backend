@@ -130,7 +130,7 @@ public sealed class CommunityProgrammeTemplateContributor : INotificationTemplat
             Key = NotificationTemplateKeys.VolunteerApplicationDecided,
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.Normal,
-            RouteTemplate = "/community-life/volunteer/applications/{applicationid}",
+            RouteTemplate = "/community-life/volunteer/dashboard",
             Description = "A volunteer application was approved, refused, waitlisted or called off.",
             Variables =
             [
@@ -156,7 +156,7 @@ public sealed class CommunityProgrammeTemplateContributor : INotificationTemplat
             Key = NotificationTemplateKeys.VolunteerAssignmentCreated,
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.High,
-            RouteTemplate = "/community-life/volunteer/assignments/{assignmentid}",
+            RouteTemplate = "/community-life/volunteer/dashboard",
             Description = "An approved volunteer was placed on a shift.",
             Variables = [new TemplateVariableSeed { Name = "assignmentid", Sample = "8f2c" }],
             Localizations =
@@ -207,7 +207,7 @@ public sealed class CommunityProgrammeTemplateContributor : INotificationTemplat
             // home from the shift it refers to is the clearest example of a notification nobody asked
             // for — the same reasoning B13 applies to an event check-in.
             Priority = NotificationPriority.Low,
-            RouteTemplate = "/community-life/volunteer/hours",
+            RouteTemplate = "/community-life/volunteer/dashboard",
             Description = "An organiser confirmed the hours a volunteer worked.",
             Variables =
             [

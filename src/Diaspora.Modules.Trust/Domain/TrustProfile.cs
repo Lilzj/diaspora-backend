@@ -159,19 +159,28 @@ public sealed class TrustProfile : AggregateRoot<TrustProfileId>, IAuditableEnti
     }
 
     /// <summary>Records that a grant was lost — lapsed, revoked, or appealed away.</summary>
-    public void RecordGrantLost(VerificationType type, string? countryCode, string reason, DateTimeOffset at)
+    /// <param name="anotherStands">
+    /// Whether the member holds another granted check of the same kind. The grants are kept by kind, so without
+    /// this somebody verified in two countries lost their tier with either one, and an owner of two
+    /// organisations lost the badge.
+    /// </param>
+    public void RecordGrantLost(
+        VerificationType type, string? countryCode, string reason, DateTimeOffset at, bool anotherStands)
     {
-        _grants.Remove(type);
-
         if (type is VerificationType.Country or VerificationType.Residence && countryCode is not null)
         {
             StandingIn(countryCode, at).RevokeResidency(at);
             RevokeBadge(BadgeType.CountryVerified, countryCode, reason, at);
         }
 
-        foreach (var badge in BadgesImpliedBy(type))
+        if (!anotherStands)
         {
-            RevokeBadge(badge, null, reason, at);
+            _grants.Remove(type);
+
+            foreach (var badge in BadgesImpliedBy(type))
+            {
+                RevokeBadge(badge, null, reason, at);
+            }
         }
 
         RederiveTier(at, reason);
@@ -370,9 +379,7 @@ public sealed class TrustProfile : AggregateRoot<TrustProfileId>, IAuditableEnti
     {
         var previous = Tier;
 
-        var isVerified = _grants.Contains(VerificationType.Diaspora)
-            || _grants.Contains(VerificationType.Country)
-            || _grants.Contains(VerificationType.Identity);
+        var isVerified = _grants.Any(type => type.VerifiesTheMember());
 
         var hasBasics = _grants.Contains(VerificationType.Phone)
             || _grants.Contains(VerificationType.Email);

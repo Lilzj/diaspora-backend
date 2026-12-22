@@ -8,6 +8,7 @@ using Diaspora.Modules.Creator.Domain.Errors;
 using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Repositories;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Results;
 using FluentValidation;
 
@@ -255,6 +256,10 @@ public sealed class GetPublicCreatorQueryHandler
 /// their own name, which the reader already knows. Suspension and restriction still answer 404 to
 /// everybody but the creator, exactly as <see cref="GetPublicCreatorQuery"/> does.
 /// </para>
+/// <para>
+/// <b>So does the erasure of the member's account (22 Dec 2026).</b> A guide other people built on keeps a byline,
+/// "Deleted member". It opens on nobody rather than on an emptied record with a button to follow it.
+/// </para>
 /// </summary>
 [RequirePermission(CreatorPermissions.ProfileRead)]
 public sealed record GetPublicCreatorByUserQuery : IQuery<PublicCreatorResponse>
@@ -268,13 +273,18 @@ public sealed class GetPublicCreatorByUserQueryHandler
     private readonly ICreatorProfileRepository _creators;
     private readonly CreatorBadgeReader _badges;
     private readonly CreatorContext _context;
+    private readonly IErasedMemberCheck _erased;
 
     public GetPublicCreatorByUserQueryHandler(
-        ICreatorProfileRepository creators, CreatorBadgeReader badges, CreatorContext context)
+        ICreatorProfileRepository creators,
+        CreatorBadgeReader badges,
+        CreatorContext context,
+        IErasedMemberCheck erased)
     {
         _creators = creators;
         _badges = badges;
         _context = context;
+        _erased = erased;
     }
 
     public async Task<Result<PublicCreatorResponse>> Handle(
@@ -297,7 +307,10 @@ public sealed class GetPublicCreatorByUserQueryHandler
         var caller = _context.RequireUser();
         var isSelf = caller.IsSuccess && caller.Value == creator.UserId;
 
-        if (!isSelf && (creator.IsSuspended || creator.IsRestricted))
+        if (!isSelf
+            && (creator.IsSuspended
+                || creator.IsRestricted
+                || await _erased.IsErasedAsync(creator.UserId, cancellationToken)))
         {
             return Result.Failure<PublicCreatorResponse>(CreatorErrors.CreatorNotFound);
         }

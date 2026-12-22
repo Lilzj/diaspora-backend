@@ -14,6 +14,10 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.CommunityLife;
 /// how an organization's popularity stays current without anybody publishing a per-view event.
 /// </para>
 /// <para>
+/// <b>It does not say that anybody else may find it.</b> Whoever creates one joins a draft, and whoever
+/// is invited may join a private one. So it rates what is recommended already and adds nothing.
+/// </para>
+/// <para>
 /// <b>Recorded even when the membership is private, because the two privacies are different.</b>
 /// <c>IsMembershipPublic</c> governs whether other members see the membership on a profile; this
 /// module is recording, for the member's own benefit, that they are interested in this kind of
@@ -46,16 +50,12 @@ public sealed class OrganizationMemberJoinedConsumer
                 integrationEvent.OrganizationId),
             cancellationToken);
 
-        await Projector.ProjectAsync(
-            new CandidateProjectionRequest
-            {
-                TargetType = RecommendationTargetType.Organization,
-                TargetId = integrationEvent.OrganizationId,
-                SourceModule = SourceModule,
-                PopularityScore = ToScore(integrationEvent.MemberCount),
-                EngagementCount = integrationEvent.MemberCount,
-                SourceUpdatedAt = integrationEvent.JoinedAt
-            },
+        await Projector.RateAsync(
+            RecommendationTargetType.Organization,
+            integrationEvent.OrganizationId,
+            ToScore(integrationEvent.MemberCount),
+            integrationEvent.MemberCount,
+            integrationEvent.JoinedAt,
             cancellationToken);
     }
 

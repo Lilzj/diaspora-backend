@@ -39,7 +39,7 @@ public sealed class OrganizationOwnershipBlockersTests
         blocker.Kind.Should().Be(AccountDeletionBlockerKind.OwnsOrganizationWithMembers);
         blocker.SubjectId.Should().Be(organization.Id.Value);
         blocker.SubjectName.Should().Be("Yaba Nigerian Association");
-        blocker.Description.Should().Contain("Make another member its owner, or archive it");
+        blocker.Description.Should().Contain("Another member has to take it over first, or you can archive it");
     }
 
     [Fact]

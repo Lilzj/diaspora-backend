@@ -171,11 +171,22 @@ public sealed class CreatorEarningRepository : ICreatorEarningRepository
     }
 
     public async Task<IReadOnlyList<CreatorEarning>> ListClearableAsync(
-        DateTimeOffset clearedBefore, int take, CancellationToken cancellationToken = default) =>
+        DateTimeOffset clearedBefore,
+        int take,
+        IReadOnlyCollection<Guid> except,
+        CancellationToken cancellationToken = default) =>
         await Earnings
             .Where(earning =>
                 earning.State == CreatorEarningState.Pending && earning.OccurredAt <= clearedBefore)
+            .Where(earning => !except.Contains(earning.UserId))
             .OrderBy(earning => earning.OccurredAt)
             .Take(Math.Clamp(take, 1, 500))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<CreatorEarning>> ListPendingForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default) =>
+        await Earnings
+            .AsNoTracking()
+            .Where(earning => earning.UserId == userId && earning.State == CreatorEarningState.Pending)
             .ToListAsync(cancellationToken);
 }

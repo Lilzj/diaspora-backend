@@ -68,9 +68,9 @@ public interface IOrganizationMembershipRepository
     /// substituting an administrator on their own authority.
     /// </para>
     /// <para>
-    /// The one who has belonged longest, when there are two. There are whenever it is being handed
-    /// on, because the last owner cannot stand down. That is usually the one handing it on, so it
-    /// stays theirs until they do.
+    /// The one who has belonged longest, when there are two. There are once somebody who was invited
+    /// as an owner has accepted, and it stays with the first until they stand down. Handing it on
+    /// never makes two: both roles change in one save.
     /// </para>
     /// </summary>
     Task<OrganizationMembership?> FindOwnerAsync(

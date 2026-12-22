@@ -1,5 +1,6 @@
 using System.Reflection;
 using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.Events;
 using Diaspora.Platform.Modules;
 using Diaspora.SharedKernel.Primitives;
@@ -90,6 +91,43 @@ public sealed class DomainEventSafetyArchitectureTests
 
         duplicates.Should().BeEmpty(
             "one module owns one reaction to one published fact:\n" + string.Join("\n", duplicates));
+    }
+
+    /// <summary>
+    /// <b>What Community Life addresses to one person is heard by the module that tells them, and by no
+    /// other</b> (22 Dec 2026). That somebody asked to join a mosque and was turned away, or was invited
+    /// by a party, was kept off the bus until the people it concerns had to be told. A second listener
+    /// would be another module learning it.
+    /// </summary>
+    [Fact]
+    public void Only_notifications_hears_what_community_life_addresses_to_one_person()
+    {
+        var addressed = typeof(OrganizationRequestWaitingIntegrationEvent).Assembly.GetTypes()
+            .Where(type =>
+                type.Namespace == typeof(OrganizationRequestWaitingIntegrationEvent).Namespace &&
+                typeof(IIntegrationEvent).IsAssignableFrom(type) &&
+                type.GetProperty(nameof(OrganizationRequestWaitingIntegrationEvent.RecipientUserId)) is not null)
+            .ToList();
+
+        // Named, because a sweep that finds nothing forbids nothing.
+        addressed.Should().Contain(
+        [
+            typeof(OrganizationRequestWaitingIntegrationEvent),
+            typeof(OrganizationRequestDeclinedIntegrationEvent),
+            typeof(OrganizationInvitationSentIntegrationEvent),
+            typeof(OrganizationRoleRaisedIntegrationEvent),
+            typeof(OrganizationOwnershipOfferedIntegrationEvent),
+            typeof(OrganizationOwnershipAnsweredIntegrationEvent)
+        ]);
+
+        foreach (var contract in addressed)
+        {
+            Handlers
+                .Where(handler =>
+                    HandledEvents(handler, typeof(IntegrationEventNotification<>)).Contains(contract))
+                .Select(handler => handler.Assembly.GetName().Name)
+                .Should().Equal(["Diaspora.Modules.Notifications"], "{0} is for one person", contract.Name);
+        }
     }
 
     /// <summary>

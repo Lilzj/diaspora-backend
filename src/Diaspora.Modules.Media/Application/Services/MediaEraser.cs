@@ -1,5 +1,6 @@
 using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Collections;
+using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.Processing;
 using Diaspora.Modules.Media.Domain.Uploads;
 using Diaspora.Modules.Media.Domain.ValueObjects;
@@ -84,7 +85,7 @@ public sealed class MediaEraser
 
         var assets = await _assets.GetManyIncludingDeletedAsync(ids, cancellationToken);
 
-        return await EraseAllAsync(assets, [], cancellationToken);
+        return await EraseAllAsync(assets, [], [], cancellationToken);
     }
 
     /// <summary>
@@ -100,7 +101,8 @@ public sealed class MediaEraser
 
         var assets = await _assets.GetManyIncludingDeletedAsync(ids, cancellationToken);
 
-        return await EraseAllAsync([.. assets.Where(asset => asset.UploadedBy == uploader)], [], cancellationToken);
+        return await EraseAllAsync(
+            [.. assets.Where(asset => asset.UploadedBy == uploader)], [], [], cancellationToken);
     }
 
     /// <summary>
@@ -115,7 +117,25 @@ public sealed class MediaEraser
         var assets = await _assets.GetByOwnerIncludingDeletedAsync(owner, cancellationToken);
         var collections = await _collections.ListForOwnerAsync(owner, cancellationToken);
 
-        return await EraseAllAsync(assets, collections, cancellationToken);
+        return await EraseAllAsync(assets, collections, [], cancellationToken);
+    }
+
+    /// <summary>
+    /// Erases what a member's own erasure takes with them (22 Dec 2026): these files, these collections, and
+    /// these uploads, finished or not, with whatever parts are still staged for them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="EraseAsync"/>.</exception>
+    public Task EraseForMemberAsync(
+        IReadOnlyList<MediaAsset> assets,
+        IReadOnlyList<MediaCollection> collections,
+        IReadOnlyList<UploadSession> uploads,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(collections);
+        ArgumentNullException.ThrowIfNull(uploads);
+
+        return EraseAllAsync(assets, collections, uploads, cancellationToken);
     }
 
     /// <summary>
@@ -171,15 +191,22 @@ public sealed class MediaEraser
     private async Task<int> EraseAllAsync(
         IReadOnlyList<MediaAsset> assets,
         IReadOnlyList<MediaCollection> ownedCollections,
+        IReadOnlyList<UploadSession> uploads,
         CancellationToken cancellationToken)
     {
         // Every provider resolved before a single file is touched. A host that can no longer reach where
         // a file lives cannot erase it, and has to say so before it has half done the job.
         var located = assets.Select(asset => (Asset: asset, Provider: ProviderFor(asset))).ToList();
 
+        // The same for an upload that received parts and never became a file: they are all there is of it.
         var unreachable = located
             .Where(pair => pair.Provider is null)
             .Select(pair => pair.Asset.Location.Provider)
+            .Concat(uploads
+                .Where(upload => upload.Status is not UploadSessionStatus.Completed
+                                 && upload.Chunks.Count > 0
+                                 && _storage.Resolve(upload.StorageProvider).IsFailure)
+                .Select(upload => upload.StorageProvider))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -197,7 +224,9 @@ public sealed class MediaEraser
             await DeleteFilesAsync(asset, provider!, sessions[asset.Id], cancellationToken);
         }
 
+        await DeletePartsAsync(uploads, cancellationToken);
         await StageAsync(assets, sessions, ownedCollections, cancellationToken);
+        _purge.PurgeRange(uploads);
 
         return assets.Count;
     }
@@ -223,11 +252,17 @@ public sealed class MediaEraser
         CancellationToken cancellationToken)
     {
         await provider.DeletePrefixAsync(asset.Location.Container, asset.Location.Key.Prefix, cancellationToken);
+        await DeletePartsAsync(sessions, cancellationToken);
+    }
 
-        foreach (var session in sessions)
+    /// <summary>
+    /// The staged parts of these uploads. A completed one's were removed when it completed, so for those this
+    /// is nearly always nothing — and nothing is what it costs to make sure.
+    /// </summary>
+    private async Task DeletePartsAsync(IEnumerable<UploadSession> uploads, CancellationToken cancellationToken)
+    {
+        foreach (var session in uploads)
         {
-            // A completed upload's parts were removed when it completed, so this is nearly always
-            // nothing — and nothing is what it costs to make sure.
             if (_storage.Resolve(session.StorageProvider) is { IsSuccess: true } staging)
             {
                 await staging.Value.DeletePrefixAsync(

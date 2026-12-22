@@ -2,10 +2,13 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
+using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
@@ -28,10 +31,148 @@ namespace Diaspora.IntegrationTests.Modules;
 public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBase
 {
     private const string Root = "/api/v1/community-life";
+    private const string Programmes = "/api/v1/communities";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public CommunityLifePrivateOrganizationTests(CustomWebApplicationFactory factory) : base(factory) { }
+
+    // ── Publishing ──────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// <b>Private from its first day.</b> A draft cannot hold the answer, so publishing asks for it. Left
+    /// out, it opens to everybody, which is what an app from before the question expects.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "Public", true, true)]
+    [InlineData("Public", "Public", true, true)]
+    [InlineData("unlisted", "Unlisted", false, true)]
+    [InlineData("Private", "Private", false, false)]
+    public async Task Publishing_it_says_who_can_find_it(
+        string? asked, string visibility, bool isListed, bool opensForAnybody)
+    {
+        var owner = await PersonAsync();
+        var stranger = await PersonAsync();
+        var draft = await DraftAsync(owner);
+
+        var published = await DataAsync(await PostAsync(
+            owner, $"{Page(draft.Id)}/publish", asked is null ? new { } : new { visibility = asked }));
+
+        Text(published, "status").Should().Be("Published");
+        Text(published, "visibility").Should().Be(visibility);
+
+        (await FoundAsync(stranger, draft.Name)).Should().Be(isListed);
+        (await OpenAsync(stranger, draft.Id)).StatusCode.Should().Be(
+            opensForAnybody ? HttpStatusCode.OK : HttpStatusCode.NotFound);
+
+        await Factory.DrainOutboxAsync();
+        (await IsRecommendedAsync(draft.Id)).Should().Be(isListed ? true : null);
+    }
+
+    /// <summary>
+    /// A word nobody recognises must not be passed over: an organization meant to be private would open
+    /// to everybody.
+    /// </summary>
+    [Fact]
+    public async Task A_misspelled_answer_is_refused_and_nothing_changes()
+    {
+        var owner = await PersonAsync();
+        var draft = await DraftAsync(owner);
+
+        await ShouldRefuseTheAnswerAsync(
+            await PostAsync(owner, $"{Page(draft.Id)}/publish", new { visibility = "Privat" }));
+
+        Text(await DataAsync(await OpenAsync(owner, draft.Id)), "status").Should().Be("Draft");
+
+        await DataAsync(await PostAsync(owner, $"{Page(draft.Id)}/publish"));
+
+        await ShouldRefuseTheAnswerAsync(await owner.Client.PatchAsJsonAsync(
+            Page(draft.Id), new { visibility = "Privat" }, JsonOptions));
+
+        Text(await DataAsync(await OpenAsync(owner, draft.Id)), "visibility").Should().Be("Public");
+    }
+
+    // ── What the rest of the platform shows ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// Recommendations keeps a copy of its name and summary, so it has to be told to stop showing them.
+    /// </summary>
+    [Fact]
+    public async Task Closing_it_takes_it_out_of_recommendations_and_opening_it_brings_it_back()
+    {
+        var owner = await PersonAsync();
+        var invited = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner);
+
+        await Factory.DrainOutboxAsync();
+        (await IsRecommendedAsync(organizationId)).Should().BeTrue();
+
+        await ChangeAsync(owner, organizationId, new { visibility = "Private" });
+        await Factory.DrainOutboxAsync();
+        (await IsRecommendedAsync(organizationId)).Should().BeFalse();
+
+        // Everybody who joins refreshes how popular it is, and that is not a publication.
+        await AnswerAsync(
+            invited, organizationId, await InviteAsync(owner, organizationId, invited), approve: true);
+        await Factory.DrainOutboxAsync();
+        (await IsRecommendedAsync(organizationId)).Should().BeFalse("somebody it invited changes nothing");
+
+        await ChangeAsync(owner, organizationId, new { visibility = "Public" });
+        await Factory.DrainOutboxAsync();
+        (await IsRecommendedAsync(organizationId)).Should().BeTrue();
+
+        await DataAsync(await PostAsync(owner, $"{Page(organizationId)}/archive"));
+        await Factory.DrainOutboxAsync();
+        (await IsRecommendedAsync(organizationId)).Should().BeFalse("an archived page opens for nobody");
+    }
+
+    /// <summary>Lifting a suspension publishes an organization again. A private one stays private.</summary>
+    [Fact]
+    public async Task Lifting_a_suspension_does_not_open_a_private_one()
+    {
+        var owner = await PersonAsync();
+        var organizationId = await PublishedAsync(owner, "Private");
+
+        await MoveAsync(organizationId, OrganizationStatus.Suspended);
+        await MoveAsync(organizationId, OrganizationStatus.Published);
+        await Factory.DrainOutboxAsync();
+
+        Text(await DataAsync(await OpenAsync(owner, organizationId)), "status").Should().Be("Published");
+        (await IsRecommendedAsync(organizationId)).Should().BeNull("nobody was told that it exists");
+    }
+
+    /// <summary>
+    /// <b>A public paid programme is no more public than its organization.</b> Whoever could not open the
+    /// one does not find the other.
+    /// </summary>
+    [Fact]
+    public async Task Its_paid_programme_closes_with_it()
+    {
+        var owner = await PersonAsync();
+        var member = await PersonAsync();
+        var supporter = await PersonAsync();
+        var stranger = await PersonAsync();
+        var draft = await DraftAsync(owner);
+
+        await DataAsync(await PostAsync(owner, $"{Page(draft.Id)}/publish"));
+        await JoinAsync(member, draft.Id);
+        await SupportAsync(supporter, draft.Id, await FreeTierAsync(owner, draft.Id));
+
+        (await ProgrammeShownAsync(stranger, draft)).Should().Equal(EveryProgrammeRead, "it is still public");
+
+        await ChangeAsync(owner, draft.Id, new { visibility = "Private" });
+
+        (await ProgrammeShownAsync(stranger, draft)).Should().BeEmpty();
+        (await ProgrammeShownAsync(member, draft)).Should().Equal(EveryProgrammeRead);
+
+        // They support it without belonging to it, and keep the page they do that from.
+        (await ProgrammeShownAsync(supporter, draft)).Should().Equal("programme");
+
+        // Unlisted is the middle way: whoever has the address can open it, and no list shows it.
+        await ChangeAsync(owner, draft.Id, new { visibility = "Unlisted" });
+
+        (await ProgrammeShownAsync(stranger, draft)).Should().Equal("programme", "tiers", "dashboard");
+    }
 
     // ── Members ─────────────────────────────────────────────────────────────────────────────
 
@@ -208,29 +349,10 @@ public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBa
         return new Person(auth.User.Id, client);
     }
 
-    /// <summary>
-    /// A published organization anybody may join, then changed as asked. Publishing makes a private
-    /// one public, so being private can only come afterwards.
-    /// </summary>
+    /// <summary>A published organization anybody may join, then changed as asked.</summary>
     private static async Task<Guid> OrganizationAsync(Person owner, object? then = null)
     {
-        var created = await DataAsync(await PostAsync(
-            owner,
-            $"{Root}/organizations",
-            new
-            {
-                name = $"Test Association {Guid.NewGuid():N}",
-                summary = "A body created by the integration suite.",
-                organizationTypeKey = "cultural-association",
-                countryCode = "GB",
-                cityName = "London",
-                mission = "To look after each other.",
-                membershipPolicy = "Open"
-            }));
-
-        var organizationId = created.GetProperty("organizationId").GetGuid();
-
-        await DataAsync(await PostAsync(owner, $"{Page(organizationId)}/publish"));
+        var organizationId = await PublishedAsync(owner);
 
         if (then is not null)
         {
@@ -240,7 +362,127 @@ public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBa
         return organizationId;
     }
 
+    private static async Task<Guid> PublishedAsync(Person owner, string? visibility = null)
+    {
+        var draft = await DraftAsync(owner);
+
+        await DataAsync(await PostAsync(owner, $"{Page(draft.Id)}/publish", new { visibility }));
+
+        return draft.Id;
+    }
+
+    private sealed record Named(Guid Id, string Name);
+
+    private static async Task<Named> DraftAsync(Person owner)
+    {
+        var name = $"Test Association {Guid.NewGuid():N}";
+
+        var created = await DataAsync(await PostAsync(
+            owner,
+            $"{Root}/organizations",
+            new
+            {
+                name,
+                summary = "A body created by the integration suite.",
+                organizationTypeKey = "cultural-association",
+                countryCode = "GB",
+                cityName = "London",
+                mission = "To look after each other.",
+                membershipPolicy = "Open"
+            }));
+
+        return new Named(created.GetProperty("organizationId").GetGuid(), name);
+    }
+
     private static string Page(Guid organizationId) => $"{Root}/organizations/{organizationId}";
+
+    /// <summary>Whether searching for it by name lists it.</summary>
+    private static async Task<bool> FoundAsync(Person person, string name)
+    {
+        var page = await DataAsync(await person.Client.GetAsync(
+            $"{Root}/organizations?q={Uri.EscapeDataString(name)}"));
+
+        return page.GetProperty("items").EnumerateArray().Any(row => Text(row, "name") == name);
+    }
+
+    /// <summary>Whether recommendations shows it, or null when it was never told of it.</summary>
+    private Task<bool?> IsRecommendedAsync(Guid organizationId) =>
+        Factory.ReadAsync(async db => (await db.Set<RecommendationCandidate>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Target.TargetId == organizationId))
+            ?.IsActive);
+
+    /// <summary>What a moderation decision, or lifting one, does to its status.</summary>
+    private async Task MoveAsync(Guid organizationId, OrganizationStatus status)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        var organization = await scope.ServiceProvider.GetRequiredService<IOrganizationRepository>()
+            .GetAsync(OrganizationId.From(organizationId));
+
+        organization!.MoveTo(status, DateTimeOffset.UtcNow).IsSuccess.Should().BeTrue();
+
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+    }
+
+    // ── Its paid programme ──────────────────────────────────────────────────────────────────
+
+    private static readonly string[] EveryProgrammeRead =
+        ["programme", "tiers", "dashboard", "search", "discover"];
+
+    /// <summary>Which of the reads that show a paid programme show this organization's to somebody.</summary>
+    private static async Task<IReadOnlyList<string>> ProgrammeShownAsync(Person person, Named organization)
+    {
+        var reads = new (string Name, string Url)[]
+        {
+            ("programme", $"{Programmes}/{organization.Id}/membership"),
+            ("tiers", $"{Programmes}/{organization.Id}/membership/tiers"),
+            ("dashboard", $"{Programmes}/organizations/{organization.Id}/dashboard"),
+            ("search", $"{Programmes}/search?types=membership&q={Uri.EscapeDataString(organization.Name)}"),
+            ("discover", $"{Programmes}/memberships/discover?query={Uri.EscapeDataString(organization.Name)}")
+        };
+
+        var shown = new List<string>();
+
+        foreach (var (name, url) in reads)
+        {
+            var response = await person.Client.GetAsync(url);
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                continue;
+            }
+
+            if ((await DataAsync(response)).GetRawText()
+                .Contains(organization.Id.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                shown.Add(name);
+            }
+        }
+
+        return shown;
+    }
+
+    private static async Task<Guid> FreeTierAsync(Person owner, Guid organizationId)
+    {
+        var programme = await DataAsync(await owner.Client.PutAsJsonAsync(
+            $"{Programmes}/{organizationId}/membership",
+            new
+            {
+                summary = "Join us.",
+                visibility = "Public",
+                isOpen = true,
+                requiresApproval = false,
+                tiers = new[] { new { name = "Supporter", billingPeriod = "Yearly", sortOrder = 0 } }
+            },
+            JsonOptions));
+
+        return programme.GetProperty("tiers")[0].GetProperty("tierId").GetGuid();
+    }
+
+    private static async Task SupportAsync(Person person, Guid organizationId, Guid tierId) =>
+        await DataAsync(await PostAsync(
+            person, $"{Programmes}/{organizationId}/memberships/applications", new { tierId }));
 
     private static Task<HttpResponseMessage> OpenAsync(Person person, Guid organizationId) =>
         person.Client.GetAsync(Page(organizationId));
@@ -307,6 +549,18 @@ public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBa
 
     private static Task<HttpResponseMessage> PostAsync(Person person, string url, object? body = null) =>
         person.Client.PostAsJsonAsync(url, body ?? new { }, JsonOptions);
+
+    private static async Task ShouldRefuseTheAnswerAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+
+        using var problem = JsonDocument.Parse(body);
+
+        Text(problem.RootElement, "code").Should().Be("community-life.organization.visibility-invalid");
+        Text(problem.RootElement, "detail").Should().Be("Choose who can find your organization.");
+    }
 
     private static async Task ShouldNotFindAsync(HttpResponseMessage response)
     {

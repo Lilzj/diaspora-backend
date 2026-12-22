@@ -35,7 +35,7 @@ public sealed class DefaultDeepLinkResolver : IDeepLinkResolver
             return null;
         }
 
-        var route = Substitute(routeTemplate, values);
+        var route = ScreenFor(Substitute(CurrentAddress(routeTemplate), values));
 
         if (!IsKnownRoute(route))
         {
@@ -68,12 +68,33 @@ public sealed class DefaultDeepLinkResolver : IDeepLinkResolver
         return false;
     }
 
+    /// <summary>What a template says, or what it means now when it was stored with an address since retired.</summary>
+    private static string CurrentAddress(string routeTemplate) =>
+        DeepLinkRouteTable.RetiredAddresses.GetValueOrDefault(routeTemplate.Trim(), routeTemplate);
+
+    /// <summary>
+    /// The screen for the content an address names, or the address itself when it already is one. Null for
+    /// a kind of content with no screen, or when the identifier is missing.
+    /// </summary>
+    private static string? ScreenFor(string route)
+    {
+        if (!route.StartsWith(DeepLinkRouteTable.ContentAddress, StringComparison.Ordinal))
+        {
+            return route;
+        }
+
+        return route[DeepLinkRouteTable.ContentAddress.Length..].Split('/') is [var kind, { Length: > 0 } id]
+            && DeepLinkRouteTable.ContentScreens.TryGetValue(kind, out var screen)
+                ? $"{screen}/{id}"
+                : null;
+    }
+
     /// <summary>
     /// One pass, encoding each value.
     /// <para>
     /// A missing value collapses to an empty segment rather than leaving the literal token in the
-    /// path — <c>/jobs/</c> is a list screen, whereas <c>/jobs/{jobId}</c> is a 404 with a brace in
-    /// it. Neither is what was wanted; only one of them is embarrassing.
+    /// path. Neither <c>/guide/</c> nor <c>/guide/{guideid}</c> opens a guide; only one of them shows a
+    /// member a brace.
     /// </para>
     /// </summary>
     private static string Substitute(string template, IReadOnlyDictionary<string, object?> values)

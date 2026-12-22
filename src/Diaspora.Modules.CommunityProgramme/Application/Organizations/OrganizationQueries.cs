@@ -212,7 +212,7 @@ public sealed class GetOrganizationDashboardQueryHandler
         var organization = await _access.FindOrganizationAsync(
             query.OrganizationId, cancellationToken);
 
-        if (organization is null)
+        if (organization is null || !await _access.CanOpenAsync(organization, cancellationToken))
         {
             return Result.Failure<OrganizationDashboardResponse>(
                 CommunityProgrammeErrors.OrganizationNotFound);

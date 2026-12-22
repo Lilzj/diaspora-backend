@@ -103,6 +103,17 @@ public sealed class GetMembershipProgrammeQueryHandler
             ? await _memberships.FindCurrentAsync(query.OrganizationId, caller, cancellationToken)
             : null;
 
+        // A public programme is no more public than its organization. But whoever holds a membership in
+        // it keeps the page they manage it from.
+        var holdsOne = membership is not null
+            && !ProgrammeMembershipTransitions.AllowsReapplication(membership.Status);
+
+        if (!holdsOne && !await _access.CanOpenAsync(organization, cancellationToken))
+        {
+            return Result.Failure<MembershipProgrammeResponse>(
+                CommunityProgrammeErrors.ProgrammeNotFound);
+        }
+
         var holdsInvitation = await HoldsInvitationAsync(query.OrganizationId, cancellationToken);
 
         bool IsMet(TierRequirement requirement) => _eligibility.IsMet(requirement, holdsInvitation);
@@ -210,6 +221,15 @@ public sealed class ListMembershipTiersQueryHandler
                 return Result.Failure<IReadOnlyList<MembershipTierResponse>>(
                     CommunityProgrammeErrors.ProgrammeNotFound);
             }
+        }
+
+        var organization = await _access.FindOrganizationAsync(
+            query.OrganizationId, cancellationToken);
+
+        if (organization is null || !await _access.CanOpenAsync(organization, cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<MembershipTierResponse>>(
+                CommunityProgrammeErrors.ProgrammeNotFound);
         }
 
         bool IsMet(TierRequirement requirement) => _eligibility.IsMet(requirement, false);
@@ -323,7 +343,8 @@ public sealed class DiscoverMembershipsQueryHandler
 
         foreach (var programme in page.Items)
         {
-            if (!organizations.TryGetValue(programme.OrganizationId, out var organization))
+            if (!organizations.TryGetValue(programme.OrganizationId, out var organization)
+                || !await _access.CanFindAsync(organization, cancellationToken))
             {
                 // The body is no longer discoverable. Its programme goes with it: rendering a
                 // membership of an organization nobody can open is a dead end on a screen.

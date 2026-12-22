@@ -168,7 +168,8 @@ public sealed class SearchCommunityQueryHandler
 
         foreach (var programme in page.Items)
         {
-            if (!organizations.TryGetValue(programme.OrganizationId, out var organization))
+            if (!organizations.TryGetValue(programme.OrganizationId, out var organization)
+                || !await _access.CanFindAsync(organization, cancellationToken))
             {
                 continue;
             }

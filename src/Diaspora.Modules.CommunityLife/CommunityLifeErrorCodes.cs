@@ -15,6 +15,7 @@ public static class CommunityLifeErrorCodes
     // ── Existence & visibility ──────────────────────────────────────────────────────────────
 
     public const string OrganizationNotFound = Prefix + ".organization.not-found";
+    public const string OrganizationVisibilityInvalid = Prefix + ".organization.visibility-invalid";
     public const string EventNotFound = Prefix + ".event.not-found";
     public const string MembershipNotFound = Prefix + ".membership.not-found";
     public const string RsvpNotFound = Prefix + ".rsvp.not-found";
@@ -121,6 +122,13 @@ public static class CommunityLifeErrorCodes
     public const string RoleNotAssignable = Prefix + ".membership.role-not-assignable";
     public const string MemberOutranksCaller = Prefix + ".membership.outranks-caller";
     public const string OwnerCannotBeRemoved = Prefix + ".membership.owner-cannot-be-removed";
+
+    // ── Handing an organization over, 22 Dec 2026 ───────────────────────────────────────────
+
+    public const string OwnershipMustBeOffered = Prefix + ".ownership.must-be-offered";
+    public const string OwnershipOfferRecipientInvalid = Prefix + ".ownership.offer-recipient-invalid";
+    public const string OwnershipOfferAlreadyOpen = Prefix + ".ownership.offer-already-open";
+    public const string OwnershipOfferNotOpen = Prefix + ".ownership.offer-not-open";
 
     // ── RSVP & check-in ─────────────────────────────────────────────────────────────────────
 

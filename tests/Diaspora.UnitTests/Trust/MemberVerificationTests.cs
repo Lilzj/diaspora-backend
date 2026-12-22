@@ -1,0 +1,232 @@
+using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Events;
+using Diaspora.Contracts.Trust.V1.Events;
+using Diaspora.Modules.Trust.Application.EventHandlers;
+using Diaspora.Modules.Trust.Application.Services;
+using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Domain.Events;
+using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Messaging;
+using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Primitives;
+using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+
+namespace Diaspora.UnitTests.Trust;
+
+/// <summary>
+/// What Trust tells Identity about a member's checks, and what it publishes when one is withdrawn.
+/// <para>
+/// Every test asks about every kind of check. One handler used to ask about none of them, and another kept its
+/// own list with a kind missing, and a test naming only the kinds its author thought of would have passed both.
+/// </para>
+/// </summary>
+public sealed class MemberVerificationTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly UserId Member = UserId.From(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+
+    private static readonly UserId Reviewer = UserId.From(Guid.Parse("22222222-2222-2222-2222-222222222222"));
+
+    private readonly IVerificationRequestRepository _verifications = Substitute.For<IVerificationRequestRepository>();
+    private readonly Identity _identity = new();
+    private readonly Outbox _outbox = new();
+
+    public MemberVerificationTests() => Holds();
+
+    public static TheoryData<VerificationType> EveryKind => [.. Enum.GetValues<VerificationType>()];
+
+    [Fact]
+    public void Three_kinds_of_check_verify_the_member() =>
+        Enum.GetValues<VerificationType>().Where(type => type.VerifiesTheMember()).Should().BeEquivalentTo(
+            [VerificationType.Diaspora, VerificationType.Identity, VerificationType.Country]);
+
+    // ── Losing a check ───────────────────────────────────
+
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task A_withdrawal_ends_the_members_verification_only_if_the_check_gave_it(VerificationType type)
+    {
+        await WithdrawAsync(Granted(type));
+
+        _identity.Told.Should().Equal(type.VerifiesTheMember() ? [TrustDecisionOutcome.Revoked] : []);
+        Withdrawal().EndedMemberVerification.Should().Be(type.VerifiesTheMember());
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task A_withdrawal_ends_nothing_while_another_check_verifies_the_member(VerificationType type)
+    {
+        Holds(Granted(VerificationType.Country));
+
+        await WithdrawAsync(Granted(type));
+
+        _identity.Told.Should().BeEmpty();
+        Withdrawal().EndedMemberVerification.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_check_on_something_they_run_does_not_keep_the_member_verified()
+    {
+        Holds(
+            Granted(VerificationType.Business),
+            Granted(VerificationType.Organization),
+            Granted(VerificationType.Phone));
+
+        await WithdrawAsync(Granted(VerificationType.Identity));
+
+        _identity.Told.Should().Equal(TrustDecisionOutcome.Revoked);
+    }
+
+    /// <summary>The list still names the withdrawn check when it is read before the withdrawal is saved.</summary>
+    [Fact]
+    public async Task The_withdrawn_check_does_not_stand_in_for_itself()
+    {
+        var withdrawn = Granted(VerificationType.Identity);
+        Holds(withdrawn);
+
+        await WithdrawAsync(withdrawn);
+
+        _identity.Told.Should().Equal(TrustDecisionOutcome.Revoked);
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task A_lapse_follows_the_same_rule(VerificationType type)
+    {
+        await LapseAsync(Granted(type));
+        _identity.Told.Should().Equal(type.VerifiesTheMember() ? [TrustDecisionOutcome.Revoked] : []);
+
+        _identity.Told.Clear();
+        Holds(Granted(VerificationType.Diaspora));
+
+        await LapseAsync(Granted(type));
+        _identity.Told.Should().BeEmpty("another check verifies them");
+    }
+
+    // ── The way in ───────────────────────────────────
+
+    /// <summary>Asking, being picked up and being answered move the account for exactly the same kinds.</summary>
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task Asking_and_being_answered_move_the_account_for_the_same_kinds(VerificationType type)
+    {
+        var request = Queued(type);
+        await HandleAsync<VerificationSubmittedDomainEvent>(
+            new VerificationSubmittedEventHandler(
+                _outbox, _identity, NullLogger<VerificationSubmittedEventHandler>.Instance),
+            request);
+
+        request.ClearDomainEvents();
+        request.Assign(Reviewer, Now);
+        await HandleAsync<VerificationStatusChangedDomainEvent>(
+            new VerificationStatusChangedEventHandler(_identity), request);
+
+        request.Approve(Reviewer, "Compliance", null, Now);
+        await HandleAsync<VerificationApprovedDomainEvent>(
+            new VerificationApprovedEventHandler(_outbox, _identity), request);
+
+        var refused = Queued(type);
+        refused.Reject(
+            Reviewer, "Compliance", VerificationRejectionReason.ILLEGIBLE_DOCUMENT, "Too blurred to read.", Now);
+        await HandleAsync<VerificationRejectedDomainEvent>(
+            new VerificationRejectedEventHandler(_outbox, _identity), refused);
+
+        _identity.Told.Should().Equal(type.VerifiesTheMember()
+            ?
+            [
+                TrustDecisionOutcome.Submitted,
+                TrustDecisionOutcome.UnderReview,
+                TrustDecisionOutcome.Granted,
+                TrustDecisionOutcome.Rejected
+            ]
+            : []);
+    }
+
+    // ── Checks ───────────────────────────────────
+
+    /// <summary>Every check the member holds a grant for, as the repository would list them.</summary>
+    private void Holds(params VerificationRequest[] granted) =>
+        _verifications.ListGrantedAsync(Member, Now, Arg.Any<CancellationToken>()).Returns(granted);
+
+    private static VerificationRequest Queued(VerificationType type)
+    {
+        var request = VerificationRequest.Open(Member, type, Now);
+        request.AttachDocument(VerificationDocumentType.Other, "storage/key", Now);
+        request.Queue(Now, TimeSpan.FromHours(48));
+
+        return request;
+    }
+
+    private static VerificationRequest Granted(VerificationType type)
+    {
+        var request = Queued(type);
+        request.Approve(Reviewer, "Compliance", null, Now);
+        request.ClearDomainEvents();
+
+        return request;
+    }
+
+    private Task WithdrawAsync(VerificationRequest check)
+    {
+        check.Revoke(Reviewer, "Compliance", "The register has struck it off.", Now);
+
+        return HandleAsync<VerificationRevokedDomainEvent>(
+            new VerificationRevokedEventHandler(_outbox, _identity, _verifications), check);
+    }
+
+    private Task LapseAsync(VerificationRequest check)
+    {
+        check.Expire(Now);
+
+        return HandleAsync<VerificationExpiredDomainEvent>(
+            new VerificationExpiredEventHandler(_outbox, _identity, _verifications), check);
+    }
+
+    private static Task HandleAsync<TEvent>(
+        INotificationHandler<DomainEventNotification<TEvent>> handler, VerificationRequest check)
+        where TEvent : class, IDomainEvent =>
+        handler.Handle(
+            new DomainEventNotification<TEvent>(check.DomainEvents.OfType<TEvent>().Last()), CancellationToken.None);
+
+    private VerificationRevokedIntegrationEvent Withdrawal() =>
+        _outbox.Published.OfType<VerificationRevokedIntegrationEvent>().Single();
+
+    // ── Who hears about it ───────────────────────────────────
+
+    /// <summary>Identity, as Trust sees it: the decisions it was sent, in order.</summary>
+    private sealed class Identity : ITrustDecisionPublisher
+    {
+        public List<TrustDecisionOutcome> Told { get; } = [];
+
+        public Task<bool> PublishAsync(
+            UserId userId,
+            TrustDecisionOutcome outcome,
+            string? reason,
+            string? decidedBy,
+            CancellationToken cancellationToken = default)
+        {
+            userId.Should().Be(Member);
+            Told.Add(outcome);
+
+            return Task.FromResult(true);
+        }
+    }
+
+    /// <summary>Every other module: the events that were published to them.</summary>
+    private sealed class Outbox : IIntegrationEventPublisher
+    {
+        public List<IIntegrationEvent> Published { get; } = [];
+
+        public Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken = default)
+        {
+            Published.Add(integrationEvent);
+
+            return Task.CompletedTask;
+        }
+    }
+}

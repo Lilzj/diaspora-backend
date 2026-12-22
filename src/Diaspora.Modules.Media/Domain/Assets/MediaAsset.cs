@@ -635,6 +635,47 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
             ? MediaLimits.SensitiveSignedUrlLifetime
             : MediaLimits.SignedUrlLifetime;
 
+    // ── Erasure (22 Dec 2026, PR 5a) ─────────────────────────────────────
+
+    /// <summary>
+    /// Whether a moderation decision took this file down (<see cref="Withhold"/>). The file does not say
+    /// whether that was a hide while somebody looks or a removal that stands; its case does.
+    /// </summary>
+    public bool IsWithheldByModerator =>
+        Status is MediaAssetStatus.Quarantined && FailureReason is not null;
+
+    /// <summary>
+    /// Whether the row still says something the file does not show: the name its uploader gave it, or the
+    /// description and caption they wrote.
+    /// </summary>
+    public bool HoldsUploadersWords =>
+        AltText is not null || Caption is not null || !FileName.Equals(FileName.WithoutName());
+
+    /// <summary>
+    /// Clears what the uploader wrote about a file that other people keep, once their account is erased. The
+    /// file itself, who uploaded it and what it is attached to stay as they are.
+    /// </summary>
+    public void ForgetUploadersWords()
+    {
+        FileName = FileName.WithoutName();
+        AltText = null;
+        Caption = null;
+    }
+
+    /// <summary>
+    /// Removes every grant one member holds on this file, revoked and lapsed ones included.
+    /// <para>
+    /// For that member's own erasure and nothing else: a grant that ends for any other reason is revoked
+    /// (<see cref="Revoke"/>), and stays to say who could read the file and until when.
+    /// </para>
+    /// </summary>
+    public void RemoveGrantsTo(UserId grantee)
+    {
+        ArgumentNullException.ThrowIfNull(grantee);
+
+        _grants.RemoveAll(grant => grant.GranteeId == grantee);
+    }
+
     // ── Auditing ─────────────────────────────────────────────────────────
 
     public void SetCreated(DateTimeOffset timestamp, string? userId)

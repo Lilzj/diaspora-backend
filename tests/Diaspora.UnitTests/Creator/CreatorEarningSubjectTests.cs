@@ -13,6 +13,7 @@ using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -184,6 +185,7 @@ public sealed class CreatorEarningSubjectTests
         var recorder = new CreatorEarningRecorder(
             creators,
             earnings,
+            new FakeErasedMembers(),
             Substitute.For<IUnitOfWork>(),
             Options.Create(new CreatorRevenueShareOptions()));
 

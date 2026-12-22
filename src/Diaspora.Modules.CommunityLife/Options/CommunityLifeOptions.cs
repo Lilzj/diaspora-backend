@@ -51,6 +51,15 @@ public sealed class CommunityLifeOptions
     public int MaxPendingMembershipRequests { get; set; } = 20;
 
     /// <summary>
+    /// How long a member who is asked to take an organization over has to answer, in days.
+    /// <para>
+    /// Fourteen, as for a community: long enough for somebody who is away, and short enough that an owner
+    /// who wants to leave can ask somebody else.
+    /// </para>
+    /// </summary>
+    public int OwnershipOfferDays { get; set; } = 14;
+
+    /// <summary>
     /// Distinct reports before an event or an organization is flagged automatically.
     /// <para>
     /// Three. Fraud and impersonation bypass this and flag on the first report, because both are

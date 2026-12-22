@@ -78,7 +78,7 @@ public sealed class TrustProfileTests
         profile.RecordGrant(VerificationType.Identity, null, Now);
         profile.HasBadge(BadgeType.GovernmentIdVerified).Should().BeTrue();
 
-        profile.RecordGrantLost(VerificationType.Identity, null, "Document expired.", Now);
+        profile.RecordGrantLost(VerificationType.Identity, null, "Document expired.", Now, anotherStands: false);
 
         profile.HasBadge(BadgeType.GovernmentIdVerified).Should().BeFalse();
     }
@@ -93,10 +93,31 @@ public sealed class TrustProfileTests
         var profile = NewProfile();
         profile.RecordGrant(VerificationType.Diaspora, "GB", Now);
 
-        profile.RecordGrantLost(VerificationType.Diaspora, "GB", "Permit lapsed.", Now);
+        profile.RecordGrantLost(VerificationType.Diaspora, "GB", "Permit lapsed.", Now, anotherStands: false);
 
         profile.Tier.Should().Be(TrustTier.Provisional);
         profile.CanPublish().Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The profile keeps one entry for each kind of check. Until 22 Dec 2026 losing one of two countries cost
+    /// the member their tier, and losing one of two organisations cost them the badge.
+    /// </summary>
+    [Fact]
+    public void Losing_one_of_two_checks_of_a_kind_keeps_what_the_other_earned()
+    {
+        var profile = NewProfile();
+        profile.RecordGrant(VerificationType.Country, "MU", Now);
+        profile.RecordGrant(VerificationType.Country, "CA", Now);
+        profile.RecordGrant(VerificationType.Organization, null, Now);
+
+        profile.RecordGrantLost(VerificationType.Country, "MU", "The bill was altered.", Now, anotherStands: true);
+        profile.RecordGrantLost(VerificationType.Organization, null, "Struck off.", Now, anotherStands: true);
+
+        profile.Tier.Should().Be(TrustTier.Verified);
+        profile.HasBadge(BadgeType.CountryVerified, "CA").Should().BeTrue();
+        profile.HasBadge(BadgeType.CountryVerified, "MU").Should().BeFalse("that is the country they lost");
+        profile.HasBadge(BadgeType.VerifiedOrganization).Should().BeTrue();
     }
 
     [Fact]

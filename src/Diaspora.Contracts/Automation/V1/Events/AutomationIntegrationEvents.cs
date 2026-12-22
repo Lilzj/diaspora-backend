@@ -64,7 +64,7 @@ public sealed record AutomationDeliveryRequestedIntegrationEvent : IntegrationEv
     /// <summary>
     /// Which rule applies — <c>owner</c>, <c>reminder</c>, <c>community</c>, <c>organization</c>,
     /// <c>follower</c>, <c>saved-search</c>, <c>saved-search-instant</c>, <c>stopped</c>,
-    /// <c>own-stopped</c>. The catalogue is keyed on it.
+    /// <c>own-stopped</c>, <c>unverified-creator</c>. The catalogue is keyed on it.
     /// </summary>
     public required string Audience { get; init; }
 
@@ -266,7 +266,7 @@ public sealed record AutomationLifecycleChangedIntegrationEvent : IntegrationEve
 }
 
 /// <summary>
-/// An automation stopped being able to run and needs whoever runs its scope.
+/// An automation, or one step of it, stopped being able to run and needs whoever runs its scope.
 /// <para>
 /// Published when the engine disables or flags a rule for a reason somebody has to act on: a
 /// capability they no longer hold, a trigger whose contract stopped existing, a chain that ran away.
@@ -291,6 +291,9 @@ public sealed record AutomationNeedsAttentionIntegrationEvent : IntegrationEvent
     /// <summary>What stopped working, in the member's words.</summary>
     public required string Reason { get; init; }
 
-    /// <summary>True when the platform switched it off rather than merely flagging it.</summary>
+    /// <summary>
+    /// True when the platform switched it off. False when it is still on and one step of it was refused: a
+    /// creator's message to their followers, once their verification has ended.
+    /// </summary>
     public required bool WasDisabled { get; init; }
 }

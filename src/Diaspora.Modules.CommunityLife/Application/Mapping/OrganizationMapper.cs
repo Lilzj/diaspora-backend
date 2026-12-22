@@ -200,6 +200,8 @@ public static class OrganizationMapper
             MemberCount = organization.Statistics.MemberCount,
             PublishedEventCount = organization.Statistics.PublishedEventCount,
             AcceptsMembership = organization.AcceptsMembership,
+            IsDiscoverable = organization.IsDiscoverable,
+            IsPrivate = organization.Visibility == OrganizationVisibility.Private,
             IsFeatured = organization.IsFeatured,
             ProviderId = organization.ProviderId,
             PublishedAt = organization.PublishedAt,

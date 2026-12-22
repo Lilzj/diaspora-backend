@@ -1,3 +1,4 @@
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Notifications.Application.Dispatch;
@@ -24,4 +25,19 @@ public interface INotificationDispatcher
     /// </summary>
     Task<Result<NotificationDispatchResult>> DispatchAsync(
         NotificationTrigger trigger, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Takes back whatever is still scheduled to be said to a member about one subject (22 Dec 2026).
+    /// <para>
+    /// A reminder is written when its event happens and waits for its moment, and nothing ever looked again at
+    /// what it was about: the day before an interview that had been called off, the candidate was still
+    /// reminded of it, through quiet hours. What has already arrived stays; that is the record.
+    /// </para>
+    /// </summary>
+    Task CallOffAsync(
+        UserId recipientUserId,
+        string sourceModule,
+        string subjectType,
+        string subjectId,
+        CancellationToken cancellationToken = default);
 }

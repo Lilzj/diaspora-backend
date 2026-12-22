@@ -207,10 +207,8 @@ public sealed class CommunityLifeRemovedMembersTests : PooledIdentityTestBase
             "community-life.membership.outranks-caller",
             "You cannot remove somebody whose role is above your own.");
 
-        await ChangeRoleAsync(owner, organizationId, administratorsId, "Owner");
-
         await ShouldRefuseAsync(
-            await SendRemovalAsync(owner, organizationId, administratorsId),
+            await SendRemovalAsync(owner, organizationId, await SecondOwnerAsync(owner, organizationId)),
             HttpStatusCode.Conflict,
             "community-life.membership.owner-cannot-be-removed",
             "An owner cannot be removed. Their role has to change first.");
@@ -335,6 +333,22 @@ public sealed class CommunityLifeRemovedMembersTests : PooledIdentityTestBase
         Text(joined, "status").Should().Be("Active", "an open organization admits at once");
 
         return joined.GetProperty("membershipId").GetGuid();
+    }
+
+    /// <summary>Somebody who accepted an invitation as an owner, which is the only way to have two.</summary>
+    private async Task<Guid> SecondOwnerAsync(Person owner, Guid organizationId)
+    {
+        var second = await PersonAsync();
+        var members = $"{Root}/organizations/{organizationId}/members";
+
+        var invited = await DataAsync(await PostAsync(
+            owner, $"{members}/invitations", new { memberUserId = second.Id, role = "Owner" }));
+
+        var membershipId = invited.GetProperty("membershipId").GetGuid();
+
+        await DataAsync(await PostAsync(second, $"{members}/{membershipId}/decision", new { approve = true }));
+
+        return membershipId;
     }
 
     private static async Task ChangeRoleAsync(

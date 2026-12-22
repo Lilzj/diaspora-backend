@@ -256,8 +256,17 @@ public sealed class ReviewVerificationCommandHandler
 
             case ReviewDecision.Revoke:
             {
+                // Nothing is saved yet, so the database still counts this one among the granted.
+                var granted = await _verifications.ListGrantedAsync(
+                    verification.UserId, now, cancellationToken);
+
                 profile.RecordGrantLost(
-                    verification.Type, country, verification.RejectionDetails ?? "Revoked.", now);
+                    verification.Type,
+                    country,
+                    verification.RejectionDetails ?? "Revoked.",
+                    now,
+                    anotherStands: granted.Any(check =>
+                        check.Id != verification.Id && check.Type == verification.Type));
 
                 await _timeline.AddAsync(
                     TrustEvent.Record(
