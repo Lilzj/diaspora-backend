@@ -108,7 +108,7 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
             // ladder, so the member held a Verified tier on an account still waiting for a
             // decision. Re-sending the grant pays nothing and Identity accepts a repeat, so
             // this is the one part of a repair that is always safe to run again.
-            if (GatesAccess(verification.Type)
+            if (verification.Type.VerifiesTheMember()
                 && await _decisions.PublishAsync(
                     verification.UserId,
                     TrustDecisionOutcome.Granted,
@@ -140,7 +140,7 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (GatesAccess(verification.Type))
+        if (verification.Type.VerifiesTheMember())
         {
             await _decisions.PublishAsync(
                 verification.UserId,
@@ -160,10 +160,6 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
 
         return Result.Success(verification.ToResponse());
     }
-
-    /// <summary>The verification types whose approval moves the member's account, as in the approval handler.</summary>
-    private static bool GatesAccess(VerificationType type) =>
-        type is VerificationType.Diaspora or VerificationType.Identity or VerificationType.Country;
 
     /// <summary>
     /// Whether this approval already reached the member's standing.
