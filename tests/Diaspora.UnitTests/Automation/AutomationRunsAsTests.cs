@@ -158,6 +158,25 @@ public sealed class AutomationRunsAsTests
     }
 
     /// <summary>
+    /// The engine asks for the trigger's capability at every run, and switches a group's automation off once
+    /// whoever it runs as has lost it. An action that asked for a different one could be refused at every run
+    /// instead, with nobody told.
+    /// </summary>
+    [Theory]
+    [InlineData(AutomationOwnerKind.Community, "automations.community")]
+    [InlineData(AutomationOwnerKind.Organization, "automations.organization")]
+    public void Nothing_a_group_can_do_asks_for_more_than_its_triggers_do(AutomationOwnerKind group, string role)
+    {
+        AutomationCatalog.Triggers.Values
+            .Where(trigger => trigger.AllowedOwners.Contains(group))
+            .Should().NotBeEmpty().And.OnlyContain(trigger => trigger.RequiredCapability == role);
+
+        AutomationCatalog.Actions.Values
+            .Where(action => action.AllowedOwners.Contains(group) && action.RequiredCapability != null)
+            .Should().NotBeEmpty().And.OnlyContain(action => action.RequiredCapability == role);
+    }
+
+    /// <summary>
     /// A balance, a subscription or a set of figures is read for whoever the automation runs as. On a
     /// group's, any other administrator could move the threshold and learn it from which runs went ahead.
     /// </summary>

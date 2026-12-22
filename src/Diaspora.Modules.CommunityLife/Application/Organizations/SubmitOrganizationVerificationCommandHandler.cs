@@ -19,10 +19,9 @@ namespace Diaspora.Modules.CommunityLife.Application.Organizations;
 /// claim anybody could file on any body's behalf would be worth nothing.
 /// </para>
 /// <para>
-/// <b>Trust is asked before the aggregate is moved.</b> A pending trust mark with no case behind it
-/// is a body that can never be verified and can never re-submit, because the aggregate refuses a
-/// second submission while one is pending. Asking first means a Trust outage leaves the organization
-/// exactly as it was.
+/// <b>Trust is asked before the aggregate is moved.</b> A Trust outage then leaves the organization
+/// exactly as it was, rather than pending with no case behind it, and only Trust's answer says whether
+/// the last case is still open.
 /// </para>
 /// <para>
 /// <b>The evidence is attached to the aggregate under its own role.</b> That is what keeps a
@@ -79,12 +78,6 @@ public sealed class SubmitOrganizationVerificationCommandHandler
         if (caller.IsFailure)
         {
             return Result.Failure<OrganizationResponse>(caller.Error);
-        }
-
-        if (organization.TrustMark.IsPending)
-        {
-            return Result.Failure<OrganizationResponse>(
-                CommunityLifeErrors.VerificationAlreadyPending);
         }
 
         var request = command.Request;

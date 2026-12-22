@@ -329,7 +329,7 @@ public sealed class PersistenceConventionAnalyzer : DiagnosticAnalyzer
         ?? context.Compilation.AssemblyName
         ?? "This configuration";
 
-    private static bool IsScaffolded(string? path) =>
+    internal static bool IsScaffolded(string? path) =>
         path is not null &&
         (path.Replace('\\', '/').Contains("/Migrations/") ||
          path.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal));

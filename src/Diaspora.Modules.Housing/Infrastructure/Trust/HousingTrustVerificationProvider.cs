@@ -58,9 +58,12 @@ public sealed class HousingTrustVerificationProvider
     /// <para>
     /// Submitted as <c>Business</c> or <c>Identity</c> according to what the landlord declared,
     /// against the landlord profile's own identifier for a business and against the member for an
-    /// individual — exactly the gap B3.0.2's subject model closed. The correlation identifier is
-    /// the profile's, so a retry after a timeout returns the original case rather than opening a
-    /// second.
+    /// individual — exactly the gap B3.0.2's subject model closed.
+    /// </para>
+    /// <para>
+    /// <b>An individual is checked as a person, which needs a selfie, and the contract cannot carry
+    /// one.</b> Trust refuses that claim on its own. It is answered with the member's own identity
+    /// check when they have one open, and the profile then hears that decision.
     /// </para>
     /// <para>
     /// The registration number and legal name go in the opaque metadata bag, where Trust displays
@@ -108,9 +111,8 @@ public sealed class HousingTrustVerificationProvider
                         ? TrustVerificationSubjectTypes.Business
                         : TrustVerificationSubjectTypes.Member,
                     isBusiness ? landlord.Id.Value : landlord.OwnerUserId.Value),
-                Evidence = [.. evidenceMediaIds.Select(TrustVerificationEvidence.Media)],
+                Evidence = Documents(evidenceMediaIds, isBusiness ? "BusinessRegistration" : "NationalId"),
                 SupportingNotes = notes,
-                CorrelationId = landlord.Id.Value,
                 RequestedBy = HousingModuleMetadata.Name,
                 CountryCode = landlord.PrimaryCountryCode,
                 Metadata = metadata
@@ -163,9 +165,8 @@ public sealed class HousingTrustVerificationProvider
                 SubmittedBy = requestedBy.Value,
                 Subject = TrustVerificationSubject.For(
                     TrustVerificationSubjectTypes.Organization, listing.Id.Value),
-                Evidence = [.. evidenceMediaIds.Select(TrustVerificationEvidence.Media)],
+                Evidence = Documents(evidenceMediaIds, "OrganizationDocument"),
                 SupportingNotes = notes,
-                CorrelationId = listing.Id.Value,
                 RequestedBy = HousingModuleMetadata.Name,
                 CountryCode = listing.Location.CountryCode,
                 Metadata = metadata
@@ -173,6 +174,19 @@ public sealed class HousingTrustVerificationProvider
             cancellationToken);
     }
 
+    /// <summary>
+    /// The evidence, named as the kind of document that proves the claim. Trust refuses every other kind, and
+    /// reads one sent without a name as "Other", which none of these claims accepts.
+    /// </summary>
+    private static IReadOnlyList<TrustVerificationEvidence> Documents(
+        IReadOnlyList<Guid> mediaIds, string documentType) =>
+        [.. mediaIds.Select(mediaId => TrustVerificationEvidence.Document(mediaId, documentType))];
+
+    /// <summary>
+    /// Sends the claim, with no correlation identifier. Trust already answers a repeated ask with the open
+    /// case for the same subject. An identifier made from the profile or the property would find a decided
+    /// case as well, so whoever was refused once could never be checked again.
+    /// </summary>
     private async Task<Result<Guid>> SubmitAsync(
         TrustVerificationSubmissionRequest request, CancellationToken cancellationToken)
     {

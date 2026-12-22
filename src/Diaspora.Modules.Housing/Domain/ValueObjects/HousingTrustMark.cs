@@ -46,6 +46,7 @@ public sealed class HousingTrustMark : ValueObject
     /// <summary>The badge Trust granted, verbatim. Housing never invents one.</summary>
     public string? Badge { get; private set; }
 
+    /// <summary>When Trust decided. While a case is open, when Housing asked.</summary>
     public DateTimeOffset? DecidedAt { get; private set; }
 
     /// <summary>Trust's own words, passed through so a claimant can fix what was wrong.</summary>
@@ -54,8 +55,14 @@ public sealed class HousingTrustMark : ValueObject
     /// <summary>Whether the platform will show a badge for this.</summary>
     public bool IsVerified => State == HousingVerificationState.Verified;
 
-    /// <summary>Whether a case is open, which is what stops a second submission.</summary>
+    /// <summary>Whether a case is open, as far as Housing has heard.</summary>
     public bool IsPending => State == HousingVerificationState.Pending;
+
+    /// <summary>
+    /// Whether a later decision has already been applied. A pending mark holds the moment of asking and not
+    /// of a decision, so no decision is ever older than it.
+    /// </summary>
+    public bool IsNewerThan(DateTimeOffset decidedAt) => !IsPending && DecidedAt > decidedAt;
 
     /// <summary>
     /// Never verified.

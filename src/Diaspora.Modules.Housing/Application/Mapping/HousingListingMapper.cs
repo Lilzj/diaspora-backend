@@ -105,7 +105,7 @@ public static class HousingListingMapper
                 .Select(ToGuide)],
 
             Landlord = HousingLandlordMapper.ToSummary(landlord),
-            Trust = ToTrust(listing),
+            Trust = HousingLandlordMapper.ToTrust(listing.TrustMark, isOwner || isStaff),
             Engagement = ToEngagement(listing),
 
             IsOwner = isOwner,
@@ -244,14 +244,6 @@ public static class HousingListingMapper
             NationalityPreference = listing.RoommatePreferences.NationalityPreference,
             Languages = listing.RoommatePreferences.Languages
         };
-
-    public static HousingTrustResponse ToTrust(HousingListing listing) => new()
-    {
-        State = listing.TrustMark.State.ToString(),
-        IsVerified = listing.TrustMark.IsVerified,
-        Badge = listing.TrustMark.Badge,
-        DecidedAt = listing.TrustMark.DecidedAt
-    };
 
     public static HousingEngagementResponse ToEngagement(HousingListing listing) => new()
     {

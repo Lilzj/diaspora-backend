@@ -69,6 +69,7 @@ internal static class AnalyzerHarness
             new DomainEventSafetyAnalyzer(),
             new MessagingBoundaryAnalyzer(),
             new PersistenceConventionAnalyzer(),
+            new UntrackedChangeAnalyzer(),
             new CqrsGuardrailAnalyzer(),
             new ContributorConventionAnalyzer(),
             new AiIsolationAnalyzer());

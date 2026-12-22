@@ -31,6 +31,7 @@ internal static class DiagnosticIds
     public const string RevisionIsNotAConcurrencyToken = "DSP3001";
     public const string OwnedCollectionHasNoKey = "DSP3002";
     public const string IdentifierComparedInQuery = "DSP3003";
+    public const string UntrackedRowChanged = "DSP3004";
 
     // ── CQRS ─────────────────────────────────────────────────────────────
     public const string QueryHandlerWrites = "DSP4001";

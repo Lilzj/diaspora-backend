@@ -8,6 +8,7 @@ public interface IHousingAmenityRepository
     Task<HousingAmenity?> GetAsync(
         HousingAmenityId id, CancellationToken cancellationToken = default);
 
+    /// <summary>By key, tracked. What an edit loads: a change to the row this returns is saved.</summary>
     Task<HousingAmenity?> GetByKeyAsync(
         string key, CancellationToken cancellationToken = default);
 

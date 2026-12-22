@@ -70,6 +70,10 @@ public sealed record OrganizationResponse
 
     public string? VerificationBadge { get; init; }
 
+    /// <summary>
+    /// Unverified or Verified. The people who run it and staff may also read Pending, Rejected, Revoked or
+    /// Expired, which everybody else is told as Unverified.
+    /// </summary>
     public required string VerificationState { get; init; }
 
     public required bool IsFeatured { get; init; }

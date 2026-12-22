@@ -11,8 +11,8 @@ namespace Diaspora.Modules.CommunityLife.Application.Mapping;
 /// Turns an organization into the shapes the wire and the platform expect.
 /// <para>
 /// <b>Three renderings, and the differences between them are privacy decisions rather than payload
-/// sizes.</b> The full response carries the pending-request count only for an administrator; the
-/// summary carries no membership detail at all; and the published
+/// sizes.</b> The full response carries the pending-request count, and how a check that was not granted
+/// stands, only for an administrator; the summary carries no membership detail at all; and the published
 /// <see cref="OrganizationSummary"/> carries nothing another module could use to infer who belongs.
 /// </para>
 /// </summary>
@@ -101,7 +101,12 @@ public static class OrganizationMapper
             AcceptsMembership = organization.AcceptsMembership,
             IsVerified = organization.TrustMark.IsVerified,
             VerificationBadge = organization.TrustMark.Badge,
-            VerificationState = organization.TrustMark.State.ToString(),
+
+            // Everybody is told what Trust stands behind. That a check is waiting, was refused or was
+            // taken back is between the people who run the body and the safety team.
+            VerificationState = (viewerIsAdministrator || organization.TrustMark.IsVerified
+                ? organization.TrustMark.State
+                : OrganizationVerificationState.Unverified).ToString(),
             IsFeatured = organization.IsFeatured,
             Statistics = ToResponse(organization, viewerIsAdministrator),
             ProviderId = organization.ProviderId,

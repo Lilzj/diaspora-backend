@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Diaspora.Contracts.CommunityProgramme.V1.Events;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Automation.Domain.Automations;
@@ -16,6 +17,7 @@ using Diaspora.Modules.Creator.Domain.Enums;
 using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Notifications.Domain.Notifications;
+using Diaspora.Platform.Messaging;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +47,12 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
 
     /// <summary>The automation's own "tell me" message, as opposed to one about the automation.</summary>
     private const string TellMe = "automation.personal";
+
+    /// <summary>Its message to everybody in the community, which needs one that is open.</summary>
+    private const string TellTheCommunity = "automation.community";
+
+    /// <summary>Its message to every member of the organisation, which needs an administrator.</summary>
+    private const string TellTheOrganisation = "automation.organization";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -187,6 +195,119 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
         (await InboxAsync(owner)).Should().ContainSingle(message => message.RuleKey == TellMe);
     }
 
+    /// <summary>
+    /// An organiser may still open and pause it, so it was left on: refused at every run, with nobody told.
+    /// </summary>
+    [Fact]
+    public async Task An_administrator_made_an_organiser_stops_their_organisations_automation_like_one_who_left()
+    {
+        var owner = await PersonAsync();
+        var creator = await PersonAsync();
+        var administrator = await PersonAsync();
+        var organisation = await OrganisationAsync(owner);
+        var creatorsMembership = await AddAsync(organisation, owner, creator, "Administrator");
+        await AddAsync(organisation, owner, administrator, "Administrator");
+
+        var automation = await CreateAsync(
+            creator, "organization", organisation, "organization.memberJoined", "notify.organization");
+
+        // While they are an administrator it reaches everybody.
+        await AddAsync(organisation, owner, await PersonAsync(), "Member");
+        (await LatestRunAsync(automation)).FailureKind.Should().Be(AutomationFailureKind.None);
+        (await InboxAsync(administrator)).Should().ContainSingle(message => message.RuleKey == TellTheOrganisation);
+
+        await ChangeRoleAsync(organisation, owner, creatorsMembership, "Organizer");
+        await AddAsync(organisation, owner, await PersonAsync(), "Member");
+
+        (await LatestRunAsync(automation)).FailureKind.Should().Be(AutomationFailureKind.PermissionDenied);
+        (await AutomationAsync(automation)).Status.Should().Be(AutomationStatus.Disabled,
+            "left on, it would be refused again every time somebody joined");
+
+        foreach (var told in new[] { owner, administrator })
+        {
+            (await StoppedAsync(told)).Should().ContainSingle()
+                .Which.Content.Title.Should().Contain("Welcome new members");
+        }
+
+        (await StoppedAsync(creator)).Should().BeEmpty("an organiser cannot turn it back on");
+        (await TurnOnAsync(creator, automation)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await TurnOnAsync(administrator, automation)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await AddAsync(organisation, owner, await PersonAsync(), "Member");
+
+        (await LatestRunAsync(automation)).FailureKind.Should().Be(AutomationFailureKind.None);
+        (await AutomationAsync(automation)).Status.Should().Be(AutomationStatus.Active);
+        (await InboxAsync(administrator)).Count(message => message.RuleKey == TellTheOrganisation)
+            .Should().Be(2, "one before it stopped and one since, and none in between");
+    }
+
+    /// <summary>
+    /// What stopping an automation must not cost an organiser. Looking after the ones the organisation has
+    /// needs no more than organising does; turning one on needs the role it would run on.
+    /// </summary>
+    [Fact]
+    public async Task An_organiser_can_open_pause_and_delete_an_organisations_automation_and_cannot_turn_one_on()
+    {
+        var owner = await PersonAsync();
+        var organiser = await PersonAsync();
+        var organisation = await OrganisationAsync(owner);
+        await AddAsync(organisation, owner, organiser, "Organizer");
+
+        var automation = await CreateAsync(owner, "organization", organisation, "organization.memberJoined");
+        var address = $"{Automations}/{automation.Value}";
+
+        foreach (var readable in new[]
+        {
+            $"{Automations}?ownerKind=organization&ownerId={organisation}",
+            address,
+            $"{address}/audit",
+            $"{Automations}/runs?automationId={automation.Value}"
+        })
+        {
+            (await organiser.Client.GetAsync(readable)).StatusCode.Should().Be(HttpStatusCode.OK, readable);
+        }
+
+        (await organiser.Client.PatchAsJsonAsync($"{address}/status", new { status = "PAUSED" }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AutomationAsync(automation)).Status.Should().Be(AutomationStatus.Paused);
+
+        (await TurnOnAsync(organiser, automation)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await AutomationAsync(automation)).Status.Should().Be(AutomationStatus.Paused);
+
+        (await organiser.Client.DeleteAsync(address)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await owner.Client.GetAsync(address)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// A community waiting for staff to open it, or suspended, has nobody it may address, and its owner has
+    /// lost nothing. Its automation is refused that one time and is ready for the day the community opens.
+    /// </summary>
+    [Theory]
+    [InlineData(CommunityStatus.Pending)]
+    [InlineData(CommunityStatus.Suspended)]
+    public async Task A_community_that_is_not_open_keeps_its_automation_on(CommunityStatus status)
+    {
+        var owner = await PersonAsync();
+        var community = await CommunityAsync("Kigali Readers", status, owner);
+        var automation = await CreateAsync(
+            owner, "community", community.Id, "community.memberJoined", "notify.community");
+
+        await AnnounceAJoinAsync(community);
+
+        (await LatestRunAsync(automation)).FailureKind.Should().Be(AutomationFailureKind.PermissionDenied);
+
+        var waiting = await AutomationAsync(automation);
+        waiting.Status.Should().Be(AutomationStatus.Active, "it comes right by itself");
+        waiting.AttentionReason.Should().BeNull();
+        (await StoppedAsync(owner)).Should().BeEmpty();
+
+        await OpenAsync(community);
+        await SomebodyJoinsAsync(community);
+
+        (await LatestRunAsync(automation)).FailureKind.Should().Be(AutomationFailureKind.None);
+        (await InboxAsync(owner)).Should().ContainSingle(message => message.RuleKey == TellTheCommunity);
+    }
+
     [Fact]
     public async Task Somebodys_own_automation_that_stops_tells_them()
     {
@@ -229,7 +350,12 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
     }
 
     /// <summary>An open community with its owner and the administrators they appointed.</summary>
-    private async Task<CommunitySeed> CommunityAsync(string name, Person owner, params Person[] administrators)
+    private Task<CommunitySeed> CommunityAsync(string name, Person owner, params Person[] administrators) =>
+        CommunityAsync(name, CommunityStatus.Active, owner, administrators);
+
+    /// <summary>The same, as staff have left it. Nobody but its owner can be in one they never opened.</summary>
+    private async Task<CommunitySeed> CommunityAsync(
+        string name, CommunityStatus status, Person owner, params Person[] administrators)
     {
         var slug = CommunitySlug.FromName($"{name}-{Guid.NewGuid():N}").Value;
 
@@ -240,7 +366,11 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
         var community = CommunityAggregate.Propose(
             CommunityId.New(), slug, name, CommunityType.NationalDiaspora, CommunityVisibility.Public, "NG").Value;
 
-        community.Open();
+        if (status != CommunityStatus.Pending)
+        {
+            community.Open();
+        }
+
         community.SetJoinPolicy(false);
         scope.ServiceProvider.GetRequiredService<ICommunityRepository>().Add(community);
         await unitOfWork.SaveChangesAsync();
@@ -256,6 +386,11 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
 
             JoinAsAdministrator(membership, community);
             memberships.Add(membership);
+        }
+
+        if (status == CommunityStatus.Suspended)
+        {
+            community.Suspend("Under review.").IsSuccess.Should().BeTrue();
         }
 
         await unitOfWork.SaveChangesAsync();
@@ -285,6 +420,41 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
         await DrainAsync();
 
         return joiner;
+    }
+
+    /// <summary>
+    /// Says somebody joined a community nobody can join yet. The app cannot get there, so the fact its
+    /// automations wait for is published as the community's own module would.
+    /// </summary>
+    private async Task AnnounceAJoinAsync(CommunitySeed community)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        await scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>().PublishAsync(
+            new CommunityMemberJoinedIntegrationEvent
+            {
+                CommunityId = community.Id,
+                MemberId = Guid.NewGuid(),
+                JoinedAt = DateTimeOffset.UtcNow,
+                JoinedHow = "direct",
+                MemberVisibility = "Private"
+            });
+
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        await DrainAsync();
+    }
+
+    /// <summary>Staff open it, or lift its suspension.</summary>
+    private async Task OpenAsync(CommunitySeed community)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        var aggregate = await scope.ServiceProvider.GetRequiredService<ICommunityRepository>()
+            .GetAsync(CommunityId.From(community.Id));
+
+        aggregate!.Open().IsSuccess.Should().BeTrue();
+
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
     }
 
     private static async Task LeaveAsync(Person person, CommunitySeed community) =>
@@ -341,6 +511,11 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
         return membership;
     }
 
+    private static async Task ChangeRoleAsync(Guid organisation, Person by, Guid membership, string role) =>
+        (await by.Client.PutAsJsonAsync(
+                $"{Organisations}/{organisation}/members/{membership}/role", new { role }, JsonOptions))
+            .EnsureSuccessStatusCode();
+
     private async Task WithCreatorAsync(Person member, Action<CreatorProfile> change)
     {
         using var scope = Factory.Services.CreateScope();
@@ -360,15 +535,16 @@ public sealed class AutomationTakeoverTests : PooledIdentityTestBase
 
     // ── The automation, and what people were told ───────────────────────────────────────────
 
-    /// <summary>"Welcome new members", switched on, telling whoever it runs as.</summary>
-    private static async Task<AutomationId> CreateAsync(Person person, string ownerKind, Guid ownerId, string trigger) =>
+    /// <summary>"Welcome new members", switched on. It tells whoever it runs as, unless told otherwise.</summary>
+    private static async Task<AutomationId> CreateAsync(
+        Person person, string ownerKind, Guid ownerId, string trigger, string action = "notify.self") =>
         AutomationId.From(await ReadIdAsync(await person.Client.PostAsJsonAsync(Automations, new
         {
             name = "Welcome new members",
             scope = new { ownerKind, ownerId },
             trigger = new { key = trigger },
             conditions = Array.Empty<object>(),
-            actions = new[] { new { key = "notify.self" } },
+            actions = new[] { new { key = action } },
             status = "ACTIVE",
             idempotencyKey = Guid.NewGuid().ToString("N")
         }, JsonOptions), "id"));
