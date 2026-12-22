@@ -46,6 +46,7 @@ internal static class CommunityLifePrivacy
     public const string ModerationNotesWithheldDataSet = "moderation notes on your events and organisations";
     public const string ModerationStateWithheldDataSet = "report counts and moderation state of your events and organisations";
     public const string ReportDecisionsWithheldDataSet = "moderators' notes on the reports you filed";
+    public const string OrganisationPagesWithheldDataSet = "pages of organisations you created and no longer run";
 
     /// <summary>What an attendee reads on the event page. Conversations words it the same way.</summary>
     public const string OrganiserLeftReason = "The organiser deleted their account.";
@@ -82,6 +83,9 @@ internal static class CommunityLifePrivacy
 
     public const string ModerationStateWithheldReason =
         "How often something was reported, and whether it is held for review, is the safety team's record.";
+
+    public const string OrganisationPagesWithheldReason =
+        "What the page of an organisation says belongs to the people who run it now.";
 }
 
 /// <summary>
@@ -825,6 +829,11 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 /// <b>Withheld, with the reason, every time</b> (owner's decision 7): moderators' notes, the report counts
 /// and moderation state, and the notes on how their reports were decided.
 /// </para>
+/// <para>
+/// <b>So is the page of an organisation they created and no longer run.</b> Whoever runs it now wrote
+/// what it says, contact details included, and it may be private. Until 22 Dec 2026 it was in here,
+/// however long ago its creator had handed it on.
+/// </para>
 /// </summary>
 public sealed class CommunityLifeDataExportProvider : IDataExportProvider
 {
@@ -873,6 +882,13 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             .OrderBy(organization => organization.CreatedAt)
             .ToListAsync(cancellationToken);
 
+        // The rule of CommunityLifeAuthorizationService.AdministersAsync: their membership decides, and
+        // a creator with no record there at all still runs it.
+        var noLongerRun = memberships
+            .Where(membership => !membership.CanAdminister)
+            .Select(membership => membership.OrganizationId)
+            .ToHashSet();
+
         var reports = await _dbContext.Set<CommunityLifeReport>().AsNoTracking()
             .Where(report => report.ReportedByUserId == member)
             .OrderBy(report => report.CreatedAt)
@@ -897,7 +913,11 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             Section(
                 CommunityLifePrivacy.OwnershipOffersDataSet,
                 offers.Select(offer => OwnershipOfferRecord(offer, member, names))),
-            Section(CommunityLifePrivacy.OrganisationsDataSet, created.Select(OrganisationRecord)),
+            Section(
+                CommunityLifePrivacy.OrganisationsDataSet,
+                created.Select(organization => noLongerRun.Contains(organization.Id)
+                    ? CreationRecord(organization)
+                    : OrganisationRecord(organization))),
             Section(CommunityLifePrivacy.AppearancesDataSet, await AppearancesAsync(userId, cancellationToken)),
             Section(CommunityLifePrivacy.ReportsDataSet, reports.Select(ReportRecord)),
             ExportSection.Withheld(
@@ -912,6 +932,10 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
                 CommunityLifePrivacy.Module,
                 CommunityLifePrivacy.ReportDecisionsWithheldDataSet,
                 CommunityLifePrivacy.ModerationNotesWithheldReason),
+            ExportSection.Withheld(
+                CommunityLifePrivacy.Module,
+                CommunityLifePrivacy.OrganisationPagesWithheldDataSet,
+                CommunityLifePrivacy.OrganisationPagesWithheldReason),
         ];
     }
 
@@ -1100,6 +1124,15 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             ["expiresAt"] = offer.ExpiresAt,
             ["answeredAt"] = offer.AnsweredAt,
             ["declineReason"] = offer.DeclineReason
+        };
+
+    /// <summary>That they created it, for one they no longer run.</summary>
+    private static Dictionary<string, object?> CreationRecord(Organization organization) =>
+        new(StringComparer.Ordinal)
+        {
+            ["organisationId"] = organization.Id.Value,
+            ["name"] = organization.Name.Value,
+            ["createdAt"] = organization.CreatedAt
         };
 
     private static Dictionary<string, object?> OrganisationRecord(Organization organization) =>

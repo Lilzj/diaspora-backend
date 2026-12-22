@@ -60,20 +60,24 @@ public interface IOrganizationMembershipRepository
     Task<IReadOnlyDictionary<MembershipStatus, int>> CountByStatusAsync(
         OrganizationId organizationId, CancellationToken cancellationToken = default);
 
-    /// <summary>How many members hold at least the given role. The last-owner check.</summary>
     /// <summary>
     /// The member who owns an organization, or null when it has none.
     /// <para>
-    /// Exactly one at a time — <see cref="MembershipRole.Owner"/> says so — and every
-    /// organization is created with one. Null therefore means something is wrong rather than
+    /// Every organization is created with one. Null therefore means something is wrong rather than
     /// something ordinary, and callers should treat it as "nobody to reach" rather than
     /// substituting an administrator on their own authority.
+    /// </para>
+    /// <para>
+    /// The one who has belonged longest, when there are two. There are once somebody who was invited
+    /// as an owner has accepted, and it stays with the first until they stand down. Handing it on
+    /// never makes two: both roles change in one save.
     /// </para>
     /// </summary>
     Task<OrganizationMembership?> FindOwnerAsync(
         OrganizationId organizationId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>How many members hold at least the given role. The last-owner check.</summary>
     Task<int> CountByRoleAsync(
         OrganizationId organizationId,
         MembershipRole role,

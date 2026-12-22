@@ -203,6 +203,36 @@ public sealed class OrganizationPublishedAnalyticsConsumer
 }
 
 /// <summary>
+/// Records who an organization's figures belong to once it has been handed on.
+/// <para>
+/// Whose it is decides who may read them. Its next publication would say so as well, but until then,
+/// and there may never be one, the person who handed it on could still read them and its new owner
+/// could not.
+/// </para>
+/// </summary>
+public sealed class OrganizationOwnerChangedAnalyticsConsumer
+    : IntegrationEventHandler<OrganizationOwnerChangedIntegrationEvent>
+{
+    private readonly AnalyticsDimensionRecorder _dimensions;
+
+    public OrganizationOwnerChangedAnalyticsConsumer(AnalyticsDimensionRecorder dimensions) =>
+        _dimensions = dimensions;
+
+    protected override Task HandleAsync(
+        OrganizationOwnerChangedIntegrationEvent integrationEvent,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        return _dimensions.ChangeOwnerAsync(
+            AnalyticsContentType.Organization,
+            integrationEvent.OrganizationId,
+            integrationEvent.OwnerUserId,
+            cancellationToken);
+    }
+}
+
+/// <summary>
 /// Records a marketplace listing's publication.
 /// <para>
 /// <b><c>SellerId</c> is a seller profile and this module needs a member.</b> B10 keeps a seller
