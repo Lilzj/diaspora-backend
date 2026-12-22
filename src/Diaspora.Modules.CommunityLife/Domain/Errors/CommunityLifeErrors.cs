@@ -335,6 +335,11 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.MembershipNotPending,
         "That membership is not waiting on a decision.");
 
+    /// <summary>The usual way to meet this is that another administrator got there first.</summary>
+    public static readonly Error MembershipNotRemoved = Error.Conflict(
+        CommunityLifeErrorCodes.MembershipNotRemoved,
+        "That person is not removed. Somebody may have brought them back already.");
+
     public static readonly Error MembershipRequirementsNotMet = Error.Validation(
         CommunityLifeErrorCodes.MembershipRequirementsNotMet,
         "You do not meet that organization's membership requirements.");
@@ -395,6 +400,22 @@ public static class CommunityLifeErrors
     public static readonly Error RoleNotAssignable = Error.Forbidden(
         CommunityLifeErrorCodes.RoleNotAssignable,
         "You cannot grant a role above your own.");
+
+    /// <summary>
+    /// Removing somebody senior. Apart from <see cref="RoleNotAssignable"/> since 22 Dec 2026: an
+    /// administrator removing a person was told they could not grant a role.
+    /// </summary>
+    public static readonly Error MemberOutranksCaller = Error.Forbidden(
+        CommunityLifeErrorCodes.MemberOutranksCaller,
+        "You cannot remove somebody whose role is above your own.");
+
+    /// <summary>
+    /// One owner removing another. Apart from <see cref="OwnerCannotLeave"/>, which is addressed to
+    /// the owner who is going.
+    /// </summary>
+    public static readonly Error OwnerCannotBeRemoved = Error.Conflict(
+        CommunityLifeErrorCodes.OwnerCannotBeRemoved,
+        "An owner cannot be removed. Their role has to change first.");
 
     // ── Handing an organization over, 22 Dec 2026 ───────────────────────────────────────────
 
