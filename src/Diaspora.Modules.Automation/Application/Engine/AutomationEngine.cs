@@ -347,7 +347,7 @@ public sealed class AutomationEngine
         var grant = await authority.EvaluateAsync(
             rule.RunsAs(), rule.OwnerKind, rule.OwnerId, cancellationToken);
 
-        if (!grant.CanOwn)
+        if (!MayStillRun(rule, grant))
         {
             run.Fail(
                 AutomationFailureKind.PermissionDenied,
@@ -491,6 +491,33 @@ public sealed class AutomationEngine
 
         return run;
     }
+
+    /// <summary>
+    /// Whether a rule may go on running as the person it runs as: they may own one here, and they hold the
+    /// capability its trigger asks for.
+    /// <para>
+    /// <b>Both, because a lesser role can keep the first and lose the second.</b> An organization's
+    /// organizer may open, pause and delete its automations and may not turn one on. While only the first
+    /// was asked, an administrator made an organizer left one running whose broadcast the dispatcher
+    /// refused at every run, and nobody was told.
+    /// </para>
+    /// <para>
+    /// <b>The trigger's capability, and not its actions'.</b> The write path asks for both. In a group they
+    /// are the same one, so this is exactly whether that person could still turn it on. A creator's are
+    /// not: their triggers ask for none and <c>notify.followers</c> does. One who is no longer verified
+    /// keeps a rule they could not turn on again: its steps for themselves still work, and the dispatcher
+    /// refuses the other at every run.
+    /// </para>
+    /// <para>
+    /// <b>Never <c>CanReachMembers</c>.</b> That is also false in a community staff have not opened yet, or
+    /// have suspended. Whoever runs it has lost nothing and it comes right by itself, so the dispatcher
+    /// refuses that one broadcast and the rule stays on.
+    /// </para>
+    /// </summary>
+    private static bool MayStillRun(AutomationDefinition rule, AutomationScopeGrant grant) =>
+        grant.CanOwn
+        && (AutomationCatalog.FindTrigger(rule.TriggerKey)?.RequiredCapability is not { } capability
+            || grant.Capabilities.Contains(capability, StringComparer.Ordinal));
 
     /// <summary>
     /// Writes the run, and reports it when it has finished.
