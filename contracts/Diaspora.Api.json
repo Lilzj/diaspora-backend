@@ -73537,6 +73537,9 @@
               "null",
               "string"
             ]
+          },
+          "shareReason": {
+            "type": "boolean"
           }
         }
       },

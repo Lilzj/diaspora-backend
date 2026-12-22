@@ -92,7 +92,11 @@ public sealed class DecideMembershipCommandHandler
                 caller.Value,
                 await RenewalMonthsAsync(membership, cancellationToken))
             : membership.Reject(
-                _guids.NewSequentialGuid(), now, caller.Value, command.Request.Reason);
+                _guids.NewSequentialGuid(),
+                now,
+                caller.Value,
+                command.Request.Reason,
+                command.Request.ShareReason);
 
         if (decided.IsFailure)
         {

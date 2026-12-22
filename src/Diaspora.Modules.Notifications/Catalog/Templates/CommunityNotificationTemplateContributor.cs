@@ -472,5 +472,169 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
                 }
             ]
         };
+
+        // ── Joining and running an organization, 22 Dec 2026 ────────────────────────────────
+        //
+        // The inbox names the organization and the phone does not. A title and a short body are what a
+        // locked phone shows, and that somebody belongs to a mosque, a union or a support group, or
+        // asked to, is not for whoever is holding it. Keep it so in anything added here: these rows are
+        // written once, and the seeder never updates one.
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationRequestsWaiting,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/community-life/org/members/{organizationid}",
+            Description = "Somebody asked to join an organisation. For the people who can answer.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" },
+                new TemplateVariableSeed
+                {
+                    Name = "count", Format = TemplateVariable.NumberFormat, Sample = "3"
+                }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Somebody wants to join",
+                    Body = "{organization} has a request to answer.",
+                    PluralBody = "{organization} has {count} requests to answer.",
+                    ShortBody = "An organisation you help to run has a request to answer."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationRequestDeclined,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/community-life/org/{organizationid}",
+            Description = "An organisation declined a request to join, and shared no reason.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your request was declined",
+                    Body = "{organization} declined your request to join. You can ask again.",
+                    ShortBody = "An organisation declined your request to join."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationRequestDeclinedWithReason,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/community-life/org/{organizationid}",
+            Description = "An organisation declined a request to join, and wrote why.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "reason", Sample = "We are full until March" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your request was declined",
+
+                    // In quotation marks, so that nobody takes it for something Diaspora said.
+                    Body = "{organization} declined your request to join. They wrote: “{reason}”. "
+                        + "You can ask again.",
+                    ShortBody = "An organisation declined your request to join."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationInvitationReceived,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+
+            // The page itself, which is where an invitation is answered.
+            RouteTemplate = "/community-life/org/{organizationid}",
+            Description = "An organisation invited somebody to join it.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "role", Sample = "a volunteer" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "You are invited to join",
+                    Body = "{organization} has invited you to join as {role}. You can accept or decline.",
+                    ShortBody = "An organisation has invited you to join."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationRoleRaised,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/community-life/org/{organizationid}",
+            Description = "A member was given a bigger role in an organisation.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "role", Sample = "an administrator" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "You have a new role",
+                    Body = "{organization} has made you {role}.",
+                    ShortBody = "An organisation you belong to has given you a new role."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationOwnerMade,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/community-life/org/{organizationid}",
+            Description = "An organisation was handed to a member, who is now its owner.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "An organisation was handed to you",
+                    Body = "You are now the owner of {organization}. You can hand it on to somebody else.",
+                    ShortBody = "You are now its owner."
+                }
+            ]
+        };
     }
 }

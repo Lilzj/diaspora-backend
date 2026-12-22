@@ -62,6 +62,12 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// so BSOLID-005 records them here rather than inventing the events; what the finding fixed is the
 /// link that was simply missing, which was in B9 rather than here.
 /// </para>
+/// <para>
+/// <b>What is kept from other modules is still told to the person it concerns (22 Dec 2026).</b>
+/// Asking to join, being declined, being invited and being given a bigger role each publish a notice
+/// that names one recipient, and only Notifications may consume those. They are the last region here
+/// and are not counted above.
+/// </para>
 /// </summary>
 public sealed class CommunityLifeIntegrationEventRelay
 {
@@ -376,9 +382,10 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// <summary>
     /// A membership moving, translated into whichever published contract it corresponds to.
     /// <para>
-    /// <b>A request and an invitation are deliberately not published.</b> Somebody asking to join a
-    /// political association, a support group or a place of worship is not a fact that belongs on a
-    /// bus before that body has agreed to it. Admission is, because by then both sides have.
+    /// <b>A request and an invitation are deliberately not published here.</b> Somebody asking to join
+    /// a political association, a support group or a place of worship is not a fact that belongs on a
+    /// bus before that body has agreed to it. Admission is, because by then both sides have. The
+    /// people concerned are told through the notices at the end of this class.
     /// </para>
     /// <para>
     /// <b>The member count is passed in rather than read back.</b> The handler settles the
@@ -1296,6 +1303,114 @@ public sealed class CommunityLifeIntegrationEventRelay
                 ModuleReportId = report.Id.Value,
                 ContentTitle = title,
                 FiledAt = filedAt
+            },
+            cancellationToken);
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // Notices, each to one person
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Somebody is waiting to be let in, told to each of the people who can answer.
+    /// <para>
+    /// One event each rather than one with a list of them, which would put who runs an organization on a
+    /// bus every module can read.
+    /// </para>
+    /// </summary>
+    public async Task PublishRequestWaitingAsync(
+        Organization organization,
+        IReadOnlyCollection<Guid> administrators,
+        int waitingCount,
+        bool isFirst,
+        DateTimeOffset requestedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+        ArgumentNullException.ThrowIfNull(administrators);
+
+        foreach (var administrator in administrators)
+        {
+            await PublishSafelyAsync(
+                new OrganizationRequestWaitingIntegrationEvent
+                {
+                    OrganizationId = organization.Id.Value,
+                    OrganizationName = organization.Name.Value,
+                    RecipientUserId = administrator,
+                    WaitingCount = waitingCount,
+                    IsFirst = isFirst,
+                    RequestedAt = requestedAt
+                },
+                cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A request was declined, told to the person who made it. The reason goes with it only when whoever
+    /// wrote it knew that it would.
+    /// </summary>
+    public Task PublishRequestDeclinedAsync(
+        OrganizationMembershipStatusChangedDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationRequestDeclinedIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.MemberUserId.Value,
+                Reason = domainEvent.IsReasonShared ? domainEvent.Reason : null,
+                DeclinedAt = domainEvent.ChangedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Somebody was invited, told to them.</summary>
+    /// <param name="role">
+    /// The role they are being offered. Passed in because the event can carry the one they last held.
+    /// </param>
+    public Task PublishInvitationSentAsync(
+        OrganizationMembershipStatusChangedDomainEvent domainEvent,
+        Organization organization,
+        MembershipRole role,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationInvitationSentIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.MemberUserId.Value,
+                Role = role.ToString(),
+                InvitedAt = domainEvent.ChangedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>A member has a bigger role than they had, told to them.</summary>
+    public Task PublishRoleRaisedAsync(
+        OrganizationMembershipRoleChangedDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationRoleRaisedIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.MemberUserId.Value,
+                Role = domainEvent.CurrentRole.ToString(),
+                RaisedAt = domainEvent.ChangedAt
             },
             cancellationToken);
     }
