@@ -174,6 +174,9 @@ public sealed class CommunityLifeModule : IPlatformModule
         services.AddScoped<CommunityLifeGuideResolver>();
         services.AddScoped<CommunityLifeTrustProvider>();
 
+        // Shared by the two handlers of Trust's decisions, which may not depend on each other.
+        services.AddScoped<TrustOutcomeApplier>();
+
         // The relay: the single translation point where a domain fact becomes a published contract.
         // Registered explicitly rather than scanned because it is a collaborator of the event
         // handlers, not a seam — MediatR finds the handlers, and the handlers ask for this.

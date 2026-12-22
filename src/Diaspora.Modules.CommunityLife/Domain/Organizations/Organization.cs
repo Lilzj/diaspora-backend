@@ -1153,13 +1153,20 @@ public sealed class Organization
     // Trust
     // ════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>Records that a verification claim has been lodged for this organization.</summary>
+    /// <summary>
+    /// Records that a verification claim has been lodged for this organization.
+    /// <para>
+    /// Refused only when Trust answers with the case already on the mark, because Trust answers with the
+    /// open case when there is one. A different case means the last one was decided, whatever the mark says,
+    /// so an organization left on Pending by a decision nobody heard is repaired by asking again.
+    /// </para>
+    /// </summary>
     public Result SubmitForVerification(
         Guid verificationId, UserId requestedBy, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
-        if (TrustMark.IsPending)
+        if (TrustMark.VerificationId == verificationId)
         {
             return Result.Failure(CommunityLifeErrors.VerificationAlreadyPending);
         }
@@ -1180,25 +1187,33 @@ public sealed class Organization
     /// <summary>
     /// Applies Trust's decision. The only route to a verified organization, and called only from
     /// the Trust outcome handler.
+    /// <para>
+    /// A decision can be delivered late or twice, so one older than the last one applied is ignored: an old
+    /// approval must not restore a badge Trust has since withdrawn.
+    /// </para>
     /// </summary>
     public void ApplyVerificationOutcome(
         OrganizationVerificationState state,
         Guid? verificationId,
         string? badge,
         string? reason,
-        DateTimeOffset now)
+        DateTimeOffset decidedAt)
     {
+        if (TrustMark.IsNewerThan(decidedAt))
+        {
+            return;
+        }
+
         var previous = TrustMark.State;
+
+        // ModifiedAt is left alone: a decision is not an edit.
+        TrustMark = CommunityLifeTrustMark.FromOutcome(
+            state, verificationId, badge, decidedAt, reason);
 
         if (previous == state)
         {
             return;
         }
-
-        TrustMark = CommunityLifeTrustMark.FromOutcome(
-            state, verificationId, badge, now, reason);
-
-        ModifiedAt = now;
 
         RaiseDomainEvent(new OrganizationVerificationChangedDomainEvent
         {
@@ -1208,7 +1223,7 @@ public sealed class Organization
             VerificationId = verificationId,
             Badge = badge,
             Reason = reason,
-            ChangedAt = now
+            ChangedAt = decidedAt
         });
     }
 

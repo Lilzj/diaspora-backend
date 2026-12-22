@@ -48,6 +48,7 @@ public sealed class CommunityLifeTrustMark : ValueObject
     /// <summary>Trust's own badge name, stored verbatim.</summary>
     public string? Badge { get; private set; }
 
+    /// <summary>When Trust decided. While a case is open, when this module asked.</summary>
     public DateTimeOffset? DecidedAt { get; private set; }
 
     public string? Reason { get; private set; }
@@ -55,6 +56,12 @@ public sealed class CommunityLifeTrustMark : ValueObject
     public bool IsVerified => State == OrganizationVerificationState.Verified;
 
     public bool IsPending => State == OrganizationVerificationState.Pending;
+
+    /// <summary>
+    /// Whether a later decision has already been applied. A pending mark holds the moment of asking and not
+    /// of a decision, so no decision is ever older than it.
+    /// </summary>
+    public bool IsNewerThan(DateTimeOffset decidedAt) => !IsPending && DecidedAt > decidedAt;
 
     /// <summary>Records that a case has been opened. The only state this module may set itself.</summary>
     public static CommunityLifeTrustMark Submitted(Guid verificationId, DateTimeOffset at) =>

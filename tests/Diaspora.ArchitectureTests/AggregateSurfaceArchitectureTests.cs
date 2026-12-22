@@ -63,11 +63,14 @@ public sealed class AggregateSurfaceArchitectureTests
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember).
         ("CommunityEvent", 1604),
-        ("HousingListing", 1501),
+        // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
+        // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification).
+        ("HousingListing", 1518),
         ("Guide", 1409),
         // 1,297 until 22 Dec 2026 (PR 4b), when an erasure needed the same of an organization that is closed
-        // (ForgetContact, ForgetMember).
-        ("Organization", 1345),
+        // (ForgetContact, ForgetMember); 1,345 until later that day, when it began to hear Trust's decisions
+        // too, as on a home.
+        ("Organization", 1360),
         ("OfficialNotice", 1209),
         // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule; 958
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and

@@ -10,7 +10,7 @@ namespace Diaspora.Modules.Housing.Domain.Enums;
 /// </summary>
 public enum HousingVerificationState
 {
-    /// <summary>Never submitted.</summary>
+    /// <summary>Never submitted, confirmed only in part, or verified once and since run out.</summary>
     Unverified = 0,
 
     /// <summary>Submitted and awaiting Trust's decision.</summary>

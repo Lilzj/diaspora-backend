@@ -12,6 +12,10 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Housing;
 /// is the pattern for every "state changed" contract in the platform, and it is why the rule is
 /// keyed on the event plus an audience rather than on the event alone.
 /// </para>
+/// <para>
+/// A decision about one property travels on the same contract and is left out here: the words say "you
+/// are verified as a landlord", which it does not make true. Trust tells the member about that one.
+/// </para>
 /// </summary>
 public sealed class LandlordVerifiedConsumer : ModuleEventConsumer<LandlordVerifiedIntegrationEvent>
 {
@@ -22,6 +26,11 @@ public sealed class LandlordVerifiedConsumer : ModuleEventConsumer<LandlordVerif
     protected override IEnumerable<NotificationTrigger> Translate(
         LandlordVerifiedIntegrationEvent integrationEvent)
     {
+        if (integrationEvent.ListingId is not null)
+        {
+            yield break;
+        }
+
         var values = Values();
         values["landlordName"] = integrationEvent.LandlordName;
         values["landlordKind"] = integrationEvent.LandlordKind;

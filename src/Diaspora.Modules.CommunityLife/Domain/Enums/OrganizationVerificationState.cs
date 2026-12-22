@@ -9,7 +9,9 @@ namespace Diaspora.Modules.CommunityLife.Domain.Enums;
 /// </summary>
 public enum OrganizationVerificationState
 {
-    /// <summary>Nobody has asked. The state every organization starts in.</summary>
+    /// <summary>
+    /// Nobody has asked, or only part of the claim was confirmed. The state every organization starts in.
+    /// </summary>
     Unverified = 0,
 
     /// <summary>A case is open with Trust.</summary>
