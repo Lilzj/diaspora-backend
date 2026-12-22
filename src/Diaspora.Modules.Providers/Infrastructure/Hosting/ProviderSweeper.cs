@@ -105,7 +105,7 @@ public sealed class ProviderSweeper : BackgroundService
         }
 
         var counts = await statistics.CountByCategoryAsync(cancellationToken);
-        var all = await categories.ListAllAsync(includeRetired: true, cancellationToken);
+        var all = await categories.ListAllForUpdateAsync(cancellationToken);
 
         foreach (var category in all)
         {

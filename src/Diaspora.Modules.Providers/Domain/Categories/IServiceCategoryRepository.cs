@@ -27,6 +27,13 @@ public interface IServiceCategoryRepository
     Task<IReadOnlyList<ServiceCategory>> ListAllAsync(
         bool includeRetired = false, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The whole tree again, retired nodes included, and tracked. What the sweep loads to write each
+    /// node's provider count: a count set on a row from <see cref="ListAllAsync"/> is never saved.
+    /// </summary>
+    Task<IReadOnlyList<ServiceCategory>> ListAllForUpdateAsync(
+        CancellationToken cancellationToken = default);
+
     /// <summary>A node's direct children.</summary>
     Task<IReadOnlyList<ServiceCategory>> ListChildrenAsync(
         ServiceCategoryId parentId, CancellationToken cancellationToken = default);
