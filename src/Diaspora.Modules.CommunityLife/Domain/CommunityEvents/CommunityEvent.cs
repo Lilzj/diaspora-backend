@@ -959,6 +959,12 @@ public sealed class CommunityEvent
             ? EventVisibility.Public
             : Visibility;
 
+        Announce(isFirstPublication, now);
+
+        return Result.Success();
+    }
+
+    private void Announce(bool isFirstPublication, DateTimeOffset now) =>
         RaiseDomainEvent(new CommunityEventPublishedDomainEvent
         {
             CommunityEventId = Id,
@@ -972,9 +978,6 @@ public sealed class CommunityEvent
             IsFirstPublication = isFirstPublication,
             PublishedAt = now
         });
-
-        return Result.Success();
-    }
 
     /// <summary>
     /// The general lifecycle move. Every transition goes through here so the machine is consulted
@@ -1135,8 +1138,14 @@ public sealed class CommunityEvent
         return Result.Success();
     }
 
-    /// <summary>Changes who can reach the event, independent of its lifecycle state.</summary>
-    public Result SetVisibility(EventVisibility visibility, int? baseRevision)
+    /// <summary>
+    /// Changes who can reach the event, independent of its lifecycle state.
+    /// <para>
+    /// A live one is announced again when anybody can start to find it. When they no longer can, the update
+    /// says so. A draft is announced when it is published.
+    /// </para>
+    /// </summary>
+    public Result SetVisibility(EventVisibility visibility, int? baseRevision, DateTimeOffset now)
     {
         var guard = EnsureEditable(baseRevision);
 
@@ -1157,10 +1166,17 @@ public sealed class CommunityEvent
             return Result.Success();
         }
 
+        var couldBeFound = IsListedPublicly;
+
         Visibility = visibility;
 
         Touch();
         RaiseUpdated([nameof(Visibility)], null, isMaterialChange: false);
+
+        if (IsListedPublicly && !couldBeFound)
+        {
+            Announce(isFirstPublication: false, now);
+        }
 
         return Result.Success();
     }

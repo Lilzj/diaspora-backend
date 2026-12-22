@@ -103,7 +103,7 @@ public sealed class PublishEventSeriesCommandHandler
 
         foreach (var occurrence in occurrences)
         {
-            occurrence.SetVisibility(series.Visibility, baseRevision: null);
+            occurrence.SetVisibility(series.Visibility, baseRevision: null, now);
 
             if (occurrence.Publish(now, caller.Value).IsSuccess)
             {

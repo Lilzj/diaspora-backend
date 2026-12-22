@@ -9,6 +9,7 @@ using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
@@ -35,19 +36,22 @@ public sealed class UpdateEventCommandHandler
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly CommunityLifeCatalogResolver _catalog;
     private readonly CommunityEventReadContext _read;
+    private readonly IClock _clock;
 
     public UpdateEventCommandHandler(
         ICommunityEventRepository events,
         IUnitOfWork unitOfWork,
         CommunityLifeAuthorizationService authorization,
         CommunityLifeCatalogResolver catalog,
-        CommunityEventReadContext read)
+        CommunityEventReadContext read,
+        IClock clock)
     {
         _events = events;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
         _catalog = catalog;
         _read = read;
+        _clock = clock;
     }
 
     public async Task<Result<EventResponse>> Handle(
@@ -111,7 +115,7 @@ public sealed class UpdateEventCommandHandler
         if (CommunityLifeSharedMapper.ParseEnum<EventVisibility>(request.Visibility)
             is { } visibility)
         {
-            var set = communityEvent.SetVisibility(visibility, request.BaseRevision);
+            var set = communityEvent.SetVisibility(visibility, request.BaseRevision, _clock.UtcNow);
 
             if (set.IsFailure)
             {

@@ -262,7 +262,7 @@ public sealed class EventSeriesExpansionService
             occurrence.SetCapacity(maximum, baseRevision: null);
         }
 
-        occurrence.SetVisibility(series.Visibility, baseRevision: null);
+        occurrence.SetVisibility(series.Visibility, baseRevision: null, now);
 
         // A published series announces its dates as they are written. A date already past by the
         // time the sweep reached it is left as a draft rather than refused: it is a gap in a

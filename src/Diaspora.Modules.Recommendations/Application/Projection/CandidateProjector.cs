@@ -19,8 +19,8 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// <b>It is not a repository and deliberately does not look like one.</b> A repository would tempt a
 /// consumer into loading a candidate, mutating it and saving it, which is the shape that admits the
 /// merge mistakes above. This offers one operation for each thing an event can say of a subject:
-/// that it is there, how popular it is, that it changed hands, that it is promoted or no longer is, and
-/// that it is gone.
+/// that it is there, that it was edited, how popular it is, that it changed hands, that it is promoted or
+/// no longer is, and that it is gone.
 /// </para>
 /// </summary>
 public sealed class CandidateProjector
@@ -99,6 +99,35 @@ public sealed class CandidateProjector
             1, new KeyValuePair<string, object?>("target_type", request.TargetType.ToString()));
 
         return candidate;
+    }
+
+    /// <summary>
+    /// Records what a subject is called and when it ends, between one publication and the next.
+    /// <para>
+    /// Not through <see cref="ProjectAsync"/>, for the reason <see cref="ChangeOwnerAsync"/> gives. An
+    /// edit does not say that anybody may find it.
+    /// </para>
+    /// </summary>
+    public async Task CorrectAsync(
+        RecommendationTargetType targetType,
+        Guid targetId,
+        string title,
+        string slug,
+        DateTimeOffset expiresAt,
+        DateTimeOffset asOf,
+        CancellationToken cancellationToken = default)
+    {
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        candidate.Describe(title: title, slug: slug);
+        candidate.Schedule(sourceUpdatedAt: asOf, expiresAt: expiresAt);
+
+        _candidates.Update(candidate);
     }
 
     /// <summary>
