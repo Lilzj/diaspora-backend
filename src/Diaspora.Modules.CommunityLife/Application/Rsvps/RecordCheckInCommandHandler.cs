@@ -29,7 +29,8 @@ namespace Diaspora.Modules.CommunityLife.Application.Rsvps;
 /// <para>
 /// <b>A volunteer can work a door without being able to edit anything.</b> That is the whole reason
 /// the role sits between member and moderator, and why this uses the check-in permission rather than
-/// the write one.
+/// the write one. It is also why the answer leaves out the note for them: the guest wrote it to the
+/// organizer, and the list a volunteer reads at the door does not carry it either.
 /// </para>
 /// <para>
 /// <b>A party that arrives smaller is resized before it is checked in.</b> Three of a family of five
@@ -91,6 +92,10 @@ public sealed class RecordCheckInCommandHandler
             return Result.Failure<RsvpResponse>(caller.Error);
         }
 
+        // Whether the answer may carry the guest's note. See the class summary.
+        var organizer = await _authorization.RequireEventWriteAsync(
+            communityEvent, cancellationToken);
+
         var now = _clock.UtcNow;
 
         if (!communityEvent.AcceptsCheckInAt(now))
@@ -141,7 +146,9 @@ public sealed class RecordCheckInCommandHandler
             new KeyValuePair<string, object?>(
                 "method", (method ?? CheckInMethod.Manual).ToString()));
 
-        return Result.Success(CommunityEventMapper.ToResponse(rsvp));
+        var response = CommunityEventMapper.ToResponse(rsvp);
+
+        return Result.Success(organizer.IsSuccess ? response : response with { Note = null });
     }
 
     /// <summary>

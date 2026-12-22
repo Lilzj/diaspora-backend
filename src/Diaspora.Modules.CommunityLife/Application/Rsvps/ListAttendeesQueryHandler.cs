@@ -18,13 +18,13 @@ namespace Diaspora.Modules.CommunityLife.Application.Rsvps;
 /// <para>
 /// <b>Closed unless the organizer opened it.</b> Who is attending a support meeting, a legal advice
 /// session or a political gathering is among the most consequential facts this module holds about a
-/// person, and an event page is a link anybody can forward. The organizer sees it either way.
+/// person, and an event page is a link anybody can forward. The organizer sees it either way. So does
+/// whoever takes attendance, while it is being taken: they cannot tick off people they cannot see.
 /// </para>
 /// <para>
-/// <b>Non-organizers see only who is coming.</b> Withdrawals and no-shows are between the attendee
-/// and the organizer — a public list that showed them would tell the room who pulled out and who did
-/// not turn up. So are the note each person wrote and the time they arrived, which are left off the
-/// rows other people are given.
+/// <b>Everybody else is told only who is coming.</b> Who has arrived says who has not turned up, and
+/// how many somebody is bringing says who is coming alone. Both are between the attendee and the
+/// organizer, and so are a withdrawal and the note each person wrote.
 /// </para>
 /// </summary>
 public sealed class ListAttendeesQueryHandler
@@ -72,14 +72,9 @@ public sealed class ListAttendeesQueryHandler
             return Result.Failure<AttendeePageResponse>(readable.Error);
         }
 
-        // The write check, deliberately, and not a management read: staff never pass it, so who is
-        // coming to a private list stays the organizer's to see. See the authorization service.
-        var organizer = await _authorization.RequireEventWriteAsync(
-            communityEvent, cancellationToken);
+        var audience = await AudienceAsync(communityEvent, cancellationToken);
 
-        var isOrganizer = organizer.IsSuccess;
-
-        if (!isOrganizer && !communityEvent.IsAttendeeListPublic)
+        if (audience == Audience.Public && !communityEvent.IsAttendeeListPublic)
         {
             return Result.Failure<AttendeePageResponse>(
                 CommunityLifeErrors.AttendeeListPrivate);
@@ -89,7 +84,7 @@ public sealed class ListAttendeesQueryHandler
             new RsvpQueryFilter
             {
                 EventId = eventId,
-                Statuses = ResolveStatuses(query, isOrganizer),
+                Statuses = ResolveStatuses(query, audience),
                 Cursor = query.Cursor,
                 Limit = Math.Clamp(query.Limit ?? 20, 1, CommunityLifeLimits.MaxPageSize)
             },
@@ -110,9 +105,12 @@ public sealed class ListAttendeesQueryHandler
                 {
                     var name = names.GetValueOrDefault(rsvp.AttendeeUserId.Value)?.DisplayName;
 
-                    return isOrganizer
-                        ? CommunityEventMapper.ToAttendee(rsvp, name)
-                        : CommunityEventMapper.ToPublicAttendee(rsvp, name);
+                    return audience switch
+                    {
+                        Audience.Organizer => CommunityEventMapper.ToAttendee(rsvp, name),
+                        Audience.Door => CommunityEventMapper.ToDoorAttendee(rsvp, name),
+                        _ => CommunityEventMapper.ToPublicAttendee(rsvp, name)
+                    };
                 })
             ],
             NextCursor = page.NextCursor,
@@ -129,16 +127,67 @@ public sealed class ListAttendeesQueryHandler
         });
     }
 
+    /// <summary>Who a list is being drawn up for. The one told least comes first, so it is the default.</summary>
+    private enum Audience
+    {
+        /// <summary>Anybody who can open the event, once its organizer has opened the list.</summary>
+        Public,
+
+        /// <summary>Whoever may take attendance, for as long as it is being taken.</summary>
+        Door,
+
+        /// <summary>Whoever runs the event.</summary>
+        Organizer
+    }
+
+    /// <summary>
+    /// Who this caller is to the event.
+    /// <para>
+    /// <b>Both checks are ones that staff never pass, deliberately.</b> A management read would let them
+    /// in, and who is coming to a private list is not theirs to look up. See the authorization service.
+    /// </para>
+    /// <para>
+    /// A volunteer is the door only while the event accepts check-ins. Before that and afterwards they
+    /// have nobody to tick off, and are told what anybody else is.
+    /// </para>
+    /// </summary>
+    private async Task<Audience> AudienceAsync(
+        CommunityEvent communityEvent, CancellationToken cancellationToken)
+    {
+        var organizer = await _authorization.RequireEventWriteAsync(
+            communityEvent, cancellationToken);
+
+        if (organizer.IsSuccess)
+        {
+            return Audience.Organizer;
+        }
+
+        if (!communityEvent.AcceptsCheckInAt(_clock.UtcNow))
+        {
+            return Audience.Public;
+        }
+
+        var door = await _authorization.RequireCheckInAsync(communityEvent, cancellationToken);
+
+        return door.IsSuccess ? Audience.Door : Audience.Public;
+    }
+
     /// <summary>
     /// The statuses this caller may see, whatever they asked for.
     /// <para>
-    /// Narrowed rather than refused, so a client that sends the organizer's filter gets the public
-    /// answer instead of an error it cannot act on.
+    /// Narrowed rather than refused, so a client that sends the organizer's filter gets an answer
+    /// instead of an error it cannot act on.
+    /// </para>
+    /// <para>
+    /// <b>The public list is the same people however it is asked for</b>: everybody who said they were
+    /// coming and has not withdrawn. A filter for whoever is checked in would name them by leaving the
+    /// others out, so it is not applied. And whoever did not come stays on it, because dropping them
+    /// once the event is settled would name them just as well.
     /// </para>
     /// </summary>
-    private static List<RsvpStatus> ResolveStatuses(ListAttendeesQuery query, bool isOrganizer)
+    private static List<RsvpStatus> ResolveStatuses(ListAttendeesQuery query, Audience audience)
     {
-        List<RsvpStatus> visible = isOrganizer
+        List<RsvpStatus> visible = audience == Audience.Organizer
             ?
             [
                 RsvpStatus.Going,
@@ -149,9 +198,9 @@ public sealed class ListAttendeesQueryHandler
                 RsvpStatus.Cancelled,
                 RsvpStatus.NoShow
             ]
-            : [RsvpStatus.Going, RsvpStatus.CheckedIn, RsvpStatus.Attended];
+            : [RsvpStatus.Going, RsvpStatus.CheckedIn, RsvpStatus.Attended, RsvpStatus.NoShow];
 
-        if (query.Statuses is not { Count: > 0 })
+        if (audience == Audience.Public || query.Statuses is not { Count: > 0 })
         {
             return visible;
         }

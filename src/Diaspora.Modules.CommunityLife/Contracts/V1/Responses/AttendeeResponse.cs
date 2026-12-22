@@ -1,8 +1,9 @@
 namespace Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
 
 /// <summary>
-/// Somebody on an event's guest list. Whoever organizes the event is given all of it; other people,
-/// on a list the organizer has opened, are given who is going.
+/// Somebody on an event's guest list. Whoever organizes the event is given all of it. Whoever is
+/// taking attendance is given everything but the note. Other people, on a list the organizer has
+/// opened, are given who is going.
 /// </summary>
 public sealed record AttendeeResponse
 {
@@ -25,19 +26,27 @@ public sealed record AttendeeResponse
     /// </summary>
     public string? DisplayName { get; init; }
 
+    /// <summary>
+    /// Where their response stands. Always <c>Going</c> to other people, because who has arrived says
+    /// who has not.
+    /// </summary>
     public required string Status { get; init; }
 
-    public required int PartySize { get; init; }
+    /// <summary>
+    /// How many are coming, themselves included. Null to other people, because it says who is coming
+    /// alone.
+    /// </summary>
+    public int? PartySize { get; init; }
 
-    /// <summary>What they told the organizer. Visible to organizers only, and null to other people.</summary>
+    /// <summary>What they told the organizer. Visible to organizers only, and null to everybody else.</summary>
     public string? Note { get; init; }
 
     /// <summary>
-    /// When they last answered or, once they have been checked in, when they arrived. Other people are
-    /// given when they first answered.
+    /// When they last answered or, once they have been checked in, when they arrived. Everybody but an
+    /// organizer is given when they first answered.
     /// </summary>
     public required DateTimeOffset RespondedAt { get; init; }
 
-    /// <summary>When they arrived. Visible to organizers only, and null to other people.</summary>
+    /// <summary>When they arrived. Visible to organizers and at the door, and null to other people.</summary>
     public DateTimeOffset? CheckedInAt { get; init; }
 }
