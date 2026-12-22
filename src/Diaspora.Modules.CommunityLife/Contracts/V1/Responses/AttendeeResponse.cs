@@ -1,6 +1,9 @@
 namespace Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
 
-/// <summary>An attendee, as the organizer's list renders one.</summary>
+/// <summary>
+/// Somebody on an event's guest list. Whoever organizes the event is given all of it; other people,
+/// on a list the organizer has opened, are given who is going.
+/// </summary>
 public sealed record AttendeeResponse
 {
     public required Guid RsvpId { get; init; }
@@ -26,10 +29,15 @@ public sealed record AttendeeResponse
 
     public required int PartySize { get; init; }
 
-    /// <summary>What they told the organizer. Visible to organizers only.</summary>
+    /// <summary>What they told the organizer. Visible to organizers only, and null to other people.</summary>
     public string? Note { get; init; }
 
+    /// <summary>
+    /// When they last answered or, once they have been checked in, when they arrived. Other people are
+    /// given when they first answered.
+    /// </summary>
     public required DateTimeOffset RespondedAt { get; init; }
 
+    /// <summary>When they arrived. Visible to organizers only, and null to other people.</summary>
     public DateTimeOffset? CheckedInAt { get; init; }
 }

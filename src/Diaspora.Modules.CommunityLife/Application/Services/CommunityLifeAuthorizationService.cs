@@ -97,6 +97,17 @@ public sealed class CommunityLifeAuthorizationService
     }
 
     /// <summary>
+    /// Whether the caller's own membership opens a private organization to them:
+    /// <see cref="OrganizationMembership.OpensPrivateOrganization"/>. Staff, and a page that is not
+    /// published, are for <see cref="RequireOrganizationManagementReadAsync"/>.
+    /// </summary>
+    public async Task<bool> OpensPrivateOrganizationAsync(
+        OrganizationId organizationId, CancellationToken cancellationToken = default) =>
+        _currentUser.UserId is { } userId
+        && (await _memberships.FindAsync(organizationId, userId, cancellationToken))
+            ?.OpensPrivateOrganization == true;
+
+    /// <summary>
     /// Requires the caller to hold at least a given role in an organization.
     /// <para>
     /// Staff are held to the same rule as everybody else: their membership decides, and without one

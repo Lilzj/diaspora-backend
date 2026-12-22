@@ -3,8 +3,9 @@ namespace Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
 /// <summary>
 /// A page of attendees.
 /// <para>
-/// Carries no note and no decline reason. What somebody said when they withdrew is between them and
-/// the organizer, and a guest list that leaked it would be read by everybody holding the link.
+/// Carries a note only to whoever organizes the event, and a decline reason to nobody. What somebody
+/// said when they withdrew is between them and the organizer, and a guest list that leaked it would
+/// be read by everybody holding the link.
 /// </para>
 /// </summary>
 public sealed record AttendeePageResponse

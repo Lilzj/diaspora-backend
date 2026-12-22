@@ -120,6 +120,17 @@ public sealed class OrganizationMembership
 
     public bool IsPending => MembershipStatusTransitions.IsPending(Status);
 
+    /// <summary>
+    /// Whether this opens a private organization to the person it is about. They belong to it, or
+    /// they were invited, or their time ran out and renewing starts on its page.
+    /// <para>
+    /// <b>A request does not.</b> Anybody who knows the identifier can ask to join, so one that
+    /// counted would let a stranger in.
+    /// </para>
+    /// </summary>
+    public bool OpensPrivateOrganization =>
+        Status is MembershipStatus.Active or MembershipStatus.Invited or MembershipStatus.Lapsed;
+
     /// <summary>Whether the member holds at least the given role. The module's permission check.</summary>
     public bool HasAtLeast(MembershipRole role) => IsCurrent && Role >= role;
 
