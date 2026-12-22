@@ -65,7 +65,7 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
 
         var value = slug.Value;
 
-        return await FullGraph(Listings.AsNoTracking())
+        return await FullGraph(Listings)
             .FirstOrDefaultAsync(listing => listing.Slug.Value == value, cancellationToken);
     }
 
