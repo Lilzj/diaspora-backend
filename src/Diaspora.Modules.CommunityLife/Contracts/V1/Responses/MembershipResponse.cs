@@ -9,6 +9,17 @@ public sealed record MembershipResponse
 
     public required Guid MemberUserId { get; init; }
 
+    /// <summary>
+    /// What to call them, on an organization's member list as its administrators read it.
+    /// <para>
+    /// Added 22 Dec 2026. An administrator deciding who may join was given an identifier and nothing
+    /// to call the person by. Null in every other answer, to every other reader of that list, and for
+    /// a member who cannot be named, which a caller shows as absent rather than as somebody called
+    /// "Unknown".
+    /// </para>
+    /// </summary>
+    public string? DisplayName { get; init; }
+
     public required string Status { get; init; }
 
     public required string Role { get; init; }

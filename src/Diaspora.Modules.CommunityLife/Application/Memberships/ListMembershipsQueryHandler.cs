@@ -8,6 +8,7 @@ using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.CommunityLife.Application.Memberships;
@@ -33,15 +34,18 @@ public sealed class ListMembershipsQueryHandler
     private readonly IOrganizationRepository _organizations;
     private readonly IOrganizationMembershipRepository _memberships;
     private readonly CommunityLifeAuthorizationService _authorization;
+    private readonly IMemberProfileService _members;
 
     public ListMembershipsQueryHandler(
         IOrganizationRepository organizations,
         IOrganizationMembershipRepository memberships,
-        CommunityLifeAuthorizationService authorization)
+        CommunityLifeAuthorizationService authorization,
+        IMemberProfileService members)
     {
         _organizations = organizations;
         _memberships = memberships;
         _authorization = authorization;
+        _members = members;
     }
 
     public async Task<Result<MembershipPageResponse>> Handle(
@@ -90,9 +94,23 @@ public sealed class ListMembershipsQueryHandler
             },
             cancellationToken);
 
+        // Names go to whoever runs it, and to nobody else. Every member may read this list unless
+        // the organization closes it, and an open organization admits anybody at once, so with names
+        // for them all a stranger could join to learn who belongs. One call for the page.
+        var profiles = isAdministrator
+            ? await _members.ResolveAsync(
+                [.. page.Items.Select(membership => membership.MemberUserId)], cancellationToken)
+            : new Dictionary<Guid, MemberProfile>();
+
         return Result.Success(new MembershipPageResponse
         {
-            Items = [.. page.Items.Select(OrganizationMapper.ToResponse)],
+            Items =
+            [
+                .. page.Items.Select(membership => OrganizationMapper.ToResponse(membership) with
+                {
+                    DisplayName = profiles.GetValueOrDefault(membership.MemberUserId.Value)?.DisplayName
+                })
+            ],
             NextCursor = page.NextCursor,
             HasMore = page.HasMore
         });

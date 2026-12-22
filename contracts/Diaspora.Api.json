@@ -101767,6 +101767,12 @@
             "type": "string",
             "format": "uuid"
           },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "status": {
             "type": "string"
           },
