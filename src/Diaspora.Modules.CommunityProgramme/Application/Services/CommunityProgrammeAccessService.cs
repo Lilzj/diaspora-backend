@@ -218,6 +218,38 @@ public sealed class CommunityProgrammeAccessService
         return managed;
     }
 
+    /// <summary>
+    /// Whether a list may name an organization to the caller: people can find it, or they belong to it.
+    /// </summary>
+    public async Task<bool> CanFindAsync(
+        OrganizationSummary organization, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return organization.IsDiscoverable
+            || await IsMemberOfAsync(organization.OrganizationId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the caller may open what an organization shows about itself, having its identifier.
+    /// <para>
+    /// A private one opens only for the people in it. Anybody else gets the answer they would get if there
+    /// were no such organization.
+    /// </para>
+    /// </summary>
+    public async Task<bool> CanOpenAsync(
+        OrganizationSummary organization, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return !organization.IsPrivate
+            || await IsMemberOfAsync(organization.OrganizationId, cancellationToken);
+    }
+
+    private async Task<bool> IsMemberOfAsync(
+        Guid organizationId, CancellationToken cancellationToken) =>
+        (await MemberOfAsync(cancellationToken)).Contains(organizationId);
+
     /// <summary>One organization's card, read through B12. Null when it does not resolve.</summary>
     public Task<OrganizationSummary?> FindOrganizationAsync(
         Guid organizationId, CancellationToken cancellationToken = default) =>

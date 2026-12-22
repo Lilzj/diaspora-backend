@@ -3,11 +3,12 @@ using Diaspora.Contracts.Events;
 namespace Diaspora.Contracts.CommunityLife.V1.Events;
 
 /// <summary>
-/// An organization left discovery — archived by its owners or suspended by a moderator.
+/// An organization left discovery: archived by its owners, suspended by a moderator, or made private or
+/// unlisted by the people who run it.
 /// <para>
-/// One contract for both, with <see cref="Reason"/> telling them apart, because every consumer does
-/// the same thing with either: remove it from the index. Splitting them would make each consumer
-/// subscribe twice to run one code path.
+/// One contract for all of them, with <see cref="CurrentState"/> telling them apart, because every consumer
+/// does the same thing with each: remove it from the index. Splitting them would make each consumer
+/// subscribe three times to run one code path.
 /// </para>
 /// </summary>
 public sealed record OrganizationArchivedIntegrationEvent : IntegrationEvent
@@ -16,7 +17,10 @@ public sealed record OrganizationArchivedIntegrationEvent : IntegrationEvent
 
     public required string Slug { get; init; }
 
-    /// <summary>The state it moved to — <c>Archived</c> or <c>Suspended</c>.</summary>
+    /// <summary>
+    /// The state it moved to, <c>Archived</c> or <c>Suspended</c>; or, for one that is still live, who can
+    /// reach it now, <c>Private</c> or <c>Unlisted</c>.
+    /// </summary>
     public required string CurrentState { get; init; }
 
     /// <summary>Whether a moderator did it, as opposed to the organization's own owners.</summary>
