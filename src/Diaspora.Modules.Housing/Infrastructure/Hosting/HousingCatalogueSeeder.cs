@@ -151,8 +151,8 @@ public sealed class HousingCatalogueSeeder : BackgroundService, IReferenceDataSe
         var recased = 0;
 
         // A type takes its seed's capitals while its name is still the seed's own words
-        // (SeededNames), and keeps everything else. Listed and read by key untracked, so the type is
-        // loaded by id to be changed.
+        // (SeededNames), and keeps everything else. Listed untracked, so the type is loaded by id to be
+        // changed.
         foreach (var row in held)
         {
             var seed = seeds.Find(candidate =>

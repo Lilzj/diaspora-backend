@@ -33,6 +33,16 @@ public sealed class AccommodationTypeRepository : IAccommodationTypeRepository
 
         return normalized is null
             ? null
+            : await Types.FirstOrDefaultAsync(type => type.Key == normalized, cancellationToken);
+    }
+
+    public async Task<AccommodationType?> GetByKeyForReadAsync(
+        string key, CancellationToken cancellationToken = default)
+    {
+        var normalized = HousingListing.NormalizeTypeKey(key);
+
+        return normalized is null
+            ? null
             : await Types.AsNoTracking()
                 .FirstOrDefaultAsync(type => type.Key == normalized, cancellationToken);
     }
