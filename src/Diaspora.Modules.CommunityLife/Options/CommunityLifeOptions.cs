@@ -51,6 +51,24 @@ public sealed class CommunityLifeOptions
     public int MaxPendingMembershipRequests { get; set; } = 20;
 
     /// <summary>
+    /// People one organization may invite in a day, by link and by name together.
+    /// <para>
+    /// Fifty, the owner's decision of 22 Dec 2026. A committee inviting its whole membership takes a few
+    /// days over it; an account that is only here to write to strangers gets fifty.
+    /// </para>
+    /// </summary>
+    public int MaxInvitationsPerOrganizationPerDay { get; set; } = 50;
+
+    /// <summary>How long an invitation link can be opened for, in days. The owner's decision, 22 Dec 2026.</summary>
+    public int InvitationLinkLifetimeDays { get; set; } = 7;
+
+    /// <summary>
+    /// How long a link is kept after it ended, in days: long enough to answer a question about it, and no
+    /// longer, because it says who invited somebody and who came.
+    /// </summary>
+    public int InvitationLinkRetentionDays { get; set; } = 30;
+
+    /// <summary>
     /// How long a member who is asked to take an organization over has to answer, in days.
     /// <para>
     /// Fourteen, as for a community: long enough for somebody who is away, and short enough that an owner

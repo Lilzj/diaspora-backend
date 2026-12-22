@@ -391,6 +391,30 @@ public sealed class OrganizationMembership
         return MoveTo(target, historyEntryId, now);
     }
 
+    /// <summary>
+    /// Somebody who left, or whose request was declined, is invited again.
+    /// <para>
+    /// In the role they are offered now, for the reason <see cref="Rejoin"/> gives, and as invited by whoever
+    /// asked them this time.
+    /// </para>
+    /// </summary>
+    public Result InviteAgain(
+        MembershipRole role, Guid historyEntryId, DateTimeOffset now, UserId invitedBy)
+    {
+        ArgumentNullException.ThrowIfNull(invitedBy);
+
+        if (!MembershipStatusTransitions.CanTransition(Status, MembershipStatus.Invited))
+        {
+            return Result.Failure(CommunityLifeErrors.MembershipTransitionInvalid);
+        }
+
+        // Before the move, so the history entry and the status event carry the role on offer.
+        Role = role;
+        InvitedBy = invitedBy;
+
+        return MoveTo(MembershipStatus.Invited, historyEntryId, now, invitedBy);
+    }
+
     /// <summary>An administrator removes the member.</summary>
     public Result Remove(
         Guid historyEntryId, DateTimeOffset now, UserId? removedBy, string? reason)

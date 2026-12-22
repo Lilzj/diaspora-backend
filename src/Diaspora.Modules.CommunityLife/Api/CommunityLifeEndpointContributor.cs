@@ -28,6 +28,7 @@ public sealed class CommunityLifeEndpointContributor : IEndpointContributor
         CommunityLifeDiscoveryEndpoints.Map(group);
         OrganizationEndpoints.Map(group);
         MembershipEndpoints.Map(group);
+        InvitationEndpoints.Map(group);
         OwnershipEndpoints.Map(group);
         EventEndpoints.Map(group);
         EventSeriesEndpoints.Map(group);

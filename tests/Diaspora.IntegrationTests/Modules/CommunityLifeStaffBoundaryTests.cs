@@ -221,9 +221,12 @@ public sealed class CommunityLifeStaffBoundaryTests : PooledIdentityTestBase
 
         var (staffId, staff) = await SignInAsRoleAsync("Moderator");
 
-        // The owner invites the member of staff as an ordinary moderator of the body, and they
-        // accept: from here on they belong to it, with a role.
+        // The owner publishes it, which inviting needs, and invites the member of staff as an ordinary
+        // moderator of the body. They accept: from here on they belong to it, with a role.
         Api.Authenticate(owner);
+
+        await DataAsync(await HttpClient.PostAsJsonAsync(
+            $"{Root}/organizations/{organizationId}/publish", new { }, JsonOptions));
 
         var invitation = await DataAsync(await HttpClient.PostAsJsonAsync(
             $"{Root}/organizations/{organizationId}/members/invitations",

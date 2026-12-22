@@ -4,6 +4,7 @@ using Diaspora.Modules.CommunityLife.Domain.Analytics;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Invitations;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
@@ -35,6 +36,7 @@ internal static class CommunityLifePrivacy
     public const string HostDetailsDataSet = "contact details, host names and addresses on your events";
     public const string ResponsesDataSet = "event responses";
     public const string MembershipsDataSet = "organisation memberships";
+    public const string InvitationLinksDataSet = "invitation links to organisations";
     public const string OwnershipOffersDataSet = "offers to hand over an organisation";
     public const string OrganisationsDataSet = "organisations you created";
     public const string OrganisationsWithMembersDataSet = "organisations you own that have other members";
@@ -96,6 +98,10 @@ internal static class CommunityLifePrivacy
 /// organisation's figures settle. A response to an event that is over is deleted as it stands, so what the
 /// organiser counted at the door does not change afterwards. An offer to hand an organisation over goes
 /// too, whether they made it or were asked: with one of the two gone it can never be accepted.
+/// </para>
+/// <para>
+/// <b>So do the invitation links they made, and the one that let them in.</b> A link opens nothing once
+/// whoever made it stops running the organisation, and whoever came in by one keeps the invitation.
 /// </para>
 /// <para>
 /// <b>Events are told apart by whose they are (Q9).</b> One run for an organisation stays the
@@ -326,6 +332,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 
                 _dbContext.Set<EventRsvp>().RemoveRange(plan.Responses);
                 _dbContext.Set<OrganizationMembership>().RemoveRange(plan.Memberships);
+                _dbContext.Set<OrganizationInvitationLink>().RemoveRange(plan.InvitationLinks);
                 _dbContext.Set<OrganizationOwnershipOffer>().RemoveRange(plan.OwnershipOffers);
                 _dbContext.Set<EventAnalytics>().RemoveRange(plan.AnalyticsOfPurged);
 
@@ -389,6 +396,9 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             Responses = responses,
             ResponsesWithdrawn = await ToWithdrawAsync(responses, events, cancellationToken),
             Memberships = memberships.Where(membership => !held.Contains(membership.OrganizationId)).ToList(),
+            InvitationLinks = await Read(_dbContext.Set<OrganizationInvitationLink>()
+                    .Where(link => link.CreatedByUserId == member || link.UsedByUserId == member), tracking)
+                .ToListAsync(cancellationToken),
             OwnershipOffers = await Read(_dbContext.Set<OrganizationOwnershipOffer>()
                     .Where(offer => offer.OfferedBy == member || offer.OfferedTo == member), tracking)
                 .ToListAsync(cancellationToken),
@@ -691,6 +701,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             Anonymized(CommunityLifePrivacy.HostDetailsDataSet, plan.Events.Forgotten.Count + plan.Series.Forgotten.Count),
             Deleted(CommunityLifePrivacy.ResponsesDataSet, plan.Responses.Count),
             Deleted(CommunityLifePrivacy.MembershipsDataSet, plan.Memberships.Count),
+            Deleted(CommunityLifePrivacy.InvitationLinksDataSet, plan.InvitationLinks.Count),
             Deleted(CommunityLifePrivacy.OwnershipOffersDataSet, plan.OwnershipOffers.Count),
             Retained(
                 CommunityLifePrivacy.OrganisationsDataSet, plan.OrganisationsCreated, CommunityLifePrivacy.OrganisationsReason),
@@ -756,6 +767,8 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 
         public required List<OrganizationMembership> Memberships { get; init; }
 
+        public required List<OrganizationInvitationLink> InvitationLinks { get; init; }
+
         public required List<OrganizationOwnershipOffer> OwnershipOffers { get; init; }
 
         public required int OrganisationsCreated { get; init; }
@@ -807,7 +820,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             || MembershipsEnded.Any();
 
         public bool DeletesAnything =>
-            Responses.Count + Memberships.Count + OwnershipOffers.Count
+            Responses.Count + Memberships.Count + InvitationLinks.Count + OwnershipOffers.Count
             + EventsPurged.Count + SeriesPurged.Count > 0;
     }
 }
@@ -818,12 +831,12 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 /// Every event and repeating event they organised, with its times, place, contact details and figures,
 /// deleted ones included and saying so; every response they made, with its history; every organisation
 /// they belong to or belonged to, with theirs; the offers they made or were made to hand one over; the
-/// organisations they created; each bill or page that names them; the reports they filed, with the
-/// outcome.
+/// organisations they created; each bill or page that names them; the invitation links they made; the
+/// reports they filed, with the outcome.
 /// </para>
 /// <para>
-/// <b>Nobody else is in it.</b> Who took a check-in or decided a request is another member, and is left out;
-/// a history entry carries its reason only where the member wrote it.
+/// <b>Nobody else is in it.</b> Who took a check-in, decided a request or opened an invitation link is another
+/// member, and is left out; a history entry carries its reason only where the member wrote it.
 /// </para>
 /// <para>
 /// <b>Withheld, with the reason, every time</b> (owner's decision 7): moderators' notes, the report counts
@@ -902,6 +915,11 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             ],
             cancellationToken);
 
+        var links = await _dbContext.Set<OrganizationInvitationLink>().AsNoTracking()
+            .Where(link => link.CreatedByUserId == member)
+            .OrderBy(link => link.CreatedAt)
+            .ToListAsync(cancellationToken);
+
         return
         [
             Section(CommunityLifePrivacy.EventsDataSet, events.Select(EventRecord)),
@@ -919,6 +937,9 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
                     ? CreationRecord(organization)
                     : OrganisationRecord(organization))),
             Section(CommunityLifePrivacy.AppearancesDataSet, await AppearancesAsync(userId, cancellationToken)),
+            Section(
+                CommunityLifePrivacy.InvitationLinksDataSet,
+                links.Select(link => InvitationLinkRecord(link, names))),
             Section(CommunityLifePrivacy.ReportsDataSet, reports.Select(ReportRecord)),
             ExportSection.Withheld(
                 CommunityLifePrivacy.Module,
@@ -1161,6 +1182,20 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             ["createdAt"] = organization.CreatedAt,
             ["publishedAt"] = organization.PublishedAt,
             ["deletedAt"] = organization.DeletedAt
+        };
+
+    /// <summary>By the name of the organisation, which they belonged to when they made the link.</summary>
+    private static Dictionary<string, object?> InvitationLinkRecord(
+        OrganizationInvitationLink link, Dictionary<OrganizationId, string> names) =>
+        new(StringComparer.Ordinal)
+        {
+            ["organisationId"] = link.OrganizationId.Value,
+            ["organisation"] = names.GetValueOrDefault(link.OrganizationId),
+            ["label"] = link.Label,
+            ["createdAt"] = link.CreatedAt,
+            ["expiresAt"] = link.ExpiresAt,
+            ["openedAt"] = link.UsedAt,
+            ["cancelledAt"] = link.CancelledAt
         };
 
     private static Dictionary<string, object?> ReportRecord(CommunityLifeReport report) =>
