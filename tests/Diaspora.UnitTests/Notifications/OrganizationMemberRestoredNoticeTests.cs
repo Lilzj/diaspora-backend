@@ -1,9 +1,11 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.CommunityLife.V1.Events;
+using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Notifications.Application.Consumers.CommunityLife;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Catalog.Rules;
 using Diaspora.Modules.Notifications.Catalog.Templates;
+using Diaspora.Modules.Notifications.Extensibility.Routing;
 using Diaspora.SharedKernel.Results;
 using FluentAssertions;
 using Xunit;
@@ -22,11 +24,22 @@ public sealed class OrganizationMemberRestoredNoticeTests
     [Fact]
     public void Somebody_brought_back_is_not_told_that_a_request_was_approved()
     {
-        TemplateFor(Joined(wasRestored: true))
+        RuleFor(Joined(wasRestored: true)).TemplateKey
             .Should().Be(NotificationTemplateKeys.OrganizationMembershipRestored);
 
-        TemplateFor(Joined(wasRestored: false))
+        RuleFor(Joined(wasRestored: false)).TemplateKey
             .Should().Be(NotificationTemplateKeys.OrganizationMembershipApproved);
+    }
+
+    /// <summary>
+    /// Nobody tells them about the removal, so this may be how they find out. A push would show it on
+    /// a locked screen, to whoever is looking.
+    /// </summary>
+    [Fact]
+    public void It_waits_in_the_inbox_and_never_reaches_the_phone()
+    {
+        RuleFor(Joined(wasRestored: true)).Channels
+            .Should().Equal(NotificationChannelKind.InApp);
     }
 
     [Fact]
@@ -48,15 +61,15 @@ public sealed class OrganizationMemberRestoredNoticeTests
         english.Body.Should().NotContain("approved");
     }
 
-    /// <summary>The one template the catalogue's rules send for this event.</summary>
-    private static string TemplateFor(OrganizationMemberJoinedIntegrationEvent integrationEvent)
+    /// <summary>The one rule in the catalogue that answers this event.</summary>
+    private static NotificationRuleSeed RuleFor(OrganizationMemberJoinedIntegrationEvent integrationEvent)
     {
         var trigger = Translate(integrationEvent);
 
         return new CommunityNotificationRuleContributor().GetRules()
             .Should().ContainSingle(rule =>
                 rule.EventName == trigger.EventName && rule.Audience == trigger.Audience)
-            .Subject.TemplateKey;
+            .Subject;
     }
 
     private static OrganizationMemberJoinedIntegrationEvent Joined(bool wasRestored) => new()
