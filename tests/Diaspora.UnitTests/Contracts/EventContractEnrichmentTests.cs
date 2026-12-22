@@ -128,6 +128,10 @@ public sealed class EventContractEnrichmentTests
     /// <c>AuthorUserId</c> on their first line, so analytics can attribute the act to the guide's
     /// author. Nullable, as every guide contract's author is.
     /// </para>
+    /// <para>
+    /// <b>And the cancelled interview of 22 Dec 2026.</b> Its domain event had been raised since the module shipped
+    /// and never left it. The contract was written for the message to the other side, and carries both.
+    /// </para>
     /// </summary>
     private static readonly (Type Contract, string Property)[] BornWithTheContract =
     [
@@ -136,7 +140,9 @@ public sealed class EventContractEnrichmentTests
         (typeof(EventOccurrenceRescheduledIntegrationEvent), "ChangedByUserId"),
         (typeof(EventOccurrenceRescheduledIntegrationEvent), "OrganizerUserId"),
         (typeof(GuideSharedIntegrationEvent), "AuthorUserId"),
-        (typeof(GuideVoteCastIntegrationEvent), "AuthorUserId")
+        (typeof(GuideVoteCastIntegrationEvent), "AuthorUserId"),
+        (typeof(InterviewCancelledIntegrationEvent), "CandidateUserId"),
+        (typeof(InterviewCancelledIntegrationEvent), "EmployerUserId")
     ];
 
     /// <summary>
@@ -253,15 +259,28 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 22 Dec 2026 appended to the endings of a hiring process, so that the other side can be told of them:
+    /// what the job is called, and whether there is anything to tell. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] HiringEndingEnrichments =
+    [
+        (typeof(ApplicationStatusChangedIntegrationEvent), "EmployerClosed"),
+        (typeof(ApplicationStatusChangedIntegrationEvent), "JobTitle"),
+        (typeof(ApplicationWithdrawnIntegrationEvent), "JobTitle"),
+        (typeof(OfferAnsweredIntegrationEvent), "JobTitle"),
+        (typeof(OfferAnsweredIntegrationEvent), "WasOpen")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
     /// before it still reads.
     /// </summary>
     [Fact]
-    public void The_saved_audience_enrichments_are_appended_rather_than_inserted()
+    public void The_later_enrichments_are_appended_rather_than_inserted()
     {
-        foreach (var group in SavedAudienceEnrichments.GroupBy(entry => entry.Contract))
+        foreach (var group in SavedAudienceEnrichments.Concat(HiringEndingEnrichments).GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;
             var appended = group.Select(entry => entry.Property).ToList();
@@ -273,7 +292,7 @@ public sealed class EventContractEnrichmentTests
                 .ToList();
 
             declared.TakeLast(appended.Count).Should().Equal(
-                appended, "{0}'s 21 Oct 2026 fields come last, in the order recorded", contract.Name);
+                appended, "{0}'s latest fields come last, in the order recorded", contract.Name);
 
             foreach (var property in appended.Select(name => contract.GetProperty(name)!))
             {
@@ -504,6 +523,7 @@ public sealed class EventContractEnrichmentTests
             .Concat(ReminderEnrichments)
             .Concat(AudienceEnrichments)
             .Concat(SavedAudienceEnrichments)
+            .Concat(HiringEndingEnrichments)
             .Where(entry => entry.Contract == contract)
             .Select(entry => entry.Property)
             .ToHashSet(StringComparer.Ordinal);

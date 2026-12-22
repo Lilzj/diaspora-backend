@@ -453,6 +453,75 @@ public sealed class CreatorProfile : AggregateRoot<CreatorId>, IAuditableEntity
         ModifiedBy = userId;
     }
 
+    /// <summary>
+    /// Whether there is anything here for <see cref="Forget"/> to clear: true of every record but one it has
+    /// already been through.
+    /// </summary>
+    public bool HoldsDetails(string erasedName) =>
+        !string.Equals(DisplayName, erasedName, StringComparison.Ordinal)
+        || Handle is not null
+        || AvatarUrl is not null
+        || CoverImageUrl is not null
+        || Bio is not null
+        || CountryCode is not null
+        || StandingReason is not null
+        || SharedDeviceFlaggedAt is not null
+        || IsDiscoverable
+        || IsVerifiedCreator
+        || HasVerificationInReview
+        || IsRestricted
+        || IsSuspended
+        || Status != CreatorStatus.NotACreator
+        || EarnedStatus != CreatorStatus.NotACreator
+        || _tags.Count > 0
+        || Followers + Following + TotalContentPublished + TotalHelpfulVotes > 0
+        || RecognisedActions + WeightedContributionScore > 0;
+
+    /// <summary>
+    /// Empties the record once the member's account is erased (22 Dec 2026): no name but the one a deleted
+    /// member is shown under, no handle, pictures, words, country or tags, no standing and no flag, every
+    /// count at zero, and out of the directory.
+    /// <para>
+    /// <b>Emptied and not deleted</b>, because what the law has kept points at it: earnings, and a grant that was
+    /// paid. Nothing writes to it again, or opens another: every writer that could asks
+    /// <c>IErasedMemberCheck</c> first. Without an event, because no standing was lost that anybody has to hear
+    /// about.
+    /// </para>
+    /// </summary>
+    public void Forget(string erasedName, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(erasedName);
+
+        DisplayName = erasedName;
+        Handle = null;
+        AvatarUrl = null;
+        CoverImageUrl = null;
+        Bio = null;
+        CountryCode = null;
+        IsDiscoverable = false;
+
+        Status = CreatorStatus.NotACreator;
+        EarnedStatus = CreatorStatus.NotACreator;
+        StatusChangedAt = now;
+        IsVerifiedCreator = false;
+        HasVerificationInReview = false;
+        IsRestricted = false;
+        IsSuspended = false;
+        StandingReason = null;
+        SharedDeviceFlaggedAt = null;
+
+        Followers = 0;
+        Following = 0;
+        TotalContentPublished = 0;
+        TotalHelpfulVotes = 0;
+        RecognisedActions = 0;
+        WeightedContributionScore = 0;
+
+        _tags.Clear();
+
+        Touch(now);
+    }
+
     private void Replace(CreatorTagKind kind, IEnumerable<string> values, int limit)
     {
         _tags.RemoveAll(tag => tag.Kind == kind);

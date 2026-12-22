@@ -41,6 +41,15 @@ public interface IJobPostingRepository
         JobPostingId id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// What a job is called, one its employer deleted included, and nothing else (22 Dec 2026).
+    /// <para>
+    /// For a message about somebody's application or interview, which has to name the job, and is written while
+    /// the posting itself is being closed. Null when it is gone.
+    /// </para>
+    /// </summary>
+    Task<string?> FindTitleAsync(JobPostingId id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The posting holding Trust's verification identifier, tracked.
     /// <para>
     /// How an outcome finds the claim that raised it. Trust's events name a member, but a member

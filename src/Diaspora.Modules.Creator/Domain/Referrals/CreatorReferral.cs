@@ -317,6 +317,21 @@ public sealed class CreatorReferral : AggregateRoot<CreatorReferralId>, IAuditab
         Touch(now);
     }
 
+    /// <summary>
+    /// Takes the invited member off the invitation, once their account is erased (22 Dec 2026). The referrer keeps
+    /// the row, what became of it and whatever they were paid for it, and no longer sees who it was. One that had
+    /// not qualified yet never will, and lapses like any other.
+    /// </summary>
+    public void ForgetInvitee(string erasedName, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(erasedName);
+
+        // Nobody, and not a stand-in: the unique index holds one invitation for each member and any number for none.
+        InviteeUserId = null;
+        InviteeLabel = erasedName;
+        Touch(now);
+    }
+
     public bool HasLapsed(DateTimeOffset now) =>
         State is ReferralState.Invited or ReferralState.SignedUp or ReferralState.Pending
         && now > ExpiresAt;

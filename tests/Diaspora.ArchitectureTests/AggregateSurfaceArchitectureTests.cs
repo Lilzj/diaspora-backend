@@ -59,7 +59,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // (HoldsDetailsOf, NamesAPerson, ForgetOwner).
         ("Provider", 2125),
         ("MarketplaceListing", 1876),
-        ("JobPosting", 1742),
+        // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
+        // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner).
+        ("JobPosting", 1792),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember).
         ("CommunityEvent", 1604),
@@ -79,14 +81,15 @@ public sealed class AggregateSurfaceArchitectureTests
         ("ModerationItem", 1042),
         ("Campaign", 971),
         ("CandidateProfile", 906),
+        // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
+        // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
+        // waiting had to be taken back because the interview it was about was cancelled (CallOff).
+        ("Notification", 874),
         // 851 until 21 Dec 2026, when an erasure needed a way to turn a mention of an erased member in
         // somebody else's post back into the text that was typed (ForgetMentionOf).
         ("CommunityPost", 873),
         // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
         ("EventSeries", 867),
-        // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
-        // of them a way to go out for the rest (HoldForDigest, CarryDigest).
-        ("Notification", 860),
     ];
 
     /// <summary>

@@ -64,4 +64,16 @@ public sealed record ApplicationStatusChangedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public Guid? EmployerUserId { get; init; }
+
+    /// <summary>
+    /// True when it ended because the employer itself closed, and not on a decision about this candidate
+    /// (22 Dec 2026). False on events published before that.
+    /// </summary>
+    public bool EmployerClosed { get; init; }
+
+    /// <summary>
+    /// What the job is called, on an ending the candidate is told about. Null otherwise: most status changes
+    /// send no message, and the posting is not read for them.
+    /// </summary>
+    public string? JobTitle { get; init; }
 }

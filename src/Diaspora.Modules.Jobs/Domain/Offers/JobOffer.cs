@@ -448,6 +448,9 @@ public sealed class JobOffer
     private Result Answer(
         OfferStatus status, UserId? answeredBy, string? reason, DateTimeOffset now)
     {
+        // Before the change: a draft nobody was sent, or one that had lapsed, was not the candidate's to lose.
+        var wasOpen = IsAwaitingResponse(now);
+
         Status = status;
         AnsweredAt = now;
         AnsweredBy = answeredBy;
@@ -464,6 +467,7 @@ public sealed class JobOffer
             Status = status,
             AnsweredBy = answeredBy,
             Reason = ResponseReason,
+            WasOpen = wasOpen,
             AnsweredAt = now
         });
 

@@ -241,5 +241,124 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
                 }
             ]
         };
+
+        // 22 Dec 2026. They name the job and nobody else: not the employer, whose owner may have asked to be
+        // forgotten, and not the candidate, for the same reason. Each opens the reader's own list, where the
+        // job, the application and what was said about it are.
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.JobInterviewCancelled,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/job/applications",
+            Description = "An interview still to come was called off. For the candidate.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "jobtitle", Sample = "Senior React Native Developer" },
+                new TemplateVariableSeed
+                {
+                    Name = "scheduledat", Format = TemplateVariable.DateTimeFormat, Sample = "Thu 14 Mar · 14:00"
+                }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Interview cancelled",
+                    Body = "Your interview for {jobtitle} on {scheduledat}, your local time, has been cancelled. "
+                        + "You do not need to attend.",
+                    ShortBody = "Your interview for {jobtitle} on {scheduledat} has been cancelled."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.JobInterviewCancelledByCandidate,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/job/hiring",
+            Description = "A candidate called off an interview still to come. For the employer.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "jobtitle", Sample = "Senior React Native Developer" },
+                new TemplateVariableSeed
+                {
+                    Name = "scheduledat", Format = TemplateVariable.DateTimeFormat, Sample = "Thu 14 Mar · 14:00"
+                }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Interview cancelled",
+                    Body = "A candidate for {jobtitle} has cancelled their interview on {scheduledat}, your local time.",
+                    ShortBody = "A candidate for {jobtitle} has cancelled their interview on {scheduledat}."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.JobApplicationWithdrawn,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/job/hiring",
+            Description = "A candidate withdrew their application. For the employer.",
+            Variables = [new TemplateVariableSeed { Name = "jobtitle", Sample = "Senior React Native Developer" }],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Application withdrawn",
+                    Body = "A candidate has withdrawn their application for {jobtitle}.",
+                    ShortBody = "A candidate has withdrawn their application for {jobtitle}."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.JobApplicationEmployerClosed,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/job/applications",
+            Description = "An application ended because the employer itself closed. For the candidate.",
+            Variables = [new TemplateVariableSeed { Name = "jobtitle", Sample = "Senior React Native Developer" }],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your application has ended",
+                    Body = "The employer behind {jobtitle} has closed their account, so nobody can answer your "
+                        + "application. It was not a decision about you.",
+                    ShortBody = "The employer behind {jobtitle} has closed their account."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.JobOfferWithdrawn,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/job/applications",
+            Description = "An offer the candidate could still have answered was taken back.",
+            Variables = [new TemplateVariableSeed { Name = "jobtitle", Sample = "Senior React Native Developer" }],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Offer withdrawn",
+                    Body = "The offer for {jobtitle} has been withdrawn, so you can no longer accept it.",
+                    ShortBody = "The offer for {jobtitle} has been withdrawn."
+                }
+            ]
+        };
     }
 }

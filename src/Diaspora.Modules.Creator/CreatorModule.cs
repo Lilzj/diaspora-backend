@@ -10,11 +10,14 @@ using Diaspora.Modules.Creator.Application.Services;
 using Diaspora.Modules.Creator.Application.Verification;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Infrastructure.Hosting;
+using Diaspora.Modules.Creator.Application.Privacy;
+using Diaspora.Modules.Creator.Infrastructure.Privacy;
 using Diaspora.Modules.Creator.Options;
 using Diaspora.Modules.Creator.Persistence;
 using Diaspora.Modules.Creator.Persistence.Repositories;
 using Diaspora.Platform.Modules;
 using Diaspora.Platform.Modules.Seeding;
+using Diaspora.Platform.Operations.Privacy;
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -151,6 +154,11 @@ public sealed class CreatorModule : IPlatformModule
         // Referral issuing and qualification in one place, because they are the same rule seen from
         // two ends — splitting them is how a self-referral gets through.
         services.AddScoped<ReferralQualificationService>();
+
+        // 22 Dec 2026, PR 5a. A member's erasure and their export.
+        services.AddScoped<IDataErasureProvider, CreatorDataErasureProvider>();
+        services.AddScoped<IDataExportProvider, CreatorDataExportProvider>();
+        services.AddScoped<IAccountDeletionBlockerProvider, CreatorEarningBlockers>();
 
         // The single settling path behind nine published contracts. Registered explicitly rather
         // than scanned because it is a collaborator of the consumers, not a seam.

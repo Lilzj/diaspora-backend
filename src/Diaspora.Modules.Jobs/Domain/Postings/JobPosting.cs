@@ -1554,6 +1554,56 @@ public sealed class JobPosting
     public void RecordSearchClick() => Engagement = Engagement.WithSearchClick();
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026, PR 5a)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>What the page of a job says once the person who offered it has gone.</summary>
+    public const string ForgottenDescription = "The employer closed their account.";
+
+    /// <summary>
+    /// Whether there is anything here for <see cref="ForgetOwner"/> to clear.
+    /// <paramref name="ofAPerson"/> says that the employer is a person, which only it knows.
+    /// </summary>
+    public bool HoldsOwnersDetails(bool ofAPerson) =>
+        Latitude is not null
+        || (ofAPerson
+            && (!string.Equals(Description.Body, ForgottenDescription, StringComparison.Ordinal)
+                || WorkArrangement.RemotePolicy is not null
+                || _detailLines.Count + _screeningQuestions.Count + _tags.Count > 0
+                || _mediaReferences.Count + _providerReferences.Count + _guideReferences.Count > 0));
+
+    /// <summary>
+    /// Clears what a job other people applied to says about whoever ran the employer, once their account is
+    /// erased and the job is closed: the exact place on the map.
+    /// <para>
+    /// <b>What a company wrote stays</b>, for the people who applied. <b>What a person wrote goes</b>, with the
+    /// pictures and the address made from their name. The title stays in both: an application holds no copy
+    /// of it, and without it a candidate's own list would not say what they applied for.
+    /// </para>
+    /// </summary>
+    public void ForgetOwner(bool ofAPerson)
+    {
+        Latitude = null;
+        Longitude = null;
+
+        if (!ofAPerson)
+        {
+            return;
+        }
+
+        Slug = JobSlug.Create($"closed-{Id.Value:N}").Value;
+        Description = JobDescription.Create(ForgottenDescription).Value;
+        WorkArrangement = WorkArrangement.WithoutPolicy();
+
+        _detailLines.Clear();
+        _screeningQuestions.Clear();
+        _tags.Clear();
+        _mediaReferences.Clear();
+        _providerReferences.Clear();
+        _guideReferences.Clear();
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

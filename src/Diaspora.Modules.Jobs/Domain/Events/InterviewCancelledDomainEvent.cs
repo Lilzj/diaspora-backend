@@ -18,6 +18,10 @@ public sealed record InterviewCancelledDomainEvent : DomainEvent
 
     public required JobApplicationId ApplicationId { get; init; }
 
+    public required JobPostingId PostingId { get; init; }
+
+    public required EmployerProfileId EmployerId { get; init; }
+
     public required CandidateProfileId CandidateId { get; init; }
 
     /// <summary>When it was going to be. The message needs it to be unambiguous.</summary>

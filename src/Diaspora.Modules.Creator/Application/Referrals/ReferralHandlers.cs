@@ -12,6 +12,7 @@ using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Referrals;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
@@ -55,6 +56,7 @@ public sealed class ReferralQualificationService
     private readonly ICreatorReferralRepository _referrals;
     private readonly ICreatorActivityRepository _activity;
     private readonly ICreatorProfileRepository _creators;
+    private readonly IErasedMemberCheck _erased;
     private readonly ILogger<ReferralQualificationService> _logger;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -63,6 +65,7 @@ public sealed class ReferralQualificationService
         ICreatorReferralRepository referrals,
         ICreatorActivityRepository activity,
         ICreatorProfileRepository creators,
+        IErasedMemberCheck erased,
         ILogger<ReferralQualificationService> logger,
         IGuidGenerator guids,
         IClock clock)
@@ -70,6 +73,7 @@ public sealed class ReferralQualificationService
         _referrals = referrals;
         _activity = activity;
         _creators = creators;
+        _erased = erased;
         _logger = logger;
         _guids = guids;
         _clock = clock;
@@ -185,7 +189,9 @@ public sealed class ReferralQualificationService
     {
         var referral = await _referrals.FindByInviteeAsync(inviteeUserId, cancellationToken);
 
-        if (referral is null)
+        // Nothing more is decided about an invitee who is being erased: their name is about to leave the row, and
+        // the referrer must not be paid for somebody who has gone (22 Dec 2026).
+        if (referral is null || await _erased.IsErasedAsync(inviteeUserId, cancellationToken))
         {
             return false;
         }

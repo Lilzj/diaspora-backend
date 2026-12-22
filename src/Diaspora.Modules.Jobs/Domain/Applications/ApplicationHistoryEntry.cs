@@ -65,6 +65,18 @@ public sealed class ApplicationHistoryEntry
 
     public DateTimeOffset OccurredAt { get; private set; }
 
+    /// <summary>
+    /// Whether this is something the employer wrote about the applicant for itself, rather than a step in the
+    /// workflow: a note, or a reason it chose not to show them.
+    /// </summary>
+    internal bool IsEmployersOwnNote =>
+        !IsVisibleToCandidate
+        && Note is not null
+        && Kind is ApplicationEventKind.NoteAdded or ApplicationEventKind.StatusChanged;
+
+    /// <summary>Keeps the step, without what was written on it.</summary>
+    internal void ForgetNote() => Note = null;
+
     internal static ApplicationHistoryEntry Create(
         Guid entryId,
         ApplicationEventKind kind,

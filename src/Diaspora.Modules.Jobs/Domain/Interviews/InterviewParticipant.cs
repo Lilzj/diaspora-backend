@@ -39,6 +39,9 @@ public sealed class InterviewParticipant
 
     public int Order { get; private set; }
 
+    /// <summary>Keeps the seat and what it was for, under another name. See <c>Interview.ForgetInterviewer</c>.</summary>
+    internal void Rename(string name) => Name = name;
+
     internal static InterviewParticipant? Create(
         Guid participantId, UserId? userId, string? name, string? role, int order)
     {
