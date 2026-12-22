@@ -30,6 +30,9 @@ public interface IMarketplaceListingRepository
     Task<MarketplaceListing?> GetIncludingDeletedAsync(
         MarketplaceListingId id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The full graph by slug, tracked. Opening a listing counts the visit on the row this returns.
+    /// </summary>
     Task<MarketplaceListing?> GetBySlugAsync(
         ListingSlug slug, CancellationToken cancellationToken = default);
 
