@@ -16,10 +16,6 @@ namespace Diaspora.Modules.CommunityLife.Application.Organizations;
 /// a draft appears the moment its owner membership commits, without the directory having to expose
 /// an "include non-public" switch that anybody could send.
 /// </para>
-/// <para>
-/// The creator is included even where a membership row is missing, which covers the same instant the
-/// authorization service covers: between a draft committing and its owner membership arriving.
-/// </para>
 /// </summary>
 public sealed class ListMyOrganizationsQueryHandler
     : IQueryHandler<ListMyOrganizationsQuery, OrganizationSearchResultResponse>

@@ -333,10 +333,14 @@ public sealed class AnalyticsArchitectureTests
                 }
             }
 
-            // `_dimensions.ObserveAsync(type, contentId, owner, ...)` — the owner is the third argument.
+            // `_dimensions.ObserveAsync(type, contentId, owner, ...)` — the owner is the third argument,
+            // as it is of ChangeOwnerAsync.
             foreach (var invocation in file.Root.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (invocation.Expression is not MemberAccessExpressionSyntax { Name.Identifier.Text: "ObserveAsync" }
+                if (invocation.Expression is not MemberAccessExpressionSyntax
+                    {
+                        Name.Identifier.Text: "ObserveAsync" or "ChangeOwnerAsync"
+                    }
                     || invocation.ArgumentList.Arguments.Count < 3)
                 {
                     continue;
@@ -346,7 +350,7 @@ public sealed class AnalyticsArchitectureTests
 
                 if (NamesAProfile(owner.Expression))
                 {
-                    offenders.Add($"{file.Locate(owner)} — ObserveAsync owner: {owner.Expression}");
+                    offenders.Add($"{file.Locate(owner)} — owner: {owner.Expression}");
                 }
             }
         }
