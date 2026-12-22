@@ -71,8 +71,8 @@ public sealed class AggregateSurfaceArchitectureTests
         ("Guide", 1409),
         // 1,297 until 22 Dec 2026 (PR 4b), when an erasure needed the same of an organization that is closed
         // (ForgetContact, ForgetMember); 1,345 until later that day, when it began to hear Trust's decisions
-        // too, as on a home.
-        ("Organization", 1360),
+        // too, as on a home; 1,360 until it could be private from its first day (Publish, Announce, SetVisibility).
+        ("Organization", 1403),
         ("OfficialNotice", 1209),
         // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule; 958
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and

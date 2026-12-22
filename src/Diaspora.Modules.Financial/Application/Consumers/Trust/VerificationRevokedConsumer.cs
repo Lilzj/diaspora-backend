@@ -8,7 +8,11 @@ using Diaspora.Platform.Services.Abstractions;
 namespace Diaspora.Modules.Financial.Application.Consumers.Trust;
 
 /// <summary>
-/// Restricts a financial identity when Trust withdraws a verification.
+/// Restricts a financial identity when a withdrawn check ends the member's own verification.
+/// <para>
+/// <b>Only then.</b> Until 22 Dec 2026 any withdrawal did it, so a landlord whose company check was withdrawn
+/// could not spend their own money. Trust says which withdrawals end it, because this module may not ask.
+/// </para>
 /// <para>
 /// <b>Restricted, not closed, and the difference is the point.</b> A restricted account keeps every
 /// balance, still accepts refunds, and cannot spend. Closing it would strand money belonging to
@@ -34,6 +38,13 @@ public sealed class VerificationRevokedConsumer
         VerificationRevokedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        // False, and not merely "not true". A message written before Trust said so carries null, and with money
+        // the unknown case keeps the stricter reading.
+        if (integrationEvent.EndedMemberVerification == false)
+        {
+            return;
+        }
 
         var account = await _accounts.FindByOwnerAsync(
             integrationEvent.UserId, FinancialAccountType.Personal, cancellationToken);

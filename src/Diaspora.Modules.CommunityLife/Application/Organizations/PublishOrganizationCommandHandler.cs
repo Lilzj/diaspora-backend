@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.CommunityLife.Application.Mapping;
 using Diaspora.Modules.CommunityLife.Application.Services;
 using Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
 using Diaspora.Modules.CommunityLife.Domain.Analytics;
@@ -13,7 +14,7 @@ using Diaspora.SharedKernel.Results;
 namespace Diaspora.Modules.CommunityLife.Application.Organizations;
 
 /// <summary>
-/// Makes an organization discoverable.
+/// Takes an organization live, for whoever its administrators say may find it.
 /// <para>
 /// <b>Submitting for review and publishing are the same endpoint because they are the same
 /// intention.</b> An administrator saying "this is ready" should not have to know whether their
@@ -69,11 +70,18 @@ public sealed class PublishOrganizationCommandHandler
             return Result.Failure<OrganizationResponse>(caller.Error);
         }
 
+        var visibility = CommunityLifeSharedMapper.ToOrganizationVisibility(command.Request.Visibility);
+
+        if (visibility.IsFailure)
+        {
+            return Result.Failure<OrganizationResponse>(visibility.Error);
+        }
+
         var now = _clock.UtcNow;
 
         var moved = command.Request.SubmitForReview
             ? organization.Submit(now, caller.Value)
-            : organization.Publish(now, caller.Value);
+            : organization.Publish(now, caller.Value, visibility.Value);
 
         if (moved.IsFailure)
         {

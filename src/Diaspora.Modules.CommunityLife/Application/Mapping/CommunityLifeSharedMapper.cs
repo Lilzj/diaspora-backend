@@ -1,6 +1,9 @@
 using System.Globalization;
 using Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
+using Diaspora.Modules.CommunityLife.Domain.Enums;
+using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
+using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.CommunityLife.Application.Mapping;
 
@@ -85,6 +88,22 @@ public static class CommunityLifeSharedMapper
     /// <summary>Parses an enum name, case-insensitively. Null on anything unrecognised.</summary>
     public static TEnum? ParseEnum<TEnum>(string? value) where TEnum : struct, Enum =>
         Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) ? parsed : null;
+
+    /// <summary>
+    /// Who can find an organization, as a request says it. Null when it says nothing, and a failure when it
+    /// says something else, which <see cref="ParseEnum{TEnum}"/> would pass over.
+    /// </summary>
+    public static Result<OrganizationVisibility?> ToOrganizationVisibility(string? value)
+    {
+        if (value is null)
+        {
+            return Result.Success<OrganizationVisibility?>(null);
+        }
+
+        return ParseEnum<OrganizationVisibility>(value) is { } visibility && Enum.IsDefined(visibility)
+            ? Result.Success<OrganizationVisibility?>(visibility)
+            : Result.Failure<OrganizationVisibility?>(CommunityLifeErrors.OrganizationVisibilityInvalid);
+    }
 
     /// <summary>The facet list on a category, split for the wire.</summary>
     public static IReadOnlyList<string> SplitFacets(string? facets) =>

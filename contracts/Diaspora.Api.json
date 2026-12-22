@@ -67947,7 +67947,6 @@
           "rsvpId",
           "attendeeUserId",
           "status",
-          "partySize",
           "respondedAt"
         ],
         "type": "object",
@@ -67972,6 +67971,7 @@
           "partySize": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
@@ -112556,6 +112556,12 @@
         "properties": {
           "submitForReview": {
             "type": "boolean"
+          },
+          "visibility": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
