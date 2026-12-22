@@ -10,8 +10,7 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Community;
 /// <b>Two different people may need telling, and they need telling differently.</b> The author of
 /// the thing being discussed gets "somebody commented on your post"; the author of the comment being
 /// replied to gets "somebody replied to you". Two audiences, two rules, two templates — and one
-/// person who is both gets one message, because the de-duplication key is the content and the two
-/// triggers resolve to the same subject.
+/// person who is both gets one message, the reply.
 /// </para>
 /// <para>
 /// Self-comments produce nothing. Everybody replies to themselves in a long thread, and being

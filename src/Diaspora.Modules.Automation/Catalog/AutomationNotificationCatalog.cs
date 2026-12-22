@@ -161,10 +161,15 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// "an automation decides when, B13 decides how" a structural property rather than a convention.
 /// </para>
 /// <para>
-/// <b>Every rule de-duplicates, and the windows differ by kind.</b> §39 names notification dispatch
-/// as the place a duplicate is most visible, and the engine's own idempotency on
-/// <c>(automationId, triggerEventId)</c> covers a redelivered event but not two automations reaching
-/// the same conclusion, nor a manual run beside a scheduled one. The window is the second barrier.
+/// <b>A request delivered twice is one message, and two requests are two.</b> §39 names notification
+/// dispatch as the place a duplicate is most visible. B13 knows a request by its own identifier, and
+/// the engine's idempotency on <c>(automationId, triggerEventId)</c> keeps one trigger from running an
+/// automation twice. Two automations that reach the same conclusion each say so.
+/// </para>
+/// <para>
+/// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a reminder, a saved-search
+/// alert, a stopped automation. A run's messages are grouped on the run, and B13 does not apply a window
+/// to a message with a group key, so on the other six rules it has no effect.
 /// </para>
 /// <para>
 /// <b>Nothing is <c>Critical</c>.</b> B13's critical override exists for suspensions and security
@@ -192,9 +197,7 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             Policy = DeliveryPolicy.Immediate,
             Channels = [NotificationChannelKind.InApp],
 
-            // Five minutes. Long enough that a redelivered outbox row and a retried run are one
-            // message; short enough that a genuinely repeated trigger — three offers on one listing
-            // in an hour — still reaches the member three times.
+            // No effect. See the class summary.
             DeduplicationWindow = TimeSpan.FromMinutes(5)
         };
 

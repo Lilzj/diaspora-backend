@@ -96,11 +96,13 @@ public sealed class NotificationRule : AggregateRoot<NotificationRuleId>, IAudit
     public TimeSpan? RetentionPeriod { get; private set; }
 
     /// <summary>
-    /// How long two messages from the same source are treated as one.
+    /// How long two facts about one subject make one message: three modules may publish about one
+    /// action. Null is the platform's default, an hour. Zero is none, for rules where every occurrence
+    /// is genuinely news.
     /// <para>
-    /// At-least-once delivery means a handler will genuinely see the same event twice, and three
-    /// modules may publish about one action. Null disables de-duplication for rules where every
-    /// occurrence is genuinely news.
+    /// It is not what recognises a fact delivered twice, which the dispatcher knows by the fact's own
+    /// identifier. And it is not applied to a message with a group key, so on a rule whose consumer
+    /// states one it has no effect (22 Dec 2026).
     /// </para>
     /// </summary>
     public TimeSpan? DeduplicationWindow { get; private set; }

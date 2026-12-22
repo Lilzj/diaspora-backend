@@ -42,6 +42,9 @@ public sealed record NotificationRuleSeed
 
     public TimeSpan? RetentionPeriod { get; init; }
 
-    /// <summary>How long two messages from the same source count as one. Null disables de-duplication.</summary>
+    /// <summary>
+    /// How long two facts about one subject make one message. Null is the platform's default, zero is
+    /// none, and it has no effect on a message with a group key.
+    /// </summary>
     public TimeSpan? DeduplicationWindow { get; init; }
 }
