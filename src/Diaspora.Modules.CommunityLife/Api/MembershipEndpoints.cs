@@ -170,6 +170,27 @@ internal static class MembershipEndpoints
             .WithName("RemoveOrganizationMember")
             .WithSummary("Removes somebody from an organization.");
 
+        group.MapPost(
+                "/organizations/{organizationId:guid}/members/{membershipId:guid}/restore",
+                async (
+                    Guid organizationId,
+                    Guid membershipId,
+                    ISender sender,
+                    HttpContext context,
+                    CancellationToken cancellationToken) =>
+                    PlatformResults.Ok(
+                        context,
+                        await sender.Send(
+                            new RestoreMemberCommand
+                            {
+                                OrganizationId = organizationId,
+                                MembershipId = membershipId
+                            },
+                            cancellationToken)))
+            .RequireAuthorization(CommunityLifePolicies.MembershipManage)
+            .WithName("RestoreOrganizationMember")
+            .WithSummary("Brings back somebody who was removed, in the role they held.");
+
         // Separate from the removal route, and not merely a convenience: leaving is the member's
         // own act and requires no role, whereas removing somebody requires outranking them.
         group.MapDelete("/organizations/{organizationId:guid}/members/me", async (

@@ -17,7 +17,10 @@ public enum DeliveryPolicy
     /// <summary>Hold for a time the rule computes — "the morning of", "an hour before".</summary>
     Scheduled = 1,
 
-    /// <summary>Fold into the member's next digest rather than sending on its own.</summary>
+    /// <summary>
+    /// A push waits for the member's next daily or weekly one rather than going out on its own. Every other
+    /// channel sends now.
+    /// </summary>
     Digest = 2,
 
     /// <summary>Record in the inbox and send nowhere. The rule's own mute.</summary>

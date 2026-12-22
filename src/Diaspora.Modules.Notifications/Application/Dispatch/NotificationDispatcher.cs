@@ -257,7 +257,8 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         _made.Add(id);
 
         var queued = await QueueAsync(
-            notification.Value, rule, category, recipient, priority, scheduledFor, now, cancellationToken);
+            notification.Value, rule, category, recipient, priority, scheduledFor, trigger.Stream, now,
+            cancellationToken);
 
         NotificationTelemetry.Created.Add(
             1,
@@ -395,16 +396,17 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         NotificationRecipientContext recipient,
         NotificationPriority priority,
         DateTimeOffset? scheduledFor,
+        NotificationStream? stream,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         var plans = await _policy.ResolveAsync(
-            recipient.UserId,
+            recipient,
             rule,
             category,
-            recipient.Preference,
             priority,
             scheduledFor,
+            stream,
             cancellationToken);
 
         var queued = new List<NotificationChannelKind>(plans.Count);
@@ -429,12 +431,11 @@ public sealed class NotificationDispatcher : INotificationDispatcher
                     break;
 
                 case DeliveryStatus.Digested:
-                    // Queued with no digest yet. The digest sweep claims it, which is what keeps a
-                    // digest a summary of what happened rather than a promise made in advance.
-                    notification.Queue(
+                    // Held with no digest yet. NotificationDigestRunner makes one from whatever is held
+                    // when the moment comes, which is what keeps a digest a summary of what happened
+                    // rather than a promise made in advance.
+                    notification.HoldForDigest(
                         _guids.NewSequentialGuid(), plan.Channel, plan.DeliverAfter, now);
-                    notification.FoldIntoDigest(
-                        _guids.NewSequentialGuid(), plan.Channel, Guid.Empty, now);
                     break;
 
                 case DeliveryStatus.Unsupported:

@@ -3,7 +3,10 @@ namespace Diaspora.Modules.CommunityLife.Domain.Enums;
 /// <summary>Who can reach an organization page, independent of its lifecycle state.</summary>
 public enum OrganizationVisibility
 {
-    /// <summary>Administrators only. Where every organization starts.</summary>
+    /// <summary>
+    /// Its administrators, and once it is published its members and whoever it invited. Where every
+    /// organization starts.
+    /// </summary>
     Private = 0,
 
     /// <summary>Anyone, signed in or not.</summary>

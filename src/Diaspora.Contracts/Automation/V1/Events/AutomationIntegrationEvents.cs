@@ -63,8 +63,8 @@ public sealed record AutomationDeliveryRequestedIntegrationEvent : IntegrationEv
 
     /// <summary>
     /// Which rule applies — <c>owner</c>, <c>reminder</c>, <c>community</c>, <c>organization</c>,
-    /// <c>follower</c>, <c>saved-search</c>, <c>stopped</c>, <c>own-stopped</c>,
-    /// <c>unverified-creator</c>. The catalogue is keyed on it.
+    /// <c>follower</c>, <c>saved-search</c>, <c>saved-search-instant</c>, <c>stopped</c>,
+    /// <c>own-stopped</c>, <c>unverified-creator</c>. The catalogue is keyed on it.
     /// </summary>
     public required string Audience { get; init; }
 
@@ -101,6 +101,12 @@ public sealed record AutomationDeliveryRequestedIntegrationEvent : IntegrationEv
     /// </para>
     /// </summary>
     public DateTimeOffset? SubjectMoment { get; init; }
+
+    /// <summary>
+    /// The saved search that found it, when one did. B13 pushes about one search at most once an hour, and
+    /// this is how it knows them apart.
+    /// </summary>
+    public Guid? SavedSearchId { get; init; }
 
     /// <summary>Chooses the plural form, for a digest of matches. Null when it is not about a count.</summary>
     public int? Count { get; init; }

@@ -429,6 +429,12 @@ public sealed class OrganizationMemberJoinedAutomationConsumer
     protected override IEnumerable<AutomationTriggerContext> Translate(
         OrganizationMemberJoinedIntegrationEvent integrationEvent)
     {
+        // Brought back after a removal, so nobody new has joined.
+        if (integrationEvent.WasRestored)
+        {
+            yield break;
+        }
+
         var values = Values();
         values["countAbove"] = integrationEvent.MemberCount.ToString(CultureInfo.InvariantCulture);
 

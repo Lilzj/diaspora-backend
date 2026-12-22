@@ -3,9 +3,8 @@ namespace Diaspora.Modules.Notifications.Contracts.V1.Requests;
 /// <summary>
 /// Asks for a digest now.
 /// <para>
-/// The member's own "catch me up". Distinct from the scheduled sweep in one way that matters: an
-/// empty window is reported as a failure rather than recorded, because somebody who pressed a button
-/// would rather be told there is nothing than handed an empty page.
+/// The member's own "catch me up". An empty window is reported as a failure, because somebody who
+/// pressed a button would rather be told there is nothing than handed an empty page.
 /// </para>
 /// </summary>
 public sealed record GenerateDigestRequest

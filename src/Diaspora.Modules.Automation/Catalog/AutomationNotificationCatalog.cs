@@ -95,6 +95,9 @@ public static class AutomationNotificationKeys
     public const string FollowerAudience = "follower";
     public const string SavedSearchAudience = "saved-search";
 
+    /// <summary>The same, for a search whose member asked to hear at once.</summary>
+    public const string SavedSearchInstantAudience = "saved-search-instant";
+
     /// <summary>The people who run a group, when the platform switches one of its automations off.</summary>
     public const string StoppedAudience = "stopped";
 
@@ -262,7 +265,7 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             CategoryKey = AutomationNotificationKeys.PersonalCategory,
             Priority = NotificationPriority.Normal,
 
-            // Digest-capable, because a member with a broad saved search can match twenty listings in
+            // In the daily push, because a member with a broad saved search can match twenty listings in
             // an evening and twenty separate pushes is how a member switches the feature off.
             Policy = DeliveryPolicy.Digest,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
@@ -270,6 +273,23 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             // Half an hour, keyed on the item found. A search matches an item once, ever, so a second
             // request about one is a redelivery, or another of the member's searches finding it too, and
             // neither is news. Another item is, however soon it follows.
+            DeduplicationWindow = TimeSpan.FromMinutes(30)
+        };
+
+        // The same message for a search set to alert at once, which is how the app saves every one. The
+        // first match is pushed. What the search finds in the hour after that waits for the daily push,
+        // because the request names the search and B13 pushes about one at most once an hour (owner,
+        // 22 Dec 2026).
+        yield return new NotificationRuleSeed
+        {
+            Key = "automation.saved-search.instant",
+            EventName = AutomationNotificationKeys.DeliveryRequestedEvent,
+            Audience = AutomationNotificationKeys.SavedSearchInstantAudience,
+            TemplateKey = AutomationNotificationKeys.SavedSearchTemplate,
+            CategoryKey = AutomationNotificationKeys.PersonalCategory,
+            Priority = NotificationPriority.Normal,
+            Policy = DeliveryPolicy.Immediate,
+            Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
             DeduplicationWindow = TimeSpan.FromMinutes(30)
         };
 
