@@ -283,8 +283,45 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// Every member may read the list unless the organization closes it, and anybody may join an open
-    /// one. With names for them all, a stranger could join to learn who belongs.
+    /// <b>A new organization keeps its member list to whoever runs it</b> (the owner's decision,
+    /// 22 Dec 2026). The list used to start open to every member, and the app never asks about it, so
+    /// nobody who registered an organization had chosen that.
+    /// </summary>
+    [Fact]
+    public async Task A_new_organization_keeps_its_member_list_closed_until_its_owner_opens_it()
+    {
+        var owner = await PersonAsync();
+        var member = await PersonAsync();
+        var outsider = await PersonAsync();
+
+        // Registered as the app does it, with nothing said about the list.
+        var organizationId = await OrganizationAsync(owner);
+
+        await JoinAsync(member, organizationId);
+
+        await ShouldRefuseAsync(
+            await AskForTheListAsync(member, organizationId, "Active"),
+            HttpStatusCode.Forbidden,
+            "community-life.membership.list-private",
+            "That organization keeps its member list private.");
+
+        (await ListAsync(owner, organizationId, "Active")).Should().HaveCount(2);
+
+        await OpenTheListAsync(owner, organizationId);
+
+        (await ListAsync(member, organizationId, "Active")).Should().HaveCount(2);
+
+        // Open to its members, and still not to anybody else.
+        await ShouldRefuseAsync(
+            await AskForTheListAsync(outsider, organizationId, "Active"),
+            HttpStatusCode.Forbidden,
+            "community-life.organization.not-member",
+            "You are not a member of that organization.");
+    }
+
+    /// <summary>
+    /// Every member may read the list once the organization opens it, and an organization anybody may
+    /// join admits them at once. With names for them all, a stranger could join to learn who belongs.
     /// </summary>
     [Fact]
     public async Task An_ordinary_member_reading_the_list_is_given_no_names()
@@ -293,6 +330,7 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         var member = await PersonAsync();
         var organizationId = await OrganizationAsync(owner);
 
+        await OpenTheListAsync(owner, organizationId);
         await JoinAsync(member, organizationId);
 
         (await NamesOnTheListAsync(owner, organizationId, "Active")).Should().BeEquivalentTo(
@@ -316,6 +354,8 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         var asker = await PersonAsync();
         var member = await PersonAsync();
         var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+
+        await OpenTheListAsync(owner, organizationId);
 
         // Memberships here lapse after a year, or there would be no date to keep back.
         await DataAsync(await owner.Client.PatchAsJsonAsync(
@@ -426,12 +466,20 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
             },
             JsonOptions));
 
+    /// <summary>Lets every member read who belongs. The list starts closed.</summary>
+    private static async Task OpenTheListAsync(Person owner, Guid organizationId) =>
+        await DataAsync(await owner.Client.PatchAsJsonAsync(
+            $"{Root}/organizations/{organizationId}", new { isMembershipPublic = true }, JsonOptions));
+
+    private static Task<HttpResponseMessage> AskForTheListAsync(
+        Person reader, Guid organizationId, string status) =>
+        reader.Client.GetAsync($"{Root}/organizations/{organizationId}/members?status={status}");
+
     /// <summary>The rows of the member list in one status, as this reader is given them.</summary>
     private static async Task<IReadOnlyList<JsonElement>> ListAsync(
         Person reader, Guid organizationId, string status)
     {
-        var list = await DataAsync(await reader.Client.GetAsync(
-            $"{Root}/organizations/{organizationId}/members?status={status}"));
+        var list = await DataAsync(await AskForTheListAsync(reader, organizationId, status));
 
         return [.. list.GetProperty("items").EnumerateArray()];
     }

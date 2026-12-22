@@ -393,6 +393,14 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.AttendeeListPrivate,
         "The organizer keeps this event's guest list private.");
 
+    /// <summary>
+    /// A member list the organization keeps closed, as every one of them starts. Said only to its own
+    /// members: anybody else is told that they are not one.
+    /// </summary>
+    public static readonly Error MemberListPrivate = Error.Forbidden(
+        CommunityLifeErrorCodes.MemberListPrivate,
+        "That organization keeps its member list private.");
+
     public static readonly Error LastOwner = Error.Conflict(
         CommunityLifeErrorCodes.LastOwner,
         "An organization needs an owner. Name another one first.");
