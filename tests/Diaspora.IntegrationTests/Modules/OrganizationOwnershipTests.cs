@@ -282,6 +282,46 @@ public sealed class OrganizationOwnershipTests : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// Bringing somebody back undoes all of a removal, so what they were asked counts again. Not once the
+    /// owner has asked somebody else.
+    /// </summary>
+    [Fact]
+    public async Task An_offer_counts_again_when_a_removed_member_is_brought_back_before_anybody_else_is_asked()
+    {
+        var owner = await PersonAsync();
+        var organization = await OrganizationAsync(owner);
+        var member = await JoinedAsync(owner, organization);
+        var other = await JoinedAsync(owner, organization);
+        var membership = $"{Root}/organizations/{organization.Id}/members/"
+            + await MembershipIdAsync(owner, organization, member);
+
+        var offer = await OfferAsync(owner, organization, member);
+        await SucceedsAsync(await owner.Client.DeleteAsync(membership));
+
+        (await LatestAsync(owner, organization)).Should().BeNull("the owner can ask somebody else");
+        (await LatestAsync(member, organization)).Should().BeNull();
+        await RefusedAsync(
+            await AnswerAsync(member, organization, offer, "accept"), HttpStatusCode.Conflict, NotOpen);
+
+        await SucceedsAsync(await owner.Client.PostAsync($"{membership}/restore", null));
+
+        foreach (var person in new[] { owner, member })
+        {
+            (await LatestAsync(person, organization))!.Value.GetProperty("offerId").GetGuid().Should().Be(offer);
+        }
+
+        // Removed again, and this time somebody else is asked before they are back.
+        await SucceedsAsync(await owner.Client.DeleteAsync(membership));
+        var next = await OfferAsync(owner, organization, other);
+        await SucceedsAsync(await owner.Client.PostAsync($"{membership}/restore", null));
+
+        (await LatestAsync(member, organization)).Should().BeNull();
+        await RefusedAsync(
+            await AnswerAsync(member, organization, offer, "accept"), HttpStatusCode.Conflict, NotOpen);
+        await SucceedsAsync(await AnswerAsync(other, organization, next, "accept"));
+    }
+
+    /// <summary>
     /// Both routes that change a role. The second is another module's, and sends this module's command. An
     /// app from before the offer uses the first, and is told what to do instead.
     /// </summary>
