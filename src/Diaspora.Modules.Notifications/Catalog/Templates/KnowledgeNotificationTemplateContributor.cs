@@ -75,7 +75,7 @@ public sealed class KnowledgeNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.KnowledgeGuideFeatured,
             CategoryKey = NotificationCategoryKeys.Learning,
             Priority = NotificationPriority.Low,
-            RouteTemplate = "/knowledge/{countrycode}",
+            RouteTemplate = "/guide/{guideid}",
             Description = "A guide was featured on one country's knowledge directory.",
             Variables =
             [
@@ -100,7 +100,9 @@ public sealed class KnowledgeNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.LearningPathUpdated,
             CategoryKey = NotificationCategoryKeys.Learning,
             Priority = NotificationPriority.Low,
-            RouteTemplate = "/learning/{learningpathkey}",
+            // No link: the app has no screen for a learning path, and the country's page would send
+            // somebody to look for one there.
+            RouteTemplate = null,
             Description = "A country's learning path changed.",
             Variables =
             [
@@ -130,7 +132,7 @@ public sealed class KnowledgeNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.ProviderReviewPublished,
             CategoryKey = NotificationCategoryKeys.Reviews,
             Priority = NotificationPriority.Low,
-            RouteTemplate = "/providers/{providerid}",
+            RouteTemplate = "/provider/{providerid}",
             Description = "A member's review of a provider was published.",
             Variables =
             [
@@ -157,7 +159,7 @@ public sealed class KnowledgeNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.ProviderRecommendationPublished,
             CategoryKey = NotificationCategoryKeys.Reviews,
             Priority = NotificationPriority.Low,
-            RouteTemplate = "/providers/{providerid}",
+            RouteTemplate = "/provider/{providerid}",
             Description = "A member's recommendation of a provider was published.",
             Variables =
             [
@@ -181,7 +183,7 @@ public sealed class KnowledgeNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.ProviderReviewReceived,
             CategoryKey = NotificationCategoryKeys.Reviews,
             Priority = NotificationPriority.Normal,
-            RouteTemplate = "/providers/{providerid}/reviews",
+            RouteTemplate = "/provider/{providerid}",
             Description = "Tells a provider's owner they received a review. B13.1.",
             Variables =
             [
@@ -212,7 +214,7 @@ public sealed class KnowledgeNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.ProviderRecommendationReceived,
             CategoryKey = NotificationCategoryKeys.Reviews,
             Priority = NotificationPriority.Normal,
-            RouteTemplate = "/providers/{providerid}",
+            RouteTemplate = "/provider/{providerid}",
             Description = "Tells a provider's owner somebody vouched for them. B13.1.",
             Variables =
             [

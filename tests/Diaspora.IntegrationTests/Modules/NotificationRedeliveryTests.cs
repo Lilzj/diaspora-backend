@@ -22,6 +22,7 @@ using Diaspora.Modules.Notifications.Application.Consumers.Conversations;
 using Diaspora.Modules.Notifications.Application.Consumers.Intelligence;
 using Diaspora.Modules.Notifications.Application.Consumers.Marketplace;
 using Diaspora.Modules.Notifications.Application.Dispatch;
+using Diaspora.Modules.Notifications.Catalog.Rules;
 using Diaspora.Modules.Notifications.Domain.Notifications;
 using Diaspora.Modules.Notifications.Extensibility.Audiences;
 using Diaspora.Modules.Notifications.Infrastructure.Realtime;
@@ -236,6 +237,38 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         (await MessagesForAsync([.. fact.RecipientUserIds])).Should().ContainSingle();
     }
 
+    // ── Where a message takes its reader ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A template's link has holes in it and the fact fills them. A hole nobody fills leaves an address like
+    /// <c>/guide/</c>, which passes for a screen by its first word and opens none.
+    /// </summary>
+    [Fact]
+    public async Task Every_message_a_fact_makes_has_a_link_with_nothing_missing_from_it()
+    {
+        var consumers = Consumers().Select(row => (Type)row[0]).ToList();
+        var people = new HashSet<Guid>();
+
+        foreach (var consumer in consumers)
+        {
+            var fact = Sample(ContractOf(consumer));
+            people.UnionWith(PeopleIn(fact));
+
+            await DeliverAsync(consumer, fact);
+        }
+
+        var messages = await MessagesForAsync([.. people]);
+
+        messages.Should().HaveCountGreaterThanOrEqualTo(consumers.Count, "each of them tells somebody something");
+
+        messages
+            .Where(message => message.TemplateKey != NotificationTemplateKeys.LearningPathUpdated)
+            .Where(message => message.PrimaryLink is not { } link || link.Route.Split('/').Skip(1).Contains(string.Empty))
+            .Select(message => $"{message.TemplateKey}: {message.PrimaryLink?.Route ?? "no link"}")
+            .Distinct()
+            .Should().BeEmpty("tapping one of these opens nothing");
+    }
+
     // ── Delivering ───────────────────────────────────────────────────────────────────────────
 
     private async Task DeliverAsync<TConsumer>(params IIntegrationEvent[] facts)
@@ -333,16 +366,18 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// What a fact has to say before its consumer tells anybody. A consumer whose contract is not here is
-    /// content with whatever was made up.
+    /// What a fact has to say before its consumer tells anybody, or before its message can open anything. A
+    /// consumer whose contract is not here is content with whatever was made up.
     /// </summary>
     private static IIntegrationEvent State(IIntegrationEvent fact) => fact switch
     {
         AutomationDeliveryRequestedIntegrationEvent request =>
             request with { Audience = AutomationNotificationKeys.OwnerAudience },
+        CommunityCommentAddedIntegrationEvent comment => comment with { ContentType = "post" },
         CommunityContributionCompletedIntegrationEvent contribution => contribution with { IsAnonymous = false },
-        CommunityMentionCreatedIntegrationEvent mention => mention with { TargetType = "User" },
+        CommunityMentionCreatedIntegrationEvent mention => mention with { ContentType = "post", TargetType = "User" },
         CommunityModerationDecidedIntegrationEvent decision => decision with { Action = "hide" },
+        CommunityReactionAddedIntegrationEvent reaction => reaction with { ContentType = "post" },
         DonationCompletedIntegrationEvent donation => donation with { IsAnonymous = false },
         LandlordVerifiedIntegrationEvent landlord => landlord with { ListingId = null },
         LearningPathUpdatedIntegrationEvent path => path with { Status = "Published" },
