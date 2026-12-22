@@ -82,11 +82,10 @@ public sealed record NotificationTrigger
     public string? GroupKey { get; init; }
 
     /// <summary>
-    /// Something the member hears about at once, but at most once an hour, such as one of their saved
-    /// searches. Every message with the same key is about that one thing. Null when there is no such limit,
-    /// which is almost always.
+    /// The one thing this is about, when the member hears about that at once but at most once an hour, such
+    /// as one of their saved searches. Null when there is no such limit, which is almost always.
     /// </summary>
-    public string? StreamKey { get; init; }
+    public NotificationStream? Stream { get; init; }
 
     /// <summary>
     /// The moment the fact happened, from the published event.

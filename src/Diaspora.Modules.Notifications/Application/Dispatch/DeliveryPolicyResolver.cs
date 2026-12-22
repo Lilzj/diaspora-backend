@@ -48,17 +48,14 @@ public sealed class DeliveryPolicyResolver
     /// module keeps notifications at all.
     /// </para>
     /// </summary>
-    /// <param name="streamKey">
-    /// What the member hears about at once but at most once an hour. See
-    /// <see cref="NotificationTrigger.StreamKey"/>.
-    /// </param>
+    /// <param name="stream">See <see cref="NotificationTrigger.Stream"/>.</param>
     public async Task<IReadOnlyList<ChannelPlan>> ResolveAsync(
         NotificationRecipientContext recipient,
         NotificationRule rule,
         NotificationCategory? category,
         NotificationPriority priority,
         DateTimeOffset? scheduledFor,
-        string? streamKey = null,
+        NotificationStream? stream = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recipient);
@@ -71,8 +68,7 @@ public sealed class DeliveryPolicyResolver
         foreach (var channel in proposed)
         {
             plans.Add(await ResolveChannelAsync(
-                recipient, channel, rule, category, priority, scheduledFor, streamKey, now,
-                cancellationToken));
+                recipient, channel, rule, category, priority, scheduledFor, stream, now, cancellationToken));
         }
 
         return plans;
@@ -100,7 +96,7 @@ public sealed class DeliveryPolicyResolver
         NotificationCategory? category,
         NotificationPriority priority,
         DateTimeOffset? scheduledFor,
-        string? streamKey,
+        NotificationStream? stream,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -168,7 +164,7 @@ public sealed class DeliveryPolicyResolver
         if (channel == NotificationChannelKind.Push
             && NotificationPriorityPolicy.CanBeDigested(priority)
             && rule.Policy != DeliveryPolicy.Scheduled
-            && await HoldAsync(recipient, rule, category, streamKey, now, cancellationToken) is { } held)
+            && await HoldAsync(recipient, rule, category, stream, now, cancellationToken) is { } held)
         {
             return held;
         }
@@ -212,7 +208,7 @@ public sealed class DeliveryPolicyResolver
         NotificationRecipientContext recipient,
         NotificationRule rule,
         NotificationCategory? category,
-        string? streamKey,
+        NotificationStream? stream,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -221,12 +217,12 @@ public sealed class DeliveryPolicyResolver
         var settings = recipient.Settings;
         var wait = settings.NextDigestAfter(now) is { } next ? ChannelPlan.Digest(push, next) : null;
 
-        if (wait is not null && WantsDigest(rule, category, settings, streamKey))
+        if (wait is not null && WantsDigest(rule, category, settings, stream))
         {
             return wait;
         }
 
-        if (streamKey is null)
+        if (stream is null)
         {
             return null;
         }
@@ -236,7 +232,7 @@ public sealed class DeliveryPolicyResolver
             return wait;
         }
 
-        return await _throttle.TryAcquireStreamAsync(recipient.UserId, push, streamKey, cancellationToken)
+        return await _throttle.TryAcquireStreamAsync(recipient.UserId, push, stream.Key, cancellationToken)
             ? null
             : wait ?? ChannelPlan.Suppress(push, SuppressionReasons.Throttled, now);
     }
@@ -245,16 +241,16 @@ public sealed class DeliveryPolicyResolver
     /// Whether this push should wait for the daily one.
     /// <para>
     /// Either the rule or the member asking is enough, and the category's default is the tie-break
-    /// for a member who has never expressed an opinion. The member asked to hear about a stream at once,
-    /// for that one thing, and a setting for its whole category does not outrank that.
+    /// for a member who has never expressed an opinion. What the member chose for one thing, such as a
+    /// saved search, is in its rule, and a setting for the whole category does not outrank that.
     /// </para>
     /// </summary>
     private static bool WantsDigest(
         NotificationRule rule,
         NotificationCategory? category,
         NotificationPreference settings,
-        string? streamKey) =>
+        NotificationStream? stream) =>
         rule.Policy == DeliveryPolicy.Digest
-        || (streamKey is null
+        || (stream?.HasOwnTiming != true
             && (settings.CategoryFor(rule.CategoryKey).UseDigest || category?.DigestByDefault == true));
 }
