@@ -53,6 +53,7 @@ public sealed class NotificationLinkTests
         "/community-life/membership/[id]",
         "/community-life/org/[id]",
         "/community-life/org/members/[id]",
+        "/community-life/org/ownership/[id]",
         "/community-life/poll/[id]",
         "/community-life/volunteer/[id]",
         "/community-life/volunteer/dashboard",
