@@ -15,8 +15,8 @@ using Xunit;
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
-/// Leaving an organization, coming back to one, and the attendance a membership records — over HTTP,
-/// and down to the stored row.
+/// Leaving an organization, coming back to one, the attendance a membership records, and the names on
+/// its member list — over HTTP, and down to the stored row.
 /// <para>
 /// <b>Until 22 Dec 2026 no member could leave: the route answered 409 every time.</b> The handler
 /// changed a membership it had read without tracking, for a permission check, so the save looked for
@@ -248,6 +248,60 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         (await StoredAsync(departedId)).AttendedEventCount.Should().Be(0);
     }
 
+    // ── Names ───────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The list was identifiers and no names, so an administrator could not tell who was asking to
+    /// join (22 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task An_administrator_sees_the_name_of_everybody_asking_to_join()
+    {
+        var owner = await PersonAsync();
+        var asker = await PersonAsync();
+        var leaving = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+
+        // Every account the suite registers has the same name, so without this a list that gave
+        // everybody one person's name would pass.
+        await RenameAsync(asker, "Kwame Mensah");
+
+        await AskAsync(asker, organizationId);
+        await AskAsync(leaving, organizationId);
+
+        (await NamesOnTheListAsync(owner, organizationId, "Requested")).Should().BeEquivalentTo(
+            new Dictionary<Guid, string?> { [asker.Id] = "Kwame Mensah", [leaving.Id] = "Amara Okafor" });
+
+        // An account waiting to be deleted is named nowhere. What it asked for still stands.
+        await DataAsync(await leaving.Client.PostAsJsonAsync(
+            "/api/v1/privacy/deletion",
+            new { currentPassword = ValidPassword, confirmation = "DELETE" },
+            JsonOptions));
+
+        (await NamesOnTheListAsync(owner, organizationId, "Requested")).Should().BeEquivalentTo(
+            new Dictionary<Guid, string?> { [asker.Id] = "Kwame Mensah", [leaving.Id] = null });
+    }
+
+    /// <summary>
+    /// Every member may read the list unless the organization closes it, and anybody may join an open
+    /// one. With names for them all, a stranger could join to learn who belongs.
+    /// </summary>
+    [Fact]
+    public async Task An_ordinary_member_reading_the_list_is_given_no_names()
+    {
+        var owner = await PersonAsync();
+        var member = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner);
+
+        await JoinAsync(member, organizationId);
+
+        (await NamesOnTheListAsync(owner, organizationId, "Active")).Should().BeEquivalentTo(
+            new Dictionary<Guid, string?> { [owner.Id] = "Amara Okafor", [member.Id] = "Amara Okafor" });
+
+        (await NamesOnTheListAsync(member, organizationId, "Active")).Should().BeEquivalentTo(
+            new Dictionary<Guid, string?> { [owner.Id] = null, [member.Id] = null });
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
     private sealed record Person(Guid Id, HttpClient Client);
@@ -263,8 +317,8 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         return new Person(auth.User.Id, client);
     }
 
-    /// <summary>A published organization anybody may join, owned by the caller.</summary>
-    private static async Task<Guid> OrganizationAsync(Person owner)
+    /// <summary>A published organization owned by the caller, which anybody may join by default.</summary>
+    private static async Task<Guid> OrganizationAsync(Person owner, string membershipPolicy = "Open")
     {
         var created = await DataAsync(await owner.Client.PostAsJsonAsync(
             $"{Root}/organizations",
@@ -276,7 +330,7 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
                 countryCode = "GB",
                 cityName = "London",
                 mission = "To look after each other.",
-                membershipPolicy = "Open"
+                membershipPolicy
             },
             JsonOptions));
 
@@ -296,6 +350,40 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         Text(joined, "status").Should().Be("Active", "an open organization admits at once");
 
         return joined.GetProperty("membershipId").GetGuid();
+    }
+
+    /// <summary>Asks to join an organization whose administrators decide.</summary>
+    private static async Task AskAsync(Person person, Guid organizationId)
+    {
+        var asked = await DataAsync(await person.Client.PostAsJsonAsync(
+            $"{Root}/organizations/{organizationId}/members", new { }, JsonOptions));
+
+        Text(asked, "status").Should().Be("Requested");
+    }
+
+    private static async Task RenameAsync(Person person, string fullName) =>
+        await DataAsync(await person.Client.PutAsJsonAsync(
+            "/api/v1/auth/profile",
+            new
+            {
+                fullName,
+                nationality = "NG",
+                countryOfResidence = "CA",
+                preferredLanguage = "en",
+                preferredTimeZone = "UTC"
+            },
+            JsonOptions));
+
+    /// <summary>Everybody on the list, by identifier, with the name it gives this reader for them.</summary>
+    private static async Task<IReadOnlyDictionary<Guid, string?>> NamesOnTheListAsync(
+        Person reader, Guid organizationId, string status)
+    {
+        var list = await DataAsync(await reader.Client.GetAsync(
+            $"{Root}/organizations/{organizationId}/members?status={status}"));
+
+        return list.GetProperty("items").EnumerateArray().ToDictionary(
+            item => item.GetProperty("memberUserId").GetGuid(),
+            item => Text(item, "displayName"));
     }
 
     private static Task<HttpResponseMessage> LeaveAsync(Person person, Guid organizationId) =>
