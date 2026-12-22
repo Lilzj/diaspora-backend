@@ -493,13 +493,20 @@ public sealed class AutomationEngine
     }
 
     /// <summary>
-    /// Whether the person a rule runs as could still turn it on: they may own one here, and they hold the
-    /// capability its trigger asks for. It is what the write path asked when they did turn it on.
+    /// Whether a rule may go on running as the person it runs as: they may own one here, and they hold the
+    /// capability its trigger asks for.
     /// <para>
     /// <b>Both, because a lesser role can keep the first and lose the second.</b> An organization's
     /// organizer may open, pause and delete its automations and may not turn one on. While only the first
     /// was asked, an administrator made an organizer left one running whose broadcast the dispatcher
     /// refused at every run, and nobody was told.
+    /// </para>
+    /// <para>
+    /// <b>The trigger's capability, and not its actions'.</b> The write path asks for both. In a group they
+    /// are the same one, so this is exactly whether that person could still turn it on. A creator's are
+    /// not: their triggers ask for none and <c>notify.followers</c> does. One who is no longer verified
+    /// keeps a rule they could not turn on again: its steps for themselves still work, and the dispatcher
+    /// refuses the other at every run.
     /// </para>
     /// <para>
     /// <b>Never <c>CanReachMembers</c>.</b> That is also false in a community staff have not opened yet, or
