@@ -112,17 +112,22 @@ public sealed class SuggestionsFollowSearchTests : PooledIdentityTestBase
             new { gathering.Title, Summary, CategoryKey = Category });
     }
 
+    /// <summary>It comes back with the date it had: newer things go first, and it is no newer for this.</summary>
     [Fact]
     public async Task Opening_an_event_again_suggests_it_again()
     {
         var scene = await SceneAsync("WF");
         var gathering = await PublishedAsync(scene);
 
+        (await SuggestedAsync(scene, gathering)).Should().NotBeNull();
+        var published = (await EntryAsync(gathering))!.PublishedAt!.Value;
+
         await ShowAsync(scene, gathering, "Private");
         (await SuggestedAsync(scene, gathering)).Should().BeNull();
 
         await ShowAsync(scene, gathering, "Public");
         (await SuggestedAsync(scene, gathering)).Should().NotBeNull();
+        (await EntryAsync(gathering))!.PublishedAt.Should().BeCloseTo(published, TimeSpan.FromMilliseconds(1));
     }
 
     /// <summary>Staff can take a day to look at a report, and a festival can last longer than that.</summary>

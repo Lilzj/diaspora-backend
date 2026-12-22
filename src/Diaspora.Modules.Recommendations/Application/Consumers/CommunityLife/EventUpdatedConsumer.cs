@@ -37,7 +37,6 @@ public sealed class EventUpdatedConsumer
                 integrationEvent.Title,
                 integrationEvent.Slug,
                 integrationEvent.EndsAt,
-                integrationEvent.UpdatedAt,
                 cancellationToken)
             : Projector.WithdrawAsync(
                 RecommendationTargetType.Event, integrationEvent.CommunityEventId, cancellationToken);

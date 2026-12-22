@@ -99,7 +99,7 @@ public sealed class PublishEventCommandHandler
         if (CommunityLifeSharedMapper.ParseEnum<EventVisibility>(command.Request.Visibility)
             is { } visibility)
         {
-            var set = communityEvent.SetVisibility(visibility, baseRevision: null, now);
+            var set = communityEvent.SetVisibility(visibility, baseRevision: null);
 
             if (set.IsFailure)
             {

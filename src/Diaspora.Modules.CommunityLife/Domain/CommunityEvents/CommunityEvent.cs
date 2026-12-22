@@ -964,7 +964,7 @@ public sealed class CommunityEvent
         return Result.Success();
     }
 
-    private void Announce(bool isFirstPublication, DateTimeOffset now) =>
+    private void Announce(bool isFirstPublication, DateTimeOffset publishedAt) =>
         RaiseDomainEvent(new CommunityEventPublishedDomainEvent
         {
             CommunityEventId = Id,
@@ -976,7 +976,7 @@ public sealed class CommunityEvent
             NeighborhoodAreaId = Location.NeighborhoodAreaId,
             StartsAt = Schedule.StartsAt,
             IsFirstPublication = isFirstPublication,
-            PublishedAt = now
+            PublishedAt = publishedAt
         });
 
     /// <summary>
@@ -1141,11 +1141,12 @@ public sealed class CommunityEvent
     /// <summary>
     /// Changes who can reach the event, independent of its lifecycle state.
     /// <para>
-    /// A live one is announced again when anybody can start to find it. When they no longer can, the update
-    /// says so. A draft is announced when it is published.
+    /// A live one is announced again when anybody can start to find it, with the date it was published: it is
+    /// no newer for that. When they no longer can, the update says so. A draft is announced when it is
+    /// published.
     /// </para>
     /// </summary>
-    public Result SetVisibility(EventVisibility visibility, int? baseRevision, DateTimeOffset now)
+    public Result SetVisibility(EventVisibility visibility, int? baseRevision)
     {
         var guard = EnsureEditable(baseRevision);
 
@@ -1173,9 +1174,9 @@ public sealed class CommunityEvent
         Touch();
         RaiseUpdated([nameof(Visibility)], null, isMaterialChange: false);
 
-        if (IsListedPublicly && !couldBeFound)
+        if (IsListedPublicly && !couldBeFound && PublishedAt is { } publishedAt)
         {
-            Announce(isFirstPublication: false, now);
+            Announce(isFirstPublication: false, publishedAt);
         }
 
         return Result.Success();

@@ -67,7 +67,7 @@ public sealed class AggregateSurfaceArchitectureTests
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
         // when opening one to everybody began to announce it (SetVisibility, Announce).
-        ("CommunityEvent", 1620),
+        ("CommunityEvent", 1621),
         // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
         // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification).
         ("HousingListing", 1518),

@@ -11,12 +11,12 @@ namespace Diaspora.UnitTests.Recommendations;
 
 /// <summary>
 /// An edit corrects what a subject is called and when it ends, and nothing else. That it was edited does not
-/// say that anybody may find it.
+/// say that anybody may find it, nor that it is new.
 /// </summary>
 public sealed class CandidateCorrectionTests
 {
-    private static readonly DateTimeOffset Edited = RecommendationTestData.Now;
-    private static readonly DateTimeOffset Ends = Edited.AddDays(2);
+    private static readonly DateTimeOffset Published = RecommendationTestData.Now.AddDays(-30);
+    private static readonly DateTimeOffset Ends = RecommendationTestData.Now.AddDays(2);
 
     private readonly IRecommendationCandidateRepository _candidates =
         Substitute.For<IRecommendationCandidateRepository>();
@@ -24,10 +24,10 @@ public sealed class CandidateCorrectionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_subject_that_is_edited_stays_as_findable_as_it_was(bool isActive)
+    public async Task A_subject_that_is_edited_stays_as_findable_and_as_old_as_it_was(bool isActive)
     {
         var candidate = RecommendationTestData.Candidate(
-            RecommendationTargetType.Event, title: "Before", expiresAt: Edited.AddDays(9));
+            RecommendationTargetType.Event, title: "Before", publishedAt: Published, expiresAt: Ends.AddDays(7));
 
         if (!isActive)
         {
@@ -46,7 +46,8 @@ public sealed class CandidateCorrectionTests
             Title = "After",
             Slug = "after",
             ExpiresAt = Ends,
-            SourceUpdatedAt = Edited,
+            PublishedAt = Published,
+            SourceUpdatedAt = Published,
             IsActive = isActive
         });
     }
@@ -64,5 +65,5 @@ public sealed class CandidateCorrectionTests
 
     private Task CorrectAsync(Guid targetId) =>
         new CandidateProjector(_candidates, Substitute.For<IGuidGenerator>())
-            .CorrectAsync(RecommendationTargetType.Event, targetId, "After", "after", Ends, Edited);
+            .CorrectAsync(RecommendationTargetType.Event, targetId, "After", "after", Ends);
 }

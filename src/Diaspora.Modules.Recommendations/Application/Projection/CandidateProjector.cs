@@ -105,7 +105,7 @@ public sealed class CandidateProjector
     /// Records what a subject is called and when it ends, between one publication and the next.
     /// <para>
     /// Not through <see cref="ProjectAsync"/>, for the reason <see cref="ChangeOwnerAsync"/> gives. An
-    /// edit does not say that anybody may find it.
+    /// edit does not say that anybody may find it, nor that it is new.
     /// </para>
     /// </summary>
     public async Task CorrectAsync(
@@ -114,7 +114,6 @@ public sealed class CandidateProjector
         string title,
         string slug,
         DateTimeOffset expiresAt,
-        DateTimeOffset asOf,
         CancellationToken cancellationToken = default)
     {
         var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
@@ -125,7 +124,7 @@ public sealed class CandidateProjector
         }
 
         candidate.Describe(title: title, slug: slug);
-        candidate.Schedule(sourceUpdatedAt: asOf, expiresAt: expiresAt);
+        candidate.Schedule(expiresAt: expiresAt);
 
         _candidates.Update(candidate);
     }

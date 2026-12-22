@@ -17,17 +17,16 @@ public sealed class EventVisibilityTests
     [Theory]
     [InlineData(EventVisibility.Unlisted)]
     [InlineData(EventVisibility.MembersOnly)]
-    public void Opening_one_to_everybody_announces_it_but_not_as_a_new_one(EventVisibility from)
+    public void Opening_one_to_everybody_announces_it_with_the_date_it_was_published(EventVisibility from)
     {
         var communityEvent = Draft();
         Show(communityEvent, from);
         Publish(communityEvent);
 
-        Show(communityEvent, EventVisibility.Public, Now.AddDays(1));
+        Show(communityEvent, EventVisibility.Public);
 
         Announced(communityEvent).Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new { IsFirstPublication = false, PublishedAt = Now.AddDays(1) });
-        communityEvent.FirstPublishedAt.Should().Be(Now);
+            new { IsFirstPublication = false, PublishedAt = Now });
     }
 
     [Theory]
@@ -67,9 +66,8 @@ public sealed class EventVisibilityTests
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
-    private static void Show(
-        CommunityEvent communityEvent, EventVisibility visibility, DateTimeOffset? at = null) =>
-        communityEvent.SetVisibility(visibility, baseRevision: null, at ?? Now).IsSuccess.Should().BeTrue();
+    private static void Show(CommunityEvent communityEvent, EventVisibility visibility) =>
+        communityEvent.SetVisibility(visibility, baseRevision: null).IsSuccess.Should().BeTrue();
 
     /// <summary>Publishes it, and forgets what was said until then.</summary>
     private static void Publish(CommunityEvent communityEvent)
