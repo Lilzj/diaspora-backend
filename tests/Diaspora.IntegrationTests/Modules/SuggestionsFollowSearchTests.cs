@@ -299,11 +299,11 @@ public sealed class SuggestionsFollowSearchTests : PooledIdentityTestBase
     private static Task ShowAsync(Scene scene, Gathering gathering, string visibility) =>
         ChangeAsync(scene, gathering, new { visibility });
 
-    private static Task ChangeAsync(Scene scene, Gathering gathering, object change) =>
-        SendAsync(scene.Organizer.PatchAsJsonAsync(Page(gathering), change, JsonOptions));
+    private static async Task ChangeAsync(Scene scene, Gathering gathering, object change) =>
+        await SendAsync(scene.Organizer.PatchAsJsonAsync(Page(gathering), change, JsonOptions));
 
-    private static Task AcceptAsync(HttpClient person, Gathering gathering) =>
-        SendAsync(person.PutAsJsonAsync(
+    private static async Task AcceptAsync(HttpClient person, Gathering gathering) =>
+        await SendAsync(person.PutAsJsonAsync(
             $"{Page(gathering)}/rsvp", new { status = "Going", partySize = 1 }, JsonOptions));
 
     /// <summary>What a decision by staff does to an event, without the report and the case before it.</summary>
