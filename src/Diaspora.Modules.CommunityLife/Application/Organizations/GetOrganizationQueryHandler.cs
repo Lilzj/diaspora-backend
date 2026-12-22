@@ -134,8 +134,11 @@ public sealed class GetOrganizationQueryHandler
     private async Task RecordViewAsync(
         Organization organization, CancellationToken cancellationToken)
     {
+        var membership = await _authorization.FindMembershipAsync(
+            organization.Id, cancellationToken);
+
         if (_authorization.IsStaff
-            || organization.CreatedByUserId == _authorization.CallerId)
+            || await _authorization.AdministersAsync(organization, membership, cancellationToken))
         {
             return;
         }

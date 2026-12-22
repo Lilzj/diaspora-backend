@@ -8,6 +8,7 @@ using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Events;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Reports;
@@ -36,18 +37,22 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// own identifier is <c>CommunityEventId</c> throughout.
 /// </para>
 /// <para>
-/// <b>Eleven of the module's thirty-three domain events are never published, and four reasons
-/// cover seven of them.</b> A verification <em>request</em> is Trust's to announce, not this
+/// <b>Ten of the module's thirty-three domain events are never published, and three reasons
+/// cover five of them.</b> A verification <em>request</em> is Trust's to announce, not this
 /// module's — publishing it would tell every subscriber that a body is under review before anybody
-/// has decided anything (<c>OrganizationVerificationRequested</c>). A membership <em>role</em>
-/// change is internal bookkeeping inside one organization and of no use to another module
-/// (<c>OrganizationMembershipRoleChanged</c>). A media <em>detachment</em> is the absence of a fact
-/// rather than a fact (<c>CommunityEventMediaDetached</c>, <c>OrganizationMediaDetached</c>). And a
-/// restore-from-archive is followed by a publication if it matters, so announcing it separately
-/// would double-count (<c>CommunityEventRestored</c>, <c>OrganizationRestored</c>).
+/// has decided anything (<c>OrganizationVerificationRequested</c>). A media <em>detachment</em> is
+/// the absence of a fact rather than a fact (<c>CommunityEventMediaDetached</c>,
+/// <c>OrganizationMediaDetached</c>). And a restore-from-archive is followed by a publication if it
+/// matters, so announcing it separately would double-count (<c>CommunityEventRestored</c>,
+/// <c>OrganizationRestored</c>).
 /// </para>
 /// <para>
-/// <b>The remaining four are not decisions, and saying so is the point of counting them.</b>
+/// <b>A change of role is published only when an owner stands down</b>
+/// (<c>OrganizationMembershipRoleChanged</c>). Any other is internal bookkeeping inside one
+/// organization and of no use to another module; that one changes whose the organization is.
+/// </para>
+/// <para>
+/// <b>The remaining five are not decisions, and saying so is the point of counting them.</b>
 /// <c>EventRsvpCreated</c> is handled inside the module to move the event's own counter and needs
 /// no subscriber. The three <c>EventSeries</c> events — created, updated, status changed — are
 /// raised by the aggregate and consumed by nothing at all, which is a series being invisible to
@@ -70,6 +75,7 @@ public sealed class CommunityLifeIntegrationEventRelay
     private readonly ICommunityEventRepository _events;
     private readonly IEventSeriesRepository _series;
     private readonly IOrganizationRepository _organizations;
+    private readonly IOrganizationMembershipRepository _memberships;
     private readonly IEventCategoryRepository _categories;
     private readonly ILogger<CommunityLifeIntegrationEventRelay> _logger;
 
@@ -78,6 +84,7 @@ public sealed class CommunityLifeIntegrationEventRelay
         ICommunityEventRepository events,
         IEventSeriesRepository series,
         IOrganizationRepository organizations,
+        IOrganizationMembershipRepository memberships,
         IEventCategoryRepository categories,
         ILogger<CommunityLifeIntegrationEventRelay> logger)
     {
@@ -85,6 +92,7 @@ public sealed class CommunityLifeIntegrationEventRelay
         _events = events;
         _series = series;
         _organizations = organizations;
+        _memberships = memberships;
         _categories = categories;
         _logger = logger;
     }
@@ -141,7 +149,7 @@ public sealed class CommunityLifeIntegrationEventRelay
     }
 
     /// <summary>
-    /// An organization becoming visible, read entirely off the aggregate.
+    /// An organization becoming visible, read off the aggregate but for who owns it.
     /// <para>
     /// <b>Reachable from three places</b>: a first publication, a republication, and a suspension
     /// being lifted. That last one is the reason this is not inlined — an organization whose
@@ -149,12 +157,12 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// stopped vouching for and then reinstated would stay de-indexed in every consumer forever.
     /// </para>
     /// </summary>
-    private Task PublishLiveAsync(
+    private async Task PublishLiveAsync(
         Organization organization,
         bool isFirstPublication,
         DateTimeOffset publishedAt,
         CancellationToken cancellationToken) =>
-        PublishSafelyAsync(
+        await PublishSafelyAsync(
             new OrganizationPublishedIntegrationEvent
             {
                 OrganizationId = organization.Id.Value,
@@ -175,7 +183,7 @@ public sealed class CommunityLifeIntegrationEventRelay
                 MemberCount = organization.Statistics.MemberCount,
                 IsFirstPublication = isFirstPublication,
                 PublishedAt = publishedAt,
-                OrganizerUserId = organization.CreatedByUserId.Value
+                OrganizerUserId = await OwnerOfAsync(organization.Id, cancellationToken)
             },
             cancellationToken);
 
@@ -323,7 +331,7 @@ public sealed class CommunityLifeIntegrationEventRelay
                 IsModerationAction = isModerationAction,
                 Reason = reason,
                 ArchivedAt = archivedAt,
-                OrganizerUserId = organization?.CreatedByUserId.Value
+                OrganizerUserId = await OwnerOfAsync(organizationId, cancellationToken)
             },
             cancellationToken);
     }
@@ -360,9 +368,9 @@ public sealed class CommunityLifeIntegrationEventRelay
                 Reason = domainEvent.Reason,
                 ChangedAt = domainEvent.ChangedAt,
 
-                // The body is already loaded above for its name. Trust decided this and the
-                // registered administrator is the one person it is about.
-                OrganizerUserId = organization?.CreatedByUserId.Value
+                // Trust decided this, and the owner is the one person it is about.
+                OrganizerUserId =
+                    await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken)
             },
             cancellationToken);
     }
@@ -406,7 +414,7 @@ public sealed class CommunityLifeIntegrationEventRelay
                     MemberCount = memberCount,
                     JoinedAt = domainEvent.ChangedAt,
                     OrganizerUserId =
-                        await AdministratorOfAsync(domainEvent.OrganizationId, cancellationToken)
+                        await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken)
                 },
                 cancellationToken);
 
@@ -432,15 +440,52 @@ public sealed class CommunityLifeIntegrationEventRelay
                 MemberCount = memberCount,
                 LeftAt = domainEvent.ChangedAt,
                 OrganizerUserId =
-                    await AdministratorOfAsync(domainEvent.OrganizationId, cancellationToken)
+                    await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken)
             },
             cancellationToken);
     }
 
     /// <summary>
-    /// The organization's registered administrator, or null when the body is gone.
+    /// An owner standing down, told as who owns the organization now.
     /// <para>
-    /// <b>The member who created it, and deliberately not a fan-out across its leadership.</b>
+    /// Making somebody a second owner is not published. It takes nothing from the first, and the
+    /// organization stays theirs until they stand down. Nor is an only owner standing down, which
+    /// happens only when their account is erased and the organization closes with it: there is
+    /// nobody left to name.
+    /// </para>
+    /// </summary>
+    public async Task PublishAsync(
+        OrganizationMembershipRoleChangedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        if (domainEvent.PreviousRole != MembershipRole.Owner
+            || await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken) is not { } owner)
+        {
+            return;
+        }
+
+        await PublishSafelyAsync(
+            new OrganizationOwnerChangedIntegrationEvent
+            {
+                OrganizationId = domainEvent.OrganizationId.Value,
+                OwnerUserId = owner,
+                ChangedAt = domainEvent.ChangedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// The member who owns an organization now, or null when nobody does.
+    /// <para>
+    /// <b>Never the member who created it.</b> That is written once and never changes, and this
+    /// named them until 22 Dec 2026: analytics went on showing an organization's figures to somebody
+    /// who had handed it on and left. With no owner there is nobody to name, and naming the creator
+    /// instead would give it back to them.
+    /// </para>
+    /// <para>
+    /// <b>One person, and deliberately not a fan-out across its leadership.</b>
     /// Membership is its own aggregate here, so "the committee" is a query with no bound on its
     /// result — B12 was explicit that an organization with forty thousand members must not be
     /// able to generate forty thousand messages, and B13.1 does not change that. One addressable
@@ -448,12 +493,12 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// module later grows an opinion about organization roles.
     /// </para>
     /// </summary>
-    private async Task<Guid?> AdministratorOfAsync(
+    private async Task<Guid?> OwnerOfAsync(
         OrganizationId organizationId, CancellationToken cancellationToken)
     {
-        var organization = await _organizations.GetAsync(organizationId, cancellationToken);
+        var owner = await _memberships.FindOwnerAsync(organizationId, cancellationToken);
 
-        return organization?.CreatedByUserId.Value;
+        return owner?.MemberUserId.Value;
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -1153,7 +1198,7 @@ public sealed class CommunityLifeIntegrationEventRelay
                     ReportedAt = domainEvent.ReportedAt,
 
                     // The subject of the report. Still never the reporter.
-                    OrganizerUserId = await AdministratorOfAsync(
+                    OrganizerUserId = await OwnerOfAsync(
                         OrganizationId.From(domainEvent.SubjectId), cancellationToken)
                 },
                 cancellationToken);

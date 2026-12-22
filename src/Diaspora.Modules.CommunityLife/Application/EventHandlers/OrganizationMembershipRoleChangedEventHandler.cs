@@ -9,25 +9,39 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// <summary>
 /// Somebody was promoted or stood down inside one organization.
 /// <para>
-/// <b>Deliberately not published.</b> Who runs a body is internal bookkeeping — no other module acts
-/// on it, and a bus is a poor place to learn that a named member was demoted. What it does move are
-/// the two role counters, which is why it shares the movement calculation with the status handler
-/// rather than keeping its own: somebody promoted to administrator and somebody admitted as one are
-/// the same movement, and two copies of that arithmetic would drift.
+/// <b>Published only when an owner stands down, and then it names whoever owns the body now.</b> Who
+/// helps to run one is internal bookkeeping — no other module acts on it, and a bus is a poor place
+/// to learn that a named member was demoted. Whose it is does matter elsewhere: analytics decides by
+/// it who may read the figures.
+/// </para>
+/// <para>
+/// What every change can move are the two role counters, which is why it shares the movement
+/// calculation with the status handler rather than keeping its own: somebody promoted to
+/// administrator and somebody admitted as one are the same movement, and two copies of that
+/// arithmetic would drift.
 /// </para>
 /// </summary>
 public sealed class OrganizationMembershipRoleChangedEventHandler
     : DomainEventHandler<OrganizationMembershipRoleChangedDomainEvent>
 {
+    private readonly CommunityLifeIntegrationEventRelay _relay;
     private readonly IOrganizationRepository _organizations;
 
     public OrganizationMembershipRoleChangedEventHandler(
-        IOrganizationRepository organizations) => _organizations = organizations;
+        CommunityLifeIntegrationEventRelay relay, IOrganizationRepository organizations)
+    {
+        _relay = relay;
+        _organizations = organizations;
+    }
 
     protected override async Task HandleAsync(
         OrganizationMembershipRoleChangedDomainEvent domainEvent,
         CancellationToken cancellationToken)
     {
+        // First, because an owner who becomes an administrator moves neither counter and the
+        // settlement below returns without doing anything.
+        await _relay.PublishAsync(domainEvent, cancellationToken);
+
         var organization = await _organizations.GetAsync(
             domainEvent.OrganizationId, cancellationToken);
 

@@ -35,13 +35,13 @@ public sealed record OrganizationVerifiedIntegrationEvent : IntegrationEvent
     public required DateTimeOffset ChangedAt { get; init; }
 
     /// <summary>
-    /// The organization's registered administrator — B13.1. The member who created it.
+    /// The member who owns the organization — B13.1. Until 22 Dec 2026, whoever had created it.
     /// <para>
     /// <b>Trust decided this, not the organization.</b> Both directions are news it learns rather
     /// than causes, and <see cref="Reason"/> is written for this member — never for the
     /// directory.
     /// </para>
-    /// <para>Null on events published before B13.1, and null when the organization could not be read.</para>
+    /// <para>Null on events published before B13.1, and null when the organization has no owner.</para>
     /// </summary>
     public Guid? OrganizerUserId { get; init; }
 }

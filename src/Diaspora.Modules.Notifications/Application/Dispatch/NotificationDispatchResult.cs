@@ -21,7 +21,10 @@ public sealed record NotificationDispatchResult
     /// <summary>Channels a message was queued on, across every notification created.</summary>
     public IReadOnlyList<NotificationChannelKind> QueuedChannels { get; init; } = [];
 
-    /// <summary>True when a rule matched but an equivalent message already existed in the window.</summary>
+    /// <summary>
+    /// True when a rule matched and the member already had the message: from an earlier delivery of this
+    /// fact, or from another about the same subject inside the rule's window.
+    /// </summary>
     public bool WasDeduplicated { get; init; }
 
     /// <summary>True when no rule in the catalogue matches the event and audience.</summary>

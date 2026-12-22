@@ -51,8 +51,8 @@ public sealed class SavedSearchAlertTests
 
     /// <summary>
     /// Through the consumer, because the defect sat between two modules that were each right: this one
-    /// chooses the identity and the notification module compares it. A message with a group key is
-    /// compared by that instead, so an alert must not have one.
+    /// chooses the identity and the notification module compares it. A message with a group key is not
+    /// compared at all, so an alert must not have one.
     /// </summary>
     [Fact]
     public async Task Two_items_are_two_messages_and_one_delivered_twice_is_one()

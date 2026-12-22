@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.CommunityLife.Application.Services;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
@@ -29,16 +30,26 @@ namespace Diaspora.Modules.CommunityLife.Infrastructure.Community;
 /// <para>
 /// <b>Describes only; it no longer moderates (7 Nov 2026).</b> Its moderation hook hid or suspended
 /// the page on a Community decision with nobody recorded as the moderator. Staff now act on an
-/// organisation only through its Trust case, carried out by <c>OrganizationModerationTarget</c>,
-/// which also names the organisation's Owner member rather than its creator.
+/// organisation only through its Trust case, carried out by <c>OrganizationModerationTarget</c>.
+/// </para>
+/// <para>
+/// <b>Its author is its owner, the person that target names too.</b> It was the creator until
+/// 22 Dec 2026. Once an organisation had been handed on, a report made through B6 opened its case
+/// against somebody who might have left, its owner could report their own page, and a save of it
+/// was counted for its creator.
 /// </para>
 /// </summary>
 public sealed class OrganizationContentSource : ICommunityContentSource
 {
     private readonly IOrganizationRepository _organizations;
+    private readonly CommunityLifeContentOwners _owners;
 
-    public OrganizationContentSource(IOrganizationRepository organizations) =>
+    public OrganizationContentSource(
+        IOrganizationRepository organizations, CommunityLifeContentOwners owners)
+    {
         _organizations = organizations;
+        _owners = owners;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Organization;
 
@@ -53,7 +64,9 @@ public sealed class OrganizationContentSource : ICommunityContentSource
         var organization = await _organizations.GetIncludingDeletedAsync(
             OrganizationId.From(contentId), cancellationToken);
 
-        return organization is null ? null : Describe(organization);
+        return organization is null
+            ? null
+            : await DescribeAsync(organization, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -74,20 +87,21 @@ public sealed class OrganizationContentSource : ICommunityContentSource
 
         foreach (var organization in organizations)
         {
-            described[organization.Id.Value] = Describe(organization);
+            described[organization.Id.Value] =
+                await DescribeAsync(organization, cancellationToken);
         }
 
         return described;
     }
 
-    private static ContentDescriptor Describe(Organization organization) => new()
+    private async Task<ContentDescriptor> DescribeAsync(
+        Organization organization, CancellationToken cancellationToken) => new()
     {
         Reference = ContentReference.Create(
             CommunityContentType.Organization, organization.Id.Value),
 
-        // The member who created the page. B6's model is about people, and an organization is
-        // answerable through whoever registered it.
-        AuthorId = organization.CreatedByUserId.Value,
+        // B6's model is about people, and an organization is answerable through its owner.
+        AuthorId = (await _owners.OfOrganizationAsync(organization, cancellationToken)).Value,
         Title = organization.Name.Value,
         Exists = !organization.IsDeleted,
         Visibility = ToCommunityVisibility(organization),
