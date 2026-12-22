@@ -84,7 +84,9 @@ public sealed class AggregateSurfaceArchitectureTests
         ("CommunityPost", 873),
         // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
         ("EventSeries", 867),
-        ("Notification", 833),
+        // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
+        // of them a way to go out for the rest (HoldForDigest, CarryDigest).
+        ("Notification", 860),
     ];
 
     /// <summary>
