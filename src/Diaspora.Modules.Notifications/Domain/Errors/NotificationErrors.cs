@@ -175,10 +175,6 @@ public static class NotificationErrors
         NotificationErrorCodes.DigestEmpty,
         "There was nothing to summarise for that window.");
 
-    public static readonly Error DigestAlreadyGenerated = Error.Conflict(
-        NotificationErrorCodes.DigestAlreadyGenerated,
-        "A digest has already been generated for that window.");
-
     // ── Delivery ────────────────────────────────────────────────────────────────────────────
 
     public static readonly Error DeliveryNotFound = Error.NotFound(

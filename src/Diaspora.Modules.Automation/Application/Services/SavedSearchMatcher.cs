@@ -106,9 +106,10 @@ public sealed class SavedSearchMatcher
 
             if (search.AlertFrequency != SavedSearchAlertFrequency.Off)
             {
-                // Publishes a fact and stops. B13 decides the channel, the digest window and the
-                // recipient's quiet hours — including whether "instant" actually arrives instantly,
-                // which is the member's own preference and not this module's decision.
+                // Publishes a fact and stops. B13 decides the channel, the hour of the daily push and the
+                // recipient's quiet hours. What the member asked of this one search it cannot know, so the
+                // audience says whether they want to hear at once. It never said so before 22 Dec 2026, and
+                // an "instant" search was treated like any other.
                 await _publisher.PublishAsync(
                     new AutomationDeliveryRequestedIntegrationEvent
                     {
@@ -121,7 +122,10 @@ public sealed class SavedSearchMatcher
                         // were one message, and a second inside the rule's window was dropped (22 Dec 2026).
                         ActionId = candidate.ItemId,
                         RecipientUserId = search.MemberId.Value,
-                        Audience = AutomationNotificationKeys.SavedSearchAudience,
+                        Audience = search.AlertFrequency == SavedSearchAlertFrequency.Instant
+                            ? AutomationNotificationKeys.SavedSearchInstantAudience
+                            : AutomationNotificationKeys.SavedSearchAudience,
+                        SavedSearchId = search.Id.Value,
                         AutomationName = search.Name,
                         Summary = candidate.Title,
                         SubjectType = subject.ToString().ToLowerInvariant(),

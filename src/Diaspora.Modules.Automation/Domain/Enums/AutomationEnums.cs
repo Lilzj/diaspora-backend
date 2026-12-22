@@ -216,9 +216,18 @@ public enum SavedSearchSubject
 /// <summary>How often a saved search's alerts are delivered.</summary>
 public enum SavedSearchAlertFrequency
 {
+    /// <summary>A push at once, and then none for an hour. What it finds in that hour is in the daily push.</summary>
     Instant = 0,
+
+    /// <summary>In the member's daily push.</summary>
     Daily = 1,
+
+    /// <summary>
+    /// The same as <see cref="Daily"/>: a member has one push for everything that waits, and it goes out
+    /// daily unless they set all of it to weekly. The app offers neither.
+    /// </summary>
     Weekly = 2,
+
     Off = 3
 }
 

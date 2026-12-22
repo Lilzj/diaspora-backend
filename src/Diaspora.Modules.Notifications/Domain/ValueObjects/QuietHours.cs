@@ -79,9 +79,10 @@ public sealed class QuietHours : ValueObject
     /// <summary>
     /// The next instant after <paramref name="localNow"/> at which the window ends.
     /// <para>
-    /// Returned as a local wall-clock value the caller converts back with the member's zone. Held
-    /// here rather than in the resolver because the wrap arithmetic and the containment test have to
-    /// agree, and two implementations of a wrap never do for long.
+    /// Returned as a local wall-clock value the caller converts back with the member's zone. The offset on
+    /// it is the one the night began with, and is wrong on the night the clocks change. Held here rather
+    /// than in the preference because the wrap arithmetic and the containment test have to agree, and two
+    /// implementations of a wrap never do for long.
     /// </para>
     /// </summary>
     public DateTimeOffset NextEndAfter(DateTimeOffset localNow)

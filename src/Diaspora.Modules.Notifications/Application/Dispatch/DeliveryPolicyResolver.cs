@@ -1,16 +1,16 @@
 using Diaspora.Contracts.Notifications.V1;
+using Diaspora.Modules.Notifications.Application.Services;
 using Diaspora.Modules.Notifications.Domain.Catalog;
 using Diaspora.Modules.Notifications.Domain.Policies;
 using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Extensibility.Throttling;
 using Diaspora.Modules.Notifications.Infrastructure.Channels;
 using Diaspora.Platform.Services.Abstractions;
-using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Notifications.Application.Dispatch;
 
 /// <summary>
-/// Decides, for each channel, whether a message goes now, later, into a digest, or nowhere.
+/// Decides, for each channel, whether a message goes now, later, into the daily push, or nowhere.
 /// <para>
 /// <b>The single most important class in the module, and the one place any of these questions is
 /// answered.</b> Nine inputs — the rule, the category, the priority, the member's channel switch,
@@ -48,15 +48,20 @@ public sealed class DeliveryPolicyResolver
     /// module keeps notifications at all.
     /// </para>
     /// </summary>
+    /// <param name="streamKey">
+    /// What the member hears about at once but at most once an hour. See
+    /// <see cref="NotificationTrigger.StreamKey"/>.
+    /// </param>
     public async Task<IReadOnlyList<ChannelPlan>> ResolveAsync(
-        UserId recipientUserId,
+        NotificationRecipientContext recipient,
         NotificationRule rule,
         NotificationCategory? category,
-        NotificationPreference? preference,
         NotificationPriority priority,
         DateTimeOffset? scheduledFor,
+        string? streamKey = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(recipient);
         ArgumentNullException.ThrowIfNull(rule);
 
         var now = _clock.UtcNow;
@@ -66,7 +71,7 @@ public sealed class DeliveryPolicyResolver
         foreach (var channel in proposed)
         {
             plans.Add(await ResolveChannelAsync(
-                recipientUserId, channel, rule, category, preference, priority, scheduledFor, now,
+                recipient, channel, rule, category, priority, scheduledFor, streamKey, now,
                 cancellationToken));
         }
 
@@ -89,13 +94,13 @@ public sealed class DeliveryPolicyResolver
     }
 
     private async Task<ChannelPlan> ResolveChannelAsync(
-        UserId recipientUserId,
+        NotificationRecipientContext recipient,
         NotificationChannelKind channel,
         NotificationRule rule,
         NotificationCategory? category,
-        NotificationPreference? preference,
         NotificationPriority priority,
         DateTimeOffset? scheduledFor,
+        string? streamKey,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -117,7 +122,9 @@ public sealed class DeliveryPolicyResolver
 
         // ── 3. The member's own switches ────────────────────────────────────────────────────
         // Skipped entirely for Critical, and skipped for the inbox, which cannot be switched off.
-        if (!isCritical && channel != NotificationChannelKind.InApp && preference is not null)
+        if (!isCritical
+            && channel != NotificationChannelKind.InApp
+            && recipient.Preference is { } preference)
         {
             if (preference.DoNotDisturb)
             {
@@ -153,20 +160,22 @@ public sealed class DeliveryPolicyResolver
             return ChannelPlan.Suppress(channel, SuppressionReasons.RulePolicy, now);
         }
 
-        // ── 5. Digest ───────────────────────────────────────────────────────────────────────
-        // Both the rule and the member can ask for one, and either is enough. Priority decides
-        // whether it is allowed at all: nobody's daily summary should be where they learn their
-        // account was compromised.
-        if (channel != NotificationChannelKind.InApp
+        // ── 5. The daily push ───────────────────────────────────────────────────────────────
+        // Only a push waits for it, because one push is what goes out in the end: an email held here would
+        // never be sent as one. Priority decides whether a push may wait at all: nobody's daily push should
+        // be where they learn their account was compromised. A scheduled message may not either, because it
+        // has a moment of its own and would arrive after it.
+        if (channel == NotificationChannelKind.Push
             && NotificationPriorityPolicy.CanBeDigested(priority)
-            && WantsDigest(rule, category, preference))
+            && rule.Policy != DeliveryPolicy.Scheduled
+            && await HoldAsync(recipient, rule, category, streamKey, now, cancellationToken) is { } held)
         {
-            return ChannelPlan.Digest(channel, now);
+            return held;
         }
 
         // ── 6. Throttling ───────────────────────────────────────────────────────────────────
         if (!await _throttle.TryAcquireAsync(
-                recipientUserId, channel, priority, cancellationToken))
+                recipient.UserId, channel, priority, cancellationToken))
         {
             return ChannelPlan.Suppress(channel, SuppressionReasons.Throttled, now);
         }
@@ -177,10 +186,9 @@ public sealed class DeliveryPolicyResolver
         // Quiet hours defer rather than suppress. A message held until 07:00 still arrives; one
         // suppressed for being sent at 03:00 never does, and the member is not told either way.
         if (!NotificationPriorityPolicy.OverridesQuietHours(priority)
-            && channel != NotificationChannelKind.InApp
-            && preference is not null)
+            && channel != NotificationChannelKind.InApp)
         {
-            deliverAfter = ApplyQuietHours(preference, deliverAfter);
+            deliverAfter = recipient.Settings.AfterQuietHours(deliverAfter);
         }
 
         return deliverAfter > now
@@ -189,73 +197,64 @@ public sealed class DeliveryPolicyResolver
     }
 
     /// <summary>
-    /// Whether this message should wait for a digest.
+    /// The plan for a push that does not go out on its own now. Null for one that does.
     /// <para>
-    /// Either the rule or the member asking is enough, and the category's default is the tie-break
-    /// for a member who has never expressed an opinion. A member with digests switched off is never
-    /// digested however the rule is written — a preference that a rule could override would not be a
-    /// preference.
+    /// A member who has switched the daily push off has nothing to wait for, however the rule is written: a
+    /// preference that a rule could override would not be a preference.
+    /// </para>
+    /// <para>
+    /// <b>One thing, such as a saved search, is pushed at once and then not again for an hour</b> (owner,
+    /// 22 Dec 2026). What it finds in that hour waits for the daily push. So does what it finds while the
+    /// member sleeps, or each of their searches would send its own the minute their quiet hours end.
     /// </para>
     /// </summary>
-    private static bool WantsDigest(
-        NotificationRule rule, NotificationCategory? category, NotificationPreference? preference)
+    private async Task<ChannelPlan?> HoldAsync(
+        NotificationRecipientContext recipient,
+        NotificationRule rule,
+        NotificationCategory? category,
+        string? streamKey,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
-        if (preference is null)
+        const NotificationChannelKind push = NotificationChannelKind.Push;
+
+        var settings = recipient.Settings;
+        var wait = settings.NextDigestAfter(now) is { } next ? ChannelPlan.Digest(push, next) : null;
+
+        if (wait is not null && WantsDigest(rule, category, settings, streamKey))
         {
-            return rule.Policy == DeliveryPolicy.Digest;
+            return wait;
         }
 
-        if (!preference.Digest.IsActive)
+        if (streamKey is null)
         {
-            return false;
+            return null;
         }
 
-        if (rule.Policy == DeliveryPolicy.Digest)
+        if (wait is not null && settings.AfterQuietHours(now) > now)
         {
-            return true;
+            return wait;
         }
 
-        var categoryPreference = preference.CategoryFor(rule.CategoryKey);
-
-        return categoryPreference.UseDigest || category?.DigestByDefault == true;
+        return await _throttle.TryAcquireStreamAsync(recipient.UserId, push, streamKey, cancellationToken)
+            ? null
+            : wait ?? ChannelPlan.Suppress(push, SuppressionReasons.Throttled, now);
     }
 
     /// <summary>
-    /// Pushes a delivery moment past the end of the member's quiet hours.
+    /// Whether this push should wait for the daily one.
     /// <para>
-    /// <b>Computed in the member's own wall clock and converted back, which is the only way this can
-    /// be right.</b> "22:00 to 07:00" is a statement about when somebody sleeps; a member in Lagos
-    /// and one in Toronto who both say it mean instants five hours apart, and either would be woken
-    /// by a policy evaluated in UTC. It also has to survive the clocks changing, which is why the
-    /// conversion happens at evaluation time rather than being stored.
-    /// </para>
-    /// <para>
-    /// An unknown time zone leaves the moment alone rather than failing. A stale zone identifier
-    /// must never cost somebody their message.
+    /// Either the rule or the member asking is enough, and the category's default is the tie-break
+    /// for a member who has never expressed an opinion. The member asked to hear about a stream at once,
+    /// for that one thing, and a setting for its whole category does not outrank that.
     /// </para>
     /// </summary>
-    private static DateTimeOffset ApplyQuietHours(
-        NotificationPreference preference, DateTimeOffset moment)
-    {
-        if (!preference.QuietHours.IsEnabled)
-        {
-            return moment;
-        }
-
-        if (!TimeZoneInfo.TryFindSystemTimeZoneById(preference.TimeZoneId, out var zone))
-        {
-            return moment;
-        }
-
-        var local = TimeZoneInfo.ConvertTime(moment, zone);
-
-        if (!preference.QuietHours.Contains(local.Hour))
-        {
-            return moment;
-        }
-
-        var localEnd = preference.QuietHours.NextEndAfter(local);
-
-        return TimeZoneInfo.ConvertTime(localEnd, TimeZoneInfo.Utc);
-    }
+    private static bool WantsDigest(
+        NotificationRule rule,
+        NotificationCategory? category,
+        NotificationPreference settings,
+        string? streamKey) =>
+        rule.Policy == DeliveryPolicy.Digest
+        || (streamKey is null
+            && (settings.CategoryFor(rule.CategoryKey).UseDigest || category?.DigestByDefault == true));
 }

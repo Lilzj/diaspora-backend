@@ -66,4 +66,23 @@ public sealed class SubjectRateLimitNotificationThrottle : INotificationThrottle
 
         return lease.IsAllowed;
     }
+
+    public async ValueTask<bool> TryAcquireStreamAsync(
+        UserId userId,
+        NotificationChannelKind channel,
+        string streamKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(streamKey);
+
+        // A prefix of its own, because the limiter keeps one limit for each.
+        var lease = await _limiter.AcquireAsync(
+            $"notification-streams:{channel}:{userId.Value}:{streamKey}",
+            permitLimit: 1,
+            TimeSpan.FromMinutes(_options.Value.StreamWindowMinutes),
+            cancellationToken);
+
+        return lease.IsAllowed;
+    }
 }
