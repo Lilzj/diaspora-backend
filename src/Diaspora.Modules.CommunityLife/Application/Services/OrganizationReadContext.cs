@@ -1,6 +1,5 @@
 using Diaspora.Modules.CommunityLife.Application.Mapping;
 using Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
-using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 
@@ -51,8 +50,8 @@ public sealed class OrganizationReadContext
         var membership = await _authorization.FindMembershipAsync(
             organization.Id, cancellationToken);
 
-        var isAdministrator = organization.CreatedByUserId == _authorization.CallerId
-            || membership?.HasAtLeast(MembershipRole.Administrator) == true;
+        var isAdministrator = await _authorization.AdministersAsync(
+            organization, membership, cancellationToken);
 
         // The administrators' figures (the pending-request count) are also shown to staff reviewing
         // the body. A read detail only: it tells nobody they may administer the page, and staff

@@ -36,19 +36,19 @@ public sealed record OrganizationMemberJoinedIntegrationEvent : IntegrationEvent
     public required DateTimeOffset JoinedAt { get; init; }
 
     /// <summary>
-    /// The organization's registered administrator — B13.1. The member who created it.
+    /// The member who owns the organization — B13.1. Until 22 Dec 2026, whoever had created it.
     /// <para>
     /// <b>One person, and that is the whole point.</b> The obvious reading of "tell the
     /// organization somebody joined" is a fan-out across its leadership, which for a body with
-    /// forty thousand members is a message volume nothing downstream can bound. Naming the
-    /// registered administrator turns an unbounded audience into a single addressable member, and
-    /// leaves any wider fan-out to the module that owns membership.
+    /// forty thousand members is a message volume nothing downstream can bound. Naming the owner
+    /// turns an unbounded audience into a single addressable member, and leaves any wider fan-out
+    /// to the module that owns membership.
     /// </para>
     /// <para>
     /// <see cref="IsMembershipPublic"/> still governs what may be rendered. An administrator
     /// learning who joined their own organization is not publication.
     /// </para>
-    /// <para>Null on events published before B13.1, and null when the organization could not be read.</para>
+    /// <para>Null on events published before B13.1, and null when the organization has no owner.</para>
     /// </summary>
     public Guid? OrganizerUserId { get; init; }
 }

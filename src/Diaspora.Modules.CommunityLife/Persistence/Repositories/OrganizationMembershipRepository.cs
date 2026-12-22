@@ -231,14 +231,15 @@ public sealed class OrganizationMembershipRepository
         ArgumentNullException.ThrowIfNull(organizationId);
 
         // Exactly equal to Owner, not `>=`. The count above uses a floor because it is asking
-        // "how many can do at least this"; this is asking who holds the one role there is one of.
+        // "how many can do at least this"; this is asking whose the organization is.
         return await Memberships
             .AsNoTracking()
-            .FirstOrDefaultAsync(
-                membership => membership.OrganizationId == organizationId
-                    && membership.Status == MembershipStatus.Active
-                    && membership.Role == MembershipRole.Owner,
-                cancellationToken);
+            .Where(membership => membership.OrganizationId == organizationId
+                && membership.Status == MembershipStatus.Active
+                && membership.Role == MembershipRole.Owner)
+            .OrderBy(membership => membership.JoinedAt)
+            .ThenBy(membership => membership.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<int> CountByRoleAsync(
