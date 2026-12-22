@@ -10,6 +10,7 @@ using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Financial.V1.Events;
 using Diaspora.Contracts.Housing.V1.Events;
 using Diaspora.Contracts.Intelligence.V1.Events;
+using Diaspora.Contracts.Jobs.V1.Events;
 using Diaspora.Contracts.Knowledge.V1.Events;
 using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.Contracts.Moderation.V1.Events;
@@ -344,9 +345,11 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         CommunityMentionCreatedIntegrationEvent mention => mention with { TargetType = "User" },
         CommunityModerationDecidedIntegrationEvent decision => decision with { Action = "hide" },
         DonationCompletedIntegrationEvent donation => donation with { IsAnonymous = false },
+        InterviewCancelledIntegrationEvent interview => interview with { ScheduledAt = Now.AddDays(1) },
         LandlordVerifiedIntegrationEvent landlord => landlord with { ListingId = null },
         LearningPathUpdatedIntegrationEvent path => path with { Status = "Published" },
         ModerationActionTakenIntegrationEvent action => action with { Outcome = "Remove" },
+        OfferAnsweredIntegrationEvent answer => answer with { Status = "Withdrawn" },
         ProgrammeMembershipStatusChangedIntegrationEvent membership => membership with { CurrentStatus = "Approved" },
         RefundRequestDecidedIntegrationEvent decision => decision with { Decision = "Approved" },
         SubscriptionActivatedIntegrationEvent subscription => subscription with { IsRenewal = false },
