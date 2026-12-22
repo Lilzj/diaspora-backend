@@ -15,8 +15,8 @@ using Xunit;
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
-/// Leaving an organization, coming back to one, the attendance a membership records, and the names on
-/// its member list — over HTTP, and down to the stored row.
+/// Leaving an organization, coming back to one, the attendance a membership records, and what its
+/// member list tells each reader — over HTTP, and down to the stored row.
 /// <para>
 /// <b>Until 22 Dec 2026 no member could leave: the route answered 409 every time.</b> The handler
 /// changed a membership it had read without tracking, for a permission check, so the save looked for
@@ -248,7 +248,7 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         (await StoredAsync(departedId)).AttendedEventCount.Should().Be(0);
     }
 
-    // ── Names ───────────────────────────────────────────────────────────────────────────────
+    // ── The member list ─────────────────────────────────────────────────────────────────────
 
     /// <summary>
     /// The list was identifiers and no names, so an administrator could not tell who was asking to
@@ -302,6 +302,50 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
             new Dictionary<Guid, string?> { [owner.Id] = null, [member.Id] = null });
     }
 
+    /// <summary>
+    /// <b>What somebody writes when they ask to join is for whoever decides.</b> Until 22 Dec 2026
+    /// every other member could read it on the list, with when each membership lapses and how often
+    /// each person turns up.
+    /// </summary>
+    [Fact]
+    public async Task An_ordinary_member_reads_who_belongs_and_nothing_more_about_them()
+    {
+        const string Message = "I left my last group after my divorce.";
+
+        var owner = await PersonAsync();
+        var asker = await PersonAsync();
+        var member = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+
+        // Memberships here lapse after a year, or there would be no date to keep back.
+        await DataAsync(await owner.Client.PatchAsJsonAsync(
+            $"{Root}/organizations/{organizationId}", new { membershipRenewalMonths = 12 }, JsonOptions));
+
+        var askerId = await AskAsync(asker, organizationId, Message);
+        var memberId = await AskAsync(member, organizationId);
+
+        Text(await RowAsync(owner, organizationId, asker, "Requested"), "requestMessage")
+            .Should().Be(Message, "whoever decides has to be able to read it");
+
+        await ApproveAsync(owner, organizationId, askerId);
+        await ApproveAsync(owner, organizationId, memberId);
+
+        // Every one of them is there to be kept back, or being without them proves nothing.
+        FilledIn(await RowAsync(owner, organizationId, asker, "Active")).Should().Contain(
+            ["displayName", "requestMessage", "renewsAt", "attendedEventCount"]);
+
+        FilledIn(await RowAsync(member, organizationId, asker, "Active")).Should().BeEquivalentTo(
+        [
+            "membershipId", "organizationId", "memberUserId", "status", "role", "requestedAt",
+            "joinedAt", "revision"
+        ]);
+
+        // It is still theirs to read.
+        var mine = await DataAsync(await asker.Client.GetAsync($"{Root}/memberships/mine"));
+
+        Text(mine.GetProperty("items").EnumerateArray().Single(), "requestMessage").Should().Be(Message);
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
     private sealed record Person(Guid Id, HttpClient Client);
@@ -353,13 +397,21 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
     }
 
     /// <summary>Asks to join an organization whose administrators decide.</summary>
-    private static async Task AskAsync(Person person, Guid organizationId)
+    private static async Task<Guid> AskAsync(Person person, Guid organizationId, string? message = null)
     {
         var asked = await DataAsync(await person.Client.PostAsJsonAsync(
-            $"{Root}/organizations/{organizationId}/members", new { }, JsonOptions));
+            $"{Root}/organizations/{organizationId}/members", new { message }, JsonOptions));
 
         Text(asked, "status").Should().Be("Requested");
+
+        return asked.GetProperty("membershipId").GetGuid();
     }
+
+    private static async Task ApproveAsync(Person administrator, Guid organizationId, Guid membershipId) =>
+        await DataAsync(await administrator.Client.PostAsJsonAsync(
+            $"{Root}/organizations/{organizationId}/members/{membershipId}/decision",
+            new { approve = true },
+            JsonOptions));
 
     private static async Task RenameAsync(Person person, string fullName) =>
         await DataAsync(await person.Client.PutAsJsonAsync(
@@ -374,17 +426,36 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
             },
             JsonOptions));
 
-    /// <summary>Everybody on the list, by identifier, with the name it gives this reader for them.</summary>
-    private static async Task<IReadOnlyDictionary<Guid, string?>> NamesOnTheListAsync(
+    /// <summary>The rows of the member list in one status, as this reader is given them.</summary>
+    private static async Task<IReadOnlyList<JsonElement>> ListAsync(
         Person reader, Guid organizationId, string status)
     {
         var list = await DataAsync(await reader.Client.GetAsync(
             $"{Root}/organizations/{organizationId}/members?status={status}"));
 
-        return list.GetProperty("items").EnumerateArray().ToDictionary(
+        return [.. list.GetProperty("items").EnumerateArray()];
+    }
+
+    /// <summary>Everybody on the list, by identifier, with the name it gives this reader for them.</summary>
+    private static async Task<IReadOnlyDictionary<Guid, string?>> NamesOnTheListAsync(
+        Person reader, Guid organizationId, string status) =>
+        (await ListAsync(reader, organizationId, status)).ToDictionary(
             item => item.GetProperty("memberUserId").GetGuid(),
             item => Text(item, "displayName"));
-    }
+
+    /// <summary>What the list tells this reader about one person.</summary>
+    private static async Task<JsonElement> RowAsync(
+        Person reader, Guid organizationId, Person about, string status) =>
+        (await ListAsync(reader, organizationId, status)).Single(
+            item => item.GetProperty("memberUserId").GetGuid() == about.Id);
+
+    /// <summary>The fields of a response that hold something, whether the rest are null or left out.</summary>
+    private static IReadOnlyList<string> FilledIn(JsonElement element) =>
+    [
+        .. element.EnumerateObject()
+            .Where(field => field.Value.ValueKind != JsonValueKind.Null)
+            .Select(field => field.Name)
+    ];
 
     private static Task<HttpResponseMessage> LeaveAsync(Person person, Guid organizationId) =>
         person.Client.DeleteAsync($"{Root}/organizations/{organizationId}/members/me");

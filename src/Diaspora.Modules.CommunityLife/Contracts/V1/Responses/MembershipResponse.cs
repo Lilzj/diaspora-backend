@@ -24,7 +24,10 @@ public sealed record MembershipResponse
 
     public required string Role { get; init; }
 
-    /// <summary>Read by whoever decides, and cleared once the membership ends.</summary>
+    /// <summary>
+    /// What they wrote when they asked to join, or what the inviter wrote to them. Read by whoever
+    /// decides, and cleared once the membership ends. Null to the organization's other members.
+    /// </summary>
     public string? RequestMessage { get; init; }
 
     public required DateTimeOffset RequestedAt { get; init; }
@@ -33,11 +36,17 @@ public sealed record MembershipResponse
 
     public DateTimeOffset? EndedAt { get; init; }
 
-    /// <summary>When it lapses if not renewed. Null on nearly every membership.</summary>
+    /// <summary>
+    /// When it lapses if not renewed. Null on nearly every membership, and to the organization's other
+    /// members.
+    /// </summary>
     public DateTimeOffset? RenewsAt { get; init; }
 
-    /// <summary>Events attended under this organization. What a volunteer roster sorts by.</summary>
-    public required int AttendedEventCount { get; init; }
+    /// <summary>
+    /// Events attended under this organization. What a volunteer roster sorts by, so it is null to the
+    /// organization's other members: a zero would say that somebody never turned up.
+    /// </summary>
+    public int? AttendedEventCount { get; init; }
 
     public required int Revision { get; init; }
 }
