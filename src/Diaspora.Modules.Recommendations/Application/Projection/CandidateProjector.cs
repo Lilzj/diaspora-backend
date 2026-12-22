@@ -3,6 +3,7 @@ using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Domain.ValueObjects;
 using Diaspora.Modules.Recommendations.Observability;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Recommendations.Application.Projection;
 
@@ -17,8 +18,8 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// <para>
 /// <b>It is not a repository and deliberately does not look like one.</b> A repository would tempt a
 /// consumer into loading a candidate, mutating it and saving it, which is the shape that admits the
-/// merge mistakes above. This offers exactly two operations: project what an event carried, and
-/// withdraw.
+/// merge mistakes above. This offers one operation for each thing an event can say of a subject:
+/// that it is there, that it changed hands, that it is promoted or no longer is, and that it is gone.
 /// </para>
 /// </summary>
 public sealed class CandidateProjector
@@ -97,6 +98,34 @@ public sealed class CandidateProjector
             1, new KeyValuePair<string, object?>("target_type", request.TargetType.ToString()));
 
         return candidate;
+    }
+
+    /// <summary>
+    /// Records that a subject is somebody else's now, between one publication and the next.
+    /// <para>
+    /// Not through <see cref="ProjectAsync"/>, which takes whatever it is told for a publication. It
+    /// would bring back a candidate that had been withdrawn, and add a titleless one for a subject
+    /// that has never been published.
+    /// </para>
+    /// </summary>
+    public async Task ChangeOwnerAsync(
+        RecommendationTargetType targetType,
+        Guid targetId,
+        UserId ownerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ownerUserId);
+
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        candidate.Attribute(ownerUserId);
+
+        _candidates.Update(candidate);
     }
 
     /// <summary>

@@ -27,18 +27,18 @@ public sealed record OrganizationArchivedIntegrationEvent : IntegrationEvent
     public required DateTimeOffset ArchivedAt { get; init; }
 
     /// <summary>
-    /// The organization's registered administrator — B13.1. The member who created it.
+    /// The member who owns the organization — B13.1. Until 22 Dec 2026, whoever had created it.
     /// <para>
     /// <b>The recipient for the suspension half of this contract.</b> A body removed from the
     /// directory by a moderator has to be told by the platform, and
     /// <see cref="IsModerationAction"/> is what separates that from its own owners archiving it.
     /// </para>
     /// <para>
-    /// One named administrator, not the committee. Community Life models membership as a
+    /// One named person, not the committee. Community Life models membership as a
     /// separate aggregate and a fan-out across it is a decision for the module that owns it —
     /// which is why this contract carries a person and not an audience.
     /// </para>
-    /// <para>Null on events published before B13.1, and null when the organization could not be read.</para>
+    /// <para>Null on events published before B13.1, and null when the organization has no owner.</para>
     /// </summary>
     public Guid? OrganizerUserId { get; init; }
 }

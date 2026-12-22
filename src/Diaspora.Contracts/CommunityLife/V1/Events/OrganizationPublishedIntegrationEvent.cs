@@ -57,7 +57,7 @@ public sealed record OrganizationPublishedIntegrationEvent : IntegrationEvent
     public required DateTimeOffset PublishedAt { get; init; }
 
     /// <summary>
-    /// The organization's registered administrator — B13.1. The member who created it.
+    /// The member who owns the organization — B13.1. Until 22 Dec 2026, whoever had created it.
     /// <para>
     /// <b>Carried for personalization rather than for notification.</b> Publishing is the
     /// administrator's own act and warrants no message; what it warrants is a projected candidate
@@ -65,7 +65,7 @@ public sealed record OrganizationPublishedIntegrationEvent : IntegrationEvent
     /// organization back to the person who runs it. Every other vertical's publication contract
     /// already named an owner and this one did not.
     /// </para>
-    /// <para>Null on events published before B13.1, and null when the organization could not be read.</para>
+    /// <para>Null on events published before B13.1, and null when the organization has no owner.</para>
     /// </summary>
     public Guid? OrganizerUserId { get; init; }
 }
