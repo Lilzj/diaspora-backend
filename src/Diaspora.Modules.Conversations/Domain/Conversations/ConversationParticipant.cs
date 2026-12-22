@@ -336,4 +336,46 @@ public sealed class ConversationParticipant : Entity<ParticipantId>
     /// <summary>Whether this member may still be pinned to, given how many they already hold.</summary>
     internal static bool CanPin(int currentPinCount) =>
         currentPinCount < ConversationLimits.MaxPinnedConversations;
+
+    /// <summary>
+    /// Whether anything of this member's own handling of the conversation is still recorded: the
+    /// archive, mute and pin flags, how far they read and received, their unread count and when they
+    /// were last reminded. What <see cref="ForgetState"/> clears.
+    /// </summary>
+    public bool HoldsState =>
+        IsArchived || ArchivedAt is not null
+        || IsMuted || MutedUntil is not null
+        || IsPinned || PinOrder is not null
+        || LastReadMessageId is not null || LastReadAt is not null || UnreadCount != 0
+        || LastDeliveredMessageId is not null || LastDeliveredAt is not null
+        || InactivityNoticedAt is not null || UnreadNoticedAt is not null;
+
+    /// <summary>
+    /// Clears this member's own handling of the conversation, for an erasure (21 Dec 2026). The row
+    /// stays — who joined, in what role, and when they left are the other side's record of who they
+    /// spoke to — and loses everything that was only this member's. False when nothing was left.
+    /// </summary>
+    internal bool ForgetState()
+    {
+        if (!HoldsState)
+        {
+            return false;
+        }
+
+        IsArchived = false;
+        ArchivedAt = null;
+        IsMuted = false;
+        MutedUntil = null;
+        IsPinned = false;
+        PinOrder = null;
+        LastReadMessageId = null;
+        LastReadAt = null;
+        UnreadCount = 0;
+        LastDeliveredMessageId = null;
+        LastDeliveredAt = null;
+        InactivityNoticedAt = null;
+        UnreadNoticedAt = null;
+
+        return true;
+    }
 }

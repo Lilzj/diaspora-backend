@@ -37,6 +37,7 @@ using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Xunit;
 
 using CommunityAggregate = Diaspora.Modules.CommunityProgramme.Domain.Communities.Community;
 
@@ -53,6 +54,7 @@ namespace Diaspora.IntegrationTests.Modules;
 /// names a migrated, disposable database.
 /// </para>
 /// </summary>
+[Collection(PostgresCollection.Name)]
 public sealed class PrivateDataErasurePostgresTests : IdentityTestBase<PostgresWebApplicationFactory>
 {
     private static readonly string[] Modules =

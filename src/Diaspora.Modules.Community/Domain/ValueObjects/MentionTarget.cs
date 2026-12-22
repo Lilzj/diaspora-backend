@@ -53,6 +53,22 @@ public sealed class MentionTarget : ValueObject
         MentionTargetType type, string handle, Guid targetId, string? displayName) =>
         new(type, Normalise(handle), targetId, displayName);
 
+    /// <summary>Whether this mention resolved to <paramref name="memberId"/>, a member.</summary>
+    public bool Names(Guid memberId) =>
+        Type == MentionTargetType.Member && TargetId == memberId;
+
+    /// <summary>
+    /// The same mention, unresolved: the handle exactly as it was typed, and no target and no copy of
+    /// the name it resolved to (21 Dec 2026, an erased member — owner's decision Q6).
+    /// <para>
+    /// The handle stays because it is the other author's text, already in their body; what goes is
+    /// the platform's link from it to the member and the display name captured when it resolved.
+    /// It renders as plain text, the way a mention nothing ever claimed does. A new instance, never a
+    /// shared one: this is an owned value.
+    /// </para>
+    /// </summary>
+    public MentionTarget Forgotten() => Unresolved(Handle);
+
     private static string Normalise(string? handle)
     {
         var trimmed = (handle ?? string.Empty).Trim().TrimStart('@');

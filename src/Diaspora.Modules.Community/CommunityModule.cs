@@ -116,6 +116,13 @@ public sealed class CommunityModule : IPlatformModule
         // without this module reaching into Identity. See CommunityMember.
         services.AddScoped<ICommunityMemberDirectory, CommunityMemberDirectory>();
 
+        // Privacy (21 Dec 2026). A member's posts, comments and everything they did here leave with
+        // them; what others built on, and what is under review, stays. See the providers.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.CommunityDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.CommunityDataExportProvider>();
+
         // 20 Oct 2026. Who follows a member, for Notifications, which cannot reference this module.
         services.AddScoped<
             Diaspora.Contracts.Community.V1.Follows.IMemberFollowerDirectory,

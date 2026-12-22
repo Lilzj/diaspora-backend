@@ -88,6 +88,13 @@ public static class AnalyticsErrorCodes
     /// </summary>
     public const string SelfExcluded = Prefix + "ingest.self-excluded";
 
+    /// <summary>
+    /// The fact is about something an erased member did (21 Dec 2026). Their activity was deleted
+    /// with the rest of what the platform held about them, and a fact delivered afterwards — a
+    /// redelivered event, a consumer running behind — must not start a new trail under their key.
+    /// </summary>
+    public const string ActorErased = Prefix + "ingest.actor-erased";
+
     // ── Operations ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>A backfill was requested over a window wider than the operation permits.</summary>

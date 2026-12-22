@@ -139,6 +139,13 @@ public sealed class ConversationsModule : IPlatformModule
         services.AddScoped<IConversationContextResolver, UnavailableContextResolver>();
         services.AddScoped<IConversationAttachmentValidator, DefaultAttachmentValidator>();
         services.AddScoped<IConversationSearchEngine, EfConversationSearchEngine>();
+
+        // Privacy (21 Dec 2026). The other person keeps the conversation; the member leaves it, and a
+        // conversation nobody else is in goes. See the providers.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.ConversationsDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.ConversationsDataExportProvider>();
     }
 
     /// <summary>

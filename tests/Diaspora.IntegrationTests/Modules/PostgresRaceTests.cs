@@ -45,6 +45,7 @@ namespace Diaspora.IntegrationTests.Modules;
 ///   <item>Two deliveries of one removal (D-9): the award is reversed once.</item>
 /// </list>
 /// </summary>
+[Collection(PostgresCollection.Name)]
 public sealed class PostgresRaceTests : IdentityTestBase<PostgresWebApplicationFactory>
 {
     private const int Rounds = 5;

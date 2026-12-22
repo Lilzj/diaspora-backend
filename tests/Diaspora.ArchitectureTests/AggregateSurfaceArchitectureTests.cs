@@ -69,7 +69,9 @@ public sealed class AggregateSurfaceArchitectureTests
         ("ModerationItem", 1042),
         ("Campaign", 971),
         ("CandidateProfile", 906),
-        ("CommunityPost", 851),
+        // 851 until 21 Dec 2026, when an erasure needed a way to turn a mention of an erased member in
+        // somebody else's post back into the text that was typed (ForgetMentionOf).
+        ("CommunityPost", 873),
         ("EventSeries", 837),
         ("Notification", 833),
     ];

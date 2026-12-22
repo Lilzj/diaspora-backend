@@ -7,6 +7,7 @@ using Diaspora.Modules.Analytics.Domain.Repositories;
 using Diaspora.Modules.Analytics.Domain.Schema;
 using Diaspora.Modules.Analytics.Observability;
 using Diaspora.Modules.Analytics.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Microsoft.Extensions.Options;
 
 namespace Diaspora.Modules.Analytics.Application.Ingestion;
@@ -27,6 +28,13 @@ namespace Diaspora.Modules.Analytics.Application.Ingestion;
 /// on — that a batch is one transaction, so a duplicate inside it is caught before the unique index
 /// refuses the lot.
 /// </para>
+/// <para>
+/// <b>Nothing is recorded for an erased member (21 Dec 2026).</b> The erasure deletes every row
+/// recorded under the member's actor key; a fact about something they did that arrives afterwards — a
+/// redelivered event, a consumer running behind the erasure — is refused here rather than starting a
+/// new trail under the same key. A fact in which the erased member is only the owner of what somebody
+/// else acted on is the other member's activity, and is recorded.
+/// </para>
 /// </summary>
 public sealed class AnalyticsIngestionService
 {
@@ -35,6 +43,7 @@ public sealed class AnalyticsIngestionService
     private readonly IAnalyticsEventSchemaRepository _schemas;
     private readonly AnalyticsActorHasher _hasher;
     private readonly AnalyticsReportingCalendar _calendar;
+    private readonly IErasedMemberCheck _erased;
     private readonly AnalyticsOptions _options;
 
     public AnalyticsIngestionService(
@@ -43,6 +52,7 @@ public sealed class AnalyticsIngestionService
         IAnalyticsEventSchemaRepository schemas,
         AnalyticsActorHasher hasher,
         AnalyticsReportingCalendar calendar,
+        IErasedMemberCheck erased,
         IOptions<AnalyticsOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -52,6 +62,7 @@ public sealed class AnalyticsIngestionService
         _schemas = schemas;
         _hasher = hasher;
         _calendar = calendar;
+        _erased = erased;
         _options = options.Value;
     }
 
@@ -162,6 +173,13 @@ public sealed class AnalyticsIngestionService
                 }
 
                 occurredAt = clamped.Value;
+            }
+
+            if (fact.ActorUserId is { } actor
+                && await _erased.IsErasedAsync(actor, cancellationToken).ConfigureAwait(false))
+            {
+                results[index] = Reject(label, AnalyticsErrorCodes.ActorErased);
+                continue;
             }
 
             var actorKey = _hasher.HashOrNull(fact.ActorUserId);

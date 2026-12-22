@@ -2,6 +2,7 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Community.Domain.Members;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Community.Application.EventHandlers;
@@ -32,17 +33,25 @@ namespace Diaspora.Modules.Community.Application.EventHandlers;
 /// established member would answer <c>community.content.not-found</c>: the same failure BG-05a
 /// exists to remove, arriving from the opposite direction.
 /// </para>
+/// <para>
+/// <b>Never for a member who has since been erased (21 Dec 2026).</b> The erasure sets the cached
+/// name to "Deleted member" and keeps the row, because reports about the member still resolve
+/// through it. A registration event delivered again afterwards would find the row and
+/// <see cref="CommunityMember.Refresh"/> the real name and country straight back into it.
+/// </para>
 /// </summary>
 public sealed class UserRegisteredCommunityConsumer
     : IntegrationEventHandler<UserRegisteredIntegrationEvent>
 {
     private readonly ICommunityMemberDirectory _members;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
 
     public UserRegisteredCommunityConsumer(
-        ICommunityMemberDirectory members, IUnitOfWork unitOfWork)
+        ICommunityMemberDirectory members, IErasedMemberCheck erased, IUnitOfWork unitOfWork)
     {
         _members = members;
+        _erased = erased;
         _unitOfWork = unitOfWork;
     }
 
@@ -51,7 +60,8 @@ public sealed class UserRegisteredCommunityConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        if (integrationEvent.UserId == Guid.Empty)
+        if (integrationEvent.UserId == Guid.Empty
+            || await _erased.IsErasedAsync(integrationEvent.UserId, cancellationToken))
         {
             return;
         }

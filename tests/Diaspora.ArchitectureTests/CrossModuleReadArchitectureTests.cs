@@ -33,6 +33,11 @@ namespace Diaspora.ArchitectureTests;
 /// green.
 /// </para>
 /// <para>
+/// <b>Three more were classified on 21 Dec 2026</b>: the Community, Conversations and Guides erasures,
+/// which erase each post's, comment's, message's or guide's files by owner, one owner at a time.
+/// None of them composes a page either.
+/// </para>
+/// <para>
 /// <b>A text scan of the same question reported an eleventh that is not one.</b>
 /// <c>CampaignEndpoints</c> registers six lifecycle routes in a loop, and a regular expression
 /// sees a loop whose body contains <c>await campaigns.TransitionAsync</c> — but the await belongs
@@ -56,10 +61,22 @@ public sealed class CrossModuleReadArchitectureTests
             + "to sort by. Bounded by a named constant, documented where it is written, and "
             + "budgeted by EndpointQueryBudgetTests"),
 
+        new("src/Diaspora.Modules.Community/Infrastructure/Privacy/CommunityPrivacyProviders.cs",
+            "IMediaAttachments.EraseForOwnerAsync",
+            "an erasure: Media erases by owner, and an owner is one post, comment, message or guide. "
+            + "Erasing by the identifiers the rows hold instead would trust identifiers a client "
+            + "supplied. It runs once per member, on the sweep, with no request waiting on it"),
+
         new("src/Diaspora.Modules.CommunityProgramme/Api/CampaignEndpoints.cs",
             "ICampaigns.SearchAsync",
             "an organiser's own campaigns, bounded by a named constant with the comment "
             + "'an organiser with more than this is paging, and should use the search'"),
+
+        new("src/Diaspora.Modules.Conversations/Infrastructure/Privacy/ConversationsPrivacyProviders.cs",
+            "IMediaAttachments.EraseForOwnerAsync",
+            "an erasure: Media erases by owner, and an owner is one post, comment, message or guide. "
+            + "Erasing by the identifiers the rows hold instead would trust identifiers a client "
+            + "supplied. It runs once per member, on the sweep, with no request waiting on it"),
 
         new("src/Diaspora.Modules.Conversations/Realtime/ConversationBroadcaster.cs",
             "IRealtimeNotifier.SendToUserAsync",
@@ -70,6 +87,12 @@ public sealed class CrossModuleReadArchitectureTests
             "IPlatformDisbursement.PayAsync",
             "one payment per creator. Sequential is required rather than tolerated: a batch that "
             + "half-succeeded would be money in an unknown state"),
+
+        new("src/Diaspora.Modules.Guides/Infrastructure/Privacy/GuidesPrivacyProviders.cs",
+            "IMediaAttachments.EraseForOwnerAsync",
+            "an erasure: Media erases by owner, and an owner is one post, comment, message or guide. "
+            + "Erasing by the identifiers the rows hold instead would trust identifiers a client "
+            + "supplied. It runs once per member, on the sweep, with no request waiting on it"),
 
         new("src/Diaspora.Modules.Integrations/Application/Sync/SyncHandlers.cs",
             "IExternalCalendarProvider.FindEventAsync",
