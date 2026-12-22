@@ -58,12 +58,7 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
         await HandOnAsync(creator, owner, organizationId);
         await LeaveAsync(creator, organizationId);
 
-        await ShouldHaveNoSayAsync(
-            creator,
-            owner,
-            organizationId,
-            "community-life.organization.not-member",
-            "You are not a member of that organization.");
+        await ShouldHaveNoSayAsync(creator, owner, organizationId);
     }
 
     [Fact]
@@ -71,17 +66,28 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
     {
         var creator = await PersonAsync();
         var owner = await PersonAsync();
+        var member = await PersonAsync();
         var organizationId = await OrganizationAsync(creator);
 
         await ShouldRunItEvenWhilePrivateAsync(creator, organizationId);
+        await JoinAsync(member, organizationId);
         await HandOnAsync(creator, owner, organizationId);
 
-        await ShouldHaveNoSayAsync(
+        using var _ = new AssertionScope();
+
+        await ShouldNotRunItAsync(
             creator,
-            owner,
             organizationId,
             "community-life.organization.not-administrator",
             "Only an administrator of that organization can do that.");
+
+        // Whether a private page opens to its members is not for this test to say, only that it
+        // answers this one as it answers another.
+        await SetVisibilityAsync(owner, organizationId, "Private");
+
+        (await OpenAsync(creator, organizationId)).StatusCode.Should().Be(
+            (await OpenAsync(member, organizationId)).StatusCode,
+            "they are a member like any other");
     }
 
     [Fact]
@@ -98,12 +104,7 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
         await DataAsync(await owner.Client.DeleteAsync(
             $"{Root}/organizations/{organizationId}/members/{membershipId}"));
 
-        await ShouldHaveNoSayAsync(
-            creator,
-            owner,
-            organizationId,
-            "community-life.organization.not-member",
-            "You are not a member of that organization.");
+        await ShouldHaveNoSayAsync(creator, owner, organizationId);
     }
 
     /// <summary>
@@ -403,34 +404,48 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// Everything that let the creator in: a write, the dashboard behind the same check, the member
-    /// list, what the page tells the people who run it, and the page itself once it is private. Each
-    /// is asked whatever the others answered, so a failure names every one that is still open.
+    /// Everything that let the creator in, for one who has gone: what only the people who run it may
+    /// do, and the page itself once it is private. Each is asked whatever the others answered, so a
+    /// failure names every one that is still open.
     /// </summary>
     private static async Task ShouldHaveNoSayAsync(
-        Person creator, Person owner, Guid organizationId, string code, string detail)
+        Person creator, Person owner, Guid organizationId)
     {
         using var _ = new AssertionScope();
 
-        await ShouldRefuseAsync(
-            await EditAsync(creator, organizationId), HttpStatusCode.Forbidden, code, detail);
-
-        await ShouldRefuseAsync(
-            await DashboardAsync(creator, organizationId), HttpStatusCode.Forbidden, code, detail);
-
-        (await MembersAsync(creator, organizationId)).StatusCode.Should().Be(
-            HttpStatusCode.Forbidden, "only the people who run it may see who belongs");
-
-        PendingRequestCount(await ReadAsync(creator, organizationId)).Should().BeNull(
-            "who is waiting to join is for the people who run it");
+        await ShouldNotRunItAsync(
+            creator,
+            organizationId,
+            "community-life.organization.not-member",
+            "You are not a member of that organization.");
 
         await SetVisibilityAsync(owner, organizationId, "Private");
 
         await ShouldRefuseAsync(
-            await creator.Client.GetAsync($"{Root}/organizations/{organizationId}"),
+            await OpenAsync(creator, organizationId),
             HttpStatusCode.NotFound,
             "community-life.organization.not-found",
             "That organization does not exist, or you cannot see it.");
+    }
+
+    /// <summary>
+    /// A write, the dashboard behind the same check, the member list, and what the page tells the
+    /// people who run it.
+    /// </summary>
+    private static async Task ShouldNotRunItAsync(
+        Person person, Guid organizationId, string code, string detail)
+    {
+        await ShouldRefuseAsync(
+            await EditAsync(person, organizationId), HttpStatusCode.Forbidden, code, detail);
+
+        await ShouldRefuseAsync(
+            await DashboardAsync(person, organizationId), HttpStatusCode.Forbidden, code, detail);
+
+        (await MembersAsync(person, organizationId)).StatusCode.Should().Be(
+            HttpStatusCode.Forbidden, "only the people who run it may see who belongs");
+
+        PendingRequestCount(await ReadAsync(person, organizationId)).Should().BeNull(
+            "who is waiting to join is for the people who run it");
     }
 
     private static async Task ShouldBeAbleToReadTheFiguresAsync(Person person, Guid organizationId) =>
@@ -496,6 +511,13 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
         await DataAsync(await owner.Client.PostAsJsonAsync(
             $"{Root}/organizations/{organizationId}/publish", new { }, JsonOptions));
 
+    /// <summary>Answers with the membership.</summary>
+    private static async Task<Guid> JoinAsync(Person person, Guid organizationId) =>
+        Id(
+            await DataAsync(await person.Client.PostAsJsonAsync(
+                $"{Root}/organizations/{organizationId}/members", new { }, JsonOptions)),
+            "membershipId");
+
     /// <summary>
     /// The next owner joins and is made an owner, and then stands the creator down. Answers with the
     /// creator's membership.
@@ -503,10 +525,8 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
     private static async Task<Guid> HandOnAsync(
         Person creator, Person owner, Guid organizationId, string creatorBecomes = "Member")
     {
-        var joined = await DataAsync(await owner.Client.PostAsJsonAsync(
-            $"{Root}/organizations/{organizationId}/members", new { }, JsonOptions));
-
-        await GiveRoleAsync(creator, organizationId, Id(joined, "membershipId"), "Owner");
+        await GiveRoleAsync(
+            creator, organizationId, await JoinAsync(owner, organizationId), "Owner");
 
         var membershipId = await MembershipIdAsync(creator, organizationId);
 
@@ -620,8 +640,11 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
             .Single(record => Id(record, "organisationId") == organizationId);
     }
 
+    private static Task<HttpResponseMessage> OpenAsync(Person person, Guid organizationId) =>
+        person.Client.GetAsync($"{Root}/organizations/{organizationId}");
+
     private static async Task<JsonElement> ReadAsync(Person person, Guid organizationId) =>
-        await DataAsync(await person.Client.GetAsync($"{Root}/organizations/{organizationId}"));
+        await DataAsync(await OpenAsync(person, organizationId));
 
     private static async Task<int> ViewsAsync(Person owner, Guid organizationId) =>
         (await DataAsync(await DashboardAsync(owner, organizationId)))
