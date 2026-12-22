@@ -113,7 +113,12 @@ public sealed class SavedSearchMatcher
                     {
                         AutomationId = search.AutomationId?.Value ?? Guid.Empty,
                         RunId = Guid.Empty,
-                        ActionId = Guid.Empty,
+
+                        // The item, because no run asked for this. It is how B13 tells one alert from
+                        // another: two listings are two messages, and one listing is one, delivered twice
+                        // or found by two of the member's searches. While this was empty all their alerts
+                        // were one message, and a second inside the rule's window was dropped (22 Dec 2026).
+                        ActionId = candidate.ItemId,
                         RecipientUserId = search.MemberId.Value,
                         Audience = AutomationNotificationKeys.SavedSearchAudience,
                         AutomationName = search.Name,

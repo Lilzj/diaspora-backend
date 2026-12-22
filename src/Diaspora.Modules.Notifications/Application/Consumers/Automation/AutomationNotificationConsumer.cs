@@ -76,7 +76,8 @@ public sealed class AutomationNotificationConsumer
             values,
 
             // The run and the action, carried through as the subject so the receipt can name them and
-            // the automation platform can settle exactly one action outcome.
+            // the automation platform can settle exactly one action outcome. With no run, the second
+            // half is what the message is about, and it is all that tells two messages apart.
             subjectType: "automation-run",
             subjectId: $"{integrationEvent.RunId:N}:{integrationEvent.ActionId:N}",
             subjectMoment: integrationEvent.SubjectMoment,

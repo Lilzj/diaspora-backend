@@ -1,0 +1,183 @@
+using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Automation.V1.Events;
+using Diaspora.Contracts.Events;
+using Diaspora.Modules.Automation.Application.Services;
+using Diaspora.Modules.Automation.Domain.Enums;
+using Diaspora.Modules.Automation.Domain.Repositories;
+using Diaspora.Modules.Automation.Domain.SavedSearches;
+using Diaspora.Modules.Notifications.Application.Consumers.Automation;
+using Diaspora.Modules.Notifications.Application.Dispatch;
+using Diaspora.Platform.Messaging;
+using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Results;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+
+namespace Diaspora.UnitTests.Automation;
+
+/// <summary>
+/// What a saved search asks to have sent, and what tells one alert from another — 22 Dec 2026. Every
+/// alert named an empty run and an empty action, so all of a member's alerts were one message, and a
+/// match within half an hour of another was dropped as a repeat of it.
+/// </summary>
+public sealed class SavedSearchAlertTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 22, 19, 0, 0, TimeSpan.Zero);
+
+    private readonly ISavedSearchRepository _searches = Substitute.For<ISavedSearchRepository>();
+    private readonly IIntegrationEventPublisher _publisher = Substitute.For<IIntegrationEventPublisher>();
+    private readonly List<SavedSearchMatch> _recorded = [];
+    private readonly List<IIntegrationEvent> _published = [];
+
+    public SavedSearchAlertTests()
+    {
+        _searches.AddMatch(Arg.Do<SavedSearchMatch>(_recorded.Add));
+        _publisher.PublishAsync(Arg.Do<IIntegrationEvent>(_published.Add), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Each_item_found_is_asked_for_under_its_own_id()
+    {
+        Watching(Search("Bicycles"));
+
+        var road = await PublishItemAsync("Road bike");
+        var child = await PublishItemAsync("Child's bicycle");
+
+        Requested.Select(request => request.ActionId).Should().Equal(road, child);
+    }
+
+    /// <summary>
+    /// Through the consumer, because the defect sat between two modules that were each right: this one
+    /// chooses the identity and the notification module compares it. A message with a group key is
+    /// compared by that instead, so an alert must not have one.
+    /// </summary>
+    [Fact]
+    public async Task Two_items_are_two_messages_and_one_delivered_twice_is_one()
+    {
+        Watching(Search("Bicycles"));
+
+        await PublishItemAsync("Road bike");
+        await PublishItemAsync("Child's bicycle");
+
+        var road = await DeliverAsync(Requested[0]);
+        var roadAgain = await DeliverAsync(Requested[0]);
+        var child = await DeliverAsync(Requested[1]);
+
+        child.SubjectId.Should().NotBe(road.SubjectId, "another listing is another message");
+        roadAgain.SubjectId.Should().Be(road.SubjectId, "the same one delivered twice is still one");
+
+        new[] { road, roadAgain, child }.Should().OnlyContain(trigger => trigger.GroupKey == null);
+    }
+
+    /// <summary>
+    /// The listing is the news, so a member hears about it once however many of their searches find it.
+    /// Each search records the match for itself.
+    /// </summary>
+    [Fact]
+    public async Task One_item_that_two_searches_find_is_one_message_and_a_match_for_each()
+    {
+        var member = UserId.New();
+        var bicycles = Search("Bicycles", member);
+        var anything = Search("Anything in Rose Hill", member);
+        Watching(bicycles, anything);
+
+        await PublishItemAsync("Road bike");
+
+        _recorded.Select(match => match.SavedSearchId).Should().Equal(bicycles.Id, anything.Id);
+
+        var first = await DeliverAsync(Requested[0]);
+        var second = await DeliverAsync(Requested[1]);
+
+        second.RecipientUserId.Should().Be(first.RecipientUserId);
+        second.SubjectId.Should().Be(first.SubjectId);
+    }
+
+    /// <summary>
+    /// The id is an item's and not an action's, so nothing may be told to settle an action by it.
+    /// </summary>
+    [Fact]
+    public async Task An_alert_names_no_run_and_no_receipt_is_sent_for_it()
+    {
+        Watching(Search("Bicycles"));
+
+        await PublishItemAsync("Road bike");
+
+        var request = Requested.Should().ContainSingle().Subject;
+        request.RunId.Should().Be(Guid.Empty);
+        request.RequiresSettlementReceipt.Should().BeFalse();
+
+        await DeliverAsync(request);
+
+        _published.Should().ContainSingle("a receipt would be a second event").Which.Should().BeSameAs(request);
+    }
+
+    private List<AutomationDeliveryRequestedIntegrationEvent> Requested =>
+        [.. _published.OfType<AutomationDeliveryRequestedIntegrationEvent>()];
+
+    private void Watching(params SavedSearch[] searches) =>
+        _searches.ListWatchingAsync(SavedSearchSubject.Marketplace, Arg.Any<CancellationToken>())
+            .Returns(searches);
+
+    /// <summary>One listing going live, as the publication consumer hands it over, and its id.</summary>
+    private async Task<Guid> PublishItemAsync(string title)
+    {
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(Now);
+
+        var item = new SavedSearchCandidate(
+            Guid.NewGuid(), title, new Dictionary<string, string?> { ["category"] = "bicycles" }, null);
+
+        await new SavedSearchMatcher(_searches, _publisher, clock, NullLogger<SavedSearchMatcher>.Instance)
+            .MatchAsync(SavedSearchSubject.Marketplace, item, "newMatch");
+
+        return item.ItemId;
+    }
+
+    /// <summary>What the notification module asks its dispatcher to send for one request.</summary>
+    private async Task<NotificationTrigger> DeliverAsync(AutomationDeliveryRequestedIntegrationEvent request)
+    {
+        var dispatcher = new RecordingDispatcher();
+
+        await new AutomationNotificationConsumer(dispatcher, _publisher).Handle(
+            new IntegrationEventNotification<AutomationDeliveryRequestedIntegrationEvent>(request),
+            CancellationToken.None);
+
+        return dispatcher.Triggers.Should().ContainSingle().Subject;
+    }
+
+    private static SavedSearch Search(string name, UserId? member = null)
+    {
+        const string criteria = """{"category":"bicycles"}""";
+
+        return SavedSearch.Create(
+            member ?? UserId.New(),
+            SavedSearchSubject.Marketplace,
+            name,
+            criteria,
+            SavedSearchMatcher.Fingerprint(criteria),
+            name,
+            alertsEnabled: true,
+            SavedSearchAlertFrequency.Instant,
+            ["newMatch"],
+            Now);
+    }
+
+    private sealed class RecordingDispatcher : INotificationDispatcher
+    {
+        private readonly List<NotificationTrigger> _triggers = [];
+
+        public IReadOnlyList<NotificationTrigger> Triggers => _triggers;
+
+        public Task<Result<NotificationDispatchResult>> DispatchAsync(
+            NotificationTrigger trigger, CancellationToken cancellationToken = default)
+        {
+            _triggers.Add(trigger);
+
+            return Task.FromResult(
+                Result.Success(NotificationDispatchResult.Nothing(trigger.RecipientUserId)));
+        }
+    }
+}
