@@ -65,6 +65,7 @@ public sealed class AddGuideModerationNoteCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(GuideMapper.ToResponse(guide));
+        // Only staff can note a guide, and staff read how a check on it stands.
+        return Result.Success(GuideMapper.ToResponse(guide, forAuthor: true));
     }
 }

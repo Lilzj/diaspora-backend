@@ -75,8 +75,8 @@ public sealed class GuideReadComposer
             guide.ApplyBookmarkCount(saves);
         }
 
-        // Who reads the author's feedback (a revoked trust mark's reason): the author, and staff
-        // reviewing the guide. A read detail, not a capability — staff change nothing through it.
+        // Who reads the author's feedback (how a check on the guide stands, and why): the author, and
+        // staff reviewing the guide. A read detail, not a capability — staff change nothing through it.
         var seesAuthorFeedback = _authorization.IsStaff
             || (_authorization.CallerId is { } caller && guide.AuthorId == caller);
 

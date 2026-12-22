@@ -1,7 +1,9 @@
 using Diaspora.Modules.Guides.Application.Services;
 using Diaspora.Modules.Guides.Contracts.V1.Responses;
+using Diaspora.Modules.Guides.Domain.Enums;
 using Diaspora.Modules.Guides.Domain.Guides;
 using Diaspora.Modules.Guides.Domain.Sections;
+using Diaspora.Modules.Guides.Domain.ValueObjects;
 using Diaspora.Modules.Providers.Integration;
 
 namespace Diaspora.Modules.Guides.Application.Mapping;
@@ -26,8 +28,12 @@ public static class GuideMapper
     /// <para>
     /// <paramref name="providerSummaries"/> may be missing entries — a directory outage
     /// degrades to bare references — and <paramref name="author"/> may be null when Trust has
-    /// never said anything about this author. The trust mark's reason is included only
-    /// <paramref name="forAuthor"/>: a revocation reason is feedback, not a public notice.
+    /// never said anything about this author.
+    /// </para>
+    /// <para>
+    /// <paramref name="forAuthor"/> is for the author and for staff: they are told how a check on the
+    /// guide stands, and why. Any other reader is told of a current grant or of nothing, because a
+    /// check that is open or was taken back is feedback, not a public notice.
     /// </para>
     /// </summary>
     public static GuideResponse ToResponse(
@@ -136,16 +142,25 @@ public static class GuideMapper
         };
     }
 
-    private static GuideTrustMarkResponse ToTrustMark(Guide guide, bool forAuthor) => new()
+    private static GuideTrustMarkResponse ToTrustMark(Guide guide, bool forAuthor)
     {
-        State = GuideWireNames.ToWire(guide.TrustMark.State),
-        Badge = guide.TrustMark.Badge,
+        // The state gives a check away as surely as the reason does: "revoked" on a public page
+        // says the guide was found wanting. So another reader gets the mark only while it stands.
+        var mark = forAuthor || guide.TrustMark.State == GuideVerificationState.Verified
+            ? guide.TrustMark
+            : GuideTrustMark.None;
 
-        // The reason is the author's feedback, not the public's notice. A public profile that
-        // said "revoked for inaccuracy" would be a defamation risk dressed as transparency.
-        Reason = forAuthor ? guide.TrustMark.Reason : null,
-        VerifiedAt = guide.TrustMark.VerifiedAt
-    };
+        return new GuideTrustMarkResponse
+        {
+            State = GuideWireNames.ToWire(mark.State),
+            Badge = mark.Badge,
+
+            // The reason is the author's feedback, not the public's notice. A public profile that
+            // said "revoked for inaccuracy" would be a defamation risk dressed as transparency.
+            Reason = forAuthor ? mark.Reason : null,
+            VerifiedAt = mark.VerifiedAt
+        };
+    }
 
     private static GuideEngagementResponse ToEngagement(Guide guide) => new()
     {
