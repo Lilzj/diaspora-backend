@@ -58,7 +58,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // says about them, in states where every edit is refused, and to empty a page listed as a person
         // (HoldsDetailsOf, NamesAPerson, ForgetOwner).
         ("Provider", 2125),
-        ("MarketplaceListing", 1876),
+        // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
+        // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification).
+        ("MarketplaceListing", 1888),
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner).
         ("JobPosting", 1792),

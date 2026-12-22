@@ -6,7 +6,7 @@ namespace Diaspora.Modules.Marketplace.Domain.Enums;
 /// </summary>
 public enum ListingVerificationState
 {
-    /// <summary>Never claimed.</summary>
+    /// <summary>Nothing stands: never claimed, run out, or confirmed only in part.</summary>
     None = 0,
 
     /// <summary>Claimed, and with Trust.</summary>

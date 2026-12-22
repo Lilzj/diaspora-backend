@@ -31,10 +31,17 @@ public sealed class TrustVerificationOutcomeHandler
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
         // A partial approval is not a badge. Trust says the claim is partly substantiated, and
-        // rendering "Verified" from that would be the platform overstating what it checked.
+        // rendering "Verified" from that would be the platform overstating what it checked. It is
+        // still an answer, so the page stops reading Pending and the seller is told what to do next.
         if (integrationEvent.Partial)
         {
-            return Task.CompletedTask;
+            return _outcomes.ApplyAsync(
+                integrationEvent.VerificationId,
+                ListingVerificationState.None,
+                badge: null,
+                "Only part of this could be confirmed. Ask again with more evidence.",
+                integrationEvent.ApprovedAt,
+                cancellationToken);
         }
 
         return _outcomes.ApplyAsync(
