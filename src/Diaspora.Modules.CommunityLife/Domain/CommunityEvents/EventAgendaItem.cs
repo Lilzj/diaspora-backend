@@ -41,6 +41,12 @@ public sealed class EventAgendaItem : Entity<Guid>
 
     public int Order { get; private set; }
 
+    /// <summary>
+    /// Takes the name off the line, and leaves the session. For a speaker whose account was erased; see
+    /// <see cref="CommunityEvent.ForgetMember"/>.
+    /// </summary>
+    internal void ForgetSpeaker() => SpeakerName = null;
+
     /// <summary>The item's real start, given when the event actually begins.</summary>
     public DateTimeOffset StartsAt(DateTimeOffset eventStart) =>
         eventStart.AddMinutes(StartOffsetMinutes);

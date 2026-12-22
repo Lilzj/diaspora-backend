@@ -5,12 +5,8 @@ using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Domain.Identity.Repositories;
 using Diaspora.IntegrationTests.Common;
-using Diaspora.Modules.Creator.Domain.Activity;
-using Diaspora.Modules.Creator.Domain.Creators;
 using Diaspora.Modules.Notifications.Domain.Inboxes;
 using Diaspora.Modules.Notifications.Domain.Notifications;
-using Diaspora.Modules.Recommendations.Domain.Signals;
-using Diaspora.Modules.Trust.Domain;
 using Diaspora.Persistence;
 using Diaspora.Platform.Messaging;
 using Diaspora.SharedKernel.Identity;
@@ -54,8 +50,8 @@ public sealed class NothingRecreatedAfterErasureTests : PooledIdentityTestBase
         await Factory.EraseAccountAsync(erased);
         await Factory.DrainOutboxAsync();
 
-        var erasedBefore = await HeldAboutAsync(erased);
-        var controlBefore = await HeldAboutAsync(control);
+        var erasedBefore = await Factory.FootprintAsync(erased);
+        var controlBefore = await Factory.FootprintAsync(control);
 
         foreach (var member in new[] { erased, control })
         {
@@ -86,7 +82,7 @@ public sealed class NothingRecreatedAfterErasureTests : PooledIdentityTestBase
 
         await Factory.DrainOutboxAsync();
 
-        var controlAfter = await HeldAboutAsync(control);
+        var controlAfter = await Factory.FootprintAsync(control);
 
         // The paths write, for a member who is still here.
         controlAfter.Notifications.Should().BeGreaterThan(controlBefore.Notifications, "the dispatcher wrote the subscription notice");
@@ -99,7 +95,7 @@ public sealed class NothingRecreatedAfterErasureTests : PooledIdentityTestBase
         controlAfter.CreatorActivity.Should().BeGreaterThan(controlBefore.CreatorActivity, "Creator recorded the guide");
 
         // And they write nothing for a member who has gone.
-        (await HeldAboutAsync(erased)).Should().Be(erasedBefore);
+        (await Factory.FootprintAsync(erased)).Should().Be(erasedBefore);
         erasedBefore.TrustProfiles.Should().Be(0, "nothing was opened for them, so the provisioner's refusal is what is tested");
     }
 
@@ -142,8 +138,8 @@ public sealed class NothingRecreatedAfterErasureTests : PooledIdentityTestBase
             }
         }
 
-        (await HeldAboutAsync(control)).Inboxes.Should().Be(1, "deleting a message settles the counters, making the inbox");
-        (await HeldAboutAsync(erased)).Inboxes.Should().Be(0, "but not for somebody who has gone");
+        (await Factory.FootprintAsync(control)).Inboxes.Should().Be(1, "deleting a message settles the counters, making the inbox");
+        (await Factory.FootprintAsync(erased)).Inboxes.Should().Be(0, "but not for somebody who has gone");
     }
 
     /// <summary>
@@ -187,40 +183,4 @@ public sealed class NothingRecreatedAfterErasureTests : PooledIdentityTestBase
 
         return user!.Id.Value;
     }
-
-    /// <summary>How many rows each of the five writers holds about one member, deleted rows included.</summary>
-    private async Task<Held> HeldAboutAsync(Guid member)
-    {
-        using var scope = Factory.Services.CreateScope();
-
-        var db = scope.ServiceProvider.GetRequiredService<DiasporaDbContext>();
-        var id = UserId.From(member);
-
-        var reputation = await db.Set<ReputationProfile>().IgnoreQueryFilters()
-            .Where(row => row.UserId == id)
-            .Select(row => row.Id)
-            .ToListAsync();
-
-        return new Held(
-            await db.Set<Notification>().IgnoreQueryFilters().CountAsync(row => row.RecipientUserId == id),
-            await db.Set<UserInbox>().IgnoreQueryFilters().CountAsync(row => row.UserId == id),
-            await db.Set<UserSignal>().IgnoreQueryFilters().CountAsync(row => row.UserId == id),
-            await db.Set<TrustProfile>().IgnoreQueryFilters().CountAsync(row => row.UserId == id),
-            reputation.Count,
-            await db.Set<ReputationEvent>().IgnoreQueryFilters().CountAsync(row => reputation.Contains(row.ProfileId)),
-            await db.Set<TrustEvent>().IgnoreQueryFilters().CountAsync(row => row.UserId == id),
-            await db.Set<CreatorProfile>().IgnoreQueryFilters().CountAsync(row => row.UserId == member),
-            await db.Set<CreatorActivityEntry>().IgnoreQueryFilters().CountAsync(row => row.UserId == member));
-    }
-
-    private sealed record Held(
-        int Notifications,
-        int Inboxes,
-        int Signals,
-        int TrustProfiles,
-        int ReputationProfiles,
-        int ReputationEvents,
-        int TrustTimeline,
-        int CreatorProfiles,
-        int CreatorActivity);
 }

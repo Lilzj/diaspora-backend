@@ -202,6 +202,16 @@ public sealed class CommunityAnnouncement
 
     // ── Auditing and deletion ───────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Account erasure: the announcement is the record of what people were told and stays; who published it
+    /// does not, nor the key that has their identifier in it.
+    /// </summary>
+    public void ForgetPublisher()
+    {
+        PublishedByUserId = UserId.Empty;
+        IdempotencyKey = null;
+    }
+
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {
         CreatedAt = timestamp;

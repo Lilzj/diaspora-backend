@@ -61,8 +61,8 @@ public sealed class DatabaseBoundaryArchitectureTests
     /// its module's own repository implementations.
     /// <para>
     /// <b>Exact in both directions.</b> The finding's remediation expected one exemption — the
-    /// privacy provider. There are twenty-four, in five recognisable shapes: the host's two health
-    /// checks and two audience sources, eleven privacy providers answering an erasure request, four
+    /// privacy provider. There are twenty-six, in five recognisable shapes: the host's two health
+    /// checks and two audience sources, thirteen privacy providers answering an erasure request, four
     /// area filing sources answering B4, two extensibility directories, two analytics sources and
     /// one defaults seeder. Each is legitimate and each is a place the boundary is held by
     /// convention rather than by structure, which is the reason to count them.
@@ -77,7 +77,8 @@ public sealed class DatabaseBoundaryArchitectureTests
     /// <para>
     /// <b>Three more followed (21 Dec 2026, PR 4a)</b> — Community, Conversations and Guides, for the same
     /// reason: everything a member published or said, deleted rows included, read across a module's
-    /// whole schema at once.
+    /// whole schema at once. <b>And two more (22 Dec 2026, PR 4b)</b>, CommunityLife and Providers: every
+    /// event, organization and business a member had a part in, whatever state it was left in.
     /// </para>
     /// </summary>
     private static readonly string[] ContextHoldersOutsideARepository =
@@ -92,6 +93,7 @@ public sealed class DatabaseBoundaryArchitectureTests
         "src/Diaspora.Modules.Bookmarks/Extensibility/BookmarkSaverDirectory.cs",
         "src/Diaspora.Modules.Bookmarks/Infrastructure/Privacy/BookmarksPrivacyProviders.cs",
         "src/Diaspora.Modules.Community/Infrastructure/Privacy/CommunityPrivacyProviders.cs",
+        "src/Diaspora.Modules.CommunityLife/Infrastructure/Privacy/CommunityLifePrivacyProviders.cs",
         "src/Diaspora.Modules.CommunityProgramme/Infrastructure/Analytics/CommunityAnalyticsSource.cs",
         "src/Diaspora.Modules.CommunityProgramme/Infrastructure/Privacy/CommunityProgrammePrivacyProviders.cs",
         "src/Diaspora.Modules.Conversations/Infrastructure/ConversationDefaults.cs",
@@ -105,6 +107,7 @@ public sealed class DatabaseBoundaryArchitectureTests
         "src/Diaspora.Modules.Marketplace/Infrastructure/Location/MarketplaceAreaFilingSource.cs",
         "src/Diaspora.Modules.Notifications/Infrastructure/Privacy/NotificationsPrivacyProviders.cs",
         "src/Diaspora.Modules.Providers/Infrastructure/Location/ProviderAreaFilingSource.cs",
+        "src/Diaspora.Modules.Providers/Infrastructure/Privacy/ProvidersPrivacyProviders.cs",
         "src/Diaspora.Modules.Recommendations/Infrastructure/Privacy/RecommendationsPrivacyProviders.cs",
     ];
 

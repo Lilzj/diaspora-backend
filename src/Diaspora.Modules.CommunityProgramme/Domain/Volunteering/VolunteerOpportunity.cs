@@ -375,6 +375,16 @@ public sealed class VolunteerOpportunity
         ModifiedAt = now;
     }
 
+    /// <summary>
+    /// Account erasure: the work is the organization's and stays; who posted it does not, nor the key that
+    /// has their identifier in it. Bumps no revision, so somebody else's edit still saves.
+    /// </summary>
+    public void ForgetCreator()
+    {
+        CreatedByUserId = UserId.Empty;
+        IdempotencyKey = null;
+    }
+
     private static bool CanTransition(
         VolunteerOpportunityStatus from, VolunteerOpportunityStatus to) => from switch
         {

@@ -126,6 +126,20 @@ public sealed class CommunityProgrammeRuleContributor : INotificationRuleContrib
 
         yield return new NotificationRuleSeed
         {
+            Key = "communities.volunteer.assignment.withdrawn",
+            EventName = typeof(VolunteerAssignmentWithdrawnIntegrationEvent).FullName!,
+            Audience = "organiser",
+            TemplateKey = NotificationTemplateKeys.VolunteerAssignmentWithdrawn,
+            CategoryKey = NotificationCategoryKeys.Community,
+
+            // High, for the reason the assignment is: there is a time by which somebody else has to be
+            // found, and it is on the calendar already.
+            Priority = NotificationPriority.High,
+            Channels = InAppAndPush
+        };
+
+        yield return new NotificationRuleSeed
+        {
             Key = "communities.volunteer.hours.confirmed",
             EventName = typeof(VolunteerHoursConfirmedIntegrationEvent).FullName!,
             Audience = "volunteer",

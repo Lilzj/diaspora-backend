@@ -27,7 +27,7 @@ namespace Diaspora.Modules.CommunityProgramme.Domain.Communities;
 /// </para>
 ///
 /// <para>
-/// <b>A row is never deleted, and leaving does not erase having been there.</b> Somebody who leaves
+/// <b>A row goes only with its member's account, and leaving does not erase having been there.</b> Somebody who leaves
 /// and rejoins keeps one row through both, so the community can tell a returning member from a new
 /// one, and so a revocation cannot be escaped by leaving and coming back. What that costs is that
 /// <see cref="State"/> is the only truth about standing — the presence of a row means nothing on its

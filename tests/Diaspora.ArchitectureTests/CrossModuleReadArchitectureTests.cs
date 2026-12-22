@@ -61,6 +61,17 @@ public sealed class CrossModuleReadArchitectureTests
             + "to sort by. Bounded by a named constant, documented where it is written, and "
             + "budgeted by EndpointQueryBudgetTests"),
 
+        new("src/Diaspora.Modules.CommunityLife/Infrastructure/Privacy/CommunityLifePrivacyProviders.cs",
+            "IMediaAttachments.EraseForOwnerAsync",
+            "an erasure: Media erases by owner, and an owner is one event draft. Only drafts nobody else "
+            + "ever saw are purged with their files, so there are few. It runs once per member, on the "
+            + "sweep, with no request waiting on it"),
+
+        new("src/Diaspora.Modules.Providers/Infrastructure/Privacy/ProvidersPrivacyProviders.cs",
+            "IMediaAttachments.EraseForOwnerAsync",
+            "an erasure: Media erases by owner, and an owner is one page listed as a person. Nobody has many. "
+            + "It runs once per member, on the sweep, with no request waiting on it"),
+
         new("src/Diaspora.Modules.Community/Infrastructure/Privacy/CommunityPrivacyProviders.cs",
             "IMediaAttachments.EraseForOwnerAsync",
             "an erasure: Media erases by owner, and an owner is one post, comment, message or guide. "

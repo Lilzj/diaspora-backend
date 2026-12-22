@@ -1,10 +1,14 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.CommunityProgramme.V1.Events;
 using Diaspora.Contracts.Events;
+using Diaspora.Modules.CommunityLife.Integration;
+using Diaspora.Modules.CommunityProgramme.Domain.Capabilities;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
 using Diaspora.Modules.CommunityProgramme.Domain.Events;
 using Diaspora.Modules.CommunityProgramme.Domain.Repositories;
+using Diaspora.Modules.CommunityProgramme.Domain.Volunteering;
 using Diaspora.Platform.Messaging;
+using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.CommunityProgramme.Application.EventHandlers;
@@ -119,6 +123,28 @@ public sealed class CommunityProgrammeIntegrationEventRelay
                 ShiftId = domainEvent.ShiftId?.Value,
                 StartsAt = domainEvent.StartsAt,
                 CreatedAt = domainEvent.CreatedAt
+            },
+            cancellationToken);
+    }
+
+    public Task PublishAsync(
+        VolunteerAssignmentWithdrawnDomainEvent domainEvent,
+        string opportunityTitle,
+        Guid? organizerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishSafelyAsync(
+            new VolunteerAssignmentWithdrawnIntegrationEvent
+            {
+                AssignmentId = domainEvent.AssignmentId.Value,
+                OpportunityId = domainEvent.OpportunityId.Value,
+                OpportunityTitle = opportunityTitle,
+                OrganizationId = domainEvent.OrganizationId,
+                OrganizerUserId = organizerUserId,
+                StartsAt = domainEvent.StartsAt,
+                WithdrawnAt = domainEvent.WithdrawnAt
             },
             cancellationToken);
     }
@@ -400,6 +426,69 @@ public sealed class VolunteerAssignmentCreatedEventHandler
     protected override Task HandleAsync(
         VolunteerAssignmentCreatedDomainEvent domainEvent, CancellationToken cancellationToken) =>
         _relay.PublishAsync(domainEvent, cancellationToken);
+}
+
+/// <summary>
+/// Publishes that a volunteer will not be coming, to whoever posted the work (22 Dec 2026).
+/// <para>
+/// The opportunity is read for its title and for who posted it. They are told only while they still run the
+/// organization's volunteers: somebody who has left it, or stepped back from the work, has no roster to
+/// repair, and it is no longer theirs to hear about.
+/// </para>
+/// </summary>
+public sealed class VolunteerAssignmentWithdrawnEventHandler
+    : DomainEventHandler<VolunteerAssignmentWithdrawnDomainEvent>
+{
+    private readonly CommunityProgrammeIntegrationEventRelay _relay;
+    private readonly IVolunteerOpportunityRepository _opportunities;
+    private readonly IOrganizationDirectory _organizations;
+
+    public VolunteerAssignmentWithdrawnEventHandler(
+        CommunityProgrammeIntegrationEventRelay relay,
+        IVolunteerOpportunityRepository opportunities,
+        IOrganizationDirectory organizations)
+    {
+        _relay = relay;
+        _opportunities = opportunities;
+        _organizations = organizations;
+    }
+
+    protected override async Task HandleAsync(
+        VolunteerAssignmentWithdrawnDomainEvent domainEvent, CancellationToken cancellationToken)
+    {
+        var opportunity = await _opportunities.GetAsync(domainEvent.OpportunityId, cancellationToken);
+
+        if (opportunity is null)
+        {
+            return;
+        }
+
+        await _relay.PublishAsync(
+            domainEvent,
+            opportunity.Title,
+            await OrganizerAsync(domainEvent, opportunity, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<Guid?> OrganizerAsync(
+        VolunteerAssignmentWithdrawnDomainEvent domainEvent,
+        VolunteerOpportunity opportunity,
+        CancellationToken cancellationToken)
+    {
+        var postedBy = opportunity.CreatedByUserId;
+
+        if (postedBy == UserId.Empty || postedBy == domainEvent.VolunteerUserId)
+        {
+            return null;
+        }
+
+        var standing = await _organizations.FindMembershipAsync(
+            opportunity.OrganizationId, postedBy.Value, cancellationToken);
+
+        return OrganizationCapabilityMap.For(opportunity.OrganizationId, standing?.Role).CanManageVolunteers
+            ? postedBy.Value
+            : null;
+    }
 }
 
 public sealed class VolunteerHoursConfirmedEventHandler

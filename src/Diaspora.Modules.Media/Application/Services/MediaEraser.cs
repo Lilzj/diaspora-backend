@@ -88,6 +88,22 @@ public sealed class MediaEraser
     }
 
     /// <summary>
+    /// Erases those of these assets one member uploaded, deleted ones included, and leaves the rest.
+    /// Returns how many were erased: zero on a second run.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="EraseAsync"/>.</exception>
+    public async Task<int> EraseUploadedByAsync(
+        UserId uploader, IReadOnlyCollection<MediaId> ids, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(uploader);
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var assets = await _assets.GetManyIncludingDeletedAsync(ids, cancellationToken);
+
+        return await EraseAllAsync([.. assets.Where(asset => asset.UploadedBy == uploader)], [], cancellationToken);
+    }
+
+    /// <summary>
     /// Erases every asset one owning entity holds, deleted ones included, and the owner's collections.
     /// Returns how many assets were erased: zero on a second run.
     /// </summary>

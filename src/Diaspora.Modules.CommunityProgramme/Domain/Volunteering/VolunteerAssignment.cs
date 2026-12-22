@@ -171,6 +171,44 @@ public sealed class VolunteerAssignment
         return Result.Success();
     }
 
+    /// <summary>
+    /// The volunteer will not be coming (22 Dec 2026).
+    /// <para>
+    /// <b>The organization is told while there is still time to find somebody.</b> Until this existed,
+    /// cancelling an assignment told nobody: the place came free on a roster somebody had to happen to
+    /// look at. A shift that has begun is over for the purpose, and is closed without a message.
+    /// </para>
+    /// </summary>
+    public Result Withdraw(DateTimeOffset now)
+    {
+        // Moving to the status already held succeeds and changes nothing, and nor must this: the
+        // organization was told the first time.
+        var alreadyOff = Status == VolunteerAssignmentStatus.Cancelled;
+        var moved = MoveTo(VolunteerAssignmentStatus.Cancelled, now);
+
+        if (moved.IsFailure || alreadyOff || StartsAt <= now)
+        {
+            return moved;
+        }
+
+        RaiseDomainEvent(new VolunteerAssignmentWithdrawnDomainEvent
+        {
+            AssignmentId = Id,
+            OpportunityId = OpportunityId,
+            OrganizationId = OrganizationId,
+            VolunteerUserId = VolunteerUserId,
+            StartsAt = StartsAt,
+            WithdrawnAt = now
+        });
+
+        return moved;
+    }
+
+    /// <summary>
+    /// Account erasure: the hours are the organization's to keep, and who worked them is not.
+    /// </summary>
+    public void ForgetVolunteer() => VolunteerUserId = UserId.Empty;
+
     /// <summary>The volunteer arrives.</summary>
     public Result CheckIn(DateTimeOffset now)
     {

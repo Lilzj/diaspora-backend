@@ -20,7 +20,7 @@ internal static class AnalyticsPrivacy
     public const string ReportsDataSet = "saved analytics reports";
     public const string ExportsDataSet = "analytics exports";
     public const string ActivityDataSet = "activity recorded";
-    public const string ContentDetailsDataSet = "details of your posts and guides kept for reporting";
+    public const string ContentDetailsDataSet = "details of your posts, guides and businesses kept for reporting";
 }
 
 /// <summary>
@@ -126,11 +126,15 @@ public sealed class AnalyticsDataErasureProvider : IDataErasureProvider
         _dbContext.Set<AnalyticsEvent>().IgnoreQueryFilters()
             .Where(row => row.ActorKey == actorKey);
 
-    /// <summary>The reporting copy of the member's guides and personal posts. See the summary.</summary>
+    /// <summary>
+    /// The reporting copy of the member's guides, personal posts and businesses. See the summary. A business
+    /// since 22 Dec 2026: its title is its name, and a page listed as a person is called by theirs.
+    /// </summary>
     private IQueryable<AnalyticsContentDimension> Dimensions(Guid userId) =>
         _dbContext.Set<AnalyticsContentDimension>().IgnoreQueryFilters()
             .Where(row => row.OwnerUserId == userId
                           && (row.ContentType == AnalyticsContentType.Guide
+                              || row.ContentType == AnalyticsContentType.Provider
                               || (row.ContentType == AnalyticsContentType.Post && row.CommunityId == null)));
 
     private static ErasureResult[] Results(int reports, int exports, int activity, int dimensions) =>

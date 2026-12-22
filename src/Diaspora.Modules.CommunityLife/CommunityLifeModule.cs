@@ -153,6 +153,11 @@ public sealed class CommunityLifeModule : IPlatformModule
             Diaspora.Contracts.Automation.V1.Extensibility.IAutomationSubjectSource,
             Extensibility.Automation.EventAutomationSubjectSource>();
 
+        // 22 Dec 2026. Calling an event off, and giving a withdrawn place to the next in line: one
+        // rule each for the member's own request and for the erasure of a member's account.
+        services.AddScoped<EventCancellationService>();
+        services.AddScoped<RsvpWithdrawalService>();
+
         // B12.1. The single place an occurrence is ever written — creation, top-up and regeneration
         // after a rule change all come through it, so there is one answer to what an occurrence is
         // stamped with.
@@ -206,6 +211,12 @@ public sealed class CommunityLifeModule : IPlatformModule
         // Reads only.
         services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
             Application.Privacy.OrganizationOwnershipBlockers>();
+
+        // 22 Dec 2026, PR 4b. What the module erases and exports for a member.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.CommunityLifeDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.CommunityLifeDataExportProvider>();
 
         // B18. The one write another module may perform against B12's role edge, and it performs it
         // by dispatching B12's own command — see IOrganizationRoleAdministrator for why this is a

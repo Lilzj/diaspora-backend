@@ -63,6 +63,17 @@ public sealed class MediaAttachments : IMediaAttachments
             cancellationToken);
     }
 
+    public Task<int> EraseUploadedByAsync(
+        Guid uploaderId, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mediaIds);
+
+        return _eraser.EraseUploadedByAsync(
+            UserId.From(uploaderId),
+            [.. mediaIds.Where(id => id != Guid.Empty).Distinct().Select(MediaId.From)],
+            cancellationToken);
+    }
+
     public Task<int> EraseForOwnerAsync(
         MediaOwnerType ownerType, Guid ownerId, CancellationToken cancellationToken = default)
     {

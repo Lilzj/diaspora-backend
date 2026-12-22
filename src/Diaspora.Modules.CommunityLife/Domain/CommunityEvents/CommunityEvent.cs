@@ -1386,6 +1386,72 @@ public sealed class CommunityEvent
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026)
+    //
+    // In every state and with no event, unlike the edits above. A finished event holds a phone number
+    // as surely as a coming one, and nobody who said they were coming should be told that it went. Both
+    // bump the revision: an edit opened before them and saved after would put the details back.
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Whether there is anything here for <see cref="ForgetHost"/> to clear. By value, not
+    /// <c>ContactDetails.IsEmpty</c>, which does not count the contact's name.
+    /// </summary>
+    public bool HoldsHost => HostName is not null || Contact != ContactDetails.Empty || Venue.SaysWhere;
+
+    /// <summary>
+    /// Clears how to reach the person behind the event, who it was billed as being by and the exact address,
+    /// which may be their home, because the organiser's account is being erased. The name of the place and
+    /// the town stay, for the people who were there. Says whether there was anything to clear.
+    /// </summary>
+    public bool ForgetHost()
+    {
+        if (!HoldsHost)
+        {
+            return false;
+        }
+
+        Contact = ContactDetails.Empty;
+        HostName = null;
+        Venue = Venue.WithoutAddress();
+        Touch();
+
+        return true;
+    }
+
+    /// <summary>
+    /// Takes a member off the bill: each speaker entry linked to them, and their name off the programme,
+    /// which names its speakers in text. Returns how many entries went.
+    /// </summary>
+    public int ForgetMember(UserId member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var entries = _speakers.Where(speaker => speaker.MemberUserId == member.Value).ToList();
+
+        if (entries.Count == 0)
+        {
+            return 0;
+        }
+
+        _speakers.RemoveAll(entries.Contains);
+
+        // A line naming somebody who is still billed under that name is theirs, and stays.
+        var names = entries.Select(entry => entry.Name)
+            .Except(_speakers.Select(speaker => speaker.Name), StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var item in _agendaItems.Where(item => item.SpeakerName is { } name && names.Contains(name)))
+        {
+            item.ForgetSpeaker();
+        }
+
+        Touch();
+
+        return entries.Count;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

@@ -1102,6 +1102,54 @@ public sealed class Organization
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026)
+    //
+    // In every state and with no event, unlike the edits above: an archived page refuses an edit and
+    // still holds a phone number. Both bump the revision, or an edit opened before them and saved after
+    // would put the details back.
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Clears how to reach the people behind the organization — contact details, social links and the pin
+    /// on the map — because the only person running it is being erased. What the organization is, its name
+    /// and its description, stays for the people who belonged to it. Says whether there was anything to
+    /// clear.
+    /// </summary>
+    public bool ForgetContact()
+    {
+        if (Contact == ContactDetails.Empty
+            && SocialLinks == SocialLinks.None
+            && Latitude is null
+            && Longitude is null)
+        {
+            return false;
+        }
+
+        Contact = ContactDetails.Empty;
+        SocialLinks = SocialLinks.None;
+        Latitude = null;
+        Longitude = null;
+        Touch();
+
+        return true;
+    }
+
+    /// <summary>Takes a member off the page's list of leaders. Returns how many entries went.</summary>
+    public int ForgetMember(UserId member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var removed = _leaders.RemoveAll(leader => leader.MemberUserId == member.Value);
+
+        if (removed > 0)
+        {
+            Touch();
+        }
+
+        return removed;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Trust
     // ════════════════════════════════════════════════════════════════════════════════════════
 

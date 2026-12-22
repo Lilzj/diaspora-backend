@@ -36,6 +36,10 @@
     module. Health checks over the database, tracing over EF and read-replica routing are all
     expressed here as ports and wired to their EF implementations in the host — which is what keeps
     this assembly loadable in a worker process that has no DbContext.
+
+    It does reference Diaspora.Domain (22 Dec 2026), for the failures the persistence layer translates
+    into the domain's own words: AccountErasureService asks a provider again after a
+    ConcurrencyConflictException and has to be able to tell one from any other failure.
   -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -55,6 +59,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Diaspora.SharedKernel\Diaspora.SharedKernel.csproj" />
     <ProjectReference Include="..\Diaspora.Contracts\Diaspora.Contracts.csproj" />
+    <ProjectReference Include="..\Diaspora.Domain\Diaspora.Domain.csproj" />
     <ProjectReference Include="..\Diaspora.Platform\Diaspora.Platform.csproj" />
   </ItemGroup>
 

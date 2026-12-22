@@ -232,6 +232,33 @@ public sealed class CommunityOwnershipTransfer
     }
 
     /// <summary>
+    /// Account erasure: the community keeps the fact that it was offered and what came of it; the member's
+    /// side of it goes — who they were and what they wrote. The other person's side is theirs.
+    /// </summary>
+    /// <returns>Whether they were on either side of it.</returns>
+    public bool ForgetMember(UserId member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var offered = OfferedBy == member;
+        var asked = OfferedTo == member;
+
+        if (offered)
+        {
+            OfferedBy = UserId.Empty;
+            Message = null;
+        }
+
+        if (asked)
+        {
+            OfferedTo = UserId.Empty;
+            DeclineReason = null;
+        }
+
+        return offered || asked;
+    }
+
+    /// <summary>
     /// An offer that ran out of time is answered by nobody, and answering it late would hand over a
     /// community on the strength of a message from a month ago.
     /// </summary>

@@ -34,7 +34,7 @@ namespace Diaspora.IntegrationTests.Modules;
 /// <para>
 /// A member's own automations go with everything that ran or was scheduled for them; runs, occurrences
 /// and saved-search matches have no foreign key, so each is shown gone by name. What a community owns
-/// stays and keeps running, unchanged: its creator's identifier, and a history that captured the
+/// stays, unchanged, until it would next run: its creator's identifier, and a history that captured the
 /// community's name rather than the member's. The shared reminders lose the member's identifier, and one that concerned
 /// nobody else is called off rather than left to mean everybody. The erasure announces nothing —
 /// <c>AutomationLifecycleChanged</c> would have Analytics write about the member after its own erasure —
@@ -143,19 +143,53 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// A community's automation outlives the member who wrote it: after their erasure a member joining
-    /// still runs it, under the creator's identifier, which now names an anonymised account.
+    /// A community's automation outlives the member who wrote it, and stops the next time it would run
+    /// (22 Dec 2026, PR 4b). It runs on its creator's authority, and that went with their membership: the
+    /// next member to join gets nothing sent in the name of somebody who has gone.
     /// </summary>
     [Fact]
-    public async Task A_community_automation_keeps_working_after_its_creator_is_erased()
+    public async Task A_community_automation_stays_and_stops_at_its_next_run_after_its_creator_is_erased()
     {
+        var (_, ownerId) = await MemberClientAsync();
         var (client, creatorId) = await MemberClientAsync();
-        var community = await SeedCommunityAutomationAsync(client, creatorId, "Keeps working");
+        var community = await SeedCommunityAutomationAsync(client, creatorId, "Stops running", ownerId);
 
+        // While they are there, it runs for everybody who joins.
+        await JoinAsync(community);
+        var whileThere = await RunsAsync(community);
+        whileThere.Should().NotBeEmpty().And.OnlyContain(run => run.FailureKind == AutomationFailureKind.None);
+
+        (await Factory.PreviewModuleAsync(Module, creatorId)).Result(SharedDataSet).Reason
+            .Should().Contain("stops the next time it would run, until somebody there sets it up again");
+
+        // In the order the platform runs them. It is CommunityProgramme's that ends the membership the
+        // automation was running on.
         await Factory.EraseModuleAsync(Module, creatorId);
+        await Factory.EraseModuleAsync("CommunityProgramme", creatorId);
         await Factory.EraseAccountAsync(creatorId);
         await DrainAsync();
 
+        var kept = await AutomationAsync(community.AutomationId);
+        kept!.Status.Should().Be(AutomationStatus.Active, "the erasure itself changes nothing of the community's");
+        kept.CreatedByUserId.Should().Be(UserId.From(creatorId));
+        kept.Audit.Where(entry => entry.ActorUserId == UserId.From(creatorId))
+            .Should().OnlyContain(entry => entry.ActorLabel == "Stops running", "its history is left as it was");
+
+        await JoinAsync(community);
+
+        (await RunsAsync(community)).Should().HaveCount(whileThere.Count + 1)
+            .And.ContainSingle(run => run.FailureKind == AutomationFailureKind.PermissionDenied);
+
+        var stopped = await AutomationAsync(community.AutomationId);
+        stopped!.Status.Should().Be(AutomationStatus.Disabled);
+        stopped.AttentionReason.Should().Be("Whoever set this up no longer has permission to run it.");
+
+        await JoinAsync(community);
+        (await RunsAsync(community)).Should().HaveCount(whileThere.Count + 1, "switched off, it does not try again");
+    }
+
+    private async Task JoinAsync(CommunitySeed community)
+    {
         var (joiner, _) = await MemberClientAsync();
 
         (await joiner.PostAsJsonAsync(
@@ -163,20 +197,12 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
             .EnsureSuccessStatusCode();
 
         await DrainAsync();
+    }
 
-        var runs = await Factory.ReadAsync(db => db.Set<AutomationRun>().AsNoTracking()
+    private Task<List<AutomationRun>> RunsAsync(CommunitySeed community) =>
+        Factory.ReadAsync(db => db.Set<AutomationRun>().AsNoTracking()
             .Where(row => row.AutomationId == community.AutomationId)
             .ToListAsync());
-
-        runs.Should().ContainSingle("the join ran the community's automation")
-            .Which.FailureKind.Should().NotBe(AutomationFailureKind.PermissionDenied);
-
-        var automation = await AutomationAsync(community.AutomationId);
-        automation!.Status.Should().Be(AutomationStatus.Active, "nothing flagged or disabled it");
-        automation.CreatedByUserId.Should().Be(UserId.From(creatorId));
-        automation.Audit.Where(entry => entry.ActorUserId == UserId.From(creatorId))
-            .Should().OnlyContain(entry => entry.ActorLabel == "Keeps working", "its history is left as it was");
-    }
 
     [Fact]
     public async Task Export_gives_back_automations_runs_reminders_saved_searches_and_changes_to_shared_ones()
@@ -333,7 +359,12 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
     /// A community the member founded — Owner and Administrator, as founding makes them — and an
     /// automation they created for it.
     /// </summary>
-    private async Task<CommunitySeed> SeedCommunityAutomationAsync(HttpClient client, Guid memberId, string name)
+    /// <param name="client">Whoever writes the automation.</param>
+    /// <param name="memberId">Their identifier.</param>
+    /// <param name="name">The community's name.</param>
+    /// <param name="ownedBy">Who owns the community, when the writer only helps to run it.</param>
+    private async Task<CommunitySeed> SeedCommunityAutomationAsync(
+        HttpClient client, Guid memberId, string name, Guid? ownedBy = null)
     {
         var slug = CommunitySlug.FromName($"{name}-{Guid.NewGuid():N}").Value;
 
@@ -353,7 +384,19 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
             await unitOfWork.SaveChangesAsync();
 
             memberships.Add(CommunityMembership.Found(
-                CommunityMembershipId.New(), community, UserId.From(memberId), DateTimeOffset.UtcNow).Value);
+                CommunityMembershipId.New(), community, UserId.From(ownedBy ?? memberId), DateTimeOffset.UtcNow).Value);
+
+            if (ownedBy is not null)
+            {
+                var helper = CommunityMembership.Start(
+                    CommunityMembershipId.New(), community.Id, UserId.From(memberId), CommunityMembershipState.Following).Value;
+
+                helper.Join(community, requiresApproval: false, DateTimeOffset.UtcNow).IsSuccess.Should().BeTrue();
+                helper.SetVisibility(CommunityMembershipVisibility.CommunityOnly);
+                helper.Grant(CommunityMembershipRole.Administrator).IsSuccess.Should().BeTrue();
+                community.RecordMemberJoined();
+                memberships.Add(helper);
+            }
 
             await unitOfWork.SaveChangesAsync();
 

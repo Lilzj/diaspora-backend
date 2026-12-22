@@ -38,7 +38,10 @@ public enum AccountDeletionBlockerKind
     /// A part of the platform could not be asked. Nothing is known about it, so the deletion waits:
     /// a check that failed is not a check that found nothing.
     /// </summary>
-    CheckUnavailable = 8
+    CheckUnavailable = 8,
+
+    /// <summary>The member is the only owner of a business in the directory that other people help run.</summary>
+    OwnsProviderWithMembers = 9
 }
 
 /// <summary>

@@ -394,6 +394,20 @@ public sealed class CommunityPoll : AggregateRoot<CommunityPollId>, IAuditableEn
         ModifiedAt = now;
     }
 
+    /// <summary>Account erasure: a poll others answered is theirs too and stays; who asked does not.</summary>
+    public void ForgetCreator() => CreatedByUserId = UserId.Empty;
+
+    /// <summary>
+    /// Account erasure: takes the member off the list of people asked. Says whether they were on it. Not an
+    /// edit, so it bumps no revision and never makes the organizer's save fail.
+    /// </summary>
+    public bool ForgetInvitee(UserId member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        return _invitees.RemoveAll(invitee => invitee.UserId == member) > 0;
+    }
+
     private static bool CanTransition(PollStatus from, PollStatus to) => from switch
     {
         PollStatus.Draft => to is PollStatus.Scheduled or PollStatus.Open or PollStatus.Cancelled,

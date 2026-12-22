@@ -165,6 +165,47 @@ public sealed class VolunteerAssignmentCreatedConsumer
 }
 
 /// <summary>
+/// A volunteer with a shift still to come will not be coming (22 Dec 2026).
+/// <para>
+/// Whoever posted the work, who has somebody else to find. The contract does not say which volunteer it was,
+/// and neither does the message: the roster does.
+/// </para>
+/// </summary>
+public sealed class VolunteerAssignmentWithdrawnConsumer
+    : ModuleEventConsumer<VolunteerAssignmentWithdrawnIntegrationEvent>
+{
+    public VolunteerAssignmentWithdrawnConsumer(INotificationDispatcher dispatcher)
+        : base(dispatcher) { }
+
+    protected override string SourceModule => "CommunityProgramme";
+
+    protected override IEnumerable<NotificationTrigger> Translate(
+        VolunteerAssignmentWithdrawnIntegrationEvent integrationEvent)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (integrationEvent.OrganizerUserId is not { } organiser)
+        {
+            yield break;
+        }
+
+        var values = Values();
+        values["title"] = integrationEvent.OpportunityTitle;
+        values["opportunityid"] = integrationEvent.OpportunityId;
+        values["startsat"] = integrationEvent.StartsAt;
+
+        yield return Trigger(
+            UserId.From(organiser),
+            "organiser",
+            integrationEvent.WithdrawnAt,
+            values,
+            subjectType: "volunteer-assignment",
+            subjectId: integrationEvent.AssignmentId.ToString(),
+            subjectMoment: integrationEvent.StartsAt);
+    }
+}
+
+/// <summary>
 /// An organiser confirmed a volunteer's hours.
 /// <para>
 /// A receipt, and low urgency by rule: it interrupts nobody, and the volunteer already knows they did

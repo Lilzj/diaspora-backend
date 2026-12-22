@@ -252,6 +252,12 @@ public sealed class CommunityDeletionRequest
     }
 
     /// <summary>
+    /// Account erasure: that the closure was asked for, why, and what was decided stay with the community;
+    /// who asked does not.
+    /// </summary>
+    public void ForgetRequester() => RequestedBy = UserId.Empty;
+
+    /// <summary>
     /// Carries it out. Refused before the wait is over, and refused for anything that was not
     /// approved — including a request nobody ever reviewed.
     /// </summary>

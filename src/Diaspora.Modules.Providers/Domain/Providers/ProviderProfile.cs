@@ -128,6 +128,31 @@ public sealed class ProviderProfile : Entity<ProviderProfileId>
             : hours;
     }
 
+    /// <summary>Whether there is anything here for <see cref="Forget"/> to clear.</summary>
+    public bool SaysAnything =>
+        !Description.Equals(ProviderDescription.Empty)
+        || Tagline is not null
+        || Mission is not null
+        || FoundedOn is not null
+        || CoverMediaId is not null
+        || LogoMediaId is not null
+        || TypicalResponseHours is not null;
+
+    /// <summary>
+    /// Clears every word and picture, for a page that was one person and whose person has gone
+    /// (22 Dec 2026). See <c>Provider.ForgetOwner</c>.
+    /// </summary>
+    internal void Forget()
+    {
+        Description = ProviderDescription.Empty;
+        Tagline = null;
+        Mission = null;
+        FoundedOn = null;
+        CoverMediaId = null;
+        LogoMediaId = null;
+        TypicalResponseHours = null;
+    }
+
     private static string? Trim(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
