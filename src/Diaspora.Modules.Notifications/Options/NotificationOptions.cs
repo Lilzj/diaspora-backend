@@ -38,16 +38,15 @@ public sealed class NotificationOptions
     public bool EnableDigestSweep { get; set; } = true;
 
     /// <summary>
-    /// How often digest schedules are evaluated.
+    /// How often to look for members whose daily or weekly push is due.
     /// <para>
-    /// Hourly, matching the granularity of the schedule itself. A member asking for 8am gets it
-    /// within the hour; a sweep that ran every minute would be sixty times the work to make a daily
-    /// summary punctual.
+    /// Five minutes. A member asking for 8am gets it by five past. It was an hour until 22 Dec 2026,
+    /// counted from when the server started, so 8am could mean 08:59.
     /// </para>
     /// </summary>
-    public int DigestSweepMinutes { get; set; } = 60;
+    public int DigestSweepMinutes { get; set; } = 5;
 
-    /// <summary>Members whose digest is generated in one pass.</summary>
+    /// <summary>Members read at a time. A pass goes on until it has done them all.</summary>
     public int DigestBatchSize { get; set; } = 500;
 
     // ── Retention ───────────────────────────────────────────────────────────────────────────
@@ -96,6 +95,12 @@ public sealed class NotificationOptions
     public int MaxPerChannelPerWindow { get; set; } = 30;
 
     public int ThrottleWindowMinutes { get; set; } = 60;
+
+    /// <summary>
+    /// How long after one push about a saved search the next may go out on its own. What it finds in
+    /// between waits for the daily push.
+    /// </summary>
+    public int StreamWindowMinutes { get; set; } = 60;
 
     /// <summary>
     /// Delivery endpoints one member may hold.
