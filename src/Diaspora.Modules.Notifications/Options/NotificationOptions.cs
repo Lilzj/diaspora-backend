@@ -108,7 +108,7 @@ public sealed class NotificationOptions
     public int MaxDevicesPerUser { get; set; } = 20;
 
     /// <summary>
-    /// How long two facts about one subject make one message, when a rule states no window.
+    /// How long two messages from one source are treated as one, when a rule states no window.
     /// </summary>
     public int DefaultDeduplicationMinutes { get; set; } = 60;
 
