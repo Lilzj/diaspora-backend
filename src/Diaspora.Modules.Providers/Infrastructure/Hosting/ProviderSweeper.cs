@@ -83,7 +83,8 @@ public sealed class ProviderSweeper : BackgroundService
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task SweepAsync(CancellationToken cancellationToken)
+    /// <summary>Public so a test can run one pass without waiting for a timer.</summary>
+    public async Task SweepAsync(CancellationToken cancellationToken = default)
     {
         using var scope = _scopes.CreateScope();
 
