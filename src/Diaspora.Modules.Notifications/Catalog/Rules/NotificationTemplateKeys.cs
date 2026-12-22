@@ -110,6 +110,24 @@ public static class NotificationTemplateKeys
     /// <summary>A membership lapsed because its renewal window passed.</summary>
     public const string OrganizationMembershipLapsed = "organizations.membership.lapsed";
 
+    // ── Joining and running an organization, 22 Dec 2026 ─────────────────
+
+    /// <summary>Somebody is waiting to be let in. To the administrators and owners.</summary>
+    public const string OrganizationRequestsWaiting = "organizations.requests.waiting";
+
+    /// <summary>A request was declined, and no reason was shared.</summary>
+    public const string OrganizationRequestDeclined = "organizations.request.declined";
+
+    /// <summary>A request was declined, with the organization's own words.</summary>
+    public const string OrganizationRequestDeclinedWithReason = "organizations.request.declined.reason";
+
+    public const string OrganizationInvitationReceived = "organizations.invitation.received";
+
+    /// <summary>A bigger role, short of owning it.</summary>
+    public const string OrganizationRoleRaised = "organizations.role.raised";
+
+    public const string OrganizationOwnerMade = "organizations.role.owner";
+
     // ── Community Programme, B18 ─────────────────────────────────────────
     //
     // Six of the eight types B13.3 recorded as "waiting on a subject the platform does not have".

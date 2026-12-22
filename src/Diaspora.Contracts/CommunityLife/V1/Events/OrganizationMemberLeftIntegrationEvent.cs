@@ -5,10 +5,11 @@ namespace Diaspora.Contracts.CommunityLife.V1.Events;
 /// <summary>
 /// Somebody stopped belonging to an organization.
 /// <para>
-/// <b>Refusals are never published, and this is the reason the departure contract is separate from
-/// the membership status stream.</b> A rejected request is between the applicant and the
+/// <b>Refusals are never published to other modules, and this is the reason the departure contract is
+/// separate from the membership status stream.</b> A rejected request is between the applicant and the
 /// organization's administrators; broadcasting it would tell every subscriber that somebody asked to
-/// join a mosque and was turned down.
+/// join a mosque and was turned down. The applicant is told, through
+/// <see cref="OrganizationRequestDeclinedIntegrationEvent"/>, which only Notifications may consume.
 /// </para>
 /// <para>
 /// <see cref="WasRemoved"/> distinguishes leaving from being removed, because the two mean

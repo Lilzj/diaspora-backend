@@ -225,5 +225,107 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             Priority = NotificationPriority.Normal,
             Channels = InAppAndPush
         };
+
+        // ── Joining and running an organization, 22 Dec 2026 ────────────────────────────────
+
+        // Two rules for one request, by whether it is the first to wait (owner, 22 Dec 2026). They share a
+        // template, so the second counts its day from whichever of them was last sent.
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.requests.first",
+            EventName = typeof(OrganizationRequestWaitingIntegrationEvent).FullName!,
+            Audience = "first-request",
+            TemplateKey = NotificationTemplateKeys.OrganizationRequestsWaiting,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush,
+
+            // Never dropped as a repeat. Whoever was waiting before has been answered, and if this one
+            // were lost nobody would know that somebody is waiting again.
+            DeduplicationWindow = TimeSpan.Zero
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.requests.waiting",
+            EventName = typeof(OrganizationRequestWaitingIntegrationEvent).FullName!,
+            Audience = "requests-waiting",
+            TemplateKey = NotificationTemplateKeys.OrganizationRequestsWaiting,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush,
+            DeduplicationWindow = TimeSpan.FromDays(1)
+        };
+
+        // In the inbox and never on the phone, where a refusal could be read over somebody's shoulder
+        // (owner, 22 Dec 2026). No window on either: asking again and being declined again is news.
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.request.declined",
+            EventName = typeof(OrganizationRequestDeclinedIntegrationEvent).FullName!,
+            Audience = "applicant",
+            TemplateKey = NotificationTemplateKeys.OrganizationRequestDeclined,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = [NotificationChannelKind.InApp],
+            DeduplicationWindow = TimeSpan.Zero
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.request.declined.reason",
+            EventName = typeof(OrganizationRequestDeclinedIntegrationEvent).FullName!,
+            Audience = "applicant-given-reason",
+            TemplateKey = NotificationTemplateKeys.OrganizationRequestDeclinedWithReason,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = [NotificationChannelKind.InApp],
+            DeduplicationWindow = TimeSpan.Zero
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.invitation.received",
+            EventName = typeof(OrganizationInvitationSentIntegrationEvent).FullName!,
+            Audience = "invited",
+            TemplateKey = NotificationTemplateKeys.OrganizationInvitationReceived,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+
+            // Not on the phone yet. Nothing limits how many people an organization may invite, and they
+            // are people who never asked to hear from it. InAppAndPush is the whole change once
+            // something does.
+            Channels = [NotificationChannelKind.InApp],
+
+            // Somebody who says no and is invited again is told once a week, not each time.
+            DeduplicationWindow = TimeSpan.FromDays(7)
+        };
+
+        // No window: a moderator made an administrator a minute later has two things to be told.
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.role.raised",
+            EventName = typeof(OrganizationRoleRaisedIntegrationEvent).FullName!,
+            Audience = "promoted",
+            TemplateKey = NotificationTemplateKeys.OrganizationRoleRaised,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush,
+            DeduplicationWindow = TimeSpan.Zero
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.role.owner",
+            EventName = typeof(OrganizationRoleRaisedIntegrationEvent).FullName!,
+            Audience = "new-owner",
+            TemplateKey = NotificationTemplateKeys.OrganizationOwnerMade,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+
+            // High, so that it never waits for a digest. Nobody asked them first.
+            Priority = NotificationPriority.High,
+            Channels = InAppAndPush,
+            DeduplicationWindow = TimeSpan.Zero
+        };
     }
 }
