@@ -268,7 +268,8 @@ answer is a 409 every time.
 **Not flagged.** Asking an untracked row questions. Looking at one and loading it again, tracked, to
 change it. A new object made from one. A query handler that changes its own copy for the answer, as a
 translated guide is, unless `[SideEffecting]` says it saves. And anything in doubt: a read that takes
-`track` as an argument, or a row remembered in a field.
+`track` as an argument, a row remembered in a field, or one that is read with tracking on one path and
+without it on another.
 
 **Note.** This is a compilation-end diagnostic — it needs the whole assembly, so an IDE shows it
 under full-solution analysis. It stops at the edge of the assembly, so it cannot see a handler in
