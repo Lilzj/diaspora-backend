@@ -72,6 +72,12 @@ public sealed class OrganizationNoticeWordsTests
         // these two agree.
         more.Rule.TemplateKey.Should().Be(first.Rule.TemplateKey);
         more.Rule.Key.Should().NotBe(first.Rule.Key);
+
+        // As with the hour that the phone is quiet for. Nobody chose how soon they hear of a request, so
+        // somebody who wants their organizations once a day still gets them once a day.
+        more.Stream.Should().Be(first.Stream);
+        first.Stream.Should().NotBeNull();
+        first.Stream!.HasOwnTiming.Should().BeFalse();
     }
 
     // ── Somebody is declined ────────────────────────────────────────────────────────────────────
@@ -144,6 +150,8 @@ public sealed class OrganizationNoticeWordsTests
         owner.Phone.Should().Be("You are now its owner.");
         owner.Rule.Priority.Should().Be(NotificationPriority.High);
 
+        promoted.Stream.Should().NotBeNull().And.NotBe(Waiting(count: 1, isFirst: true).Stream);
+
         foreach (var message in new[] { promoted, owner })
         {
             message.Rule.Channels.Should().Equal(InboxAndPhone);
@@ -200,7 +208,8 @@ public sealed class OrganizationNoticeWordsTests
 
     // ── The harness ─────────────────────────────────────────────────────────────────────────────
 
-    private sealed record Message(NotificationRuleSeed Rule, string Title, string Body, string? Phone, string? Route);
+    private sealed record Message(
+        NotificationRuleSeed Rule, string Title, string Body, string? Phone, string? Route, NotificationStream? Stream);
 
     private static Message Waiting(int count, bool isFirst) => Read(
         dispatcher => new OrganizationRequestWaitingConsumer(dispatcher),
@@ -288,7 +297,12 @@ public sealed class OrganizationNoticeWordsTests
         rendered.IsSuccess.Should().BeTrue();
 
         return new Message(
-            rule, rendered.Value.Title, rendered.Value.Body, rendered.Value.ShortBody, rendered.Value.Route);
+            rule,
+            rendered.Value.Title,
+            rendered.Value.Body,
+            rendered.Value.ShortBody,
+            rendered.Value.Route,
+            trigger.Stream);
     }
 
     private static List<NotificationTemplateSeed> Templates() =>

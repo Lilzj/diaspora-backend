@@ -37,7 +37,12 @@ public sealed class OrganizationRequestWaitingConsumer
             values,
             subjectType: "organization",
             subjectId: integrationEvent.OrganizationId.ToString(),
-            count: integrationEvent.WaitingCount);
+            count: integrationEvent.WaitingCount)
+            with
+            {
+                // Whoever answers at once has a first request each time. The phone rings for one an hour.
+                Stream = new NotificationStream($"organization-requests:{integrationEvent.OrganizationId:N}")
+            };
     }
 }
 
@@ -121,7 +126,13 @@ public sealed class OrganizationRoleRaisedConsumer
             integrationEvent.RaisedAt,
             values,
             subjectType: "organization",
-            subjectId: integrationEvent.OrganizationId.ToString());
+            subjectId: integrationEvent.OrganizationId.ToString())
+            with
+            {
+                // A role can be taken away and given back as often as an administrator likes. This does not
+                // hold back the message to a new owner, which is High.
+                Stream = new NotificationStream($"organization-role:{integrationEvent.OrganizationId:N}")
+            };
     }
 }
 
