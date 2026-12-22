@@ -7,9 +7,8 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Trust;
 /// <summary>
 /// Trust awarded a badge.
 /// <para>
-/// Low urgency by rule, and it should be: a badge is good news that keeps. It is grouped on the
-/// badge so a member who earns three in one afternoon reads one digest line rather than three
-/// interruptions.
+/// Low urgency by rule, and it should be: a badge is good news that keeps. Three earned in one
+/// afternoon are three entries.
 /// </para>
 /// </summary>
 public sealed class BadgeAwardedConsumer : ModuleEventConsumer<BadgeAwardedIntegrationEvent>

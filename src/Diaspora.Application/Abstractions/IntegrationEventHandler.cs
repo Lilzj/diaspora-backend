@@ -31,7 +31,7 @@ public abstract class IntegrationEventHandler<TIntegrationEvent>
     : INotificationHandler<IntegrationEventNotification<TIntegrationEvent>>
     where TIntegrationEvent : IIntegrationEvent
 {
-    public Task Handle(
+    public virtual Task Handle(
         IntegrationEventNotification<TIntegrationEvent> notification,
         CancellationToken cancellationToken)
     {

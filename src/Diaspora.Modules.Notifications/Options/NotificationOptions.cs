@@ -108,11 +108,7 @@ public sealed class NotificationOptions
     public int MaxDevicesPerUser { get; set; } = 20;
 
     /// <summary>
-    /// How long two messages from one source are treated as one, when a rule states no window.
-    /// <para>
-    /// At-least-once delivery guarantees a handler sees the same event twice. Without a default,
-    /// every rule that forgot to set one would let the member see it twice too.
-    /// </para>
+    /// How long two facts about one subject make one message, when a rule states no window.
     /// </summary>
     public int DefaultDeduplicationMinutes { get; set; } = 60;
 

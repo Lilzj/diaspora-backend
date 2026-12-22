@@ -8,9 +8,9 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Community;
 /// Somebody reacted to a member's content.
 /// <para>
 /// <b>The brief's own example of what a digest is for.</b> A single reaction is not worth
-/// interrupting anybody; forty of them in an evening is worth one line tomorrow morning. The rule
-/// gives it Low priority and a digest policy, and the group key is the content, so the digest can
-/// collapse them into "twelve people reacted to your post".
+/// interrupting anybody, so the rule gives it Low priority and a digest policy. The group key is the
+/// content, which says that they belong together. Nothing folds them: twelve reactions are twelve
+/// entries (22 Dec 2026).
 /// </para>
 /// <para>
 /// A negative reaction produces no notification at all. Telling somebody a stranger disliked their

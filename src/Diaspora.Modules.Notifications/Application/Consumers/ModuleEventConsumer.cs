@@ -17,8 +17,8 @@ namespace Diaspora.Modules.Notifications.Application.Consumers;
 /// <para>
 /// <b>Delivery is at-least-once and out of band.</b> This runs on a background thread, in its own
 /// scope, after the producer's transaction committed — possibly minutes later, possibly twice.
-/// De-duplication is the dispatcher's, keyed on the source rather than on the event identifier, so a
-/// consumer never has to think about it.
+/// Every trigger carries the identifier of the fact it was made from, and the dispatcher makes one
+/// message of it however often it arrives, so a consumer never has to think about it.
 /// </para>
 /// <para>
 /// <b>A consumer that produces no trigger is normal.</b> An event about a member the platform cannot
@@ -29,6 +29,9 @@ public abstract class ModuleEventConsumer<TIntegrationEvent> : IntegrationEventH
     where TIntegrationEvent : IIntegrationEvent
 {
     private readonly INotificationDispatcher _dispatcher;
+
+    /// <summary>The fact being handled. A consumer is made for each delivery, so there is only one.</summary>
+    private Guid _eventId;
 
     protected ModuleEventConsumer(INotificationDispatcher dispatcher) => _dispatcher = dispatcher;
 
@@ -44,6 +47,20 @@ public abstract class ModuleEventConsumer<TIntegrationEvent> : IntegrationEventH
     /// </summary>
     protected abstract IEnumerable<NotificationTrigger> Translate(TIntegrationEvent integrationEvent);
 
+    /// <summary>
+    /// Keeps the fact's identifier for the triggers made from it. Here rather than in
+    /// <c>HandleAsync</c>, which a consumer that resolves an audience replaces.
+    /// </summary>
+    public sealed override Task Handle(
+        IntegrationEventNotification<TIntegrationEvent> notification, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+
+        _eventId = notification.IntegrationEvent.EventId;
+
+        return base.Handle(notification, cancellationToken);
+    }
+
     protected override async Task HandleAsync(
         TIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
@@ -56,7 +73,7 @@ public abstract class ModuleEventConsumer<TIntegrationEvent> : IntegrationEventH
     }
 
     /// <summary>
-    /// Builds a trigger with the module and the contract name filled in.
+    /// Builds a trigger with the fact's identifier, the module and the contract name filled in.
     /// <para>
     /// <b>The namespace-qualified name, not the short one, and that is not tidiness.</b> Jobs and
     /// Marketplace both publish an <c>OfferAcceptedIntegrationEvent</c>; Marketplace and Housing both
@@ -80,6 +97,7 @@ public abstract class ModuleEventConsumer<TIntegrationEvent> : IntegrationEventH
         string? groupKey = null) =>
         new()
         {
+            EventId = _eventId,
             EventName = typeof(TIntegrationEvent).FullName!,
             SourceModule = SourceModule,
             Audience = audience,
