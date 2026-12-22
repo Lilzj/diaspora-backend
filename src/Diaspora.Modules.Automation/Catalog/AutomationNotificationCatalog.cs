@@ -77,7 +77,7 @@ public static class AutomationNotificationKeys
         typeof(AutomationEvents.AutomationDeliveryRequestedIntegrationEvent).FullName!;
 
     /// <summary>
-    /// The audience each rule addresses. One event, eleven rules.
+    /// The audience each rule addresses. One event, and one rule for each.
     /// <para>
     /// <b>The owner has three rather than one, and the split is the action catalogue's.</b>
     /// <c>notify.self</c>, <c>notify.push</c> and <c>notify.email</c> are three actions a member picks
@@ -160,7 +160,7 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// <summary>
 /// How an automation's request becomes a notification.
 /// <para>
-/// <b>Eleven rules over one contract, distinguished by audience.</b> The engine names an audience when
+/// <b>One contract, and one rule for each audience.</b> The engine names an audience when
 /// it publishes; the catalogue decides the template, the category, the priority, the channels and
 /// the de-duplication window. This module names none of them at the call site, which is what keeps
 /// "an automation decides when, B13 decides how" a structural property rather than a convention.
