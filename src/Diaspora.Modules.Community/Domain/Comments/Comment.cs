@@ -210,6 +210,26 @@ public sealed class Comment : AggregateRoot<CommentId>, IAuditableEntity
 
     public void ClearMentions() => _mentions.Clear();
 
+    /// <summary>
+    /// Turns every mention of an erased member in this comment back into plain text (21 Dec 2026,
+    /// owner's decision Q6). The body is the comment author's and is not touched. Raises nothing and
+    /// marks nothing edited. Returns how many it forgot: zero on a second run.
+    /// </summary>
+    public int ForgetMentionOf(Guid memberId)
+    {
+        var forgotten = 0;
+
+        foreach (var mention in _mentions)
+        {
+            if (mention.ForgetIfNaming(memberId))
+            {
+                forgotten++;
+            }
+        }
+
+        return forgotten;
+    }
+
     public void AdjustReplies(int delta) => ReplyCount = Math.Max(0, ReplyCount + delta);
 
     public void AdjustReactions(int delta, bool isLike)
@@ -345,6 +365,72 @@ public sealed class Comment : AggregateRoot<CommentId>, IAuditableEntity
             Status = CommentStatus.Deleted,
             ByModerator = false
         });
+    }
+
+    /// <summary>The text a comment others replied to carries once its author is erased.</summary>
+    public const string ErasedBody = "Comment deleted";
+
+    /// <summary>
+    /// Whether <see cref="EraseForAuthor"/> has already left nothing of the author's words in this
+    /// comment: deleted, with the placeholder text and no mention, attachment or quote.
+    /// </summary>
+    public bool IsErasedForAuthor =>
+        Status == CommentStatus.Deleted
+        && string.Equals(Body.Value, ErasedBody, StringComparison.Ordinal)
+        && _mentions.Count == 0
+        && AttachmentMediaId is null
+        && QuotedCommentId is null;
+
+    /// <summary>
+    /// Empties a comment its author is erased from, when other comments hang beneath it
+    /// (21 Dec 2026, owner's decision 3: "Replies to a deleted comment stay under 'Comment deleted'").
+    /// <para>
+    /// <b>A placeholder, not a removal.</b> Replies have no foreign key to their parent, so removing a
+    /// replied-to row would leave its replies pointing at nothing; this keeps the row, and the thread
+    /// its shape. What goes is everything the author put in it: the text becomes
+    /// <see cref="ErasedBody"/>, and the mentions, the attachment and the quote are cleared. The
+    /// author's identifier stays (it points at the anonymised account).
+    /// </para>
+    /// <para>
+    /// <b>Deleted, as an author's delete is.</b> A comment not already deleted becomes
+    /// <see cref="CommentStatus.Deleted"/> and raises <see cref="CommentRemovedDomainEvent"/>, so what
+    /// reacts to an author's delete — Trust taking back what the comment earned — reacts to this one.
+    /// One the author had deleted earlier raised that already and raises nothing now. The attachment's
+    /// stored file is the caller's to erase first; this only drops the reference.
+    /// </para>
+    /// </summary>
+    /// <returns>False when there was nothing left to take out: a second run changes nothing.</returns>
+    public bool EraseForAuthor(DateTimeOffset now)
+    {
+        if (IsErasedForAuthor)
+        {
+            return false;
+        }
+
+        Body = CommentBody.Create(ErasedBody).Value;
+        _mentions.Clear();
+        AttachmentMediaId = null;
+        QuotedCommentId = null;
+
+        if (Status == CommentStatus.Deleted)
+        {
+            return true;
+        }
+
+        Status = CommentStatus.Deleted;
+        IsDeleted = true;
+        DeletedAt = now;
+        DeletedBy = null;
+
+        RaiseDomainEvent(new CommentRemovedDomainEvent
+        {
+            CommentId = Id,
+            Content = Content,
+            Status = CommentStatus.Deleted,
+            ByModerator = false
+        });
+
+        return true;
     }
 
     public void RaiseAdded(Guid? contentAuthorId, Guid? parentAuthorId) =>

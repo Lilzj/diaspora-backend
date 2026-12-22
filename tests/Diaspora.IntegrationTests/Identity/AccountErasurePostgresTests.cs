@@ -15,6 +15,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Xunit;
 
 namespace Diaspora.IntegrationTests.Identity;
 
@@ -25,6 +26,7 @@ namespace Diaspora.IntegrationTests.Identity;
 /// transaction around them. Skipped unless <see cref="PostgresTestDatabase"/> names a migrated,
 /// disposable database.
 /// </summary>
+[Collection(PostgresCollection.Name)]
 public sealed class AccountErasurePostgresTests : IdentityTestBase<PostgresWebApplicationFactory>
 {
     public AccountErasurePostgresTests(PostgresWebApplicationFactory factory) : base(factory) { }

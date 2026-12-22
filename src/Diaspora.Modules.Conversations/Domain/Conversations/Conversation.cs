@@ -708,6 +708,60 @@ public sealed class Conversation
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (21 Dec 2026)
+    // ════════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Clears an erased member's own handling of this conversation — archive, mute and pin, how far
+    /// they read and received, their unread count and reminders — and keeps their row, the other
+    /// side's record of who they spoke to. Leaving is <see cref="RemoveParticipant"/>'s. Raises
+    /// nothing. False when nothing was left to clear.
+    /// </summary>
+    public bool ForgetParticipantState(UserId userId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+
+        if (ParticipantFor(userId) is not { } participant || !participant.ForgetState())
+        {
+            return false;
+        }
+
+        Touch(now);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Takes an erased member's name and photo out of the context snapshot the other side still sees
+    /// (<see cref="ConversationContext.WithoutMember"/> says where they are). Raises nothing. False
+    /// when there was nothing to take out.
+    /// </summary>
+    public bool RedactContext(UserId member, DateTimeOffset now)
+    {
+        if (RedactedContextFor(member) is not { } redacted)
+        {
+            return false;
+        }
+
+        Context = redacted;
+        Touch(now);
+
+        return true;
+    }
+
+    /// <summary>Whether <see cref="RedactContext"/> would change anything for this member.</summary>
+    public bool ContextNames(UserId member) => RedactedContextFor(member) is not null;
+
+    private ConversationContext? RedactedContextFor(UserId member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        return ParticipantFor(member) is { } participant
+            ? Context.WithoutMember(memberIsRecipient: participant.Role == ParticipantRole.Recipient)
+            : null;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════════
     // Infrastructure contracts
     // ════════════════════════════════════════════════════════════════════════════════════════════
 

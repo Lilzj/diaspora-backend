@@ -1,4 +1,5 @@
 using Diaspora.Modules.Guides.Domain.Analytics;
+using Diaspora.Modules.Guides.Domain.Enums;
 using Diaspora.Modules.Guides.Domain.Guides;
 
 namespace Diaspora.Modules.Guides.Application.Services;
@@ -27,6 +28,19 @@ public static class GuideEngagementService
         guide.ApplyVoteDelta(helpfulDelta, notHelpfulDelta);
         analytics?.ApplyVoteDelta(helpfulDelta, notHelpfulDelta);
     }
+
+    /// <summary>
+    /// A vote of <paramref name="kind"/> is withdrawn: its count comes down by one on the rollup and
+    /// the analytics row alike (21 Dec 2026). There was no way to take a vote back before an erasure
+    /// needed one (owner's decision Q7: an erased member's helpful votes are deleted, like reactions).
+    /// The caller deletes the vote row.
+    /// </summary>
+    public static void WithdrawVote(Guide guide, GuideAnalytics? analytics, GuideVoteKind kind) =>
+        ApplyVote(
+            guide,
+            analytics,
+            helpfulDelta: kind == GuideVoteKind.Helpful ? -1 : 0,
+            notHelpfulDelta: kind == GuideVoteKind.NotHelpful ? -1 : 0);
 
     /// <summary>
     /// Community's count of saves, replaced rather than incremented. Delivery is at-least-once,

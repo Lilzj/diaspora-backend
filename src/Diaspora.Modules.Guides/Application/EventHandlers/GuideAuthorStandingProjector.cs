@@ -1,6 +1,7 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Guides.Domain.Authors;
 using Diaspora.Modules.Guides.Domain.Identifiers;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.Logging;
@@ -27,21 +28,29 @@ namespace Diaspora.Modules.Guides.Application.EventHandlers;
 /// badge revoked last week, and the aggregate's per-fact timestamps are what make that decision
 /// per fact rather than per row.
 /// </para>
+/// <para>
+/// <b>Never about an erased member (21 Dec 2026).</b> The erasure deletes the standing and its
+/// badges; a Trust fact about the member delivered afterwards — a badge, a trust level, a contributor
+/// decision — would get-or-create the row straight back.
+/// </para>
 /// </summary>
 public sealed class GuideAuthorStandingProjector
 {
     private readonly IGuideAuthorStandingRepository _standings;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IGuidGenerator _guids;
     private readonly ILogger<GuideAuthorStandingProjector> _logger;
 
     public GuideAuthorStandingProjector(
         IGuideAuthorStandingRepository standings,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IGuidGenerator guids,
         ILogger<GuideAuthorStandingProjector> logger)
     {
         _standings = standings;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _guids = guids;
         _logger = logger;
@@ -114,6 +123,11 @@ public sealed class GuideAuthorStandingProjector
         Func<GuideAuthorStanding, SharedKernel.Results.Result> mutate,
         CancellationToken cancellationToken)
     {
+        if (await _erased.IsErasedAsync(userId, cancellationToken))
+        {
+            return;
+        }
+
         var memberId = UserId.From(userId);
         var standing = await _standings.GetByUserAsync(memberId, cancellationToken);
 

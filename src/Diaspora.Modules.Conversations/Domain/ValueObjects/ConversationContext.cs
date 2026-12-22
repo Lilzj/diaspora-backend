@@ -128,6 +128,74 @@ public sealed class ConversationContext : ValueObject
     /// </summary>
     public ConversationReference ToReference() => ConversationReference.Create(Type, EntityId);
 
+    /// <summary>
+    /// How Marketplace begins the subtitle it writes into a listing conversation's snapshot, before
+    /// the seller's name: <c>Seller: {name}</c>.
+    /// </summary>
+    public const string SellerSubtitlePrefix = "Seller: ";
+
+    /// <summary>
+    /// The heading a private conversation is given once a member in it is erased: the catalogue's own
+    /// name for the kind, which names nobody.
+    /// </summary>
+    public const string RedactedPrivateTitle = "Private conversation";
+
+    /// <summary>
+    /// This snapshot without an erased member's name or photo in it, or null when it holds neither
+    /// (21 Dec 2026).
+    /// <para>
+    /// <b>Two places hold them.</b> Marketplace writes the seller's name into a listing conversation's
+    /// subtitle (<see cref="SellerSubtitlePrefix"/>); when the member is that seller — the recipient of
+    /// the buyer's enquiry — the subtitle goes. And a client opening a private conversation puts what it
+    /// rendered into the heading and image, which is the other person's name and photograph: a private
+    /// conversation gets <see cref="RedactedPrivateTitle"/>, no subtitle and no image, whoever opened
+    /// it. The image is a reference to another module's file, and only the reference is dropped.
+    /// </para>
+    /// <para>
+    /// Anything else in a snapshot describes the listing, event or guide the conversation is about,
+    /// not the member, and is kept.
+    /// </para>
+    /// </summary>
+    internal ConversationContext? WithoutMember(bool memberIsRecipient)
+    {
+        ConversationContext redacted;
+
+        if (Type.Is(ConversationTypeKeys.PrivateConversation))
+        {
+            redacted = Redacted(RedactedPrivateTitle, entitySubtitle: null, entityImageMediaId: null);
+        }
+        else if (Type.Is(ConversationTypeKeys.MarketplaceListing)
+                 && memberIsRecipient
+                 && EntitySubtitle?.StartsWith(SellerSubtitlePrefix, StringComparison.Ordinal) == true)
+        {
+            redacted = Redacted(EntityTitle, entitySubtitle: null, EntityImageMediaId);
+        }
+        else
+        {
+            return null;
+        }
+
+        return redacted.Equals(this) ? null : redacted;
+    }
+
+    /// <summary>
+    /// The same snapshot with its heading, subtitle and image replaced, for an erasure that takes a
+    /// member's name and photo out of it (21 Dec 2026). Everything else — the entity, its price and
+    /// status, the link, when it was taken — is kept. A new instance: this is an owned value.
+    /// </summary>
+    internal ConversationContext Redacted(string entityTitle, string? entitySubtitle, Guid? entityImageMediaId) =>
+        new(
+            Type,
+            EntityId,
+            Clamp(entityTitle, MaxTitleLength) ?? string.Empty,
+            Clamp(entitySubtitle, MaxSubtitleLength),
+            entityImageMediaId == Guid.Empty ? null : entityImageMediaId,
+            EntityPrice,
+            EntityStatus,
+            EntityStatusLabel,
+            DeepLink,
+            SnapshotAt);
+
     /// <summary>Whether this context names the same external thing as another.</summary>
     public bool References(ConversationType type, string entityId) =>
         type is not null

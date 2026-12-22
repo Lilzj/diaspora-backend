@@ -92,7 +92,7 @@ public sealed class MarketplaceConversationAdapter : IMarketplaceConversationPro
                     // that is what a snapshot is for.
                     EntitySubtitle = string.IsNullOrWhiteSpace(request.SellerName)
                         ? null
-                        : $"Seller: {request.SellerName}",
+                        : $"{ConversationContext.SellerSubtitlePrefix}{request.SellerName}",
                     DeepLink = $"/marketplace/listing/{request.ListingId:D}"
                 }
             },

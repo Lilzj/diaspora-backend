@@ -578,23 +578,32 @@ public sealed class FollowCreatedCreatorConsumer
 /// before this consumer existed (or never counted, under the old "User" comparison) cannot drive a
 /// tally negative.
 /// </para>
+/// <para>
+/// <b>The followed member's count moves; an erased follower's own row does not (21 Dec 2026).</b> An
+/// erasure deletes the member's follows and announces each one, so the people they followed lose a
+/// follower as they should. The follower's own creator profile is about somebody who has gone, and
+/// nothing is written to it.
+/// </para>
 /// </summary>
 public sealed class FollowRemovedCreatorConsumer
     : IntegrationEventHandler<CommunityFollowRemovedIntegrationEvent>
 {
     private readonly ICreatorProfileRepository _creators;
     private readonly CreatorStatusService _status;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
     public FollowRemovedCreatorConsumer(
         ICreatorProfileRepository creators,
         CreatorStatusService status,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
         _creators = creators;
         _status = status;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -619,8 +628,9 @@ public sealed class FollowRemovedCreatorConsumer
         followed.AdjustAudience(-1, 0, 0, _clock.UtcNow);
         _creators.Update(followed);
 
-        var follower = await _creators.FindByUserAsync(
-            integrationEvent.FollowerId, cancellationToken);
+        var follower = await _erased.IsErasedAsync(integrationEvent.FollowerId, cancellationToken)
+            ? null
+            : await _creators.FindByUserAsync(integrationEvent.FollowerId, cancellationToken);
 
         if (follower is not null)
         {

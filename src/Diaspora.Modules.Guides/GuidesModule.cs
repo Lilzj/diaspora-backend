@@ -143,6 +143,13 @@ public sealed class GuidesModule : IPlatformModule
         services.AddScoped<IGuideAnalyticsRepository, GuideAnalyticsRepository>();
         services.AddScoped<IGuideAuthorStandingRepository, GuideAuthorStandingRepository>();
         services.AddScoped<IGuideDraftSnapshotRepository, GuideDraftSnapshotRepository>();
+
+        // Privacy (21 Dec 2026). Guides a member wrote alone leave with them; guides others built on
+        // stay. See the providers.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.GuidesDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.GuidesDataExportProvider>();
     }
 
     /// <summary>

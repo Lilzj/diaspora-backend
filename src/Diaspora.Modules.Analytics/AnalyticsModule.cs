@@ -111,10 +111,14 @@ public sealed class AnalyticsModule : IPlatformModule
         // Exports read a subject's dataset through the dashboard's own query, so its checks run.
         services.AddScoped<Application.Exports.AnalyticsSubjectDatasets>();
 
-        // A member's saved reports and exports are theirs, and leave with them.
+        // A member's saved reports and exports are theirs, and leave with them — and so, since
+        // 21 Dec 2026, does everything recorded about what they did. Both are theirs to download too.
         services.AddScoped<
             Diaspora.Platform.Operations.Privacy.IDataErasureProvider,
             Infrastructure.Privacy.AnalyticsDataErasureProvider>();
+        services.AddScoped<
+            Diaspora.Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.AnalyticsDataExportProvider>();
 
         // The seller, landlord and employer dashboards — one question asked of three content types,
         // answered once.

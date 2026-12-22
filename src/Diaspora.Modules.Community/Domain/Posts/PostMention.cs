@@ -34,4 +34,20 @@ public sealed class PostMention : Entity<MentionId>
 
     internal static PostMention Create(MentionTarget target, int startOffset, int length) =>
         new(MentionId.New(), target, startOffset, length);
+
+    /// <summary>
+    /// Turns a mention of an erased member back into the text that was typed (21 Dec 2026). See
+    /// <see cref="MentionTarget.Forgotten"/>. False when it names somebody else.
+    /// </summary>
+    internal bool ForgetIfNaming(Guid memberId)
+    {
+        if (!Target.Names(memberId))
+        {
+            return false;
+        }
+
+        Target = Target.Forgotten();
+
+        return true;
+    }
 }

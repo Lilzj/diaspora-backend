@@ -400,6 +400,28 @@ public sealed class CommunityPost
         _mentions.Clear();
     }
 
+    /// <summary>
+    /// Turns every mention of an erased member in this post back into plain text (21 Dec 2026,
+    /// owner's decision Q6). The body is the post author's and is not touched; the mention keeps the
+    /// handle as typed and loses the link to the member and the copy of their name. Raises nothing
+    /// and marks nothing edited — nobody edited the post. Returns how many it forgot: zero on a
+    /// second run.
+    /// </summary>
+    public int ForgetMentionOf(Guid memberId)
+    {
+        var forgotten = 0;
+
+        foreach (var mention in _mentions)
+        {
+            if (mention.ForgetIfNaming(memberId))
+            {
+                forgotten++;
+            }
+        }
+
+        return forgotten;
+    }
+
     public Result AttachPoll(Poll poll)
     {
         ArgumentNullException.ThrowIfNull(poll);

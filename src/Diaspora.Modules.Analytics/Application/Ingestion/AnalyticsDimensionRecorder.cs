@@ -3,6 +3,7 @@ using Diaspora.Modules.Analytics.Domain.Dimensions;
 using Diaspora.Modules.Analytics.Domain.Enums;
 using Diaspora.Modules.Analytics.Domain.Identifiers;
 using Diaspora.Modules.Analytics.Domain.Repositories;
+using Diaspora.Platform.Operations.Privacy;
 
 namespace Diaspora.Modules.Analytics.Application.Ingestion;
 
@@ -22,6 +23,12 @@ namespace Diaspora.Modules.Analytics.Application.Ingestion;
 /// The page size is generous relative to how many views one unpublished item can collect, and the
 /// backfill rebuilds anything the page missed.
 /// </para>
+/// <para>
+/// <b>Nothing is kept for an erased member's content (21 Dec 2026).</b> The erasure deletes the
+/// reporting copy of the member's guides and posts — titles among it — and a publication event about
+/// one of them delivered afterwards would observe it straight back. The fact beside it is refused by
+/// ingestion for the same reason.
+/// </para>
 /// </summary>
 public sealed class AnalyticsDimensionRecorder
 {
@@ -31,12 +38,15 @@ public sealed class AnalyticsDimensionRecorder
     private readonly IAnalyticsContentDimensionRepository _dimensions;
     private readonly IAnalyticsEventHousekeeping _events;
     private readonly AnalyticsReportingCalendar _calendar;
+    private readonly IErasedMemberCheck _erased;
 
     public AnalyticsDimensionRecorder(
         IAnalyticsContentDimensionRepository dimensions,
         IAnalyticsEventHousekeeping events,
-        AnalyticsReportingCalendar calendar)
+        AnalyticsReportingCalendar calendar,
+        IErasedMemberCheck erased)
     {
+        _erased = erased;
         _dimensions = dimensions;
         _events = events;
         _calendar = calendar;
@@ -61,7 +71,8 @@ public sealed class AnalyticsDimensionRecorder
         DateTimeOffset? publishedAt = null,
         CancellationToken cancellationToken = default)
     {
-        if (contentId == Guid.Empty)
+        if (contentId == Guid.Empty
+            || await _erased.IsErasedAsync(ownerUserId, cancellationToken).ConfigureAwait(false))
         {
             return;
         }
