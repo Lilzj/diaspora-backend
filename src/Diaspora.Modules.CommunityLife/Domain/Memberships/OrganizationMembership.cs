@@ -335,6 +335,36 @@ public sealed class OrganizationMembership
         return MoveTo(MembershipStatus.Left, historyEntryId, now);
     }
 
+    /// <summary>
+    /// The member comes back, in the role the organization's policy gives somebody joining today.
+    /// <para>
+    /// <b>The role they held before does not come back with them.</b> An administrator who left
+    /// would otherwise walk into an open organization as an administrator, and nobody there could
+    /// have stopped it: a member who has gone has no role to take away. Whoever runs the place can
+    /// grant it again. An invitation already works this way.
+    /// </para>
+    /// <para>
+    /// <b>A lapse is the exception.</b> That membership ran out and was not given up, so it resumes
+    /// as it was. An owner whose membership lapsed is still the owner.
+    /// </para>
+    /// </summary>
+    public Result Rejoin(
+        MembershipStatus target, MembershipRole role, Guid historyEntryId, DateTimeOffset now)
+    {
+        if (!MembershipStatusTransitions.CanTransition(Status, target))
+        {
+            return Result.Failure(CommunityLifeErrors.MembershipTransitionInvalid);
+        }
+
+        // Before the move, so the history entry and the status event carry the role they return in.
+        if (Status != MembershipStatus.Lapsed)
+        {
+            Role = role;
+        }
+
+        return MoveTo(target, historyEntryId, now);
+    }
+
     /// <summary>An administrator removes the member.</summary>
     public Result Remove(
         Guid historyEntryId, DateTimeOffset now, UserId? removedBy, string? reason)

@@ -15,8 +15,8 @@ using Xunit;
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
-/// Leaving an organization, and the attendance a membership records — over HTTP, and down to the
-/// stored row.
+/// Leaving an organization, coming back to one, and the attendance a membership records — over HTTP,
+/// and down to the stored row.
 /// <para>
 /// <b>Until 22 Dec 2026 no member could leave: the route answered 409 every time.</b> The handler
 /// changed a membership it had read without tracking, for a permission check, so the save looked for
@@ -156,6 +156,52 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
             "That organization does not exist, or you cannot see it.");
     }
 
+    // ── Coming back ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// <b>They come back as what the organization admits, not as what they were when they left.</b>
+    /// Nobody can stand down a member who has gone, so an administrator who kept the role would walk
+    /// back into an open organization with nobody having decided that they should run it.
+    /// </summary>
+    [Fact]
+    public async Task An_administrator_who_leaves_comes_back_as_an_ordinary_member()
+    {
+        var owner = await PersonAsync();
+        var administrator = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner);
+        var membershipId = await JoinAsync(administrator, organizationId);
+
+        await PromoteAsync(owner, organizationId, membershipId);
+
+        // The power is real first, or losing it proves nothing.
+        (await EditAsync(administrator, organizationId)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var left = await LeaveAsync(administrator, organizationId);
+
+        left.StatusCode.Should().Be(HttpStatusCode.OK, await left.Content.ReadAsStringAsync());
+
+        (await JoinAsync(administrator, organizationId)).Should().Be(
+            membershipId, "one person keeps one record in one organization");
+
+        var read = await ReadAsync(administrator, organizationId);
+
+        Text(read, "viewerMembershipRole").Should().Be("Member");
+        MemberCount(read).Should().Be(2);
+        read.GetProperty("statistics").GetProperty("administratorCount").GetInt32()
+            .Should().Be(1, "only the owner runs it now");
+
+        (await EditAsync(administrator, organizationId)).StatusCode.Should().Be(
+            HttpStatusCode.Forbidden, "nobody has made them an administrator again");
+
+        var stored = await StoredAsync(membershipId);
+
+        stored.EndedAt.Should().BeNull();
+        stored.History.Select(entry => (entry.Status, entry.Role)).Should().Equal(
+            (MembershipStatus.Active, MembershipRole.Member),
+            (MembershipStatus.Left, MembershipRole.Administrator),
+            (MembershipStatus.Active, MembershipRole.Member));
+    }
+
     // ── Attendance ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -260,6 +306,13 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
             $"{Root}/organizations/{organizationId}/members/{membershipId}/role",
             new { role = "Administrator" },
             JsonOptions));
+
+    /// <summary>What only an administrator of the organization may do.</summary>
+    private static Task<HttpResponseMessage> EditAsync(Person person, Guid organizationId) =>
+        person.Client.PatchAsJsonAsync(
+            $"{Root}/organizations/{organizationId}",
+            new { summary = "Edited by an administrator." },
+            JsonOptions);
 
     private static async Task<JsonElement> ReadAsync(Person person, Guid organizationId) =>
         await DataAsync(await person.Client.GetAsync($"{Root}/organizations/{organizationId}"));

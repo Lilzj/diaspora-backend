@@ -210,8 +210,8 @@ public sealed class JoinOrganizationCommandHandler
         Extensibility.Membership.MembershipDecision decision,
         DateTimeOffset now)
     {
-        var moved = existing.MoveTo(
-            decision.Status, _guids.NewSequentialGuid(), now);
+        var moved = existing.Rejoin(
+            decision.Status, decision.Role, _guids.NewSequentialGuid(), now);
 
         return moved.IsFailure
             ? Result.Failure<OrganizationMembership>(moved.Error)
