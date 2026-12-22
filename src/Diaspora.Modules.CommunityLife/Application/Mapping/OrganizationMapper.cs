@@ -222,4 +222,30 @@ public static class OrganizationMapper
             Revision = membership.Revision
         };
     }
+
+    /// <summary>
+    /// A member as the organization's other members read them: who, as what, and since when.
+    /// <para>
+    /// <b>It lists what they are given, not what is kept back</b>, so a field added to the response
+    /// later stays with the administrators until somebody decides otherwise. What a person wrote when
+    /// they asked to join was written for whoever decides. When their membership lapses, and how often
+    /// they turn up, is between them and the organization.
+    /// </para>
+    /// </summary>
+    public static MembershipResponse ToFellowMember(OrganizationMembership membership)
+    {
+        ArgumentNullException.ThrowIfNull(membership);
+
+        return new MembershipResponse
+        {
+            MembershipId = membership.Id.Value,
+            OrganizationId = membership.OrganizationId.Value,
+            MemberUserId = membership.MemberUserId.Value,
+            Status = membership.Status.ToString(),
+            Role = membership.Role.ToString(),
+            RequestedAt = membership.RequestedAt,
+            JoinedAt = membership.JoinedAt,
+            Revision = membership.Revision
+        };
+    }
 }
