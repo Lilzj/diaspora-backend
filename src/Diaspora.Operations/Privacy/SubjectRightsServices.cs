@@ -1,3 +1,4 @@
+using Diaspora.Domain.Abstractions;
 using Diaspora.Platform.Modules;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
@@ -126,6 +127,13 @@ public sealed class PersonalDataExportService : IPersonalDataExportService
 /// then until the scope ends, no save stamps the member onto a row, and the member counts as erased to
 /// anything asking <see cref="IErasedMemberCheck"/>. A preview changes nothing and switches nothing.
 /// </para>
+/// <para>
+/// <b>A provider that loses a race is asked again (22 Dec 2026)</b>, <see cref="AttemptsPerProvider"/>
+/// times in all. Somebody editing one of the member's events at that very moment fails the module's save
+/// on the row's concurrency check, and nobody else would ask again: the sweep anonymises the account
+/// whatever a module answered, and what the module had not erased was left for somebody to finish by hand.
+/// Any other failure is reported at once, as before: asked twice, it would only fail twice.
+/// </para>
 /// </summary>
 public sealed class AccountErasureService : IAccountErasureService
 {
@@ -140,6 +148,13 @@ public sealed class AccountErasureService : IAccountErasureService
     /// </para>
     /// </summary>
     private const string IdentityModule = "Identity";
+
+    /// <summary>
+    /// How many times one provider is asked while it keeps losing races, the first time included. Two
+    /// people editing one row in the same instant is rare, and three times running says something other
+    /// than chance is holding it, which somebody should look at.
+    /// </summary>
+    public const int AttemptsPerProvider = 3;
 
     private readonly ModuleRegistry _modules;
     private readonly IReadOnlyList<IDataErasureProvider> _providers;
@@ -201,7 +216,7 @@ public sealed class AccountErasureService : IAccountErasureService
             {
                 results.AddRange(preview
                     ? await provider.PreviewAsync(userId, cancellationToken)
-                    : await provider.EraseAsync(userId, cancellationToken));
+                    : await EraseAsync(provider, userId, cancellationToken));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -242,6 +257,39 @@ public sealed class AccountErasureService : IAccountErasureService
             results,
             uncovered,
             failures);
+    }
+
+    /// <summary>
+    /// One provider's erasure, asked for again while it loses races.
+    /// <para>
+    /// <b>Safe because of two things providers already promise.</b> They finish a job that was half done
+    /// rather than doubling it, and a phase that failed has let go of everything it staged, changed or
+    /// read (<c>ErasureStaging.SaveStagedAsync</c>), so the next attempt reads what the database holds
+    /// now, the other person's edit included. The answer kept is the last attempt's: a phase an earlier
+    /// attempt had already saved has nothing left to report.
+    /// </para>
+    /// </summary>
+    private async Task<IReadOnlyList<ErasureResult>> EraseAsync(
+        IDataErasureProvider provider, Guid userId, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await provider.EraseAsync(userId, cancellationToken);
+            }
+            catch (ConcurrencyConflictException conflict) when (attempt < AttemptsPerProvider)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                _logger.LogInformation(
+                    conflict,
+                    "The {Module} module lost a race while erasing a member (attempt {Attempt} of {Attempts}). Asking it again.",
+                    provider.Module,
+                    attempt,
+                    AttemptsPerProvider);
+            }
+        }
     }
 
     /// <summary>

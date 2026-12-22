@@ -51,6 +51,17 @@ public interface IOrganizationRepository
     Task<IReadOnlyList<Organization>> FindManyAsync(
         IReadOnlyCollection<OrganizationId> ids, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The organizations nobody is left to run once a member has gone (22 Dec 2026): among
+    /// <paramref name="among"/> and those they own or created, each with no other current owner and nobody
+    /// else in it, or already archived or deleted. See <c>IOrganizationDirectory.FindLeftWithNobodyAsync</c>
+    /// for who asks, and why it reads the same before and after the member's memberships end.
+    /// </summary>
+    Task<IReadOnlyList<OrganizationId>> FindLeftWithNobodyAsync(
+        UserId leaving,
+        IReadOnlyCollection<OrganizationId> among,
+        CancellationToken cancellationToken = default);
+
     /// <summary>The organization holding a Trust case. How an outcome finds its subject.</summary>
     Task<Organization?> FindByVerificationAsync(
         Guid verificationId, CancellationToken cancellationToken = default);

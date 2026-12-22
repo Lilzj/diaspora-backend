@@ -106,13 +106,19 @@ public sealed class ErasureContext : IErasureContext
 /// scope</b>: a consumer settling a batch asks about the same member again and again. A member whose
 /// erasure has begun on this scope (<see cref="IErasureContext"/>) is erased already, saved or not.
 /// </para>
+/// <para>
+/// <b>And a member whose deletion is due is erased to every other scope (22 Dec 2026).</b> An erasure
+/// saves module by module and anonymises the account last, while the events of the earlier saves are
+/// already being delivered elsewhere. The due date is what those deliveries can see.
+/// </para>
 /// </summary>
 public interface IErasedMemberCheck
 {
     /// <summary>
-    /// True when the account behind <paramref name="userId"/> has been erased, or is being erased on
-    /// this scope. False for a member who exists, for one waiting to be deleted — who can still sign in
-    /// and take it back — and for an identifier that names nobody.
+    /// True when the account behind <paramref name="userId"/> has been erased, is being erased on this
+    /// scope, or has a deletion that is due, which is every account an erasure may be running for
+    /// elsewhere. False for a member who exists, for one waiting to be deleted — the date still ahead, so
+    /// they can sign in and take it back — and for an identifier that names nobody.
     /// </summary>
     Task<bool> IsErasedAsync(Guid userId, CancellationToken cancellationToken = default);
 }

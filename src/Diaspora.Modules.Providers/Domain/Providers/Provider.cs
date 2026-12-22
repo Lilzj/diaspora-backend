@@ -1809,6 +1809,87 @@ public sealed class Provider
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026, PR 4b)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>What a page listed as a person is called once they have gone.</summary>
+    public const string ForgottenName = "Closed business";
+
+    /// <summary>
+    /// Whether this page is a person rather than a company (<see cref="ProviderType.Individual"/>) and still
+    /// says who: its name, its words, its photographs and what it offers are all about them.
+    /// </summary>
+    public bool NamesAPerson =>
+        Type == ProviderType.Individual
+        && (!string.Equals(Name.Value, ForgottenName, StringComparison.Ordinal)
+            || Profile.SaysAnything
+            || _services.Count + _gallery.Count + _languages.Count + _tags.Count + _operatingHours.Count > 0);
+
+    /// <summary>Whether there is anything here for <see cref="ForgetOwner"/> to clear.</summary>
+    public bool HoldsDetailsOf(UserId ownerId) =>
+        NamesAPerson
+        || !Location.Equals(ProviderLocationContext.None)
+        || !Availability.Equals(AvailabilitySettings.Default)
+        || Organization is not null
+        || _contactMethods.Count > 0
+        || _locations.Count > 0
+        || _serviceAreas.Count > 0
+        || _certifications.Count > 0
+        || _availabilityExceptions.Count > 0
+        || _members.Exists(member =>
+            member.UserId == ownerId && (member.Title is not null || member.IsPubliclyListed));
+
+    /// <summary>
+    /// Clears what says how to reach the person who ran this, where, and who they are on paper, once their
+    /// account is erased and nobody else runs it: contact methods, every address and area served,
+    /// registration and tax details, licences, and the notes on when they are away.
+    /// <para>
+    /// <b>A company's name, words and photographs stay</b>: they are the business's, and other people's
+    /// reviews hang off them. <b>A page listed as a person loses them too</b>, and its address with them: a
+    /// closed page still opens from a link, and this one would go on showing their name and their face.
+    /// </para>
+    /// <para>
+    /// <b>What stays either way is the owner's own membership</b>, without its title. A provider always
+    /// has an owner, and every reader of one asks who it is (<see cref="PrimaryOwnerId"/>); this one's
+    /// identifier points at the anonymised account.
+    /// </para>
+    /// <para>In any state, and without an event: nobody has to do anything about it.</para>
+    /// </summary>
+    public void ForgetOwner(UserId ownerId)
+    {
+        ArgumentNullException.ThrowIfNull(ownerId);
+
+        Location = ProviderLocationContext.None;
+        Availability = AvailabilitySettings.Default;
+        Organization = null;
+
+        _contactMethods.Clear();
+        _locations.Clear();
+        _serviceAreas.Clear();
+        _certifications.Clear();
+        _availabilityExceptions.Clear();
+
+        _members.Find(member => member.UserId == ownerId)?.Describe(title: null, isPubliclyListed: false);
+
+        if (!NamesAPerson)
+        {
+            return;
+        }
+
+        // The slug was made from the name, and has to stay unique.
+        Name = ProviderName.Create(ForgottenName).Value;
+        Slug = ProviderSlug.Create($"closed-{Id.Value:N}").Value;
+        Profile.Forget();
+
+        _services.Clear();
+        _gallery.Clear();
+        _languages.Clear();
+        _tags.Clear();
+        _operatingHours.Clear();
+        Statistics = Statistics.WithServiceCount(0);
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

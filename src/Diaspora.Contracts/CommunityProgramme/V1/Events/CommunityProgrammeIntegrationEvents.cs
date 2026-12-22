@@ -74,7 +74,10 @@ public sealed record VolunteerApplicationDecidedIntegrationEvent : IntegrationEv
 
     public required Guid VolunteerUserId { get; init; }
 
-    /// <summary><c>Approved</c>, <c>Rejected</c> or <c>Waitlisted</c>.</summary>
+    /// <summary>
+    /// <c>Approved</c>, <c>Rejected</c>, <c>Waitlisted</c>, or <c>Cancelled</c> when the organization
+    /// called the work off.
+    /// </summary>
     public required string Decision { get; init; }
 
     public string? Reason { get; init; }
@@ -99,6 +102,35 @@ public sealed record VolunteerAssignmentCreatedIntegrationEvent : IntegrationEve
     public required DateTimeOffset StartsAt { get; init; }
 
     public required DateTimeOffset CreatedAt { get; init; }
+}
+
+/// <summary>
+/// A volunteer with a shift still to come will not be coming (22 Dec 2026).
+/// <para>
+/// <b>Who it was is not on it.</b> The person who has to find somebody else reads that on the roster, and
+/// the volunteer may be leaving because they asked to be forgotten.
+/// </para>
+/// </summary>
+public sealed record VolunteerAssignmentWithdrawnIntegrationEvent : IntegrationEvent
+{
+    public required Guid AssignmentId { get; init; }
+
+    public required Guid OpportunityId { get; init; }
+
+    /// <summary>What the work is called, for a message that names it.</summary>
+    public required string OpportunityTitle { get; init; }
+
+    public required Guid OrganizationId { get; init; }
+
+    /// <summary>
+    /// The member who posted the work, while they still run the organization's volunteers. Null when they
+    /// no longer do, and then nobody is told.
+    /// </summary>
+    public Guid? OrganizerUserId { get; init; }
+
+    public required DateTimeOffset StartsAt { get; init; }
+
+    public required DateTimeOffset WithdrawnAt { get; init; }
 }
 
 /// <summary>

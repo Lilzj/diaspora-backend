@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
@@ -70,6 +71,37 @@ public sealed class OrganizationRepository : IOrganizationRepository, IOrganizat
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(
                 organization => organization.Slug.Value == normalized, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OrganizationId>> FindLeftWithNobodyAsync(
+        UserId leaving,
+        IReadOnlyCollection<OrganizationId> among,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(leaving);
+        ArgumentNullException.ThrowIfNull(among);
+
+        var ids = among.ToList();
+
+        var current = _dbContext.Set<OrganizationMembership>().AsNoTracking()
+            .Where(membership => membership.Status == MembershipStatus.Active);
+
+        // Past the delete filter: a deleted organization has nobody to run it either.
+        return await Organizations.IgnoreQueryFilters().AsNoTracking()
+            .Where(organization => ids.Contains(organization.Id)
+                || organization.CreatedByUserId == leaving
+                || current.Any(membership => membership.OrganizationId == organization.Id
+                    && membership.MemberUserId == leaving
+                    && membership.Role == MembershipRole.Owner))
+            .Where(organization => !current.Any(membership => membership.OrganizationId == organization.Id
+                && membership.MemberUserId != leaving
+                && membership.Role == MembershipRole.Owner))
+            .Where(organization => organization.IsDeleted
+                || organization.Status == OrganizationStatus.Archived
+                || !current.Any(membership => membership.OrganizationId == organization.Id
+                    && membership.MemberUserId != leaving))
+            .Select(organization => organization.Id)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<CursorPagedResult<Organization>> SearchAsync(

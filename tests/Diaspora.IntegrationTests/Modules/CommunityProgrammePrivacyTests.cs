@@ -63,10 +63,8 @@ public sealed class CommunityProgrammePrivacyTests : PooledIdentityTestBase
             Outcome(preview, "community notices published").Should().Be((ErasureOutcome.Anonymized, 1));
             Outcome(preview, "initiative updates posted").Should().Be((ErasureOutcome.Anonymized, 1));
             Outcome(preview, "initiatives proposed or organised").Should().Be((ErasureOutcome.Anonymized, 2));
-            preview.Should().Contain(result => result.DataSet == "community memberships"
-                && result.Outcome == ErasureOutcome.Retained
-                && !string.IsNullOrWhiteSpace(result.Reason),
-                "a data set this provider does not erase is named in the receipt, not left out of it");
+            Outcome(preview, "community memberships").Should().Be((ErasureOutcome.Deleted, 1),
+                "kept, and said to be, until 22 Dec 2026; CommunityProgrammeErasureTests has the rest");
 
             var erased = await provider.EraseAsync(world.MemberId);
 

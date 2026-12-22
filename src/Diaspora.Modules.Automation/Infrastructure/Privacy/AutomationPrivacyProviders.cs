@@ -33,8 +33,9 @@ internal static class AutomationPrivacy
     public const string SharedChangesDataSet = "changes you made to community and organisation automations";
 
     public const string SharedAutomationsReason =
-        "They belong to the community or organisation, and keep running. Their history records your "
-        + "changes under the community's or organisation's name, not yours.";
+        "They belong to the community or organisation, and stay with it. One you created stops the next "
+        + "time it would run, until somebody there sets it up again. Their history records your changes "
+        + "under the community's or organisation's name, not yours.";
 
     /// <summary>Why a shared reminder that concerned nobody else is called off.</summary>
     public const string NobodyLeftReason = "Nobody it concerned is a member any more.";
@@ -57,9 +58,13 @@ internal static class AutomationPrivacy
 /// Analytics' own erasure has already run. Nothing here publishes anything.
 /// </para>
 /// <para>
-/// <b>What a community or organisation owns stays</b>, and keeps running, unchanged. An automation the
+/// <b>What a community or organisation owns stays</b>, unchanged. An automation the
 /// member wrote or changed for one keeps their identifier as its creator and in its history; it points
 /// at the anonymised account, which shows as a deleted member (rule 6 on <c>IDataErasureProvider</c>).
+/// <b>One they created does not go on running</b> (22 Dec 2026): it runs on its creator's authority, which
+/// went with their membership, so the engine switches it off the next time it would run (the authority
+/// re-check in <c>AutomationEngine</c>). That is meant, and the receipt says so: nobody else ever agreed to
+/// send what it sends.
 /// <b>There is no name to take out.</b> A history entry captures the label of the scope it was made in
 /// — for these, the community's or the organisation's own name, never the member's — so rewriting it
 /// would remove nothing of the member's and make the community's history say "a deleted member" did

@@ -99,6 +99,13 @@ public interface IProviderMembership
         UserId userId, int limit, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Every provider a member holds any role on, with its whole team and no limit (22 Dec 2026): what the
+    /// deletion of their account has to know is who else runs each one.
+    /// </summary>
+    Task<IReadOnlyList<Provider>> ListWithTeamsAsync(
+        UserId userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The roles a member holds across many providers, in one query.
     /// <para>
     /// Exists because a discovery page has to know whether the viewer owns each card — the

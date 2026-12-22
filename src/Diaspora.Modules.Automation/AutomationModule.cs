@@ -81,7 +81,7 @@ public sealed class AutomationModule : IPlatformModule
         // Privacy (21 Dec 2026). Reported under the name the module is registered by,
         // `AutomationDefinition`, or the receipt would list the module as not covered. A member's own
         // automations, runs, reminders and saved searches leave with them; a community's automations
-        // stay as they are, and keep running.
+        // stay as they are, and one they created stops at its next run (22 Dec 2026).
         services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
             Infrastructure.Privacy.AutomationDataErasureProvider>();
         services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,

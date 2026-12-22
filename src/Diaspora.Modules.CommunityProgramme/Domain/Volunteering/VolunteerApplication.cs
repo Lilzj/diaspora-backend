@@ -175,7 +175,10 @@ public sealed class VolunteerApplication
     /// The one lifecycle move. Raises the decision event only for the transitions that are one.
     /// <para>
     /// A withdrawal is the applicant's own act and is not a decision — publishing it as one would
-    /// send the applicant a notification telling them what they just did.
+    /// send the applicant a notification telling them what they just did. Calling the work off is
+    /// somebody else's act, on somebody who may already have been told they were wanted: with
+    /// <paramref name="decidedBy"/> given, it is a decision like a refusal, reason included
+    /// (22 Dec 2026).
     /// </para>
     /// </summary>
     public Result MoveTo(
@@ -228,12 +231,22 @@ public sealed class VolunteerApplication
                 // Keeping them serves nobody and is the kind of text somebody would ask to have
                 // forgotten.
                 _answers.Clear();
+
+                if (target == VolunteerApplicationStatus.Cancelled && decidedBy is not null)
+                {
+                    DecidedAt = now;
+                    DecidedByUserId = decidedBy;
+                    DecisionReason = MembershipProgramme.Clip(
+                        reason, CommunityProgrammeLimits.MaxReasonLength);
+                }
+
                 break;
         }
 
         var isDecision = target is VolunteerApplicationStatus.Approved
             or VolunteerApplicationStatus.Rejected
-            or VolunteerApplicationStatus.Waitlisted;
+            or VolunteerApplicationStatus.Waitlisted
+            or VolunteerApplicationStatus.Cancelled;
 
         if (isDecision && decidedBy is not null)
         {
@@ -251,6 +264,23 @@ public sealed class VolunteerApplication
         }
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Account erasure: the shift this led to is the organization's record and still points here, so the
+    /// row stays and stops naming anybody — the applicant, what they wrote, what was written back, and the
+    /// key that has their identifier in it.
+    /// <para>
+    /// A surrogate of its own rather than <see cref="UserId.Empty"/>, because an opportunity takes one
+    /// application a person and two erased volunteers on it would collide.
+    /// </para>
+    /// </summary>
+    public void ForgetVolunteer()
+    {
+        VolunteerUserId = UserId.From(Id.Value);
+        DecisionReason = null;
+        IdempotencyKey = null;
+        _answers.Clear();
     }
 
     private static bool CanTransition(

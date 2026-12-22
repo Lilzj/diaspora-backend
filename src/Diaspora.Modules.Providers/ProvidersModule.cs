@@ -172,6 +172,15 @@ public sealed class ProvidersModule : IPlatformModule
         services.AddScoped<IProviderDirectory, ProviderDirectoryService>();
         services.AddScoped<IProviderCatalog, ProviderCatalogService>();
         services.AddScoped<IProviderSearchProjectionSource, ProviderSearchProjectionService>();
+
+        // 22 Dec 2026, PR 4b. The businesses a member must hand over before their account can be deleted,
+        // and what the module erases and exports for them.
+        services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
+            Application.Privacy.ProviderOwnershipBlockers>();
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.ProvidersDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.ProvidersDataExportProvider>();
     }
 
     /// <summary>

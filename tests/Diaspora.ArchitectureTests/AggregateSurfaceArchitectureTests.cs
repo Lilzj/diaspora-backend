@@ -54,13 +54,20 @@ public sealed class AggregateSurfaceArchitectureTests
     /// </summary>
     private static readonly (string Aggregate, int Lines)[] AggregatesOverTheCeiling =
     [
-        ("Provider", 2044),
+        // 2,044 until 22 Dec 2026 (PR 4b), when an erasure needed to clear what a business only one person ran
+        // says about them, in states where every edit is refused, and to empty a page listed as a person
+        // (HoldsDetailsOf, NamesAPerson, ForgetOwner).
+        ("Provider", 2125),
         ("MarketplaceListing", 1876),
         ("JobPosting", 1742),
-        ("CommunityEvent", 1538),
+        // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
+        // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember).
+        ("CommunityEvent", 1604),
         ("HousingListing", 1501),
         ("Guide", 1409),
-        ("Organization", 1297),
+        // 1,297 until 22 Dec 2026 (PR 4b), when an erasure needed the same of an organization that is closed
+        // (ForgetContact, ForgetMember).
+        ("Organization", 1345),
         ("OfficialNotice", 1209),
         // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule; 958
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and
@@ -72,7 +79,8 @@ public sealed class AggregateSurfaceArchitectureTests
         // 851 until 21 Dec 2026, when an erasure needed a way to turn a mention of an erased member in
         // somebody else's post back into the text that was typed (ForgetMentionOf).
         ("CommunityPost", 873),
-        ("EventSeries", 837),
+        // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
+        ("EventSeries", 867),
         ("Notification", 833),
     ];
 

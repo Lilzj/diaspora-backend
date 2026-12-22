@@ -135,11 +135,14 @@ public static class NotificationTemplateKeys
     /// <summary>A membership passed its expiry. The member may rejoin.</summary>
     public const string ProgrammeMembershipExpired = "communities.membership.expired";
 
-    /// <summary>A volunteer application was approved, refused or waitlisted.</summary>
+    /// <summary>A volunteer application was approved, refused, waitlisted or called off.</summary>
     public const string VolunteerApplicationDecided = "communities.volunteer.application.decided";
 
     /// <summary>An approved volunteer was placed on a shift.</summary>
     public const string VolunteerAssignmentCreated = "communities.volunteer.assignment.created";
+
+    /// <summary>A volunteer with a shift still to come will not be coming. For whoever posted the work.</summary>
+    public const string VolunteerAssignmentWithdrawn = "communities.volunteer.assignment.withdrawn";
 
     /// <summary>An organiser confirmed the hours worked. A receipt, and the credential behind it.</summary>
     public const string VolunteerHoursConfirmed = "communities.volunteer.hours.confirmed";

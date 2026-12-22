@@ -63,6 +63,13 @@ public static class RsvpStatusTransitions
     public static bool CanTransition(RsvpStatus from, RsvpStatus to) =>
         Allowed.TryGetValue(from, out var targets) && Array.IndexOf(targets, to) >= 0;
 
+    /// <summary>
+    /// The statuses a withdrawal, or calling the event off, can still end: every live one but a check-in,
+    /// which can only become an attendance.
+    /// </summary>
+    public static IReadOnlyList<RsvpStatus> Releasable { get; } =
+        [.. Enum.GetValues<RsvpStatus>().Where(status => CanTransition(status, RsvpStatus.Cancelled))];
+
     /// <summary>Whether the status holds a place against the event's capacity.</summary>
     public static bool HoldsCapacity(RsvpStatus status) =>
         status is RsvpStatus.Going or RsvpStatus.CheckedIn or RsvpStatus.Attended;

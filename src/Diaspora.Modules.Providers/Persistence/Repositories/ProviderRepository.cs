@@ -179,6 +179,20 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Provider>> ListWithTeamsAsync(
+        UserId userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+
+        // Split, because owned collections are loaded with their owner whether or not a query includes
+        // them, and twelve of them on one row multiply.
+        return await Providers.AsNoTracking()
+            .Include(provider => provider.Members)
+            .AsSplitQuery()
+            .Where(provider => provider.Members.Any(member => member.UserId == userId))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyDictionary<Guid, ProviderRole>> GetRolesForAsync(
         UserId userId,
         IReadOnlyCollection<ProviderId> providerIds,

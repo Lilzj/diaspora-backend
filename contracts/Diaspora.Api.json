@@ -51854,7 +51854,8 @@
           "OwnsOrganizationWithMembers",
           "OwnsEmployerWithMembers",
           "ProgrammeHasMembers",
-          "CheckUnavailable"
+          "CheckUnavailable",
+          "OwnsProviderWithMembers"
         ]
       },
       "AccountDeletionCancelledResponse": {

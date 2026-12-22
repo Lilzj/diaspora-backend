@@ -150,6 +150,26 @@ public sealed class PollResponse : AggregateRoot<PollResponseId>, IAuditableEnti
         ModifiedAt = now;
     }
 
+    /// <summary>
+    /// Account erasure: the answer stays in the count and stops being anybody's.
+    /// <para>
+    /// <b>The voter going null is not enough.</b> <see cref="VoterFingerprint"/> is a hash of the voter and
+    /// the poll under the deployment's key, so whoever holds the key and an account's identifier can compute
+    /// it again and find the answer, on an anonymous poll too; and the idempotency key has the identifier in
+    /// it. So the first is replaced by <paramref name="unrelatedFingerprint"/>, which is computed from
+    /// nothing, and the second goes. What was chosen and what was written stay as they are, and so the
+    /// results do not move.
+    /// </para>
+    /// </summary>
+    public void ForgetVoter(string unrelatedFingerprint)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(unrelatedFingerprint);
+
+        VoterUserId = null;
+        VoterFingerprint = unrelatedFingerprint;
+        IdempotencyKey = null;
+    }
+
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {
         CreatedAt = timestamp;

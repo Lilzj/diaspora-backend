@@ -102,4 +102,21 @@ public interface IOrganizationDirectory
     /// </summary>
     Task<IReadOnlyDictionary<Guid, string>> FindSolelyOwnedAsync(
         Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The organizations nobody is left to run once this member has gone (22 Dec 2026): among
+    /// <paramref name="organizationIds"/> and those the member owns or created, each with no other owner
+    /// and nobody else in it, or already closed.
+    /// <para>
+    /// <b>The question another module's erasure asks, and the same answer before and after this module's
+    /// own.</b> That runs first and ends the member's memberships, after which
+    /// <see cref="FindSolelyOwnedAsync"/> finds nothing. This asks who else there is instead, and reaches
+    /// the member's own organizations by who created them, which an erasure keeps. An identifier that
+    /// names no organization is not answered: nothing is known about it.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlySet<Guid>> FindLeftWithNobodyAsync(
+        Guid userId,
+        IReadOnlyCollection<Guid> organizationIds,
+        CancellationToken cancellationToken = default);
 }

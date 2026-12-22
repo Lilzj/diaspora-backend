@@ -36,8 +36,20 @@ public interface IEventRsvpRepository
     Task<IReadOnlyList<EventRsvp>> FindWaitlistAsync(
         CommunityEventId eventId, int limit, CancellationToken cancellationToken = default);
 
-    /// <summary>Every live response to an event. The cancellation sweep's work list, batched.</summary>
+    /// <summary>Every live response to an event. The completion sweep's work list, batched.</summary>
     Task<IReadOnlyList<EventRsvp>> FindLiveAsync(
+        CommunityEventId eventId, int batchSize, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The responses calling the event off can still release: every live one except those already through
+    /// the door (22 Dec 2026).
+    /// <para>
+    /// <b>A caller that releases these page by page finishes.</b> A check-in can only become an
+    /// attendance, so releasing one is refused; read as part of the live set, a full page of them came
+    /// back for ever, and the people behind that page were never released.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<EventRsvp>> FindReleasableAsync(
         CommunityEventId eventId, int batchSize, CancellationToken cancellationToken = default);
 
     Task AddAsync(EventRsvp rsvp, CancellationToken cancellationToken = default);

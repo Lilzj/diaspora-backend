@@ -731,6 +731,36 @@ public sealed class EventSeries
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Whether there is anything here for <see cref="ForgetHost"/> to clear. By value, not
+    /// <c>ContactDetails.IsEmpty</c>, which does not count the contact's name.
+    /// </summary>
+    public bool HoldsHost => HostName is not null || Contact != ContactDetails.Empty || Venue.SaysWhere;
+
+    /// <summary>
+    /// Clears how to reach the person behind the series, who it was billed as being by and the exact address,
+    /// because the organiser's account is being erased (22 Dec 2026). In every state and with no event, as on a single
+    /// event: see <c>CommunityEvent.ForgetHost</c>. Says whether there was anything to clear.
+    /// </summary>
+    public bool ForgetHost()
+    {
+        if (!HoldsHost)
+        {
+            return false;
+        }
+
+        Contact = ContactDetails.Empty;
+        HostName = null;
+        Venue = Venue.WithoutAddress();
+        Touch();
+
+        return true;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

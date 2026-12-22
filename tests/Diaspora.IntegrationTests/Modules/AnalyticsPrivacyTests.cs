@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1.Events;
 using Diaspora.Contracts.Guides.V1.Events;
+using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Analytics.Application.Services;
 using Diaspora.Modules.Analytics.Domain.Dimensions;
@@ -57,7 +58,7 @@ public sealed class AnalyticsPrivacyTests : PooledIdentityTestBase
         var preview = await Factory.PreviewModuleAsync(Module, member);
 
         preview.Outcome("activity recorded").Should().Be((ErasureOutcome.Deleted, 6));
-        preview.Outcome("details of your posts and guides kept for reporting").Should().Be((ErasureOutcome.Deleted, 2),
+        preview.Outcome("details of your posts, guides and businesses kept for reporting").Should().Be((ErasureOutcome.Deleted, 2),
             "the guide and the personal post; the organisation's post keeps its row");
         preview.Outcome("saved analytics reports").Should().Be((ErasureOutcome.NothingHeld, 0));
         preview.Outcome("analytics exports").Should().Be((ErasureOutcome.NothingHeld, 0));
@@ -198,6 +199,38 @@ public sealed class AnalyticsPrivacyTests : PooledIdentityTestBase
         return Factory.ReadAsync(db => db.Set<AnalyticsEvent>()
             .CountAsync(row => row.OwnerUserId == userId && row.ActorKey != key));
     }
+
+    /// <summary>
+    /// A business's reporting title is its name, and a page listed as a person is called by theirs
+    /// (22 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task The_reporting_copy_of_a_business_goes_with_its_owner()
+    {
+        var (member, other) = (await MemberAsync(), await MemberAsync());
+        var (theirs, somebodyElses) = (Guid.NewGuid(), Guid.NewGuid());
+
+        await Factory.PublishFactsAsync(BusinessPublished(member, theirs), BusinessPublished(other, somebodyElses));
+        await Factory.DrainOutboxAsync();
+        (await DimensionsAsync(member)).Should().Contain((AnalyticsContentType.Provider, theirs));
+
+        await Factory.EraseModuleAsync(Module, member);
+
+        (await DimensionsAsync(member)).Should().BeEmpty();
+        (await DimensionsAsync(other)).Should().Contain((AnalyticsContentType.Provider, somebodyElses));
+    }
+
+    private static ProviderPublishedIntegrationEvent BusinessPublished(Guid owner, Guid business) => new()
+    {
+        ProviderId = business,
+        OwnerId = owner,
+        ProviderType = "Individual",
+        CategoryId = Guid.NewGuid(),
+        Name = "Efua Mensah",
+        Visibility = "Public",
+        CountryCode = "GB",
+        PublishedAt = DateTimeOffset.UtcNow
+    };
 
     private Task<List<(AnalyticsContentType, Guid)>> DimensionsAsync(Guid userId) =>
         Factory.ReadAsync(async db => (await db.Set<AnalyticsContentDimension>().AsNoTracking()

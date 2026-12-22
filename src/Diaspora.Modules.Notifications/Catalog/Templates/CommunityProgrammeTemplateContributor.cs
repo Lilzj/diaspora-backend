@@ -131,7 +131,7 @@ public sealed class CommunityProgrammeTemplateContributor : INotificationTemplat
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.Normal,
             RouteTemplate = "/community-life/volunteer/applications/{applicationid}",
-            Description = "A volunteer application was approved, refused or waitlisted.",
+            Description = "A volunteer application was approved, refused, waitlisted or called off.",
             Variables =
             [
                 new TemplateVariableSeed { Name = "applicationid", Sample = "8f2c" },
@@ -168,6 +168,32 @@ public sealed class CommunityProgrammeTemplateContributor : INotificationTemplat
                     Body = "You have been placed on a volunteering shift. "
                         + "Open it to check the time and the place.",
                     ShortBody = "You have been given a volunteering shift."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.VolunteerAssignmentWithdrawn,
+            CategoryKey = NotificationCategoryKeys.Community,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/community-life/volunteer/{opportunityid}",
+            Description = "A volunteer with a shift still to come will not be coming.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "title", Sample = "Food bank stewards" },
+                new TemplateVariableSeed { Name = "opportunityid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "startsat", Format = TemplateVariable.DateTimeFormat }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "A volunteer can no longer come",
+                    Body = "Somebody who had a shift for {title} on {startsat} will not be coming. "
+                        + "Their place is free again.",
+                    ShortBody = "A volunteer for {title} can no longer come."
                 }
             ]
         };

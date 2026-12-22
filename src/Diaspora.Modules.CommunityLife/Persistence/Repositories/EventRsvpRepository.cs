@@ -261,6 +261,20 @@ public sealed class EventRsvpRepository : IEventRsvpRepository, IEventRsvpSearch
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<EventRsvp>> FindReleasableAsync(
+        CommunityEventId eventId, int batchSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+
+        var releasable = RsvpStatusTransitions.Releasable;
+
+        return await Rsvps
+            .Where(rsvp => rsvp.EventId == eventId && releasable.Contains(rsvp.Status))
+            .OrderBy(rsvp => rsvp.CreatedAt)
+            .Take(Math.Clamp(batchSize, 1, 1000))
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// The addressable set: still holding a place, or released because the event was called off.
     /// <para>

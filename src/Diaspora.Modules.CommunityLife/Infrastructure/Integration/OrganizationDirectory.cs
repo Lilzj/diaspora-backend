@@ -169,6 +169,26 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
         return owned.ToDictionary(organization => organization.Id.Value, organization => organization.Name.Value);
     }
 
+    public async Task<IReadOnlySet<Guid>> FindLeftWithNobodyAsync(
+        Guid userId,
+        IReadOnlyCollection<Guid> organizationIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organizationIds);
+
+        if (userId == Guid.Empty)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var left = await _organizations.FindLeftWithNobodyAsync(
+            UserId.From(userId),
+            [.. organizationIds.Where(id => id != Guid.Empty).Distinct().Select(OrganizationId.From)],
+            cancellationToken);
+
+        return left.Select(id => id.Value).ToHashSet();
+    }
+
     private static OrganizationMembershipSummary ToSummary(OrganizationMembership membership) =>
         new()
         {

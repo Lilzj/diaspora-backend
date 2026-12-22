@@ -78,6 +78,22 @@ public sealed class EventVenue : ValueObject
 
     public bool HasOnlineAccess => !string.IsNullOrWhiteSpace(OnlineUrl);
 
+    /// <summary>Whether it says exactly where, or how to get in: more than what the place is called.</summary>
+    public bool SaysWhere =>
+        AddressLine1 is not null
+        || AddressLine2 is not null
+        || Landmark is not null
+        || PostalCode is not null
+        || Latitude is not null
+        || Longitude is not null
+        || OnlineUrl is not null;
+
+    /// <summary>
+    /// The same place without the address, the pin or the link into the call (22 Dec 2026), for an event whose
+    /// organiser's account is being erased. Plenty of these are somebody's front room.
+    /// </summary>
+    public EventVenue WithoutAddress() => new(Name, null, null, null, null, null, null, null);
+
     public static Result<EventVenue> Create(
         string? name = null,
         string? addressLine1 = null,

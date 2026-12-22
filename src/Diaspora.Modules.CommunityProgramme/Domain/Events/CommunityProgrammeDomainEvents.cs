@@ -108,6 +108,24 @@ public sealed record VolunteerAssignmentCreatedDomainEvent : DomainEvent
 }
 
 /// <summary>
+/// Raised when a volunteer with a shift still to come will not be coming (22 Dec 2026).
+/// </summary>
+public sealed record VolunteerAssignmentWithdrawnDomainEvent : DomainEvent
+{
+    public required VolunteerAssignmentId AssignmentId { get; init; }
+
+    public required VolunteerOpportunityId OpportunityId { get; init; }
+
+    public required Guid OrganizationId { get; init; }
+
+    public required UserId VolunteerUserId { get; init; }
+
+    public required DateTimeOffset StartsAt { get; init; }
+
+    public required DateTimeOffset WithdrawnAt { get; init; }
+}
+
+/// <summary>
 /// Raised when an organizer confirms hours.
 /// <para>
 /// <b>Confirmed hours only, and that is the point of the event.</b> A self-reported hour is not a

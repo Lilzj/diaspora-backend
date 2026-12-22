@@ -31,8 +31,8 @@ public sealed class CancelEventSeriesCommandHandler
     : ICommandHandler<CancelEventSeriesCommand, EventSeriesResponse>
 {
     private readonly IEventSeriesRepository _series;
-    private readonly ICommunityEventRepository _events;
     private readonly ICommunityEventSeries _communityEventSeries;
+    private readonly EventCancellationService _cancellations;
     private readonly IUnitOfWork _unitOfWork;
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly EventSeriesReadContext _read;
@@ -40,16 +40,16 @@ public sealed class CancelEventSeriesCommandHandler
 
     public CancelEventSeriesCommandHandler(
         IEventSeriesRepository series,
-        ICommunityEventRepository events,
         ICommunityEventSeries communityEventSeries,
+        EventCancellationService cancellations,
         IUnitOfWork unitOfWork,
         CommunityLifeAuthorizationService authorization,
         EventSeriesReadContext read,
         IClock clock)
     {
         _series = series;
-        _events = events;
         _communityEventSeries = communityEventSeries;
+        _cancellations = cancellations;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
         _read = read;
@@ -117,13 +117,12 @@ public sealed class CancelEventSeriesCommandHandler
 
         foreach (var occurrence in occurrences)
         {
-            if (occurrence.Cancel(now, caller.Value, command.Request.Reason).IsFailure)
+            if (_cancellations.Cancel(
+                    occurrence, caller.Value, command.Request.Reason, now, series).IsFailure)
             {
                 continue;
             }
 
-            _events.Update(occurrence);
-            series.RecordOccurrenceCancelled(now);
             affected++;
         }
 

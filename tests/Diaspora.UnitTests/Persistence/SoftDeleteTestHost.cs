@@ -53,8 +53,14 @@ public sealed class SoftDeleteTestHost : IDisposable
 
     /// <summary>A fresh context with an empty change tracker over the same database.</summary>
     /// <param name="erasure">The erasure under way on the context's scope, for the tests of stamping.</param>
-    public DiasporaDbContext NewContext(IErasureContext? erasure = null) =>
-        new(_options, CurrentUser, Clock, eventDispatcher: null, Contributors, erasure);
+    /// <param name="dispatcher">
+    /// What answers the domain events a save raises. Without one the context writes and raises nothing;
+    /// with one it runs the platform's whole loop, one transaction around the save, the handlers and
+    /// whatever the handlers changed.
+    /// </param>
+    public DiasporaDbContext NewContext(
+        IErasureContext? erasure = null, IDomainEventDispatcher? dispatcher = null) =>
+        new(_options, CurrentUser, Clock, dispatcher, Contributors, erasure);
 
     /// <summary>Seeds one order and returns its identifier.</summary>
     public SoftDeleteTestOrderId Seed(SoftDeleteTestOrder order)

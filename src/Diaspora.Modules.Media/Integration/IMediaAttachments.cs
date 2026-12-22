@@ -78,6 +78,19 @@ public interface IMediaAttachments
         IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Deletes those of these assets that <paramref name="uploaderId"/> uploaded, the same way as
+    /// <see cref="EraseAsync"/>, and leaves the rest (22 Dec 2026).
+    /// <para>
+    /// <b>For an identifier a row merely holds.</b> A row that keeps a media identifier often keeps what the
+    /// client sent, and nothing made sure the file was theirs to name. Erasing by it alone would let a member
+    /// write somebody else's file into a row of their own and have their account's erasure delete it.
+    /// </para>
+    /// </summary>
+    /// <returns>How many assets were erased. Zero on a second run.</returns>
+    Task<int> EraseUploadedByAsync(
+        Guid uploaderId, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Deletes every asset one owning entity holds, and that owner's collections, the same way as
     /// <see cref="EraseAsync"/> — for the provider deleting the listing, post or guide they belonged to.
     /// </summary>

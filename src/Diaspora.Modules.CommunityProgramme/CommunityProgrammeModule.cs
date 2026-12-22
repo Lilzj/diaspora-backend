@@ -92,9 +92,9 @@ public sealed class CommunityProgrammeModule : IPlatformModule
         services.AddScoped<ICommunityInitiativeParticipants>(services => services.GetRequiredService<CommunityInitiativeRepository>());
         services.AddScoped<ICommunityInitiativeUpdates>(services => services.GetRequiredService<CommunityInitiativeRepository>());
 
-        // Privacy. Preferences and participations leave with the member; notices, updates and
-        // initiatives stay with the community without them in it. Older data sets are reported as
-        // retained rather than silently left out.
+        // Privacy. What is the member's leaves with them: preferences, participations, memberships and,
+        // since 22 Dec 2026 (PR 4b), their volunteering and their name on every vote. What is the
+        // community's stays without them in it.
         services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
             Infrastructure.Privacy.CommunityProgrammeDataErasureProvider>();
         services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
