@@ -83,8 +83,8 @@ public sealed class AutomationNotificationConsumer
             subjectMoment: integrationEvent.SubjectMoment,
             count: integrationEvent.Count,
 
-            // Grouped on the run, so one automation reaching one member three ways is one thing in
-            // their inbox rather than three.
+            // Grouped on the run: what one automation sent one member belongs together. Each message
+            // is still an entry of its own.
             groupKey: integrationEvent.RunId == Guid.Empty
                 ? null
                 : integrationEvent.RunId.ToString("N"));

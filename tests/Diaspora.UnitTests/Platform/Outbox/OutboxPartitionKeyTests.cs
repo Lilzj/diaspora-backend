@@ -1,3 +1,4 @@
+using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Platform.Messaging.Outbox.Model;
@@ -93,6 +94,39 @@ public sealed class OutboxPartitionKeyTests
         });
 
         key.Should().Be($"ProviderId:{providerId}");
+    }
+
+    /// <summary>
+    /// A handover and a publication both say whose an organization is, so the earlier of the two
+    /// must not arrive last.
+    /// </summary>
+    [Fact]
+    public void An_organizations_handover_is_ordered_against_its_publications()
+    {
+        var resolver = Resolver();
+        var organizationId = Guid.NewGuid();
+
+        var published = resolver.Resolve(new OrganizationPublishedIntegrationEvent
+        {
+            OrganizationId = organizationId,
+            Name = "An association",
+            Slug = "an-association",
+            OrganizationTypeKey = "cultural-association",
+            CountryCode = "GB",
+            IsVerified = false,
+            MemberCount = 2,
+            IsFirstPublication = true,
+            PublishedAt = DateTimeOffset.UtcNow
+        });
+
+        var handedOn = resolver.Resolve(new OrganizationOwnerChangedIntegrationEvent
+        {
+            OrganizationId = organizationId,
+            OwnerUserId = Guid.NewGuid(),
+            ChangedAt = DateTimeOffset.UtcNow
+        });
+
+        handedOn.Should().Be(published);
     }
 
     /// <summary>

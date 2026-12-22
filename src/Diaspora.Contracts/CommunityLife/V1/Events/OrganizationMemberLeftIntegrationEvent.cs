@@ -35,14 +35,14 @@ public sealed record OrganizationMemberLeftIntegrationEvent : IntegrationEvent
     public required DateTimeOffset LeftAt { get; init; }
 
     /// <summary>
-    /// The organization's registered administrator — B13.1. The member who created it.
+    /// The member who owns the organization — B13.1. Until 22 Dec 2026, whoever had created it.
     /// <para>
     /// Carried for the lapse above all: <see cref="WasLapsed"/> is the departure nobody chose,
     /// and it is the one an administrator would otherwise only discover by noticing the count
     /// move. A removal they performed themselves warrants nothing, which the routing rules
     /// decide rather than this contract.
     /// </para>
-    /// <para>Null on events published before B13.1, and null when the organization could not be read.</para>
+    /// <para>Null on events published before B13.1, and null when the organization has no owner.</para>
     /// </summary>
     public Guid? OrganizerUserId { get; init; }
 }

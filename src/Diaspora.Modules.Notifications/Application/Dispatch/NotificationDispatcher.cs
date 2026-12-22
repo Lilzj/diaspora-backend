@@ -64,6 +64,9 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     private readonly IClock _clock;
     private readonly ILogger<NotificationDispatcher> _logger;
 
+    /// <summary>What this unit of work has made and not saved, which the database cannot answer for.</summary>
+    private readonly HashSet<NotificationId> _made = [];
+
     public NotificationDispatcher(
         INotificationRuleRepository rules,
         INotificationCategoryRepository categories,
@@ -200,7 +203,10 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         var source = NotificationSource.Create(
             trigger.SourceModule, trigger.EventName, trigger.SubjectType, trigger.SubjectId);
 
-        if (await IsDuplicateAsync(rule, trigger, source, now, cancellationToken))
+        var id = NotificationIdentity.For(trigger.EventId, rule.Key, trigger.RecipientUserId, source);
+
+        if (await WasMadeAsync(id, cancellationToken)
+            || await WasToldRecentlyAsync(rule, trigger, source, now, cancellationToken))
         {
             NotificationTelemetry.Deduplicated.Add(1);
 
@@ -240,7 +246,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         }
 
         var notification = Build(
-            rule, trigger, recipient, template, rendered.Value, source, priority, now);
+            id, rule, trigger, recipient, template, rendered.Value, source, priority, now);
 
         if (notification.IsFailure)
         {
@@ -248,6 +254,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         }
 
         await _notifications.AddAsync(notification.Value, cancellationToken);
+        _made.Add(id);
 
         var queued = await QueueAsync(
             notification.Value, rule, category, recipient, priority, scheduledFor, now, cancellationToken);
@@ -265,22 +272,37 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     }
 
     /// <summary>
-    /// Whether an equivalent message already reached this member recently.
+    /// Whether this fact has already made this message.
     /// <para>
     /// <b>Not an optimisation — a correctness requirement.</b> At-least-once delivery guarantees a
     /// handler will see the same published event twice, and without this the member sees it twice
-    /// too. The key is the source rather than the event identifier, because two <em>different</em>
-    /// events about the same subject — a listing updated and then republished within a minute —
-    /// should also produce one message.
+    /// too. No window bounds it: a fact replayed from the dead letters can be days old.
     /// </para>
     /// </summary>
-    private async Task<bool> IsDuplicateAsync(
+    private async Task<bool> WasMadeAsync(NotificationId id, CancellationToken cancellationToken) =>
+        _made.Contains(id) || await _notifications.ExistsIncludingDeletedAsync(id, cancellationToken);
+
+    /// <summary>
+    /// Whether another fact about the same subject told them the same thing a moment ago: a listing
+    /// updated and then republished within a minute is two events and one message.
+    /// <para>
+    /// <b>Never asked of a message with a group key</b> (22 Dec 2026). Two messages in a conversation
+    /// share one, and so do two official notices for one country, and comparing them would lose the
+    /// second.
+    /// </para>
+    /// </summary>
+    private async Task<bool> WasToldRecentlyAsync(
         NotificationRule rule,
         NotificationTrigger trigger,
         NotificationSource source,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        if (trigger.GroupKey is not null)
+        {
+            return false;
+        }
+
         var window = rule.DeduplicationWindow
                      ?? TimeSpan.FromMinutes(_options.Value.DefaultDeduplicationMinutes);
 
@@ -299,6 +321,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
     /// <summary>Assembles the aggregate from the rendered words.</summary>
     private Result<Notification> Build(
+        NotificationId id,
         NotificationRule rule,
         NotificationTrigger trigger,
         NotificationRecipientContext recipient,
@@ -322,7 +345,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
                         ?? TimeSpan.FromDays(_options.Value.DefaultRetentionDays);
 
         var notification = Notification.Create(
-            NotificationId.From(_guids.NewSequentialGuid()),
+            id,
             trigger.RecipientUserId,
             rule.CategoryKey,
             priority,
