@@ -1,7 +1,7 @@
 namespace Diaspora.Api.Hosting;
 
 /// <summary>
-/// <c>AppLinks:Android</c>: which app may open this host's links directly.
+/// <c>AppLinks:Android</c>: which app may open this host's links directly, and where people get it.
 /// <para>
 /// <b>Only release signing keys belong here, never the debug key.</b> The debug keystore in a fresh
 /// React Native project is shared by every such project. Listing its fingerprint would let anyone
@@ -19,7 +19,22 @@ public sealed class AppLinkOptions
     /// <summary>SHA-256 certificate fingerprints, colon-separated upper-case hex.</summary>
     public List<string> Sha256Fingerprints { get; set; } = [];
 
+    /// <summary>
+    /// Where people get the app: an absolute <c>https</c> address, its page on Google Play for example.
+    /// Empty while it is in no store (owner, 22 Dec 2026), and then no page tells anybody to install it.
+    /// </summary>
+    public string? DownloadUrl { get; set; }
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(PackageName) && Sha256Fingerprints.Count > 0;
+
+    /// <summary><see cref="DownloadUrl"/> as a link a page can offer, or null when there is none to offer.</summary>
+    internal string? DownloadLink =>
+        Uri.TryCreate(DownloadUrl?.Trim(), UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps
+            ? address.AbsoluteUri
+            : null;
+
+    internal static AppLinkOptions Read(IServiceProvider services) =>
+        services.GetRequiredService<IConfiguration>().GetSection(SectionName).Get<AppLinkOptions>() ?? new();
 }
 
 /// <summary>
@@ -42,10 +57,7 @@ internal static class AppLinkAssociation
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var options = endpoints.ServiceProvider
-            .GetRequiredService<IConfiguration>()
-            .GetSection(AppLinkOptions.SectionName)
-            .Get<AppLinkOptions>() ?? new AppLinkOptions();
+        var options = AppLinkOptions.Read(endpoints.ServiceProvider);
 
         endpoints.MapGet(Path, () =>
             {

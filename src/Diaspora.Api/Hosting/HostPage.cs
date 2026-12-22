@@ -40,7 +40,8 @@ internal sealed class HostPage : IResult
         + "h1{font-size:1.25rem;margin:0 0 .5rem}"
         + "p{margin:0 0 1.5rem;line-height:1.5;color:#55606e}"
         + ".button{display:inline-block;background:#f59e0b;color:#fff;text-decoration:none;font:inherit;"
-        + "font-weight:700;padding:.75rem 1.5rem;border-radius:999px;border:0;cursor:pointer}";
+        + "font-weight:700;padding:.75rem 1.5rem;border-radius:999px;border:0;cursor:pointer}"
+        + ".other{margin:1.5rem 0 0}.other a{color:#14161a}";
 
     /// <summary>
     /// Follows the page's own link as soon as the page loads. It reads the destination from the link
@@ -71,12 +72,22 @@ internal sealed class HostPage : IResult
     /// <summary>
     /// A page with a link into the app. With <paramref name="handOff"/> it also follows the link as
     /// soon as it loads, and the link is there for when that automatic hand-off does not fire.
+    /// <paramref name="other"/> is a second place to go, under the first, which nothing follows by itself.
     /// </summary>
-    public static HostPage Link(string heading, string message, string href, string label, bool handOff) =>
+    public static HostPage Link(
+        string heading,
+        string message,
+        string href,
+        string label,
+        bool handOff,
+        (string Href, string Label)? other = null) =>
         Render(
             heading,
             message,
-            $"""<a class="button" href="{WebUtility.HtmlEncode(href)}">{WebUtility.HtmlEncode(label)}</a>""",
+            $"""<a class="button" href="{WebUtility.HtmlEncode(href)}">{WebUtility.HtmlEncode(label)}</a>"""
+            + (other is { } second
+                ? $"""<p class="other"><a href="{WebUtility.HtmlEncode(second.Href)}">{WebUtility.HtmlEncode(second.Label)}</a></p>"""
+                : string.Empty),
             handOff,
             postsForm: false,
             StatusCodes.Status200OK);
