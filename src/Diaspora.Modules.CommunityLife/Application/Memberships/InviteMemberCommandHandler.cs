@@ -26,6 +26,10 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// or a support group is something a person accepts; a body that could enrol somebody without asking
 /// would be publishing an affiliation they never chose.
 /// </para>
+/// <para>
+/// <b>Whether the organization may invite anybody now is <see cref="OrganizationInvitationRules"/></b>, the
+/// same as for a link.
+/// </para>
 /// </summary>
 public sealed class InviteMemberCommandHandler
     : ICommandHandler<InviteMemberCommand, MembershipResponse>
@@ -34,6 +38,7 @@ public sealed class InviteMemberCommandHandler
     private readonly IOrganizationMembershipRepository _memberships;
     private readonly IUnitOfWork _unitOfWork;
     private readonly CommunityLifeAuthorizationService _authorization;
+    private readonly OrganizationInvitationRules _rules;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
 
@@ -42,6 +47,7 @@ public sealed class InviteMemberCommandHandler
         IOrganizationMembershipRepository memberships,
         IUnitOfWork unitOfWork,
         CommunityLifeAuthorizationService authorization,
+        OrganizationInvitationRules rules,
         IGuidGenerator guids,
         IClock clock)
     {
@@ -49,6 +55,7 @@ public sealed class InviteMemberCommandHandler
         _memberships = memberships;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
+        _rules = rules;
         _guids = guids;
         _clock = clock;
     }
@@ -97,6 +104,13 @@ public sealed class InviteMemberCommandHandler
         }
 
         var now = _clock.UtcNow;
+
+        var allowed = await _rules.CheckAsync(organization, now, cancellationToken);
+
+        if (allowed.IsFailure)
+        {
+            return Result.Failure<MembershipResponse>(allowed.Error);
+        }
 
         var membership = existing is null
             ? OrganizationMembership.Open(
@@ -157,7 +171,9 @@ public sealed class InviteMemberCommandHandler
     /// Re-invites somebody whose membership has ended.
     /// <para>
     /// Through the ordinary transition so the history records both the departure and the return.
-    /// A removal cannot be re-invited around: the aggregate's machine refuses it.
+    /// A removal cannot be re-invited around: the aggregate's machine refuses it. The role travels with
+    /// the invitation, so somebody invited back as a volunteer does not silently return with the role
+    /// they had when they left.
     /// </para>
     /// </summary>
     private Result<OrganizationMembership> Reinvite(
@@ -166,20 +182,10 @@ public sealed class InviteMemberCommandHandler
         UserId caller,
         DateTimeOffset now)
     {
-        var moved = existing.MoveTo(
-            MembershipStatus.Invited, _guids.NewSequentialGuid(), now, caller);
+        var invited = existing.InviteAgain(role, _guids.NewSequentialGuid(), now, caller);
 
-        if (moved.IsFailure)
-        {
-            return Result.Failure<OrganizationMembership>(moved.Error);
-        }
-
-        // The role travels with the invitation, so somebody invited back as a volunteer does not
-        // silently return with the role they had when they left.
-        var changed = existing.ChangeRole(role, now, caller);
-
-        return changed.IsFailure
-            ? Result.Failure<OrganizationMembership>(changed.Error)
+        return invited.IsFailure
+            ? Result.Failure<OrganizationMembership>(invited.Error)
             : Result.Success(existing);
     }
 }

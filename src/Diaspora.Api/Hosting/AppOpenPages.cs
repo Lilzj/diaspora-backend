@@ -27,22 +27,41 @@ namespace Diaspora.Api.Hosting;
 /// A query string is carried over only when every character is one a URL query may hold unencoded;
 /// otherwise it is dropped and the screen still opens.
 /// </para>
+/// <para>
+/// <b>An invitation to an organization has words of its own</b>, because it is the one link here that is
+/// sent to people who may not have the app (22 Dec 2026).
+/// </para>
 /// </summary>
 internal static class AppOpenPages
 {
     public const string Pattern = AppOpenLink.PathPrefix + "/{**route}";
 
+    /// <summary>
+    /// The app's screen for an invitation link, which carries the code as <c>?code=</c>. The app builds the
+    /// link; see <c>InvitationLinkResponse.Code</c>.
+    /// </summary>
+    internal const string InvitationRoute = "community-life/invitation";
+
     private const int MaxQueryLength = 512;
 
     public static void Map(IEndpointRouteBuilder app)
     {
+        ArgumentNullException.ThrowIfNull(app);
+
+        var download = AppLinkOptions.Read(app.ServiceProvider).DownloadLink;
+
         app.MapGet(Pattern, (string? route, HttpRequest request, IDeepLinkResolver resolver) =>
             {
                 var deepLink = TryBuildDeepLink(route, request.QueryString.Value, resolver);
 
-                return deepLink is null
-                    ? NotFound()
-                    : Page(deepLink);
+                if (deepLink is null)
+                {
+                    return NotFound();
+                }
+
+                return route!.Trim('/') == InvitationRoute
+                    ? InvitationPage(deepLink, download)
+                    : Page(deepLink, download);
             })
             .AllowAnonymous()
             .ExcludeFromDescription();
@@ -109,12 +128,41 @@ internal static class AppOpenPages
         return true;
     }
 
-    private static HostPage Page(string deepLink) => HostPage.Link(
+    private static HostPage Page(string deepLink, string? download) => HostPage.Link(
         "Opening Diaspora",
-        "If Diaspora does not open by itself, press the button. If it still does not open, install or update the Diaspora app and try the link again.",
+        "If Diaspora does not open by itself, press the button. "
+        + (download is null
+            ? "It opens on an Android phone that has the Diaspora app."
+            : "If it still does not open, get or update the Diaspora app and try the link again."),
         deepLink,
         "Open Diaspora",
-        handOff: true);
+        handOff: true,
+        GetTheApp(download));
+
+    /// <summary>
+    /// For somebody who may never have heard of Diaspora.
+    /// <para>
+    /// <b>It does not look the code up</b>, so it says the same about one that works and one that does not,
+    /// and never whose invitation it is: without an account a link tells nothing (owner, 22 Dec 2026).
+    /// </para>
+    /// <para>
+    /// <b>And it hands off only when somebody presses the button.</b> Where the app is missing, an automatic
+    /// hand-off is an error over the words that say what to do, on an iPhone for example.
+    /// </para>
+    /// </summary>
+    private static HostPage InvitationPage(string deepLink, string? download) => HostPage.Link(
+        "You have an invitation",
+        "It opens in the Diaspora app, on an Android phone. "
+        + (download is null
+            ? "You need a Diaspora account to answer it."
+            : "If you are new to Diaspora, get the app and create your account. Then open this link again."),
+        deepLink,
+        "Open Diaspora",
+        handOff: false,
+        GetTheApp(download));
+
+    private static (string Href, string Label)? GetTheApp(string? download) =>
+        download is null ? null : (download, "Get the app");
 
     private static HostPage NotFound() => HostPage.Message(
         "This link cannot be opened",
