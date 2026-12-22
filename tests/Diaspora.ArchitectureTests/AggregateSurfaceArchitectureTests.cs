@@ -81,15 +81,15 @@ public sealed class AggregateSurfaceArchitectureTests
         ("ModerationItem", 1042),
         ("Campaign", 971),
         ("CandidateProfile", 906),
+        // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
+        // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
+        // waiting had to be taken back because the interview it was about was cancelled (CallOff).
+        ("Notification", 874),
         // 851 until 21 Dec 2026, when an erasure needed a way to turn a mention of an erased member in
         // somebody else's post back into the text that was typed (ForgetMentionOf).
         ("CommunityPost", 873),
         // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
         ("EventSeries", 867),
-        // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
-        // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
-        // waiting had to be taken back because the interview it was about was cancelled (CallOff).
-        ("Notification", 874),
     ];
 
     /// <summary>

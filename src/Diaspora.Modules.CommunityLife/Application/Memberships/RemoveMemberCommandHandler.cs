@@ -21,9 +21,9 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// </para>
 /// <para>
 /// <b>A removal is not a departure and the two are kept apart.</b> Only the organization can undo a
-/// removal — the membership evaluator refuses a re-application outright — whereas somebody who left
-/// can come back on their own. Collapsing them would either trap people who resigned or let removed
-/// people walk back in.
+/// removal, through <see cref="RestoreMemberCommandHandler"/> — the membership evaluator refuses a
+/// re-application outright — whereas somebody who left can come back on their own. Collapsing them
+/// would either trap people who resigned or let removed people walk back in.
 /// </para>
 /// </summary>
 public sealed class RemoveMemberCommandHandler
@@ -78,7 +78,7 @@ public sealed class RemoveMemberCommandHandler
 
         if (callerMembership is null || membership.Role > callerMembership.Role)
         {
-            return Result.Failure<MembershipResponse>(CommunityLifeErrors.RoleNotAssignable);
+            return Result.Failure<MembershipResponse>(CommunityLifeErrors.MemberOutranksCaller);
         }
 
         var removed = membership.Remove(

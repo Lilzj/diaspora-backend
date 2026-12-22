@@ -144,6 +144,19 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             Channels = InAppAndPush
         };
 
+        // The inbox, never the phone. Nobody is told that they were removed, so this may be how they
+        // find out, and a push would show it on a locked screen. See OrganizationMemberLeftConsumer.
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.membership.restored",
+            EventName = typeof(OrganizationMemberJoinedIntegrationEvent).FullName!,
+            Audience = "restored-member",
+            TemplateKey = NotificationTemplateKeys.OrganizationMembershipRestored,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = [NotificationChannelKind.InApp]
+        };
+
         // ── B13.3 ───────────────────────────────────────────────────────────────────────────
 
         yield return new NotificationRuleSeed
