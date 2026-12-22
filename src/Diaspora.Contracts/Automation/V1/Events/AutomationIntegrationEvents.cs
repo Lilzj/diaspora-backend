@@ -44,10 +44,18 @@ public sealed record AutomationDeliveryRequestedIntegrationEvent : IntegrationEv
     /// <summary>The automation that asked. Carried so the inbox can offer to pause it.</summary>
     public required Guid AutomationId { get; init; }
 
-    /// <summary>The run that asked. The idempotency subject, with the action.</summary>
+    /// <summary>
+    /// The run that asked. The idempotency subject, with the action. Empty when no run did.
+    /// </summary>
     public required Guid RunId { get; init; }
 
-    /// <summary>Which action within that run. One run may notify more than once.</summary>
+    /// <summary>
+    /// Which action within that run. One run may notify more than once.
+    /// <para>
+    /// With no run, the id of what the message is about, such as a reminder or an item a saved search
+    /// found. Never empty: two requests to one member that name the same thing are one message.
+    /// </para>
+    /// </summary>
     public required Guid ActionId { get; init; }
 
     /// <summary>Who is to be told.</summary>

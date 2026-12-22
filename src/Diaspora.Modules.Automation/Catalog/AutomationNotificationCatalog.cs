@@ -258,6 +258,10 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             // an evening and twenty separate pushes is how a member switches the feature off.
             Policy = DeliveryPolicy.Digest,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
+
+            // Half an hour, keyed on the item found. A search matches an item once, ever, so a second
+            // request about one is a redelivery, or another of the member's searches finding it too, and
+            // neither is news. Another item is, however soon it follows.
             DeduplicationWindow = TimeSpan.FromMinutes(30)
         };
 
