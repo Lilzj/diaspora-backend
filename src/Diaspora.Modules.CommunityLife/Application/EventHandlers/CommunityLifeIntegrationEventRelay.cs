@@ -64,9 +64,10 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// </para>
 /// <para>
 /// <b>What is kept from other modules is still told to the person it concerns (22 Dec 2026).</b>
-/// Asking to join, being declined, being invited and being given a bigger role each publish a notice
-/// that names one recipient, and only Notifications may consume those. They are the last region here
-/// and are not counted above.
+/// Asking to join, being declined, being invited, being given a bigger role, and being asked to take the
+/// organization over or answering that each publish a notice that names one recipient, and only
+/// Notifications may consume those. They are the last region here and are not counted above, nor are the
+/// two events of an ownership offer, which exist for nothing else.
 /// </para>
 /// </summary>
 public sealed class CommunityLifeIntegrationEventRelay
@@ -1411,6 +1412,48 @@ public sealed class CommunityLifeIntegrationEventRelay
                 RecipientUserId = domainEvent.MemberUserId.Value,
                 Role = domainEvent.CurrentRole.ToString(),
                 RaisedAt = domainEvent.ChangedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>A member was asked to take the organization over, told to them.</summary>
+    public Task PublishOwnershipOfferedAsync(
+        OrganizationOwnershipOfferedDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationOwnershipOfferedIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.OfferedTo.Value,
+                ExpiresAt = domainEvent.ExpiresAt,
+                OfferedAt = domainEvent.OfferedAt
+            },
+            cancellationToken);
+    }
+
+    /// <summary>They said yes or no, told to the owner who asked.</summary>
+    public Task PublishOwnershipAnsweredAsync(
+        OrganizationOwnershipAnsweredDomainEvent domainEvent,
+        Organization organization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return PublishSafelyAsync(
+            new OrganizationOwnershipAnsweredIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                OrganizationName = organization.Name.Value,
+                RecipientUserId = domainEvent.OfferedBy.Value,
+                Accepted = domainEvent.Accepted,
+                AnsweredAt = domainEvent.AnsweredAt
             },
             cancellationToken);
     }

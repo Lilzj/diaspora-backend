@@ -96,8 +96,8 @@ public sealed class DeepLinkRouteTableTests
     }
 
     /// <summary>
-    /// The six the client could not open, one per notification family that was affected, and the list
-    /// of people waiting to join an organization, which a notice opens since 22 Dec 2026.
+    /// The six the client could not open, one per notification family that was affected, and the two an
+    /// organization's notices open since 22 Dec 2026: who is waiting to join it, and handing it over.
     /// </summary>
     [Theory]
     [InlineData("/job/8f2c9e1a-0000-0000-0000-000000000000")]
@@ -106,6 +106,7 @@ public sealed class DeepLinkRouteTableTests
     [InlineData("/community-life/event/8f2c9e1a-0000-0000-0000-000000000000")]
     [InlineData("/community-life/org/8f2c9e1a-0000-0000-0000-000000000000")]
     [InlineData("/community-life/org/members/8f2c9e1a-0000-0000-0000-000000000000")]
+    [InlineData("/community-life/org/ownership/8f2c9e1a-0000-0000-0000-000000000000")]
     [InlineData("/messages")]
     public void Resolver_AcceptsTheRoutesTheClientCanActuallyOpen(string route)
     {

@@ -115,7 +115,9 @@ public sealed class DomainEventSafetyArchitectureTests
             typeof(OrganizationRequestWaitingIntegrationEvent),
             typeof(OrganizationRequestDeclinedIntegrationEvent),
             typeof(OrganizationInvitationSentIntegrationEvent),
-            typeof(OrganizationRoleRaisedIntegrationEvent)
+            typeof(OrganizationRoleRaisedIntegrationEvent),
+            typeof(OrganizationOwnershipOfferedIntegrationEvent),
+            typeof(OrganizationOwnershipAnsweredIntegrationEvent)
         ]);
 
         foreach (var contract in addressed)

@@ -13,9 +13,9 @@ namespace Diaspora.Modules.CommunityLife.Application.Privacy;
 /// <b>One answer for both refusals that need it.</b> This module refuses a deletion for such an
 /// organization with other members in it, and CommunityProgramme for one whose membership programme
 /// has members, through <see cref="Integration.IOrganizationDirectory.FindSolelyOwnedAsync"/>. The
-/// programme's first version assumed an organization has exactly one owner, but an owner may name a
-/// second before stepping down: a member who did what the refusal told them to was still refused, and
-/// so was one who archived the organization, which this module's refusal offers as the other way out.
+/// programme's first version assumed an organization has exactly one owner, but somebody may be invited
+/// as a second: a member who did what the refusal told them to was still refused, and so was one who
+/// archived the organization, which this module's refusal offers as the other way out.
 /// </para>
 /// <para>
 /// A second owner carries the organization on, and an archived one has nothing left to run, so

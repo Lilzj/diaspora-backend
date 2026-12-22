@@ -403,7 +403,7 @@ public static class CommunityLifeErrors
 
     public static readonly Error LastOwner = Error.Conflict(
         CommunityLifeErrorCodes.LastOwner,
-        "An organization needs an owner. Name another one first.");
+        "An organization needs an owner. Somebody else has to take it over first.");
 
     public static readonly Error RoleNotAssignable = Error.Forbidden(
         CommunityLifeErrorCodes.RoleNotAssignable,
@@ -424,6 +424,31 @@ public static class CommunityLifeErrors
     public static readonly Error OwnerCannotBeRemoved = Error.Conflict(
         CommunityLifeErrorCodes.OwnerCannotBeRemoved,
         "An owner cannot be removed. Their role has to change first.");
+
+    // ── Handing an organization over, 22 Dec 2026 ───────────────────────────────────────────
+
+    /// <summary>
+    /// What an app from before the offer existed is answered, so it says what to do about it.
+    /// </summary>
+    public static readonly Error OwnershipMustBeOffered = Error.Conflict(
+        CommunityLifeErrorCodes.OwnershipMustBeOffered,
+        "Nobody is made the owner without being asked. Update the app, then ask them to take it over.");
+
+    public static readonly Error OwnershipOfferRecipientInvalid = Error.Validation(
+        CommunityLifeErrorCodes.OwnershipOfferRecipientInvalid,
+        "Choose somebody who belongs to that organization and does not own it already.");
+
+    public static readonly Error OwnershipOfferAlreadyOpen = Error.Conflict(
+        CommunityLifeErrorCodes.OwnershipOfferAlreadyOpen,
+        "Somebody has already been asked. Wait for their answer, or take that offer back first.");
+
+    /// <summary>
+    /// The one answer for an offer that ran out, was answered or taken back, was made to somebody else,
+    /// or never existed. Telling them apart would tell a stranger that there is one.
+    /// </summary>
+    public static readonly Error OwnershipOfferNotOpen = Error.Conflict(
+        CommunityLifeErrorCodes.OwnershipOfferNotOpen,
+        "That offer is no longer open.");
 
     // ── RSVP & check-in ─────────────────────────────────────────────────────────────────────
 

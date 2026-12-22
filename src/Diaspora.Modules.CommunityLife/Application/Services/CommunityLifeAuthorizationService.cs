@@ -138,10 +138,12 @@ public sealed class CommunityLifeAuthorizationService
 
         return membership.HasAtLeast(minimumRole)
             ? caller
-            : Result.Failure<UserId>(
-                minimumRole >= MembershipRole.Administrator
-                    ? CommunityLifeErrors.NotOrganizationAdministrator
-                    : CommunityLifeErrors.InsufficientMembershipRole);
+            : Result.Failure<UserId>(minimumRole switch
+            {
+                MembershipRole.Owner => CommunityLifeErrors.NotOrganizationOwner,
+                MembershipRole.Administrator => CommunityLifeErrors.NotOrganizationAdministrator,
+                _ => CommunityLifeErrors.InsufficientMembershipRole
+            });
     }
 
     /// <summary>

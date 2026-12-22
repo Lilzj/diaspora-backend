@@ -23,8 +23,8 @@ using Xunit;
 namespace Diaspora.UnitTests.Notifications;
 
 /// <summary>
-/// What people read when somebody asks to join their organization, when they are declined or invited, and
-/// when they are given a bigger role — 22 Dec 2026.
+/// What people read when somebody asks to join their organization, when they are declined or invited, when
+/// they are given a bigger role, and when one is handed over — 22 Dec 2026.
 /// <para>
 /// Each goes through the consumer, the rule and the template the platform ships with, so a value nothing
 /// fills or an audience no rule names fails here. Nothing else would say so: a message with a hole in it
@@ -136,27 +136,69 @@ public sealed class OrganizationNoticeWordsTests
     // ── Somebody has a bigger role ──────────────────────────────────────────────────────────────
 
     [Fact]
-    public void A_new_role_and_a_new_owner_are_two_messages()
+    public void A_bigger_role_is_told_every_time_and_opens_the_organization()
     {
         var promoted = Raised("Administrator");
-        var owner = Raised("Owner");
 
         promoted.Title.Should().Be("You have a new role");
         promoted.Body.Should().Be("Lagos Supper Club has made you an administrator.");
         promoted.Phone.Should().Be("An organisation you belong to has given you a new role.");
+        promoted.Route.Should().Be($"/community-life/org/{Id}");
 
-        owner.Title.Should().Be("An organisation was handed to you");
-        owner.Body.Should().Be("You are now the owner of Lagos Supper Club. You can hand it on to somebody else.");
-        owner.Phone.Should().Be("You are now its owner.");
-        owner.Rule.Priority.Should().Be(NotificationPriority.High);
+        promoted.Rule.Channels.Should().Equal(InboxAndPhone);
+        promoted.Rule.DeduplicationWindow.Should().Be(TimeSpan.Zero);
 
         promoted.Stream.Should().NotBeNull().And.NotBe(Waiting(count: 1, isFirst: true).Stream);
+    }
 
-        foreach (var message in new[] { promoted, owner })
+    // ── The organization is handed over ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The owner may be waiting for this answer before they can leave, and it runs out. So it is mailed as
+    /// well, and nothing holds the phone back.
+    /// </summary>
+    [Fact]
+    public void Somebody_asked_to_take_it_over_is_told_everywhere_and_by_when_to_answer()
+    {
+        var offer = Offered();
+
+        offer.Title.Should().Be("You are asked to take over an organisation");
+        offer.Body.Should().Be(
+            "The owner of Lagos Supper Club has asked you to take it over. You can accept or decline, "
+            + "and the offer runs out on 5 Jan 2027.");
+        offer.Phone.Should().Be("Its owner has asked you. You can accept or decline.");
+        offer.Route.Should().Be($"/community-life/org/ownership/{Id}", "that is where it is answered");
+
+        offer.Rule.Channels.Should().Equal(
+            NotificationChannelKind.InApp, NotificationChannelKind.Push, NotificationChannelKind.Email);
+        offer.Rule.Priority.Should().Be(NotificationPriority.High);
+        offer.Rule.DeduplicationWindow.Should().Be(TimeSpan.FromDays(1));
+        offer.Stream.Should().BeNull();
+    }
+
+    [Fact]
+    public void The_owner_who_asked_is_told_either_answer_and_where_it_leaves_them()
+    {
+        var accepted = Answered(accepted: true);
+        var declined = Answered(accepted: false);
+
+        accepted.Title.Should().Be("Your organisation has a new owner");
+        accepted.Body.Should().Be(
+            "The person you asked to take over Lagos Supper Club has accepted. You are now one of its administrators.");
+        accepted.Route.Should().Be($"/community-life/org/{Id}");
+        accepted.Rule.Channels.Should().Equal(NotificationChannelKind.InApp, NotificationChannelKind.Email);
+
+        declined.Title.Should().Be("Your offer to hand over an organisation was declined");
+        declined.Body.Should().Be(
+            "The person you asked to take over Lagos Supper Club has declined. You are still its owner, "
+            + "and you can ask somebody else.");
+        declined.Route.Should().Be(
+            $"/community-life/org/ownership/{Id}", "why they said no is there, and so is asking somebody else");
+        declined.Rule.Channels.Should().Equal(InboxOnly);
+
+        foreach (var message in new[] { accepted, declined })
         {
-            message.Rule.Channels.Should().Equal(InboxAndPhone);
             message.Rule.DeduplicationWindow.Should().Be(TimeSpan.Zero);
-            message.Route.Should().Be($"/community-life/org/{Id}");
         }
     }
 
@@ -191,7 +233,7 @@ public sealed class OrganizationNoticeWordsTests
             .Where(template => template.CategoryKey == NotificationCategoryKeys.Organizations)
             .ToList();
 
-        templates.Should().HaveCountGreaterThan(6, "the sweep has to read the ones above as well");
+        templates.Should().HaveCountGreaterThan(8, "the sweep has to read the ones above as well");
 
         foreach (var template in templates)
         {
@@ -254,6 +296,28 @@ public sealed class OrganizationNoticeWordsTests
             RecipientUserId = Recipient,
             Role = role,
             RaisedAt = Now
+        });
+
+    private static Message Offered() => Read(
+        dispatcher => new OrganizationOwnershipOfferedConsumer(dispatcher),
+        new OrganizationOwnershipOfferedIntegrationEvent
+        {
+            OrganizationId = Id,
+            OrganizationName = Name,
+            RecipientUserId = Recipient,
+            OfferedAt = Now,
+            ExpiresAt = Now.AddDays(14)
+        });
+
+    private static Message Answered(bool accepted) => Read(
+        dispatcher => new OrganizationOwnershipAnsweredConsumer(dispatcher),
+        new OrganizationOwnershipAnsweredIntegrationEvent
+        {
+            OrganizationId = Id,
+            OrganizationName = Name,
+            RecipientUserId = Recipient,
+            Accepted = accepted,
+            AnsweredAt = Now
         });
 
     /// <summary>The one message an event sends, as its recipient reads it.</summary>

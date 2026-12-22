@@ -5,7 +5,8 @@ using Diaspora.SharedKernel.Identity;
 namespace Diaspora.Modules.Notifications.Application.Consumers.CommunityLife;
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
-// Asking to join an organization, being declined or invited, and being given a bigger role — 22 Dec 2026.
+// Asking to join an organization, being declined or invited, being given a bigger role, and handing one
+// over — 22 Dec 2026.
 //
 // Each contract names the one person it is for, so none of these has to work out an audience. The
 // audience says only which of a fact's messages it is.
@@ -101,10 +102,7 @@ public sealed class OrganizationInvitationSentConsumer
     }
 }
 
-/// <summary>
-/// A bigger role, for the member who has it. Owning the organization is a message of its own, because it
-/// brings more than a role does.
-/// </summary>
+/// <summary>A bigger role, for the member who has it.</summary>
 public sealed class OrganizationRoleRaisedConsumer
     : ModuleEventConsumer<OrganizationRoleRaisedIntegrationEvent>
 {
@@ -122,17 +120,67 @@ public sealed class OrganizationRoleRaisedConsumer
 
         yield return Trigger(
             UserId.From(integrationEvent.RecipientUserId),
-            integrationEvent.Role == "Owner" ? "new-owner" : "promoted",
+            "promoted",
             integrationEvent.RaisedAt,
             values,
             subjectType: "organization",
             subjectId: integrationEvent.OrganizationId.ToString())
             with
             {
-                // A role can be taken away and given back as often as an administrator likes. This does not
-                // hold back the message to a new owner, which is High.
+                // A role can be taken away and given back as often as an administrator likes.
                 Stream = new NotificationStream($"organization-role:{integrationEvent.OrganizationId:N}")
             };
+    }
+}
+
+/// <summary>An offer of the organization itself, for the member who was asked.</summary>
+public sealed class OrganizationOwnershipOfferedConsumer
+    : ModuleEventConsumer<OrganizationOwnershipOfferedIntegrationEvent>
+{
+    public OrganizationOwnershipOfferedConsumer(INotificationDispatcher dispatcher) : base(dispatcher) { }
+
+    protected override string SourceModule => "CommunityLife";
+
+    protected override IEnumerable<NotificationTrigger> Translate(
+        OrganizationOwnershipOfferedIntegrationEvent integrationEvent)
+    {
+        var values = Values();
+        values["organization"] = integrationEvent.OrganizationName;
+        values["organizationId"] = integrationEvent.OrganizationId;
+        values["expiresAt"] = integrationEvent.ExpiresAt;
+
+        yield return Trigger(
+            UserId.From(integrationEvent.RecipientUserId),
+            "successor",
+            integrationEvent.OfferedAt,
+            values,
+            subjectType: "organization",
+            subjectId: integrationEvent.OrganizationId.ToString());
+    }
+}
+
+/// <summary>What the member said, for the owner who asked.</summary>
+public sealed class OrganizationOwnershipAnsweredConsumer
+    : ModuleEventConsumer<OrganizationOwnershipAnsweredIntegrationEvent>
+{
+    public OrganizationOwnershipAnsweredConsumer(INotificationDispatcher dispatcher) : base(dispatcher) { }
+
+    protected override string SourceModule => "CommunityLife";
+
+    protected override IEnumerable<NotificationTrigger> Translate(
+        OrganizationOwnershipAnsweredIntegrationEvent integrationEvent)
+    {
+        var values = Values();
+        values["organization"] = integrationEvent.OrganizationName;
+        values["organizationId"] = integrationEvent.OrganizationId;
+
+        yield return Trigger(
+            UserId.From(integrationEvent.RecipientUserId),
+            integrationEvent.Accepted ? "ownership-accepted" : "ownership-declined",
+            integrationEvent.AnsweredAt,
+            values,
+            subjectType: "organization",
+            subjectId: integrationEvent.OrganizationId.ToString());
     }
 }
 

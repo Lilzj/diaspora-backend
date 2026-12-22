@@ -34,6 +34,9 @@ public static class AccountMail
         "billing.wallet.status",
         "billing.refund.payee",
         "billing.refund-request.decided",
+        // Being asked to take an organisation over (22 Dec 2026). The offer runs out, and whoever made it
+        // may be unable to leave until somebody says yes.
+        "organizations.ownership.offered",
     };
 
     /// <summary>Whether a rule's email ignores the member's general email switch.</summary>
