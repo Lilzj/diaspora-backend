@@ -314,17 +314,51 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             DeduplicationWindow = TimeSpan.Zero
         };
 
+        // Asked first (owner, 22 Dec 2026). By email as well, whatever they chose for the rest: see
+        // AccountMail.
         yield return new NotificationRuleSeed
         {
-            Key = "organizations.role.owner",
-            EventName = typeof(OrganizationRoleRaisedIntegrationEvent).FullName!,
-            Audience = "new-owner",
-            TemplateKey = NotificationTemplateKeys.OrganizationOwnerMade,
+            Key = "organizations.ownership.offered",
+            EventName = typeof(OrganizationOwnershipOfferedIntegrationEvent).FullName!,
+            Audience = "successor",
+            TemplateKey = NotificationTemplateKeys.OrganizationOwnershipOffered,
             CategoryKey = NotificationCategoryKeys.Organizations,
-
-            // High, so that it never waits for a digest. Nobody asked them first.
             Priority = NotificationPriority.High,
-            Channels = InAppAndPush,
+            Channels =
+            [
+                NotificationChannelKind.InApp,
+                NotificationChannelKind.Push,
+                NotificationChannelKind.Email
+            ],
+
+            // An owner can take an offer back and make it again as often as they like. The first message
+            // leads to whichever stands.
+            DeduplicationWindow = TimeSpan.FromDays(1)
+        };
+
+        // The two answers go out as a community's do. No window on either: each ends an offer, and an
+        // owner may hear two on one day.
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.ownership.accepted",
+            EventName = typeof(OrganizationOwnershipAnsweredIntegrationEvent).FullName!,
+            Audience = "ownership-accepted",
+            TemplateKey = NotificationTemplateKeys.OrganizationOwnershipAccepted,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.High,
+            Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Email],
+            DeduplicationWindow = TimeSpan.Zero
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "organizations.ownership.declined",
+            EventName = typeof(OrganizationOwnershipAnsweredIntegrationEvent).FullName!,
+            Audience = "ownership-declined",
+            TemplateKey = NotificationTemplateKeys.OrganizationOwnershipDeclined,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            Channels = [NotificationChannelKind.InApp],
             DeduplicationWindow = TimeSpan.Zero
         };
     }

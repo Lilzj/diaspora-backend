@@ -118,6 +118,13 @@ public static class CommunityLifeErrorCodes
     public const string LastOwner = Prefix + ".membership.last-owner";
     public const string RoleNotAssignable = Prefix + ".membership.role-not-assignable";
 
+    // ── Handing an organization over, 22 Dec 2026 ───────────────────────────────────────────
+
+    public const string OwnershipMustBeOffered = Prefix + ".ownership.must-be-offered";
+    public const string OwnershipOfferRecipientInvalid = Prefix + ".ownership.offer-recipient-invalid";
+    public const string OwnershipOfferAlreadyOpen = Prefix + ".ownership.offer-already-open";
+    public const string OwnershipOfferNotOpen = Prefix + ".ownership.offer-not-open";
+
     // ── RSVP & check-in ─────────────────────────────────────────────────────────────────────
 
     public const string RsvpTransitionInvalid = Prefix + ".rsvp.transition-invalid";

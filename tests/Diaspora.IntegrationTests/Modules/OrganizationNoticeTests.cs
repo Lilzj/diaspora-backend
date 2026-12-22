@@ -24,7 +24,6 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
     private const string RequestDeclined = "Your request was declined";
     private const string Invitation = "You are invited to join";
     private const string NewRole = "You have a new role";
-    private const string NewOwner = "An organisation was handed to you";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -160,18 +159,7 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
         await ChangeRoleAsync(owner, organization, member, "Member");
 
         (await NoticesAsync(member, organization, NewRole)).Should().ContainSingle("being stood down is not told");
-
-        // As the app hands an organization over: a second owner first, and then the first steps down.
-        await ChangeRoleAsync(owner, organization, member, "Owner");
-        await ChangeRoleAsync(member, organization, owner, "Administrator");
-
-        (await NoticesAsync(member, organization, NewOwner)).Should().ContainSingle()
-            .Which.Body.Should().Be(
-                $"You are now the owner of {organization.Name}. You can hand it on to somebody else.");
-
-        (await NoticesAsync(member, organization, NewRole)).Should().ContainSingle("owning it is a message of its own");
-        (await NoticesAsync(owner, organization, NewRole)).Should().BeEmpty();
-        (await NoticesAsync(owner, organization, NewOwner)).Should().BeEmpty("founding one is not being handed it");
+        (await NoticesAsync(owner, organization, NewRole)).Should().BeEmpty("founding one is not being given a role in it");
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────

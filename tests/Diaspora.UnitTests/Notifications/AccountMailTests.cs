@@ -39,7 +39,8 @@ public sealed class AccountMailTests
     [InlineData("trust.verification.expired")]
     [InlineData("moderation.case.restored")]
     [InlineData("trust.verification.more-information")]
-    public async Task A_verification_result_is_emailed_with_email_switched_off(string ruleKey)
+    [InlineData("organizations.ownership.offered")]
+    public async Task What_a_member_has_to_answer_or_was_waiting_for_is_emailed_with_email_switched_off(string ruleKey)
     {
         var email = await EmailPlanAsync(ruleKey, NewMember());
 
@@ -49,7 +50,7 @@ public sealed class AccountMailTests
     [Fact]
     public async Task Any_other_message_still_respects_the_switch()
     {
-        // The exception is three rules wide, not "everything High".
+        // The exception is a list of rules, not "everything High".
         var email = await EmailPlanAsync("financial.wallet.status-changed", NewMember());
 
         email.Outcome.Should().Be(DeliveryStatus.Suppressed);

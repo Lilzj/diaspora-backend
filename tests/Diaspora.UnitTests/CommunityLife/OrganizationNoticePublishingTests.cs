@@ -283,7 +283,6 @@ public sealed class OrganizationNoticePublishingTests : IDisposable
     [Theory]
     [InlineData(MembershipRole.Member, MembershipRole.Volunteer)]
     [InlineData(MembershipRole.Moderator, MembershipRole.Administrator)]
-    [InlineData(MembershipRole.Member, MembershipRole.Owner)]
     public async Task A_bigger_role_is_told_to_the_member_who_has_it(MembershipRole from, MembershipRole to)
     {
         var member = UserId.New();
@@ -310,6 +309,19 @@ public sealed class OrganizationNoticePublishingTests : IDisposable
         membership.ClearDomainEvents();
 
         membership.ChangeRole(to, Now.AddDays(1), UserId.New()).IsSuccess.Should().BeTrue();
+
+        await ShouldTellNobodyAsync(membership);
+    }
+
+    /// <summary>Somebody becomes the owner by accepting, so the news is not news to them.</summary>
+    [Fact]
+    public async Task A_role_they_took_themselves_is_not_told()
+    {
+        var member = UserId.New();
+        var membership = Opened(MembershipStatus.Active, person: member);
+        membership.ClearDomainEvents();
+
+        membership.ChangeRole(MembershipRole.Owner, Now.AddDays(1), member).IsSuccess.Should().BeTrue();
 
         await ShouldTellNobodyAsync(membership);
     }

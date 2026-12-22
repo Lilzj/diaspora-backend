@@ -45,6 +45,7 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
     private const string HostName = "The Okafor family";
     private const string Phone = "+44 20 7946 0018";
     private const string ContactName = "Amara";
+    private const string OfferMessage = "You know everybody here.";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -94,6 +95,7 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
             "the five events that stay and the series that stamped three of them");
         preview.Outcome("event responses").Should().Be((ErasureOutcome.Deleted, 2));
         preview.Outcome("organisation memberships").Should().Be((ErasureOutcome.Deleted, 2), "one current and one invitation");
+        preview.Outcome("offers to hand over an organisation").Should().Be((ErasureOutcome.Deleted, 1));
         preview.Outcome("organisations you created").Should().Be((ErasureOutcome.NothingHeld, 0));
         preview.Outcome("your entries as a speaker or leader").Should().Be((ErasureOutcome.Deleted, 2));
         preview.Outcome("reports you filed").Should().Be((ErasureOutcome.Retained, 1));
@@ -167,6 +169,7 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         (await Factory.OwnedRowsAsync<MembershipHistoryEntry>()).Should().Be(membershipRows - 3,
             "two steps of the one that began with an invitation, and one of the other: their history goes with them");
         historyRows.Should().BeGreaterThan(0);
+        (await OffersAsync(world.Body)).Should().Be(0, "they were asked to take it over, and cannot answer any more");
 
         // The organisations: one member and one organiser fewer, and one invitation fewer to answer.
         var body = await OrganisationAsync(world.Body);
@@ -303,12 +306,10 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         var other = await PersonAsync();
 
         var alone = await OrganisationAsync(member, contact: true);
-        await JoinAsync(alone, member, other, "Member");
+        await OfferAsync(alone, member, await JoinAsync(alone, member, other, "Member"));
 
         var shared = await OrganisationAsync(member, contact: true);
-        var membership = await JoinAsync(shared, member, other, "Administrator");
-        (await member.Client.PutAsJsonAsync(
-            $"{Root}/organizations/{shared.Value}/members/{membership}/role", new { role = "Owner" }, JsonOptions)).EnsureSuccessStatusCode();
+        await JoinAsync(shared, member, other, "Owner");
         await Factory.DrainOutboxAsync();
 
         var preview = await Factory.PreviewModuleAsync(Module, member.Id);
@@ -317,7 +318,9 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
 
         erased.Outcome("organisations you own that have other members").Should().Be((ErasureOutcome.Retained, 1));
         erased.Outcome("organisation memberships").Should().Be((ErasureOutcome.Deleted, 1));
+        erased.Outcome("offers to hand over an organisation").Should().Be((ErasureOutcome.Deleted, 1));
         erased.Outcome("contact details of organisations only you ran").Should().Be((ErasureOutcome.NothingHeld, 0));
+        (await OffersAsync(alone)).Should().Be(0, "nobody is left who can hand it over");
 
         var kept = await OrganisationAsync(alone);
         kept.Status.Should().NotBe(OrganizationStatus.Archived);
@@ -511,6 +514,11 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         memberships.Select(record => (record["role"], record["status"])).Should().BeEquivalentTo(
             new (object?, object?)[] { ("Organizer", "Active"), ("Member", "Invited"), ("Owner", "Active") });
 
+        var offer = sections.Records("offers to hand over an organisation").Should().ContainSingle().Subject;
+        offer["youOffered"].Should().Be(false);
+        offer["message"].Should().Be(OfferMessage);
+        offer["organisation"].Should().Be((await OrganisationAsync(world.Body)).Name.Value);
+
         sections.Records("organisations you created").Should().ContainSingle()
             .Which["mission"].Should().Be("To look after each other.");
 
@@ -571,6 +579,9 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
                 .Where(row => row.OrganizationId == id && row.Role == MembershipRole.Owner && row.Status == MembershipStatus.Active)
                 .ToListAsync())
             .ConvertAll(row => row.MemberUserId.Value));
+
+    private Task<int> OffersAsync(OrganizationId id) =>
+        Factory.ReadAsync(db => db.Set<OrganizationOwnershipOffer>().CountAsync(row => row.OrganizationId == id));
 
     private Task<bool> MediaExistsAsync(Guid id) =>
         Factory.ReadAsync(db => db.Set<MediaAsset>().IgnoreQueryFilters().AnyAsync(row => row.Id == MediaId.From(id)));
@@ -663,9 +674,10 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         await RespondAsync(member, organisersPast, "Going");
         await EndAsync(organisersPast, arrived: member.Id);
 
-        // ...an organisation the member organises for and is named on, and one that has invited them.
+        // ...an organisation the member organises for, is named on and has been asked to take over, and one
+        // that has invited them.
         var body = await OrganisationAsync(organiser);
-        await JoinAsync(body, organiser, member, "Organizer");
+        await OfferAsync(body, organiser, await JoinAsync(body, organiser, member, "Organizer"));
         await LeaderAsync(organiser, body, member.Id);
         var forTheBody = await PublishedEventAsync(member, organisation: body);
         await RespondAsync(attendee, forTheBody, "Going");
@@ -858,6 +870,13 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         accepted.IsSuccessStatusCode.Should().BeTrue(await accepted.Content.ReadAsStringAsync());
 
         return membership;
+    }
+
+    private static async Task OfferAsync(OrganizationId organisation, Person owner, Guid membershipId)
+    {
+        var response = await owner.Client.PostAsJsonAsync(
+            $"{Root}/organizations/{organisation.Value}/ownership-offers", new { membershipId, message = OfferMessage }, JsonOptions);
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
     }
 
     private static async Task ReportAsync(Person reporter, CommunityEventId eventId, string detail)

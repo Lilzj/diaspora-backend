@@ -55,7 +55,7 @@ public sealed class OrganizationNoticePushTests : IdentityTestBase<PushRecording
     }
 
     [Fact]
-    public async Task A_role_taken_away_and_given_back_rings_once_and_being_handed_the_organization_always_does()
+    public async Task A_role_taken_away_and_given_back_rings_once_and_being_asked_to_take_the_organization_over_always_does()
     {
         var (member, phone) = await SignInWithPhoneAsync();
         Factory.Clock.MoveTo(Noon);
@@ -66,11 +66,15 @@ public sealed class OrganizationNoticePushTests : IdentityTestBase<PushRecording
         Factory.Pushes.To(phone).Should().ContainSingle()
             .Which.Body.Should().Be("An organisation you belong to has given you a new role.");
 
-        await PublishAsync(Raised(member, "Owner"));
+        await PublishAsync(Offered(member));
 
-        var handedOver = Factory.Pushes.To(phone).Skip(1).Should().ContainSingle().Subject;
-        handedOver.Title.Should().Be("An organisation was handed to you");
-        handedOver.Body.Should().Be("You are now its owner.");
+        var asked = Factory.Pushes.To(phone).Skip(1).Should().ContainSingle().Subject;
+        asked.Title.Should().Be("You are asked to take over an organisation");
+        asked.Body.Should().Be("Its owner has asked you. You can accept or decline.");
+
+        // Taken back and offered again. One notice is enough for a day.
+        await PublishAsync(Offered(member));
+        Factory.Pushes.To(phone).Should().HaveCount(2);
     }
 
     [Fact]
@@ -125,6 +129,15 @@ public sealed class OrganizationNoticePushTests : IdentityTestBase<PushRecording
         RecipientUserId = member,
         Role = role,
         RaisedAt = Factory.Clock.UtcNow
+    };
+
+    private OrganizationOwnershipOfferedIntegrationEvent Offered(Guid member) => new()
+    {
+        OrganizationId = _organization,
+        OrganizationName = "Lagos Supper Club",
+        RecipientUserId = member,
+        OfferedAt = Factory.Clock.UtcNow,
+        ExpiresAt = Factory.Clock.UtcNow.AddDays(14)
     };
 
     private async Task<(Guid UserId, string PushToken)> SignInWithPhoneAsync()

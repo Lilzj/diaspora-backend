@@ -35,8 +35,8 @@ public interface IOrganizationRoleAdministrator
     /// <see cref="IOrganizationDirectory.FindMembershipAsync"/>.
     /// </param>
     /// <param name="role">
-    /// <c>Member</c>, <c>Volunteer</c>, <c>Moderator</c>, <c>Organizer</c>, <c>Administrator</c> or
-    /// <c>Owner</c>. An unrecognised name is refused.
+    /// <c>Member</c>, <c>Volunteer</c>, <c>Moderator</c>, <c>Organizer</c> or <c>Administrator</c>. An
+    /// unrecognised name is refused, and so is <c>Owner</c>: a member is asked to take an organization over.
     /// </param>
     /// <returns>
     /// The failure B12 produced, passed through verbatim. Restating it in the consumer's vocabulary

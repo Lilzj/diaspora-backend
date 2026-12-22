@@ -10,8 +10,8 @@ namespace Diaspora.Modules.CommunityLife.Application.Privacy;
 /// The organizations a member must hand over before their account can be deleted (owner's decision,
 /// 21 Dec 2026): one they own that other members belong to.
 /// <para>
-/// <b>Two ways out, and the member is told both.</b> Another member can be made the owner, which is
-/// how the organization carries on; or the organization can be archived, which its owners may do and
+/// <b>Two ways out, and the member is told both.</b> Another member can take it over, which is how the
+/// organization carries on; or the organization can be archived, which its owners may do and
 /// which leaves nothing for anybody to run. An archived organization refuses nothing, and neither does
 /// one with a second owner, who carries on without this member. A membership programme's members also
 /// count, and the CommunityProgramme module, which holds the programme, asks about them. Both ask
@@ -52,7 +52,7 @@ public sealed class OrganizationOwnershipBlockers : IAccountDeletionBlockerProvi
             blockers.Add(new AccountDeletionBlocker(
                 Module,
                 AccountDeletionBlockerKind.OwnsOrganizationWithMembers,
-                $"You own {name}, and other members belong to it. Make another member its owner, or archive it, first.",
+                $"You own {name}, and other members belong to it. Another member has to take it over first, or you can archive it.",
                 organization.Id.Value,
                 name));
         }

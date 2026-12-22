@@ -133,7 +133,14 @@ public static class NotificationTemplateKeys
     /// <summary>A bigger role, short of owning it.</summary>
     public const string OrganizationRoleRaised = "organizations.role.raised";
 
-    public const string OrganizationOwnerMade = "organizations.role.owner";
+    /// <summary>An owner asked a member to take the organization over. To that member.</summary>
+    public const string OrganizationOwnershipOffered = "organizations.ownership.offered";
+
+    /// <summary>They said yes. To the owner who asked, who is now an administrator.</summary>
+    public const string OrganizationOwnershipAccepted = "organizations.ownership.accepted";
+
+    /// <summary>They said no. To the owner who asked, who still is.</summary>
+    public const string OrganizationOwnershipDeclined = "organizations.ownership.declined";
 
     // ── Community Programme, B18 ─────────────────────────────────────────
     //

@@ -587,11 +587,40 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
 
         yield return new NotificationTemplateSeed
         {
-            Key = NotificationTemplateKeys.OrganizationOwnerMade,
+            Key = NotificationTemplateKeys.OrganizationOwnershipOffered,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/community-life/org/ownership/{organizationid}",
+            Description = "The owner of an organisation asked a member to take it over.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" },
+                new TemplateVariableSeed
+                {
+                    Name = "expiresat", Format = TemplateVariable.DateFormat, Sample = "5 Jan 2027"
+                }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "You are asked to take over an organisation",
+                    Body = "The owner of {organization} has asked you to take it over. You can accept or "
+                        + "decline, and the offer runs out on {expiresat}.",
+                    ShortBody = "Its owner has asked you. You can accept or decline."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationOwnershipAccepted,
             CategoryKey = NotificationCategoryKeys.Organizations,
             Priority = NotificationPriority.High,
             RouteTemplate = "/community-life/org/{organizationid}",
-            Description = "An organisation was handed to a member, who is now its owner.",
+            Description = "The member who was asked to take an organisation over accepted.",
             Variables =
             [
                 new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
@@ -602,9 +631,37 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
                 new TemplateLocalizationSeed
                 {
                     Language = "en",
-                    Title = "An organisation was handed to you",
-                    Body = "You are now the owner of {organization}. You can hand it on to somebody else.",
-                    ShortBody = "You are now its owner."
+                    Title = "Your organisation has a new owner",
+                    Body = "The person you asked to take over {organization} has accepted. You are now one "
+                        + "of its administrators.",
+                    ShortBody = "The person you asked has accepted."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationOwnershipDeclined,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+
+            // Where their reason is, if they gave one, and where somebody else can be asked.
+            RouteTemplate = "/community-life/org/ownership/{organizationid}",
+            Description = "The member who was asked to take an organisation over declined.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your offer to hand over an organisation was declined",
+                    Body = "The person you asked to take over {organization} has declined. You are still "
+                        + "its owner, and you can ask somebody else.",
+                    ShortBody = "The person you asked has declined."
                 }
             ]
         };
