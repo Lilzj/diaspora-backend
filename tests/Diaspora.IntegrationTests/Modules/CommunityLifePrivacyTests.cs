@@ -524,7 +524,8 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
                  {
                      "moderation notes on your events and organisations",
                      "report counts and moderation state of your events and organisations",
-                     "moderators' notes on the reports you filed"
+                     "moderators' notes on the reports you filed",
+                     "pages of organisations you created and no longer run"
                  })
         {
             var section = sections.Should().ContainSingle(candidate => candidate.DataSet == withheld).Subject;

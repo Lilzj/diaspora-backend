@@ -24,7 +24,8 @@ namespace Diaspora.IntegrationTests.Modules;
 /// and never changes, and four checks let that person in without looking at their membership. One who
 /// had handed the organization on, been stood down, been removed or left could still edit it, read
 /// who belongs to it and open it while it was private. Other modules went by who created it too:
-/// its figures stayed theirs to read, and a report about it was a case against them.
+/// its figures stayed theirs to read, and a report about it was a case against them. The download
+/// of their own data gave them its page as it is now.
 /// </para>
 /// <para>
 /// Every organization here keeps its member list to the people who run it. On one that shows the list
@@ -37,6 +38,7 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
     private const string Root = "/api/v1/community-life";
     private const string Analytics = "/api/v1/analytics";
     private const string Community = "/api/v1/community";
+    private const string Privacy = "/api/v1/privacy";
     private const string Recommendations = "/api/v1/recommendations";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -358,6 +360,29 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
         Id(opened, "authorId").Should().Be(owner.Id, "they answer for it now");
     }
 
+    // ── The download of their own data ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// That they created it stays theirs to take away. What its page says does not, once other people
+    /// run it: they wrote it, their contact details are on it, and it may be private.
+    /// </summary>
+    [Fact]
+    public async Task A_creator_who_no_longer_runs_it_takes_away_only_that_they_created_it()
+    {
+        var creator = await PersonAsync();
+        var owner = await PersonAsync();
+        var organizationId = await OrganizationAsync(creator);
+
+        Text(await InTheirDownloadAsync(creator, organizationId), "mission").Should().Be(
+            "To look after each other.", "it is theirs while they run it");
+
+        await HandOnAsync(creator, owner, organizationId);
+        await ShouldTakeAwayOnlyThatTheyCreatedItAsync(creator, organizationId);
+
+        await LeaveAsync(creator, organizationId);
+        await ShouldTakeAwayOnlyThatTheyCreatedItAsync(creator, organizationId);
+    }
+
     // ── What running it means ───────────────────────────────────────────────────────────────
 
     private static async Task ShouldRunItEvenWhilePrivateAsync(Person person, Guid organizationId)
@@ -414,6 +439,12 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
     private static async Task ShouldFindNoFiguresAsync(Person person, Guid organizationId) =>
         (await FiguresAsync(person, organizationId)).StatusCode.Should().Be(
             HttpStatusCode.NotFound, "they are not this person's to read");
+
+    private static async Task ShouldTakeAwayOnlyThatTheyCreatedItAsync(
+        Person creator, Guid organizationId) =>
+        (await InTheirDownloadAsync(creator, organizationId)).EnumerateObject()
+            .Select(property => property.Name)
+            .Should().BeEquivalentTo("organisationId", "name", "createdAt");
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
@@ -577,6 +608,17 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
             $"{Community}/reports",
             new { contentType = "organization", contentId = organizationId, reason = "spam" },
             JsonOptions);
+
+    /// <summary>What the download of the person's own data says of one they created.</summary>
+    private static async Task<JsonElement> InTheirDownloadAsync(Person person, Guid organizationId)
+    {
+        var download = await DataAsync(await person.Client.GetAsync($"{Privacy}/export"));
+
+        return download.GetProperty("sections").EnumerateArray()
+            .Single(section => Text(section, "dataSet") == "organisations you created")
+            .GetProperty("records").EnumerateArray()
+            .Single(record => Id(record, "organisationId") == organizationId);
+    }
 
     private static async Task<JsonElement> ReadAsync(Person person, Guid organizationId) =>
         await DataAsync(await person.Client.GetAsync($"{Root}/organizations/{organizationId}"));
