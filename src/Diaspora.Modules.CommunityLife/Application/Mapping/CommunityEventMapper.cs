@@ -317,11 +317,11 @@ public static class CommunityEventMapper
     }
 
     /// <summary>
-    /// An attendee row for the organizer's list.
+    /// An attendee as whoever organizes the event reads them, with the note they wrote.
     /// <para>
-    /// The note is included, and that is the reason this shape exists separately from
-    /// <see cref="RsvpResponse"/>: it is written by an attendee for the organizer, and the endpoint
-    /// that serves this is behind the check-in permission.
+    /// <b>For organizers only, and no permission on the endpoint sees to that.</b> Once an organizer
+    /// opens the list it answers anybody signed in who can open the event, and they are given
+    /// <see cref="ToPublicAttendee"/>.
     /// </para>
     /// </summary>
     public static AttendeeResponse ToAttendee(EventRsvp rsvp, string? displayName = null)
@@ -338,6 +338,33 @@ public static class CommunityEventMapper
             Note = rsvp.Note,
             RespondedAt = rsvp.RespondedAt,
             CheckedInAt = rsvp.CheckedInAt
+        };
+    }
+
+    /// <summary>
+    /// An attendee as everybody else reads them, on a list its organizer has opened: who is going, and
+    /// with how many.
+    /// <para>
+    /// <b>It lists what they are given, not what is kept back</b>, so a field added to the response
+    /// later stays with the organizers until somebody decides otherwise. What a person wrote was
+    /// written for the organizer, and when they arrived is between the two of them.
+    /// </para>
+    /// </summary>
+    public static AttendeeResponse ToPublicAttendee(EventRsvp rsvp, string? displayName = null)
+    {
+        ArgumentNullException.ThrowIfNull(rsvp);
+
+        return new AttendeeResponse
+        {
+            RsvpId = rsvp.Id.Value,
+            AttendeeUserId = rsvp.AttendeeUserId.Value,
+            DisplayName = displayName,
+            Status = rsvp.Status.ToString(),
+            PartySize = rsvp.PartySize,
+
+            // When they first answered. The contract requires a time here, and RespondedAt would give
+            // the arrival away: a check-in moves it to the moment they came in.
+            RespondedAt = rsvp.CreatedAt
         };
     }
 }
