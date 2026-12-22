@@ -282,6 +282,34 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             ]
         };
 
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.OrganizationMembershipRestored,
+            CategoryKey = NotificationCategoryKeys.Organizations,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/community-life/org/{organizationid}",
+
+            // The removal itself is never announced, so this may be the first they hear of it. It
+            // says who acted and what they are now, and leaves the reason to the organization.
+            Description = "An administrator brought back a member who had been removed.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "role", Sample = "Member" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "You are a member again",
+                    Body = "An administrator brought you back into an organization you belonged to. "
+                        + "Your role is {role}.",
+                    ShortBody = "An administrator brought you back into an organization."
+                }
+            ]
+        };
+
         // ── B13.3 ───────────────────────────────────────────────────────────────────────────
         //
         // Four event contracts the platform published and nothing acted on, and one membership

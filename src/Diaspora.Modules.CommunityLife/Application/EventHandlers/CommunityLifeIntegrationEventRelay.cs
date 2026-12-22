@@ -413,6 +413,9 @@ public sealed class CommunityLifeIntegrationEventRelay
                     IsMembershipPublic = isMembershipPublic,
                     MemberCount = memberCount,
                     JoinedAt = domainEvent.ChangedAt,
+
+                    // The only way out of a removal is an administrator undoing it.
+                    WasRestored = domainEvent.PreviousStatus == MembershipStatus.Removed,
                     OrganizerUserId =
                         await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken)
                 },

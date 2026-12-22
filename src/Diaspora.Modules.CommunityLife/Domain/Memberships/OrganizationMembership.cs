@@ -397,10 +397,35 @@ public sealed class OrganizationMembership
     {
         if (Role == MembershipRole.Owner)
         {
-            return Result.Failure(CommunityLifeErrors.OwnerCannotLeave);
+            return Result.Failure(CommunityLifeErrors.OwnerCannotBeRemoved);
         }
 
         return MoveTo(MembershipStatus.Removed, historyEntryId, now, removedBy, reason);
+    }
+
+    /// <summary>
+    /// An administrator brings back somebody who was removed. The only way out of a removal.
+    /// <para>
+    /// <b>The role they held comes back with them, unlike <see cref="Rejoin"/>.</b> There somebody
+    /// returns on their own and nobody has decided what they should be. Here somebody has, and
+    /// undoing a removal has to undo all of it.
+    /// </para>
+    /// <para>
+    /// <b>Not for somebody who left.</b> The machine lets a departure return to active too, because
+    /// an open organization admits whoever asks. Leaving is the member's own decision, and an
+    /// administrator reversing it would enrol somebody who had walked away.
+    /// </para>
+    /// </summary>
+    public Result Restore(
+        Guid historyEntryId, DateTimeOffset now, UserId? restoredBy, int? renewalMonths = null)
+    {
+        if (Status != MembershipStatus.Removed)
+        {
+            return Result.Failure(CommunityLifeErrors.MembershipNotRemoved);
+        }
+
+        return MoveTo(
+            MembershipStatus.Active, historyEntryId, now, restoredBy, null, renewalMonths);
     }
 
     /// <summary>
