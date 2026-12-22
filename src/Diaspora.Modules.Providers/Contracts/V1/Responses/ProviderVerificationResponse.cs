@@ -14,7 +14,10 @@ public sealed record ProviderVerificationResponse
     /// <summary>The rolled-up answer. What a badge renders from.</summary>
     public required bool IsVerified { get; init; }
 
-    /// <summary>The <c>ProviderVerificationState</c> name of the most advanced claim.</summary>
+    /// <summary>
+    /// The <c>ProviderVerificationState</c> name of the most advanced claim, for the people who
+    /// manage the provider. Anybody else reads <c>Verified</c> or <c>Unverified</c>.
+    /// </summary>
     public required string Status { get; init; }
 
     /// <summary>The kinds currently granted.</summary>
@@ -25,6 +28,9 @@ public sealed record ProviderVerificationResponse
     /// <summary>The soonest a current grant lapses. What a renewal reminder is scheduled from.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
 
-    /// <summary>Every claim, for the owner's verification screen.</summary>
+    /// <summary>
+    /// Every claim, for the owner's verification screen. Empty for a reader who does not manage
+    /// the provider: a check that was refused or is still open is not theirs to know.
+    /// </summary>
     public required IReadOnlyList<ProviderVerificationClaimResponse> Claims { get; init; }
 }

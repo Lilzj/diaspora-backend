@@ -17,9 +17,13 @@ public sealed record ProviderVerificationClaimResponse
 
     public DateTimeOffset? ExpiresAt { get; init; }
 
-    /// <summary>SCREAMING_SNAKE, matching Trust's own vocabulary. Null unless refused.</summary>
+    /// <summary>
+    /// SCREAMING_SNAKE, matching Trust's own vocabulary. Null unless refused, and sent to staff
+    /// only: the provider's team is given <see cref="Reason"/>.
+    /// </summary>
     public string? ReasonCode { get; init; }
 
+    /// <summary>The reviewer's own sentence, on a claim that was refused or taken back.</summary>
     public string? Reason { get; init; }
 
     /// <summary>The certification under review, for a <c>Certification</c> claim.</summary>

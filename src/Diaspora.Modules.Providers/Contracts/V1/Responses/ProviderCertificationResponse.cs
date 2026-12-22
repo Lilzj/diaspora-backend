@@ -22,12 +22,18 @@ public sealed record ProviderCertificationResponse
 
     public DateOnly? ExpiresOn { get; init; }
 
-    /// <summary>The <c>CertificationStatus</c> name — <c>Claimed</c>, <c>Verified</c>.</summary>
+    /// <summary>
+    /// The <c>CertificationStatus</c> name — <c>Claimed</c>, <c>Verified</c>. The people who manage
+    /// the provider also see a check that is open, refused, lapsed or taken back.
+    /// </summary>
     public required string Status { get; init; }
 
     /// <summary>True only when Trust checked it and it has not lapsed.</summary>
     public required bool IsVerified { get; init; }
 
-    /// <summary>A Media identifier for the scan. Never a URL.</summary>
+    /// <summary>
+    /// A Media identifier for the scan. Never a URL, and null for a reader who does not manage the
+    /// provider.
+    /// </summary>
     public Guid? EvidenceMediaId { get; init; }
 }

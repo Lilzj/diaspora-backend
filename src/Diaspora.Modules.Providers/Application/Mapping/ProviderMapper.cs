@@ -117,7 +117,7 @@ public sealed class ProviderMapper
                 .ToList(),
             Languages = provider.Languages.Select(ToLanguage).ToList(),
             Certifications = provider.Certifications
-                .Select(certification => ToCertification(certification, context.Today))
+                .Select(certification => ToCertification(certification, context.Today, canManage))
                 .ToList(),
             ServiceAreas = provider.ServiceAreas.Select(ToServiceArea).ToList(),
 
@@ -130,7 +130,7 @@ public sealed class ProviderMapper
 
             Availability = AvailabilityMapper.ToResponse(
                 provider, context.AvailabilityFor(provider.Id.Value), context.Today),
-            Verification = ToVerification(provider, context.At),
+            Verification = ToVerification(provider, context.At, canManage, context.IsStaff),
             ReviewSummary = ProviderReviewMapper.ToResponse(provider.ReviewSummary),
             Statistics = canManage ? ToStatistics(provider) : null,
             ViewerState = context.ViewerId is null ? null : ToViewerState(provider, context, role),
@@ -271,10 +271,21 @@ public sealed class ProviderMapper
         };
     }
 
+    /// <summary>
+    /// One credential. A reader who does not manage the provider is told it is claimed, and
+    /// whether it is proven. How a check on it went, and the scan that was checked, stay with the
+    /// provider, as <see cref="ToVerification"/> keeps the claim itself.
+    /// </summary>
     public static ProviderCertificationResponse ToCertification(
-        ProviderCertification certification, DateOnly today)
+        ProviderCertification certification, DateOnly today, bool canManage)
     {
         ArgumentNullException.ThrowIfNull(certification);
+
+        // Expiry is evaluated here rather than trusted from the stored status, so a
+        // credential that lapsed overnight stops showing a tick this morning and not
+        // whenever the sweeper next runs.
+        var isVerified = certification.IsCurrentlyVerified(today);
+        var publicStatus = isVerified ? CertificationStatus.Verified : CertificationStatus.Claimed;
 
         return new ProviderCertificationResponse
         {
@@ -284,13 +295,9 @@ public sealed class ProviderMapper
             Reference = certification.Reference,
             IssuedOn = certification.IssuedOn,
             ExpiresOn = certification.ExpiresOn,
-            Status = ProviderWireNames.ToWire(certification.Status),
-
-            // Expiry is evaluated here rather than trusted from the stored status, so a
-            // credential that lapsed overnight stops showing a tick this morning and not
-            // whenever the sweeper next runs.
-            IsVerified = certification.IsCurrentlyVerified(today),
-            EvidenceMediaId = certification.EvidenceMediaId?.Value
+            Status = ProviderWireNames.ToWire(canManage ? certification.Status : publicStatus),
+            IsVerified = isVerified,
+            EvidenceMediaId = canManage ? certification.EvidenceMediaId?.Value : null
         };
     }
 
@@ -314,26 +321,49 @@ public sealed class ProviderMapper
         };
     }
 
-    public static ProviderVerificationResponse ToVerification(Provider provider, DateTimeOffset asAt)
+    /// <summary>
+    /// What has been proven, for every reader; and every claim behind it, for the people who run
+    /// the provider.
+    /// <para>
+    /// A claim that was refused, is still open or was taken back is the provider's own business,
+    /// as a suspension reason is. Anybody else gets the badge: whether it is verified, which kinds
+    /// are current, and their dates.
+    /// </para>
+    /// </summary>
+    /// <param name="forStaff">
+    /// Staff also read the code Trust filed a refusal under. The provider's team reads the
+    /// sentence the reviewer wrote for them: <c>SUSPECTED_FRAUD</c> is the safety team's record of
+    /// whoever asked, and tells nobody what to do next.
+    /// </param>
+    public static ProviderVerificationResponse ToVerification(
+        Provider provider, DateTimeOffset asAt, bool canManage, bool forStaff)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
+        var summary = provider.VerificationSummary;
+
         return new ProviderVerificationResponse
         {
-            IsVerified = provider.VerificationSummary.IsVerified,
-            Status = ProviderWireNames.ToWire(provider.VerificationSummary.State),
+            IsVerified = summary.IsVerified,
+
+            // With nothing granted, the summary holds how far the best claim got, and "Rejected"
+            // here would tell a reader what the empty list below does not.
+            Status = ProviderWireNames.ToWire(
+                canManage || summary.IsVerified ? summary.State : ProviderVerificationState.Unverified),
             VerifiedKinds = provider.Verifications
                 .Where(claim => claim.IsCurrent(asAt))
                 .Select(claim => ProviderWireNames.ToWire(claim.Kind))
                 .ToList(),
-            VerifiedAt = provider.VerificationSummary.VerifiedAt,
-            ExpiresAt = provider.VerificationSummary.ExpiresAt,
-            Claims = provider.Verifications.Select(ToVerificationClaim).ToList()
+            VerifiedAt = summary.VerifiedAt,
+            ExpiresAt = summary.ExpiresAt,
+            Claims = canManage
+                ? provider.Verifications.Select(claim => ToVerificationClaim(claim, forStaff)).ToList()
+                : []
         };
     }
 
-    public static ProviderVerificationClaimResponse ToVerificationClaim(
-        ProviderVerification claim)
+    private static ProviderVerificationClaimResponse ToVerificationClaim(
+        ProviderVerification claim, bool forStaff)
     {
         ArgumentNullException.ThrowIfNull(claim);
 
@@ -345,7 +375,7 @@ public sealed class ProviderMapper
             SubmittedAt = claim.SubmittedAt,
             DecidedAt = claim.DecidedAt,
             ExpiresAt = claim.ExpiresAt,
-            ReasonCode = claim.ReasonCode,
+            ReasonCode = forStaff ? claim.ReasonCode : null,
             Reason = claim.Reason,
             CertificationId = claim.CertificationId?.Value
         };
