@@ -11735,6 +11735,244 @@
         ]
       }
     },
+    "/api/v1/community-life/organizations/{organizationId}/ownership-offers/latest": {
+      "get": {
+        "tags": [
+          "Community Life"
+        ],
+        "summary": "The last offer to hand an organization over, for its owners and the member asked.",
+        "operationId": "GetLatestOwnershipOffer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfOwnershipOfferResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/community-life/organizations/{organizationId}/ownership-offers": {
+      "post": {
+        "tags": [
+          "Community Life"
+        ],
+        "summary": "Asks a member to take an organization over.",
+        "operationId": "OfferOrganizationOwnership",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferOwnershipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfOwnershipOfferResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/community-life/organizations/{organizationId}/ownership-offers/{offerId}": {
+      "delete": {
+        "tags": [
+          "Community Life"
+        ],
+        "summary": "Takes back an offer nobody has answered.",
+        "operationId": "WithdrawOwnershipOffer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfObject"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/community-life/organizations/{organizationId}/ownership-offers/{offerId}/accept": {
+      "post": {
+        "tags": [
+          "Community Life"
+        ],
+        "summary": "The member who was asked takes the organization over.",
+        "operationId": "AcceptOwnershipOffer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfObject"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/community-life/organizations/{organizationId}/ownership-offers/{offerId}/decline": {
+      "post": {
+        "tags": [
+          "Community Life"
+        ],
+        "summary": "The member who was asked says no.",
+        "operationId": "DeclineOwnershipOffer",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeclineOwnershipRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfObject"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/community-life/events/mine": {
       "get": {
         "tags": [
@@ -52117,7 +52355,8 @@
           "OwnsEmployerWithMembers",
           "ProgrammeHasMembers",
           "CheckUnavailable",
-          "OwnsProviderWithMembers"
+          "OwnsProviderWithMembers",
+          "PendingEarnings"
         ]
       },
       "AccountDeletionCancelledResponse": {
@@ -64468,6 +64707,28 @@
           }
         }
       },
+      "ApiResponseOfOwnershipOfferResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OwnershipOfferResponse"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
       "ApiResponseOfPagedResultOfAppealResponse": {
         "required": [
           "data",
@@ -67946,7 +68207,6 @@
           "rsvpId",
           "attendeeUserId",
           "status",
-          "partySize",
           "respondedAt"
         ],
         "type": "object",
@@ -67971,6 +68231,7 @@
           "partySize": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
@@ -73797,6 +74058,9 @@
               "null",
               "string"
             ]
+          },
+          "shareReason": {
+            "type": "boolean"
           }
         }
       },
@@ -85761,6 +86025,17 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "DeclineOwnershipRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -105607,6 +105882,24 @@
           }
         }
       },
+      "OfferOwnershipRequest": {
+        "required": [
+          "membershipId"
+        ],
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "OfferResponse": {
         "required": [
           "offerId",
@@ -107409,6 +107702,76 @@
             "items": {
               "$ref": "#/components/schemas/OutboxEventTypeStatisticsResponse"
             }
+          }
+        }
+      },
+      "OwnershipOfferResponse": {
+        "required": [
+          "offerId",
+          "organizationId",
+          "organizationName",
+          "status",
+          "isForYou",
+          "offeredAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "offerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isForYou": {
+            "type": "boolean"
+          },
+          "offeredByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offeredToName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declineReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -112541,6 +112904,12 @@
         "properties": {
           "submitForReview": {
             "type": "boolean"
+          },
+          "visibility": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

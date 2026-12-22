@@ -154,6 +154,12 @@ public sealed class JobsModule : IPlatformModule
         services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
             Application.Privacy.EmployerOwnershipBlockers>();
 
+        // 22 Dec 2026, PR 5a. A member's erasure and their export.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.JobsDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.JobsDataExportProvider>();
+
         services.AddScoped<ICandidateProfileRepository, CandidateProfileRepository>();
         services.AddScoped<JobApplicationRepository>();
         services.AddScoped<IJobApplicationRepository>(services => services.GetRequiredService<JobApplicationRepository>());

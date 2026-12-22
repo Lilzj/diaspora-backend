@@ -65,6 +65,21 @@ public static class NotificationTemplateKeys
     public const string JobOfferExtended = "jobs.offer.extended";
     public const string JobOfferReminder = "jobs.offer.reminder";
 
+    /// <summary>An interview still to come was called off, for the candidate. 22 Dec 2026.</summary>
+    public const string JobInterviewCancelled = "jobs.interview.cancelled";
+
+    /// <summary>The same, for the employer, when it was the candidate who called it off.</summary>
+    public const string JobInterviewCancelledByCandidate = "jobs.interview.cancelled.by-candidate";
+
+    /// <summary>A candidate withdrew. For the employer.</summary>
+    public const string JobApplicationWithdrawn = "jobs.application.withdrawn";
+
+    /// <summary>An application ended because the employer itself closed. For the candidate.</summary>
+    public const string JobApplicationEmployerClosed = "jobs.application.employer-closed";
+
+    /// <summary>An offer the candidate could still have answered was taken back.</summary>
+    public const string JobOfferWithdrawn = "jobs.offer.withdrawn";
+
     public const string MarketplaceOfferReceived = "marketplace.offer.received";
     public const string MarketplaceOfferAccepted = "marketplace.offer.accepted";
     public const string MarketplaceReservationConfirmed = "marketplace.reservation.confirmed";
@@ -119,6 +134,31 @@ public static class NotificationTemplateKeys
 
     /// <summary>A membership lapsed because its renewal window passed.</summary>
     public const string OrganizationMembershipLapsed = "organizations.membership.lapsed";
+
+    // ── Joining and running an organization, 22 Dec 2026 ─────────────────
+
+    /// <summary>Somebody is waiting to be let in. To the administrators and owners.</summary>
+    public const string OrganizationRequestsWaiting = "organizations.requests.waiting";
+
+    /// <summary>A request was declined, and no reason was shared.</summary>
+    public const string OrganizationRequestDeclined = "organizations.request.declined";
+
+    /// <summary>A request was declined, with the organization's own words.</summary>
+    public const string OrganizationRequestDeclinedWithReason = "organizations.request.declined.reason";
+
+    public const string OrganizationInvitationReceived = "organizations.invitation.received";
+
+    /// <summary>A bigger role, short of owning it.</summary>
+    public const string OrganizationRoleRaised = "organizations.role.raised";
+
+    /// <summary>An owner asked a member to take the organization over. To that member.</summary>
+    public const string OrganizationOwnershipOffered = "organizations.ownership.offered";
+
+    /// <summary>They said yes. To the owner who asked, who is now an administrator.</summary>
+    public const string OrganizationOwnershipAccepted = "organizations.ownership.accepted";
+
+    /// <summary>They said no. To the owner who asked, who still is.</summary>
+    public const string OrganizationOwnershipDeclined = "organizations.ownership.declined";
 
     // ── Community Programme, B18 ─────────────────────────────────────────
     //

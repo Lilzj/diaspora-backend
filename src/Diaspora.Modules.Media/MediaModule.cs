@@ -10,12 +10,14 @@ using Diaspora.Modules.Media.Extensibility.Processing;
 using Diaspora.Modules.Media.Extensibility.Storage;
 using Diaspora.Modules.Media.Infrastructure.Hosting;
 using Diaspora.Modules.Media.Infrastructure.Platform;
+using Diaspora.Modules.Media.Infrastructure.Privacy;
 using Diaspora.Modules.Media.Infrastructure.Processing;
 using Diaspora.Modules.Media.Infrastructure.Storage;
 using Diaspora.Modules.Media.Integration;
 using Diaspora.Modules.Media.Options;
 using Diaspora.Modules.Media.Persistence.Repositories;
 using Diaspora.Platform.Modules;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
@@ -230,6 +232,11 @@ public sealed class MediaModule : IPlatformModule
 
         // A member's file, as Trust's moderation cases see it: the only way staff take one down.
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IModerationTarget, Infrastructure.Moderation.MediaModerationTarget>();
+
+        // A member's erasure and their export (22 Dec 2026, PR 5a). The erasure runs after every content
+        // module's, which take the files of what they delete.
+        services.AddScoped<IDataErasureProvider, MediaDataErasureProvider>();
+        services.AddScoped<IDataExportProvider, MediaDataExportProvider>();
     }
 
     /// <summary>

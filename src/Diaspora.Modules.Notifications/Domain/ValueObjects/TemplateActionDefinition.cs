@@ -7,7 +7,7 @@ namespace Diaspora.Modules.Notifications.Domain.ValueObjects;
 /// <summary>
 /// An action a template offers, before any particular message exists.
 /// <para>
-/// The route here is a <em>template</em> — <c>/jobs/{jobId}</c> — and the variables in it are the
+/// The route here is a <em>template</em> — <c>/guide/{guideid}</c> — and the variables in it are the
 /// same ones the body uses. Substitution happens once, at render time, and the result is stored on
 /// the notification as a finished <see cref="DeepLink"/>. Keeping the template on the message and
 /// substituting on read would mean an edit to this reference data could silently repoint every

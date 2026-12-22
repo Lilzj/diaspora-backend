@@ -513,14 +513,18 @@ public sealed class CommunityLifeCreatorRightsTests : PooledIdentityTestBase
             "membershipId");
 
     /// <summary>
-    /// The next owner joins and is made an owner, and then stands the creator down. Answers with the
-    /// creator's membership.
+    /// The next owner joins, is asked to take it over and accepts, and then stands the creator down
+    /// further, or leaves them the administrator they have become. Answers with the creator's
+    /// membership.
     /// </summary>
     private static async Task<Guid> HandOnAsync(
         Person creator, Person owner, Guid organizationId, string creatorBecomes = "Member")
     {
-        await GiveRoleAsync(
-            creator, organizationId, await JoinAsync(owner, organizationId), "Owner");
+        var offers = $"{Root}/organizations/{organizationId}/ownership-offers";
+        var offer = await DataAsync(await creator.Client.PostAsJsonAsync(
+            offers, new { membershipId = await JoinAsync(owner, organizationId) }, JsonOptions));
+
+        await DataAsync(await owner.Client.PostAsync($"{offers}/{Id(offer, "offerId")}/accept", null));
 
         var membershipId = await MembershipIdAsync(creator, organizationId);
 

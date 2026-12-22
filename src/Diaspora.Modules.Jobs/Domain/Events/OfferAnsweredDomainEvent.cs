@@ -39,5 +39,11 @@ public sealed record OfferAnsweredDomainEvent : DomainEvent
 
     public string? Reason { get; init; }
 
+    /// <summary>
+    /// Whether the candidate could still have answered it a moment before (22 Dec 2026). False for a draft
+    /// they were never sent, and for one whose deadline had passed.
+    /// </summary>
+    public bool WasOpen { get; init; }
+
     public required DateTimeOffset AnsweredAt { get; init; }
 }

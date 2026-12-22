@@ -180,7 +180,10 @@ public sealed class Organization
 
     public DateTimeOffset? PublishedAt { get; private set; }
 
-    /// <summary>The first publication, which never moves. What directory growth is measured from.</summary>
+    /// <summary>
+    /// When people could first find it, which never moves. What directory growth is measured from, so it
+    /// stays empty for one that has been private from its first day.
+    /// </summary>
     public DateTimeOffset? FirstPublishedAt { get; private set; }
 
     /// <summary>
@@ -788,15 +791,20 @@ public sealed class Organization
     }
 
     /// <summary>
-    /// Makes the organization discoverable.
+    /// Takes the organization live, for whoever is meant to find it.
     /// <para>
     /// Lands in <see cref="OrganizationStatus.Published"/> rather than
     /// <see cref="OrganizationStatus.Active"/>: activity is something the organization demonstrates
     /// rather than something an editor asserts, and a directory that let every new page claim to be
     /// active would have no way to show members which ones are.
     /// </para>
+    /// <para>
+    /// <b><paramref name="visibility"/> is said here because a draft cannot hold it:</b> every draft is
+    /// private. Left out, a private one opens to everybody.
+    /// </para>
     /// </summary>
-    public Result Publish(DateTimeOffset now, UserId? publishedBy = null)
+    public Result Publish(
+        DateTimeOffset now, UserId? publishedBy = null, OrganizationVisibility? visibility = null)
     {
         if (IsDeleted)
         {
@@ -820,13 +828,27 @@ public sealed class Organization
             return moved;
         }
 
+        PublishedAt = now;
+        Visibility = visibility
+            ?? (Visibility == OrganizationVisibility.Private ? OrganizationVisibility.Public : Visibility);
+
+        if (IsDiscoverable)
+        {
+            Announce(now);
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Says that people can find it. The recommendations, a country's count of organizations and the
+    /// analytics all start from this, so it is said of no organization that they cannot.
+    /// </summary>
+    private void Announce(DateTimeOffset now)
+    {
         var isFirstPublication = FirstPublishedAt is null;
 
-        PublishedAt = now;
         FirstPublishedAt ??= now;
-        Visibility = Visibility == OrganizationVisibility.Private
-            ? OrganizationVisibility.Public
-            : Visibility;
 
         RaiseDomainEvent(new OrganizationPublishedDomainEvent
         {
@@ -839,8 +861,6 @@ public sealed class Organization
             IsFirstPublication = isFirstPublication,
             PublishedAt = now
         });
-
-        return Result.Success();
     }
 
     /// <summary>
@@ -926,8 +946,15 @@ public sealed class Organization
         return Result.Success();
     }
 
-    /// <summary>Changes who can reach the page, independent of its lifecycle state.</summary>
-    public Result SetVisibility(OrganizationVisibility visibility, int? baseRevision)
+    /// <summary>
+    /// Changes who can reach the page, independent of its lifecycle state.
+    /// <para>
+    /// A live one says so when people can start or can no longer find it. A draft says it when it is
+    /// published, and a suspended one when that is lifted.
+    /// </para>
+    /// </summary>
+    public Result SetVisibility(
+        OrganizationVisibility visibility, int? baseRevision, DateTimeOffset now)
     {
         var guard = EnsureEditable(baseRevision);
 
@@ -941,10 +968,26 @@ public sealed class Organization
             return Result.Success();
         }
 
+        var couldBeFound = IsDiscoverable;
+
         Visibility = visibility;
 
         Touch();
         RaiseUpdated([nameof(Visibility)], null);
+
+        if (IsDiscoverable && !couldBeFound)
+        {
+            Announce(now);
+        }
+        else if (couldBeFound && !IsDiscoverable)
+        {
+            RaiseDomainEvent(new OrganizationWithdrawnDomainEvent
+            {
+                OrganizationId = Id,
+                CurrentVisibility = visibility,
+                WithdrawnAt = now
+            });
+        }
 
         return Result.Success();
     }

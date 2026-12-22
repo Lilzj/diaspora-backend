@@ -413,6 +413,28 @@ public sealed class GrantApplication : AggregateRoot<GrantApplicationId>, IAudit
             application.DecidedAt = now;
         });
 
+    /// <summary>Whether money has moved for it. From then on it is a financial record.</summary>
+    public bool IsFunded => State is GrantApplicationState.Active or GrantApplicationState.Completed;
+
+    /// <summary>
+    /// Takes back an application nothing has been paid for, because the applicant's account is being erased
+    /// (22 Dec 2026).
+    /// <para>
+    /// <see cref="Withdraw"/>, and one thing more: an approval still waiting for its money. The applicant cannot
+    /// take that back themselves, and should not be able to — but there is about to be nobody to pay. The programme
+    /// hears of it as of any withdrawal, so that the sum is not kept aside for somebody who has gone.
+    /// </para>
+    /// </summary>
+    public Result WithdrawUnfunded(DateTimeOffset now) =>
+        State == GrantApplicationState.Approved
+            ? Change(
+                GrantApplicationState.Withdrawn,
+                ApplicantUserId,
+                reason: null,
+                now,
+                application => application.DecidedAt = now)
+            : Withdraw(now);
+
     /// <summary>
     /// Funding landed and the grant is running.
     /// <para>
@@ -500,6 +522,16 @@ public sealed class GrantApplication : AggregateRoot<GrantApplicationId>, IAudit
             return Result.Failure(CreatorErrors.GrantApplicationInvalidTransition);
         }
 
+        return Change(target, actorUserId, reason, now, mutate);
+    }
+
+    private Result Change(
+        GrantApplicationState target,
+        Guid? actorUserId,
+        string? reason,
+        DateTimeOffset now,
+        Action<GrantApplication>? mutate)
+    {
         var previous = State;
 
         Record(previous, target, actorUserId, reason, now);

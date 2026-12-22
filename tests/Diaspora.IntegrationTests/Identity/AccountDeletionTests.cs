@@ -303,11 +303,11 @@ public sealed class AccountDeletionTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// The refusal says to make another member the owner, and doing that is enough: an organization
-    /// may have two owners, and the second carries it on.
+    /// The refusal says that another member has to take the organization over, and that is enough. Asking
+    /// them is not: until they say yes, nobody else would be left to run it.
     /// </summary>
     [Fact]
-    public async Task Naming_a_second_owner_lets_the_first_one_leave()
+    public async Task Another_member_taking_the_organization_over_lets_its_owner_leave()
     {
         var (_, owner) = await RegisterVerifiedMemberAsync();
         Api.Authenticate(owner.Tokens.AccessToken);
@@ -317,13 +317,18 @@ public sealed class AccountDeletionTests : PooledIdentityTestBase
         Api.Authenticate(owner.Tokens.AccessToken);
         (await RequestDeletion()).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
-        var promoted = await HttpClient.PutAsJsonAsync(
-            $"/api/v1/community-life/organizations/{organization}/members/{membership}/role", new { role = "Owner" });
-        promoted.StatusCode.Should().Be(HttpStatusCode.OK, await promoted.Content.ReadAsStringAsync());
+        var offers = $"/api/v1/community-life/organizations/{organization}/ownership-offers";
+        var offer = await DataAsync(await HttpClient.PostAsJsonAsync(offers, new { membershipId = membership }));
+        (await RequestDeletion()).StatusCode.Should().Be(HttpStatusCode.Conflict, "nobody has said yes");
 
+        Api.Authenticate(member.Tokens.AccessToken);
+        var accepted = await HttpClient.PostAsync($"{offers}/{offer.GetProperty("offerId").GetGuid()}/accept", null);
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
+
+        Api.Authenticate(owner.Tokens.AccessToken);
         await DataAsync(await RequestDeletion());
 
-        (await StoredAsync(owner.User.Id)).IsDeletionScheduled.Should().BeTrue("the second owner carries it on");
+        (await StoredAsync(owner.User.Id)).IsDeletionScheduled.Should().BeTrue("the new owner carries it on");
     }
 
     // ── When the wait ends ───────────────────────────────────────────────────────────────────

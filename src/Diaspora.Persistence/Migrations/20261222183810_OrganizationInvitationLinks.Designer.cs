@@ -3488,6 +3488,68 @@ namespace Diaspora.Persistence.Migrations
                     b.ToTable("community_life_memberships", "community_life");
                 });
 
+            modelBuilder.Entity("Diaspora.Modules.CommunityLife.Domain.Memberships.OrganizationOwnershipOffer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DeclineReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("OfferedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OfferedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OfferedTo")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_community_life_ownership_offers_open")
+                        .HasFilter("\"Status\" = 'Offered'");
+
+                    b.HasIndex("OrganizationId", "OfferedAt")
+                        .HasDatabaseName("ix_community_life_ownership_offers_latest");
+
+                    b.ToTable("community_life_ownership_offers", "community_life");
+                });
+
             modelBuilder.Entity("Diaspora.Modules.CommunityLife.Domain.Organizations.Organization", b =>
                 {
                     b.Property<Guid>("Id")

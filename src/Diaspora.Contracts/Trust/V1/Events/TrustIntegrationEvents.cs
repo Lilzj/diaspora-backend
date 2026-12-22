@@ -148,6 +148,20 @@ public sealed record VerificationRevokedIntegrationEvent : IntegrationEvent
     public required string Reason { get; init; }
 
     public required DateTimeOffset RevokedAt { get; init; }
+
+    /// <summary>
+    /// Whether this ended the member's own verification: the check verified them as a person, and no other check
+    /// of theirs that does is still granted.
+    /// <para>
+    /// False for a check on a business, a home or an organisation, and false while another check verifies the
+    /// member. Neither can be read off <see cref="VerificationType"/> alone, so Trust says it.
+    /// </para>
+    /// <para>
+    /// Added on 22 Dec 2026, additive and optional. Null on any payload serialised before then, when every
+    /// withdrawal was treated as ending it.
+    /// </para>
+    /// </summary>
+    public bool? EndedMemberVerification { get; init; }
 }
 
 public sealed record AppealSubmittedIntegrationEvent : IntegrationEvent

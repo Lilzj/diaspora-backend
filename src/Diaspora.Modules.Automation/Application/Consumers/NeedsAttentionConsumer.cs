@@ -1,6 +1,7 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Automation.V1.Events;
 using Diaspora.Modules.Automation.Catalog;
+using Diaspora.Modules.Automation.Domain.Automations;
 using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Identifiers;
 using Diaspora.Modules.Automation.Domain.Repositories;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Diaspora.Modules.Automation.Application.Consumers;
 
 /// <summary>
-/// Tells the people who can put it right that an automation has stopped — 22 Dec 2026.
+/// Tells the people who can put it right that an automation, or one step of it, has stopped — 22 Dec 2026.
 /// <para>
 /// The engine has published this fact since it was written, and nothing read it. A community's
 /// automation stopped when whoever it ran as left, and nobody in the community was told.
@@ -55,7 +56,7 @@ public sealed class AutomationNeedsAttentionConsumer
         var automation = await _automations.GetAsync(
             AutomationId.From(integrationEvent.AutomationId), cancellationToken);
 
-        if (automation?.Status is not (AutomationStatus.Disabled or AutomationStatus.NeedsAttention))
+        if (automation is null || AudienceFor(automation, integrationEvent.WasDisabled) is not { } audience)
         {
             // Deleted, or somebody has already dealt with it. Either way there is nothing left to ask.
             return;
@@ -67,14 +68,12 @@ public sealed class AutomationNeedsAttentionConsumer
         if (people.Count == 0)
         {
             _logger.LogInformation(
-                "AutomationDefinition {AutomationId} stopped, and nobody runs its {OwnerKind} to be told.",
+                "AutomationDefinition {AutomationId} needs attention, and nobody runs its {OwnerKind} to be told.",
                 automation.Id.Value,
                 automation.OwnerKind);
 
             return;
         }
-
-        var isAGroups = automation.BelongsToAGroup();
 
         foreach (var person in people)
         {
@@ -89,15 +88,36 @@ public sealed class AutomationNeedsAttentionConsumer
                     RequiresSettlementReceipt = false,
 
                     RecipientUserId = person.Value,
-                    Audience = isAGroups
-                        ? AutomationNotificationKeys.StoppedAudience
-                        : AutomationNotificationKeys.OwnStoppedAudience,
+                    Audience = audience,
                     AutomationName = automation.Name,
                     Summary = integrationEvent.Reason,
-                    ScopeName = isAGroups ? automation.OwnerLabel : null,
+                    ScopeName = automation.BelongsToAGroup() ? automation.OwnerLabel : null,
                     OccurredAt = integrationEvent.OccurredAt
                 },
                 cancellationToken);
         }
     }
+
+    /// <summary>
+    /// Which message is still true of it, or null when none is.
+    /// <para>
+    /// The fact says what happened, and the automation says whether that is still so. It takes both: one
+    /// that was refused a step and has been switched off since was stopped by another fact, and that one
+    /// sends the message.
+    /// </para>
+    /// </summary>
+    private static string? AudienceFor(AutomationDefinition automation, bool wasDisabled) =>
+        automation.Status switch
+        {
+            AutomationStatus.Active when !wasDisabled && automation.AttentionReason is not null =>
+                AutomationNotificationKeys.UnverifiedCreatorAudience,
+
+            AutomationStatus.Disabled when !wasDisabled => null,
+
+            AutomationStatus.Disabled or AutomationStatus.NeedsAttention => automation.BelongsToAGroup()
+                ? AutomationNotificationKeys.StoppedAudience
+                : AutomationNotificationKeys.OwnStoppedAudience,
+
+            _ => null
+        };
 }

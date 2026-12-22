@@ -42,5 +42,11 @@ public sealed record JobApplicationStatusChangedDomainEvent : DomainEvent
     /// <summary>Whether this is the first time the employer engaged. Feeds the response metric.</summary>
     public required bool IsFirstEmployerResponse { get; init; }
 
+    /// <summary>
+    /// Whether it ended because the employer itself closed, rather than on a decision about this candidate
+    /// (22 Dec 2026).
+    /// </summary>
+    public bool EmployerClosed { get; init; }
+
     public required DateTimeOffset ChangedAt { get; init; }
 }

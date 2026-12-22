@@ -53,4 +53,13 @@ public sealed record OfferAnsweredIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public Guid? EmployerUserId { get; init; }
+
+    /// <summary>What the job is called. Null on events published before 22 Dec 2026.</summary>
+    public string? JobTitle { get; init; }
+
+    /// <summary>
+    /// Whether the candidate could still have answered it a moment before (22 Dec 2026). False for a draft
+    /// they were never sent and for one that had lapsed: neither is news to them.
+    /// </summary>
+    public bool WasOpen { get; init; }
 }

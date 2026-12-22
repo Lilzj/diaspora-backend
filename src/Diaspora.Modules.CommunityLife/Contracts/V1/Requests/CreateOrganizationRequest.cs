@@ -52,11 +52,11 @@ public sealed record CreateOrganizationRequest
     public string? MembershipRequirements { get; init; }
 
     /// <summary>
-    /// Whether anybody may see who belongs. Defaults to true, and is a genuine safety setting when
-    /// it is false: membership of a religious or political body is sensitive information in several
-    /// of the countries this platform's members come from.
+    /// Whether its members may see who else belongs. False unless it is asked for: membership of a
+    /// religious or political body is sensitive information in several of the countries this
+    /// platform's members come from.
     /// </summary>
-    public bool IsMembershipPublic { get; init; } = true;
+    public bool IsMembershipPublic { get; init; }
 
     public IReadOnlyList<string>? Languages { get; init; }
 

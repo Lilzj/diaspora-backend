@@ -204,7 +204,9 @@ public sealed class JobReport : AggregateRoot<JobReportId>, IAuditableEntity
         Resolution = string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
         ModifiedAt = now;
 
-        if (upheld)
+        // An upheld report is credited to whoever filed it. One whose reporter was erased has nobody to
+        // credit, and announcing it would open a reputation for an identifier that is only a report's.
+        if (upheld && !IsReporterForgotten)
         {
             RaiseDomainEvent(new Events.JobReportUpheldDomainEvent
             {
@@ -218,6 +220,19 @@ public sealed class JobReport : AggregateRoot<JobReportId>, IAuditableEntity
 
         return Result.Success();
     }
+
+    /// <summary>Whether the member who filed it has been erased. See <see cref="ForgetReporter"/>.</summary>
+    public bool IsReporterForgotten => ReportedBy.Value == Id.Value;
+
+    /// <summary>
+    /// Cuts the link to the member who filed this, once their account is erased (22 Dec 2026). What they said
+    /// stays, word for word, for whoever is responsible for the posting.
+    /// <para>
+    /// The reporter becomes the report's own identifier rather than nobody: one member may report a posting
+    /// once, a unique index says so, and two erased members who reported the same one would collide.
+    /// </para>
+    /// </summary>
+    public void ForgetReporter() => ReportedBy = UserId.From(Id.Value);
 
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {

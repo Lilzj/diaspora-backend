@@ -7,7 +7,11 @@ using Diaspora.SharedKernel.Identity;
 namespace Diaspora.Modules.Recommendations.Application.Consumers.Trust;
 
 /// <summary>
-/// A verification was withdrawn.
+/// A verification was withdrawn, and with it the member's own.
+/// <para>
+/// A withdrawal that leaves them verified records nothing: it was about something they run, or another check
+/// still stands. Null is a message from before Trust said which, and counts as ending it.
+/// </para>
 /// <para>
 /// <b>Consumed because the alternative is a member keeping access to verified-only content
 /// indefinitely.</b> A revocation is rare and consequential, and a personalization platform that
@@ -32,6 +36,11 @@ public sealed class VerificationRevokedConsumer
         VerificationRevokedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (integrationEvent.EndedMemberVerification == false)
+        {
+            return Task.CompletedTask;
+        }
 
         return RecordAsync(
             Signal(

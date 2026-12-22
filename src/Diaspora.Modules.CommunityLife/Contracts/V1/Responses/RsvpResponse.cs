@@ -15,6 +15,7 @@ public sealed record RsvpResponse
 
     public required int PartySize { get; init; }
 
+    /// <summary>What they told the organizer. Null when it is a volunteer who checks them in.</summary>
     public string? Note { get; init; }
 
     /// <summary>Why it ended, when it did. Never <c>None</c> on a terminal response.</summary>

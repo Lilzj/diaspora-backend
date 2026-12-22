@@ -61,8 +61,8 @@ public sealed class DatabaseBoundaryArchitectureTests
     /// its module's own repository implementations.
     /// <para>
     /// <b>Exact in both directions.</b> The finding's remediation expected one exemption — the
-    /// privacy provider. There are twenty-six, in five recognisable shapes: the host's two health
-    /// checks and two audience sources, thirteen privacy providers answering an erasure request, four
+    /// privacy provider. There are twenty-nine, in five recognisable shapes: the host's two health
+    /// checks and two audience sources, sixteen privacy providers answering an erasure request, four
     /// area filing sources answering B4, two extensibility directories, two analytics sources and
     /// one defaults seeder. Each is legitimate and each is a place the boundary is held by
     /// convention rather than by structure, which is the reason to count them.
@@ -78,7 +78,8 @@ public sealed class DatabaseBoundaryArchitectureTests
     /// <b>Three more followed (21 Dec 2026, PR 4a)</b> — Community, Conversations and Guides, for the same
     /// reason: everything a member published or said, deleted rows included, read across a module's
     /// whole schema at once. <b>And two more (22 Dec 2026, PR 4b)</b>, CommunityLife and Providers: every
-    /// event, organization and business a member had a part in, whatever state it was left in.
+    /// event, organization and business a member had a part in, whatever state it was left in. <b>And three
+    /// (22 Dec 2026, PR 5a)</b>, Creator, Jobs and Media: both sides of a hiring process, and every upload.
     /// </para>
     /// </summary>
     private static readonly string[] ContextHoldersOutsideARepository =
@@ -98,13 +99,16 @@ public sealed class DatabaseBoundaryArchitectureTests
         "src/Diaspora.Modules.CommunityProgramme/Infrastructure/Privacy/CommunityProgrammePrivacyProviders.cs",
         "src/Diaspora.Modules.Conversations/Infrastructure/ConversationDefaults.cs",
         "src/Diaspora.Modules.Conversations/Infrastructure/Privacy/ConversationsPrivacyProviders.cs",
+        "src/Diaspora.Modules.Creator/Infrastructure/Privacy/CreatorPrivacyProviders.cs",
         "src/Diaspora.Modules.Financial/Application/Campaigns/CampaignAnalyticsSource.cs",
         "src/Diaspora.Modules.Guides/Infrastructure/Privacy/GuidesPrivacyProviders.cs",
         "src/Diaspora.Modules.Housing/Infrastructure/Location/HousingAreaFilingSource.cs",
         "src/Diaspora.Modules.Integrations/Infrastructure/Privacy/IntegrationsPrivacyProviders.cs",
         "src/Diaspora.Modules.Jobs/Infrastructure/Location/JobAreaFilingSource.cs",
+        "src/Diaspora.Modules.Jobs/Infrastructure/Privacy/JobsPrivacyProviders.cs",
         "src/Diaspora.Modules.Location/Infrastructure/Privacy/LocationPrivacyProviders.cs",
         "src/Diaspora.Modules.Marketplace/Infrastructure/Location/MarketplaceAreaFilingSource.cs",
+        "src/Diaspora.Modules.Media/Infrastructure/Privacy/MediaPrivacyProviders.cs",
         "src/Diaspora.Modules.Notifications/Infrastructure/Privacy/NotificationsPrivacyProviders.cs",
         "src/Diaspora.Modules.Providers/Infrastructure/Location/ProviderAreaFilingSource.cs",
         "src/Diaspora.Modules.Providers/Infrastructure/Privacy/ProvidersPrivacyProviders.cs",

@@ -90,11 +90,24 @@ public sealed class SafeFileName : ValueObject
         return Create(extension.HasValue ? $"{stem}.{extension.Value}" : stem);
     }
 
+    /// <summary>
+    /// The same kind of file, called nothing in particular: <c>file.jpg</c>. What a file somebody else keeps
+    /// is called once the member who named it is erased (22 Dec 2026).
+    /// </summary>
+    public SafeFileName WithoutName() =>
+        Create(Extension.HasValue ? $"{Fallback}.{Extension.Value}" : Fallback);
+
     public override string ToString() => Value;
 
+    /// <summary>
+    /// Both forms, because both are kept (22 Dec 2026). By <see cref="Value"/> alone, a name of nothing but
+    /// symbols equalled the <see cref="Fallback"/> it sanitises to, so a change from the one to the other was
+    /// no change, and was never saved.
+    /// </summary>
     protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return Value;
+        yield return Original;
     }
 
     /// <summary>

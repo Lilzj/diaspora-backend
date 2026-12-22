@@ -41,7 +41,10 @@ public enum AccountDeletionBlockerKind
     CheckUnavailable = 8,
 
     /// <summary>The member is the only owner of a business in the directory that other people help run.</summary>
-    OwnsProviderWithMembers = 9
+    OwnsProviderWithMembers = 9,
+
+    /// <summary>Money the member has earned that has not reached their wallet yet.</summary>
+    PendingEarnings = 10
 }
 
 /// <summary>

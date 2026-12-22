@@ -37,6 +37,7 @@ internal static class CommunityLifePrivacy
     public const string ResponsesDataSet = "event responses";
     public const string MembershipsDataSet = "organisation memberships";
     public const string InvitationLinksDataSet = "invitation links to organisations";
+    public const string OwnershipOffersDataSet = "offers to hand over an organisation";
     public const string OrganisationsDataSet = "organisations you created";
     public const string OrganisationsWithMembersDataSet = "organisations you own that have other members";
     public const string OrganisationsUnderReviewDataSet = "organisations under review";
@@ -95,7 +96,8 @@ internal static class CommunityLifePrivacy
 /// <b>Their responses and their memberships go</b>, each through the domain first: a place they held goes
 /// to the next in line, by the rule a withdrawal follows (<see cref="RsvpWithdrawalService"/>), and the
 /// organisation's figures settle. A response to an event that is over is deleted as it stands, so what the
-/// organiser counted at the door does not change afterwards.
+/// organiser counted at the door does not change afterwards. An offer to hand an organisation over goes
+/// too, whether they made it or were asked: with one of the two gone it can never be accepted.
 /// </para>
 /// <para>
 /// <b>So do the invitation links they made, and the one that let them in.</b> A link opens nothing once
@@ -331,6 +333,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
                 _dbContext.Set<EventRsvp>().RemoveRange(plan.Responses);
                 _dbContext.Set<OrganizationMembership>().RemoveRange(plan.Memberships);
                 _dbContext.Set<OrganizationInvitationLink>().RemoveRange(plan.InvitationLinks);
+                _dbContext.Set<OrganizationOwnershipOffer>().RemoveRange(plan.OwnershipOffers);
                 _dbContext.Set<EventAnalytics>().RemoveRange(plan.AnalyticsOfPurged);
 
                 // The removal event first, which stops a reminder armed for the date, then the real
@@ -395,6 +398,9 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             Memberships = memberships.Where(membership => !held.Contains(membership.OrganizationId)).ToList(),
             InvitationLinks = await Read(_dbContext.Set<OrganizationInvitationLink>()
                     .Where(link => link.CreatedByUserId == member || link.UsedByUserId == member), tracking)
+                .ToListAsync(cancellationToken),
+            OwnershipOffers = await Read(_dbContext.Set<OrganizationOwnershipOffer>()
+                    .Where(offer => offer.OfferedBy == member || offer.OfferedTo == member), tracking)
                 .ToListAsync(cancellationToken),
             OrganisationsCreated = created.Count(id => !held.Contains(id)),
             OrganisationsWithMembers = run.WithMembers.Count,
@@ -696,6 +702,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             Deleted(CommunityLifePrivacy.ResponsesDataSet, plan.Responses.Count),
             Deleted(CommunityLifePrivacy.MembershipsDataSet, plan.Memberships.Count),
             Deleted(CommunityLifePrivacy.InvitationLinksDataSet, plan.InvitationLinks.Count),
+            Deleted(CommunityLifePrivacy.OwnershipOffersDataSet, plan.OwnershipOffers.Count),
             Retained(
                 CommunityLifePrivacy.OrganisationsDataSet, plan.OrganisationsCreated, CommunityLifePrivacy.OrganisationsReason),
             Retained(
@@ -762,6 +769,8 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 
         public required List<OrganizationInvitationLink> InvitationLinks { get; init; }
 
+        public required List<OrganizationOwnershipOffer> OwnershipOffers { get; init; }
+
         public required int OrganisationsCreated { get; init; }
 
         public required int OrganisationsWithMembers { get; init; }
@@ -811,7 +820,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             || MembershipsEnded.Any();
 
         public bool DeletesAnything =>
-            Responses.Count + Memberships.Count + InvitationLinks.Count
+            Responses.Count + Memberships.Count + InvitationLinks.Count + OwnershipOffers.Count
             + EventsPurged.Count + SeriesPurged.Count > 0;
     }
 }
@@ -821,8 +830,9 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 /// <para>
 /// Every event and repeating event they organised, with its times, place, contact details and figures,
 /// deleted ones included and saying so; every response they made, with its history; every organisation
-/// they belong to or belonged to, with theirs; the organisations they created; each bill or page that
-/// names them; the invitation links they made; the reports they filed, with the outcome.
+/// they belong to or belonged to, with theirs; the offers they made or were made to hand one over; the
+/// organisations they created; each bill or page that names them; the invitation links they made; the
+/// reports they filed, with the outcome.
 /// </para>
 /// <para>
 /// <b>Nobody else is in it.</b> Who took a check-in, decided a request or opened an invitation link is another
@@ -875,6 +885,11 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             .OrderBy(membership => membership.CreatedAt)
             .ToListAsync(cancellationToken);
 
+        var offers = await _dbContext.Set<OrganizationOwnershipOffer>().AsNoTracking()
+            .Where(offer => offer.OfferedBy == member || offer.OfferedTo == member)
+            .OrderBy(offer => offer.OfferedAt)
+            .ToListAsync(cancellationToken);
+
         var created = await _dbContext.Set<Organization>().IgnoreQueryFilters().AsNoTracking()
             .Where(organization => organization.CreatedByUserId == member)
             .OrderBy(organization => organization.CreatedAt)
@@ -893,7 +908,12 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             .ToListAsync(cancellationToken);
 
         var titles = await EventTitlesAsync(responses, cancellationToken);
-        var names = await OrganisationNamesAsync(memberships, cancellationToken);
+        var names = await OrganisationNamesAsync(
+            [
+                .. memberships.Select(membership => membership.OrganizationId),
+                .. offers.Select(offer => offer.OrganizationId)
+            ],
+            cancellationToken);
 
         var links = await _dbContext.Set<OrganizationInvitationLink>().AsNoTracking()
             .Where(link => link.CreatedByUserId == member)
@@ -908,6 +928,9 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             Section(
                 CommunityLifePrivacy.MembershipsDataSet,
                 memberships.Select(membership => MembershipRecord(membership, names))),
+            Section(
+                CommunityLifePrivacy.OwnershipOffersDataSet,
+                offers.Select(offer => OwnershipOfferRecord(offer, member, names))),
             Section(
                 CommunityLifePrivacy.OrganisationsDataSet,
                 created.Select(organization => noLongerRun.Contains(organization.Id)
@@ -951,9 +974,9 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
     }
 
     private async Task<Dictionary<OrganizationId, string>> OrganisationNamesAsync(
-        List<OrganizationMembership> memberships, CancellationToken cancellationToken)
+        IEnumerable<OrganizationId> organisations, CancellationToken cancellationToken)
     {
-        var ids = memberships.Select(membership => membership.OrganizationId).Distinct().ToList();
+        var ids = organisations.Distinct().ToList();
 
         return ids.Count == 0
             ? []
@@ -1106,6 +1129,22 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
                     ["at"] = entry.OccurredAt
                 })
                 .ToList()
+        };
+
+    /// <summary>What each of the two wrote was written to the other, so either may have both.</summary>
+    private static Dictionary<string, object?> OwnershipOfferRecord(
+        OrganizationOwnershipOffer offer, UserId member, Dictionary<OrganizationId, string> names) =>
+        new(StringComparer.Ordinal)
+        {
+            ["organisationId"] = offer.OrganizationId.Value,
+            ["organisation"] = names.GetValueOrDefault(offer.OrganizationId),
+            ["youOffered"] = offer.OfferedBy == member,
+            ["message"] = offer.Message,
+            ["status"] = offer.Status.ToString(),
+            ["offeredAt"] = offer.OfferedAt,
+            ["expiresAt"] = offer.ExpiresAt,
+            ["answeredAt"] = offer.AnsweredAt,
+            ["declineReason"] = offer.DeclineReason
         };
 
     /// <summary>That they created it, for one they no longer run.</summary>

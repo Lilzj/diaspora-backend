@@ -122,5 +122,64 @@ public sealed class JobsNotificationRuleContributor : INotificationRuleContribut
             Offset = TimeSpan.FromHours(-48),
             Channels = Everywhere
         };
+
+        // 22 Dec 2026. What ends a hiring process without the person reading it having done anything.
+        // The interview is the one worth every channel, as its confirmation was: somebody may be about to
+        // travel. High and not Critical, because it is about a day still to come and can wait for morning.
+        yield return new NotificationRuleSeed
+        {
+            Key = "jobs.interview.cancelled",
+            EventName = typeof(InterviewCancelledIntegrationEvent).FullName!,
+            Audience = "candidate",
+            TemplateKey = NotificationTemplateKeys.JobInterviewCancelled,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.High,
+            Channels = Everywhere
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "jobs.interview.cancelled.by-candidate",
+            EventName = typeof(InterviewCancelledIntegrationEvent).FullName!,
+            Audience = "employer",
+            TemplateKey = NotificationTemplateKeys.JobInterviewCancelledByCandidate,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.High,
+            Channels = InAppAndPush
+        };
+
+        // The inbox only, as a new application is: a job with many applicants must not buzz for each of them.
+        yield return new NotificationRuleSeed
+        {
+            Key = "jobs.application.withdrawn",
+            EventName = typeof(ApplicationWithdrawnIntegrationEvent).FullName!,
+            Audience = "employer",
+            TemplateKey = NotificationTemplateKeys.JobApplicationWithdrawn,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.Normal,
+            Channels = [NotificationChannelKind.InApp]
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "jobs.application.employer-closed",
+            EventName = typeof(ApplicationStatusChangedIntegrationEvent).FullName!,
+            Audience = "candidate",
+            TemplateKey = NotificationTemplateKeys.JobApplicationEmployerClosed,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "jobs.offer.withdrawn",
+            EventName = typeof(OfferAnsweredIntegrationEvent).FullName!,
+            Audience = "candidate",
+            TemplateKey = NotificationTemplateKeys.JobOfferWithdrawn,
+            CategoryKey = NotificationCategoryKeys.Jobs,
+            Priority = NotificationPriority.High,
+            Channels = Everywhere
+        };
     }
 }

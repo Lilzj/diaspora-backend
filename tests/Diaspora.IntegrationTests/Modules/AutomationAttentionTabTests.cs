@@ -85,13 +85,17 @@ public sealed class AutomationAttentionTabTests : PooledIdentityTestBase
         await ChangeAsync(await CreateAsync(member, "Flagged, and not switched off"), automation =>
             automation.FlagForAttention("Something it needs has gone.", disable: false, DateTimeOffset.UtcNow));
 
+        // And this one it left on, because only one step of it stopped.
+        await ChangeAsync(await CreateAsync(member, "On, and refused a step"), automation =>
+            automation.NoteRefusal("Your followers were not messaged.", DateTimeOffset.UtcNow));
+
         var first = await ListAsync(member, "status=attention&limit=2");
         first.Items.Select(row => row.Name).Should().Equal(
-            "Flagged, and not switched off", "Switched off, and paused since");
+            "On, and refused a step", "Flagged, and not switched off");
 
         var second = await ListAsync(
             member, $"status=attention&limit=2&cursor={Uri.EscapeDataString(first.NextCursor!)}");
-        second.Items.Select(row => row.Name).Should().Equal("Switched off");
+        second.Items.Select(row => row.Name).Should().Equal("Switched off, and paused since", "Switched off");
         second.NextCursor.Should().BeNull("that was the last page");
 
         // A state is still a state, whoever put the automation in it.

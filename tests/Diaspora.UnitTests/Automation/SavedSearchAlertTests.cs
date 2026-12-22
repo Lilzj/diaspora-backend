@@ -241,5 +241,12 @@ public sealed class SavedSearchAlertTests
             return Task.FromResult(
                 Result.Success(NotificationDispatchResult.Nothing(trigger.RecipientUserId)));
         }
+
+        public Task CallOffAsync(
+            UserId recipientUserId,
+            string sourceModule,
+            string subjectType,
+            string subjectId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

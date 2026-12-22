@@ -118,6 +118,13 @@ public sealed class CompanyIdentity : ValueObject
     /// <summary>The name Trust should be checking. The legal one where there is one.</summary>
     public string VerifiableName => LegalName ?? DisplayName;
 
+    /// <summary>
+    /// The same employer without what it is on paper — its legal name and registration number — and under
+    /// <paramref name="displayName"/> when one is given (22 Dec 2026). See <c>EmployerProfile.ForgetOwner</c>.
+    /// </summary>
+    public CompanyIdentity WithoutPapers(string? displayName = null) =>
+        new(displayName ?? DisplayName, legalName: null, registrationNumber: null, OrganizationType, Size, FoundedYear);
+
     protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return DisplayName;

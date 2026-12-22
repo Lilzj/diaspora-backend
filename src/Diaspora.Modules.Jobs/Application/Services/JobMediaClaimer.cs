@@ -87,6 +87,19 @@ public sealed class JobMediaClaimer
     }
 
     /// <summary>
+    /// Deletes for good every file one job-owned entity holds — an application's CV, a posting's photographs, an
+    /// employer's logo — for an erasure (22 Dec 2026). The stored files go at once and the rows with the caller's
+    /// save; see <c>IMediaAttachments.EraseForOwnerAsync</c>.
+    /// <para>
+    /// <b>By owner, never by the identifier a row holds</b>: that one is what the app sent, and may name a file
+    /// that is somebody else's. And unlike a claim it does not swallow a failure: an erasure that could not
+    /// delete a file has to be tried again.
+    /// </para>
+    /// </summary>
+    public Task EraseAsync(Guid ownerId, CancellationToken cancellationToken = default) =>
+        _media.EraseForOwnerAsync(MediaOwnerType.Job, ownerId, cancellationToken);
+
+    /// <summary>
     /// Claims several assets for one owner.
     /// <para>
     /// Sequential rather than parallel, deliberately: the sender resolves scoped handlers over a

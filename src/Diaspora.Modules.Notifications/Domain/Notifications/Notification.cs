@@ -517,6 +517,20 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
         return Result.Success();
     }
 
+    /// <summary>
+    /// Takes the message back before its moment, because what it was about is not happening (22 Dec 2026):
+    /// nothing still waiting is sent, and it leaves the inbox as one whose time has passed.
+    /// </summary>
+    public Result CallOff(string reasonCode, DateTimeOffset now)
+    {
+        foreach (var delivery in _deliveries.Where(delivery => !delivery.IsTerminal))
+        {
+            delivery.Suppress(reasonCode, now);
+        }
+
+        return Archive(ArchiveReason.Expired, byRecipient: false, now);
+    }
+
     private NotificationDelivery AddSilently(NotificationDelivery delivery)
     {
         _deliveries.Add(delivery);

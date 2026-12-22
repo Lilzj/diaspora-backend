@@ -101,19 +101,27 @@ public sealed class MediaErasureTestHost : IDisposable
         return context.Set<MediaAsset>().IgnoreQueryFilters().Count();
     }
 
-    /// <summary>An image stored with <paramref name="provider"/>, claimed by <paramref name="owner"/> when given.</summary>
-    public MediaAsset Asset(MediaOwner? owner = null, string provider = RecordingStorageProvider.ProviderName)
+    /// <summary>
+    /// An image stored with <paramref name="provider"/>, claimed by <paramref name="owner"/> when given, and
+    /// uploaded by <paramref name="uploader"/> or by nobody in particular.
+    /// </summary>
+    public MediaAsset Asset(
+        MediaOwner? owner = null,
+        string provider = RecordingStorageProvider.ProviderName,
+        UserId? uploader = null,
+        string fileName = "pixel.png",
+        MediaKind kind = MediaKind.Image)
     {
         var id = MediaId.New();
-        var key = StorageKey.ForOriginal(MediaKind.Image, id.Value, FileExtension.FromFileName("pixel.png"), Clock.UtcNow);
+        var key = StorageKey.ForOriginal(kind, id.Value, FileExtension.FromFileName("pixel.png"), Clock.UtcNow);
 
         var asset = MediaAsset.Record(
             id,
-            UserId.New(),
-            MediaKind.Image,
+            uploader ?? UserId.New(),
+            kind,
             StorageLocation.Create(provider, "box", key),
             MediaContentType.Create("image/png"),
-            SafeFileName.Create("pixel.png"),
+            SafeFileName.Create(fileName),
             ByteSize.FromBytes(Pixel.Length),
             ContentHash.Compute(Pixel)).Value;
 

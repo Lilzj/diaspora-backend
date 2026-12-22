@@ -9,6 +9,7 @@ using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
@@ -38,6 +39,7 @@ public sealed class UpdateOrganizationCommandHandler
     private readonly CommunityLifeNeighborhoodResolver _neighborhoods;
     private readonly CommunityLifeProviderResolver _providers;
     private readonly OrganizationReadContext _read;
+    private readonly IClock _clock;
 
     public UpdateOrganizationCommandHandler(
         IOrganizationRepository organizations,
@@ -46,7 +48,8 @@ public sealed class UpdateOrganizationCommandHandler
         CommunityLifeCatalogResolver catalog,
         CommunityLifeNeighborhoodResolver neighborhoods,
         CommunityLifeProviderResolver providers,
-        OrganizationReadContext read)
+        OrganizationReadContext read,
+        IClock clock)
     {
         _organizations = organizations;
         _unitOfWork = unitOfWork;
@@ -55,6 +58,7 @@ public sealed class UpdateOrganizationCommandHandler
         _neighborhoods = neighborhoods;
         _providers = providers;
         _read = read;
+        _clock = clock;
     }
 
     public async Task<Result<OrganizationResponse>> Handle(
@@ -152,7 +156,7 @@ public sealed class UpdateOrganizationCommandHandler
     /// email removes it.
     /// </para>
     /// </summary>
-    private static Result ApplyContent(
+    private Result ApplyContent(
         Organization organization, UpdateOrganizationRequest request, UserId caller)
     {
         OrganizationName? name = null;
@@ -285,16 +289,19 @@ public sealed class UpdateOrganizationCommandHandler
             : Result.Success<MembershipPolicy?>(built.Value);
     }
 
-    private static Result ApplyVisibility(
+    private Result ApplyVisibility(
         Organization organization, UpdateOrganizationRequest request)
     {
-        if (CommunityLifeSharedMapper.ParseEnum<OrganizationVisibility>(request.Visibility)
-            is not { } visibility)
+        var visibility = CommunityLifeSharedMapper.ToOrganizationVisibility(request.Visibility);
+
+        if (visibility.IsFailure)
         {
-            return Result.Success();
+            return Result.Failure(visibility.Error);
         }
 
-        return organization.SetVisibility(visibility, request.BaseRevision);
+        return visibility.Value is { } chosen
+            ? organization.SetVisibility(chosen, request.BaseRevision, _clock.UtcNow)
+            : Result.Success();
     }
 
     private async Task<Result> ApplyTypeAsync(

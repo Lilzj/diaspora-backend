@@ -7,6 +7,7 @@ using Diaspora.Modules.Creator.Domain.Enums;
 using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -30,12 +31,14 @@ public sealed class CreatorEarningRecorder
 {
     private readonly ICreatorProfileRepository _creators;
     private readonly ICreatorEarningRepository _earnings;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly CreatorRevenueShareOptions _shares;
 
     public CreatorEarningRecorder(
         ICreatorProfileRepository creators,
         ICreatorEarningRepository earnings,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IOptions<CreatorRevenueShareOptions> shares)
     {
@@ -43,6 +46,7 @@ public sealed class CreatorEarningRecorder
 
         _creators = creators;
         _earnings = earnings;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _shares = shares.Value;
     }
@@ -79,7 +83,9 @@ public sealed class CreatorEarningRecorder
         // published anything into the creator directory.
         var creator = await _creators.FindByUserAsync(userId, cancellationToken);
 
-        if (creator is null)
+        // Nor recorded for somebody who has been erased (22 Dec 2026). Their record is still there, emptied, for
+        // the earnings the law keeps; one that arrives afterwards would be new money owed to nobody.
+        if (creator is null || await _erased.IsErasedAsync(userId, cancellationToken))
         {
             return;
         }

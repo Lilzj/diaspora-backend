@@ -22,8 +22,12 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// </para>
 /// <para>
 /// <b>The last owner cannot be stood down.</b> An organization with no owner is one nobody can
-/// publish, edit or hand on — the transfer has to name the new owner first, which is why this
-/// refuses rather than silently promoting somebody.
+/// publish, edit or hand on, so somebody else has to take it over first.
+/// </para>
+/// <para>
+/// <b>And nobody is made one from here</b> (owner's decision, 22 Dec 2026). A member is asked, and becomes
+/// the owner by saying yes: see <see cref="Ownership.AcceptOwnershipCommandHandler"/>. The same refusal
+/// answers CommunityProgramme's role route, which sends this command.
 /// </para>
 /// </summary>
 public sealed class ChangeMemberRoleCommandHandler
@@ -79,6 +83,11 @@ public sealed class ChangeMemberRoleCommandHandler
         if (permitted.IsFailure)
         {
             return Result.Failure<MembershipResponse>(permitted.Error);
+        }
+
+        if (role == MembershipRole.Owner && membership.Role != MembershipRole.Owner)
+        {
+            return Result.Failure<MembershipResponse>(CommunityLifeErrors.OwnershipMustBeOffered);
         }
 
         var lastOwner = await WouldLeaveNoOwnerAsync(membership, role, cancellationToken);

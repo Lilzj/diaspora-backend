@@ -34,6 +34,10 @@ internal static class CommunityLifePersistenceConstants
 
     public const string InvitationLinksTable = "community_life_invitation_links";
 
+    // ── Ownership offer aggregate ───────────────────────────────────────────────────────────
+
+    public const string OwnershipOffersTable = "community_life_ownership_offers";
+
     // ── Event aggregate ─────────────────────────────────────────────────────────────────────
 
     public const string EventsTable = "community_life_events";

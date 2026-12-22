@@ -515,17 +515,20 @@ public sealed class FollowCreatedCreatorConsumer
 {
     private readonly ICreatorProfileRepository _creators;
     private readonly CreatorStatusService _status;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
     public FollowCreatedCreatorConsumer(
         ICreatorProfileRepository creators,
         CreatorStatusService status,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
         _creators = creators;
         _status = status;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -545,7 +548,8 @@ public sealed class FollowCreatedCreatorConsumer
 
         var followed = await _creators.FindByUserAsync(integrationEvent.TargetId, cancellationToken);
 
-        if (followed is null)
+        // Nor to somebody who has gone since: their record is empty and stays so (22 Dec 2026).
+        if (followed is null || await _erased.IsErasedAsync(integrationEvent.TargetId, cancellationToken))
         {
             // Nobody has a creator record yet. The follower count will be right from the first
             // recognised action, which is when the record opens — and a member with no contributions
@@ -556,8 +560,9 @@ public sealed class FollowCreatedCreatorConsumer
         followed.AdjustAudience(1, 0, 0, _clock.UtcNow);
         _creators.Update(followed);
 
-        var follower = await _creators.FindByUserAsync(
-            integrationEvent.FollowerId, cancellationToken);
+        var follower = await _erased.IsErasedAsync(integrationEvent.FollowerId, cancellationToken)
+            ? null
+            : await _creators.FindByUserAsync(integrationEvent.FollowerId, cancellationToken);
 
         if (follower is not null)
         {
@@ -582,7 +587,8 @@ public sealed class FollowCreatedCreatorConsumer
 /// <b>The followed member's count moves; an erased follower's own row does not (21 Dec 2026).</b> An
 /// erasure deletes the member's follows and announces each one, so the people they followed lose a
 /// follower as they should. The follower's own creator profile is about somebody who has gone, and
-/// nothing is written to it.
+/// nothing is written to it. Nor to the one followed, when it is they who have gone (22 Dec 2026): whoever
+/// stops following them still follows one member fewer.
 /// </para>
 /// </summary>
 public sealed class FollowRemovedCreatorConsumer
@@ -625,9 +631,6 @@ public sealed class FollowRemovedCreatorConsumer
             return;
         }
 
-        followed.AdjustAudience(-1, 0, 0, _clock.UtcNow);
-        _creators.Update(followed);
-
         var follower = await _erased.IsErasedAsync(integrationEvent.FollowerId, cancellationToken)
             ? null
             : await _creators.FindByUserAsync(integrationEvent.FollowerId, cancellationToken);
@@ -638,7 +641,13 @@ public sealed class FollowRemovedCreatorConsumer
             _creators.Update(follower);
         }
 
-        await _status.RefreshAsync(followed, cancellationToken);
+        if (!await _erased.IsErasedAsync(integrationEvent.TargetId, cancellationToken))
+        {
+            followed.AdjustAudience(-1, 0, 0, _clock.UtcNow);
+            _creators.Update(followed);
+
+            await _status.RefreshAsync(followed, cancellationToken);
+        }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
@@ -661,6 +670,10 @@ internal static class FollowTargets
 /// <para>
 /// Idempotent: a redelivered registration finds the record and does nothing.
 /// </para>
+/// <para>
+/// <b>Never for an erased member (22 Dec 2026).</b> A registration carries the name they signed up with. One
+/// delivered again after the erasure would write it back over an emptied record, and offer the bonus anew.
+/// </para>
 /// </summary>
 public sealed class UserRegisteredCreatorConsumer
     : IntegrationEventHandler<UserRegisteredIntegrationEvent>
@@ -668,6 +681,7 @@ public sealed class UserRegisteredCreatorConsumer
     private readonly ICreatorProfileRepository _creators;
     private readonly ISignupBonusRepository _bonuses;
     private readonly ReferralQualificationService _referrals;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IOptions<CreatorOptions> _options;
     private readonly IGuidGenerator _guids;
@@ -677,6 +691,7 @@ public sealed class UserRegisteredCreatorConsumer
         ICreatorProfileRepository creators,
         ISignupBonusRepository bonuses,
         ReferralQualificationService referrals,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IOptions<CreatorOptions> options,
         IGuidGenerator guids,
@@ -685,6 +700,7 @@ public sealed class UserRegisteredCreatorConsumer
         _creators = creators;
         _bonuses = bonuses;
         _referrals = referrals;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _options = options;
         _guids = guids;
@@ -695,6 +711,11 @@ public sealed class UserRegisteredCreatorConsumer
         UserRegisteredIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (await _erased.IsErasedAsync(integrationEvent.UserId, cancellationToken))
+        {
+            return;
+        }
 
         var now = _clock.UtcNow;
         var creator = await _creators.FindByUserAsync(integrationEvent.UserId, cancellationToken);

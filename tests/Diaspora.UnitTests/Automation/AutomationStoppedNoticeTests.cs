@@ -21,8 +21,8 @@ using Xunit;
 namespace Diaspora.UnitTests.Automation;
 
 /// <summary>
-/// Who is told when the platform switches an automation off, and in what words — 22 Dec 2026. The fact
-/// had been published since the engine was written and nothing read it.
+/// Who is told when the platform switches an automation off or refuses one step of it, and in what words —
+/// 22 Dec 2026. The fact had been published since the engine was written and nothing read it.
 /// </summary>
 public sealed partial class AutomationStoppedNoticeTests
 {
@@ -75,6 +75,40 @@ public sealed partial class AutomationStoppedNoticeTests
         request.RecipientUserId.Should().Be(member.Value);
         request.Audience.Should().Be(AutomationNotificationKeys.OwnStoppedAudience);
         request.ScopeName.Should().BeNull("nobody runs a member's own but them");
+    }
+
+    /// <summary>It is still on, so the words for one that has stopped would be wrong.</summary>
+    [Fact]
+    public async Task A_creator_whose_followers_are_not_being_messaged_is_told_in_other_words()
+    {
+        var creator = UserId.New();
+
+        await TellAsync(RefusedAStep(creator), wasDisabled: false);
+
+        var request = _requested.Should().ContainSingle().Subject;
+        request.RecipientUserId.Should().Be(creator.Value);
+        request.Audience.Should().Be(AutomationNotificationKeys.UnverifiedCreatorAudience);
+    }
+
+    [Fact]
+    public async Task A_creator_is_not_told_about_one_that_is_no_longer_waiting_for_them()
+    {
+        var putRight = RefusedAStep(UserId.New());
+        putRight.ForgetRefusal(Now);
+
+        var paused = RefusedAStep(UserId.New());
+        paused.TransitionTo(AutomationStatus.Paused, UserId.New(), "Ewe Association", Now).Should().BeTrue();
+
+        // Switched off by another fact, which sends its own message.
+        var stoppedSince = RefusedAStep(UserId.New());
+        stoppedSince.FlagForAttention(Reason, disable: true, Now);
+
+        foreach (var automation in new[] { putRight, paused, stoppedSince })
+        {
+            await TellAsync(automation, wasDisabled: false);
+        }
+
+        _requested.Should().BeEmpty();
     }
 
     [Fact]
@@ -159,7 +193,7 @@ public sealed partial class AutomationStoppedNoticeTests
             .Returns(people);
 
     private async Task<AutomationNeedsAttentionIntegrationEvent> TellAsync(
-        AutomationDefinition automation, bool found = true)
+        AutomationDefinition automation, bool found = true, bool wasDisabled = true)
     {
         _automations.GetAsync(automation.Id, Arg.Any<CancellationToken>())
             .Returns(found ? automation : null);
@@ -177,7 +211,7 @@ public sealed partial class AutomationStoppedNoticeTests
             OwnerKind = automation.OwnerKind.ToString(),
             AutomationName = automation.Name,
             Reason = Reason,
-            WasDisabled = true
+            WasDisabled = wasDisabled
         };
 
         await new AutomationNeedsAttentionConsumer(
@@ -194,7 +228,20 @@ public sealed partial class AutomationStoppedNoticeTests
 
     private static AutomationDefinition Stopped(AutomationOwnerKind owner, Guid ownerId)
     {
-        var automation = AutomationDefinition.Create(
+        var automation = Running(owner, ownerId);
+        automation.FlagForAttention(Reason, disable: true, Now);
+        return automation;
+    }
+
+    private static AutomationDefinition RefusedAStep(UserId creator)
+    {
+        var automation = Running(AutomationOwnerKind.Creator, creator.Value);
+        automation.NoteRefusal("Your followers were not messaged.", Now).Should().BeTrue();
+        return automation;
+    }
+
+    private static AutomationDefinition Running(AutomationOwnerKind owner, Guid ownerId) =>
+        AutomationDefinition.Create(
             owner,
             ownerId,
             "Ewe Association",
@@ -208,8 +255,4 @@ public sealed partial class AutomationStoppedNoticeTests
             activateImmediately: true,
             Now,
             null);
-
-        automation.FlagForAttention(Reason, disable: true, Now);
-        return automation;
-    }
 }

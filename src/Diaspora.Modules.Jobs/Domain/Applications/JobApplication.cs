@@ -300,7 +300,32 @@ public sealed class JobApplication
         DateTimeOffset now,
         UserId? changedBy,
         string? reason = null,
-        bool reasonVisibleToCandidate = true)
+        bool reasonVisibleToCandidate = true) =>
+        MoveTo(target, now, changedBy, reason, reasonVisibleToCandidate, employerClosed: false);
+
+    /// <summary>
+    /// Ends the application because the employer itself has gone, and nobody is left to answer it
+    /// (22 Dec 2026).
+    /// <para>
+    /// Rejected, the one ending the workflow has for "the employer will not go further"; but nobody decided
+    /// against this candidate, so the event says that it was the employer that closed, and they are told that.
+    /// </para>
+    /// </summary>
+    public Result EndWithEmployer(DateTimeOffset now, string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        return MoveTo(
+            ApplicationStatus.Rejected, now, changedBy: null, reason, reasonVisibleToCandidate: true, employerClosed: true);
+    }
+
+    private Result MoveTo(
+        ApplicationStatus target,
+        DateTimeOffset now,
+        UserId? changedBy,
+        string? reason,
+        bool reasonVisibleToCandidate,
+        bool employerClosed)
     {
         if (IsDeleted)
         {
@@ -359,6 +384,7 @@ public sealed class JobApplication
             ChangedBy = changedBy,
             Reason = reasonVisibleToCandidate ? trimmed : null,
             IsFirstEmployerResponse = isFirstResponse,
+            EmployerClosed = employerClosed,
             ChangedAt = now
         });
 
@@ -667,6 +693,20 @@ public sealed class JobApplication
 
         return Result.Success();
     }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026, PR 5a)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>How many things the employer wrote about this applicant for itself.</summary>
+    public int EmployerNoteCount => _history.Count(entry => entry.IsEmployersOwnNote);
+
+    /// <summary>
+    /// Clears what the employer wrote about this applicant for itself, once nobody at it is left to read it.
+    /// What it told them, and every step the application went through, stays theirs.
+    /// </summary>
+    public void ForgetEmployerNotes() =>
+        _history.FindAll(entry => entry.IsEmployersOwnNote).ForEach(entry => entry.ForgetNote());
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing

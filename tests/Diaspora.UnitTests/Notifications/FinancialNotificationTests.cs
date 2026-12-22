@@ -7,6 +7,7 @@ using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Catalog;
 using Diaspora.Modules.Notifications.Catalog.Rules;
 using Diaspora.Modules.Notifications.Catalog.Templates;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 using FluentAssertions;
 using Xunit;
@@ -883,5 +884,12 @@ public sealed class FinancialNotificationTests
             return Task.FromResult(
                 Result.Success(NotificationDispatchResult.Nothing(trigger.RecipientUserId)));
         }
+
+        public Task CallOffAsync(
+            UserId recipientUserId,
+            string sourceModule,
+            string subjectType,
+            string subjectId,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

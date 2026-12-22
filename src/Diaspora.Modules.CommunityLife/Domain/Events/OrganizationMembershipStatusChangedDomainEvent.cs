@@ -9,8 +9,9 @@ namespace Diaspora.Modules.CommunityLife.Domain.Events;
 /// Raised on every membership transition.
 /// <para>
 /// One event for the whole journey rather than one per state, and the relay decides which
-/// transitions become published facts. A join and a departure are; a refusal is not, because a
-/// refused request is between the member and the organization's administrators.
+/// transitions become published facts. A join and a departure are. A request, a refusal and an
+/// invitation are between a person and an organization: each becomes a notice to whoever it
+/// concerns, and no other module hears of it.
 /// </para>
 /// </summary>
 public sealed record OrganizationMembershipStatusChangedDomainEvent : DomainEvent
@@ -30,6 +31,12 @@ public sealed record OrganizationMembershipStatusChangedDomainEvent : DomainEven
     public UserId? ChangedBy { get; init; }
 
     public string? Reason { get; init; }
+
+    /// <summary>
+    /// Whether whoever wrote <see cref="Reason"/> knew that the member would be given it. False keeps it
+    /// as the organization's own record.
+    /// </summary>
+    public bool IsReasonShared { get; init; }
 
     public required DateTimeOffset ChangedAt { get; init; }
 }

@@ -60,6 +60,16 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
         await FullGraph(Postings.IgnoreQueryFilters())
             .FirstOrDefaultAsync(posting => posting.Id == id, cancellationToken);
 
+    /// <summary>One column. No graph and no tracking — see the interface for why.</summary>
+    public async Task<string?> FindTitleAsync(
+        JobPostingId id, CancellationToken cancellationToken = default) =>
+        await Postings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(posting => posting.Id == id)
+            .Select(posting => posting.Title.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<JobPosting?> GetBySlugAsync(
         JobSlug slug, CancellationToken cancellationToken = default)
     {

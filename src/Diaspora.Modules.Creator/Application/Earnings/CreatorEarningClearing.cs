@@ -1,6 +1,8 @@
+using Diaspora.Modules.Creator.Domain.Earnings;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Options;
 using Diaspora.Modules.Financial.Extensibility.Disbursements;
+using Diaspora.Platform.Operations.Privacy;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -28,17 +30,24 @@ namespace Diaspora.Modules.Creator.Application.Earnings;
 /// <b>Its own class rather than a method on the sweep</b>, so it can be tested without standing up a
 /// hosted service, a distributed lock and five repositories that have nothing to do with money.
 /// </para>
+/// <para>
+/// <b>Never to a member who has been erased (22 Dec 2026).</b> The posting opens an account and a wallet for
+/// whoever it names, and this one would be in the name of nobody the platform knows. What had not cleared when they
+/// went stays pending, as the record of it.
+/// </para>
 /// </summary>
 public sealed class CreatorEarningClearing
 {
     private readonly ICreatorEarningRepository _earnings;
     private readonly IPlatformDisbursement _disbursements;
+    private readonly IErasedMemberCheck _erased;
     private readonly CreatorRevenueShareOptions _shares;
     private readonly ILogger<CreatorEarningClearing> _logger;
 
     public CreatorEarningClearing(
         ICreatorEarningRepository earnings,
         IPlatformDisbursement disbursements,
+        IErasedMemberCheck erased,
         IOptions<CreatorRevenueShareOptions> shares,
         ILogger<CreatorEarningClearing> logger)
     {
@@ -46,6 +55,7 @@ public sealed class CreatorEarningClearing
 
         _earnings = earnings;
         _disbursements = disbursements;
+        _erased = erased;
         _shares = shares.Value;
         _logger = logger;
     }
@@ -71,8 +81,7 @@ public sealed class CreatorEarningClearing
 
         var cleared = 0;
 
-        foreach (var earning in
-            await _earnings.ListClearableAsync(clearedBefore, batchSize, cancellationToken))
+        foreach (var earning in await PayableAsync(clearedBefore, batchSize, cancellationToken))
         {
             // The creator's share, not the gross. The gross is what the donor gave; the platform's
             // cut, where it takes one, never belonged to the creator and must not be paid out.
@@ -118,5 +127,34 @@ public sealed class CreatorEarningClearing
         }
 
         return cleared;
+    }
+
+    /// <summary>
+    /// The next batch, without anybody who has been erased. Asked for again without them rather than thinned out:
+    /// theirs are never paid, so they would collect at the front of the queue and in time fill every batch.
+    /// </summary>
+    private async Task<IReadOnlyList<CreatorEarning>> PayableAsync(
+        DateTimeOffset clearedBefore, int batchSize, CancellationToken cancellationToken)
+    {
+        var gone = new List<Guid>();
+
+        while (true)
+        {
+            var batch = await _earnings.ListClearableAsync(clearedBefore, batchSize, gone, cancellationToken);
+            var known = gone.Count;
+
+            foreach (var userId in batch.Select(earning => earning.UserId).Distinct())
+            {
+                if (await _erased.IsErasedAsync(userId, cancellationToken))
+                {
+                    gone.Add(userId);
+                }
+            }
+
+            if (gone.Count == known)
+            {
+                return batch;
+            }
+        }
     }
 }

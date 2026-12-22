@@ -223,7 +223,8 @@ public sealed class OrganizationMembership
         DateTimeOffset now,
         UserId? changedBy = null,
         string? reason = null,
-        int? renewalMonths = null)
+        int? renewalMonths = null,
+        bool isReasonShared = false)
     {
         if (Status == target)
         {
@@ -296,7 +297,10 @@ public sealed class OrganizationMembership
             CurrentStatus = target,
             Role = Role,
             ChangedBy = changedBy,
-            Reason = reason,
+
+            // As the history keeps it, so that what somebody is sent is what the organization can read.
+            Reason = Clip(reason),
+            IsReasonShared = isReasonShared,
             ChangedAt = now
         });
 
@@ -317,15 +321,26 @@ public sealed class OrganizationMembership
     }
 
     /// <summary>Refuses a pending request.</summary>
+    /// <param name="isReasonShared">Whether the person who asked is to be given the reason.</param>
     public Result Reject(
-        Guid historyEntryId, DateTimeOffset now, UserId? rejectedBy, string? reason)
+        Guid historyEntryId,
+        DateTimeOffset now,
+        UserId? rejectedBy,
+        string? reason,
+        bool isReasonShared = false)
     {
         if (!IsPending)
         {
             return Result.Failure(CommunityLifeErrors.MembershipNotPending);
         }
 
-        return MoveTo(MembershipStatus.Rejected, historyEntryId, now, rejectedBy, reason);
+        return MoveTo(
+            MembershipStatus.Rejected,
+            historyEntryId,
+            now,
+            rejectedBy,
+            reason,
+            isReasonShared: isReasonShared);
     }
 
     /// <summary>
