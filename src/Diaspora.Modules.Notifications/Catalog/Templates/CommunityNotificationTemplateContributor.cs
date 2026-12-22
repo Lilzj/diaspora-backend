@@ -25,7 +25,7 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.CommunityMention,
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.High,
-            RouteTemplate = "/community/{contentid}",
+            RouteTemplate = "/content/{contenttype}/{contentid}",
             Description = "Somebody named a member in a post or a comment.",
             Variables =
             [
@@ -49,11 +49,12 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.CommunityReply,
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.Normal,
-            RouteTemplate = "/community/{contentid}",
+            RouteTemplate = "/content/{contenttype}/{contentid}",
             Description = "Somebody replied to a member's comment.",
             Variables =
             [
-                new TemplateVariableSeed { Name = "contentid", Sample = "8f2c" }
+                new TemplateVariableSeed { Name = "contentid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "contenttype", IsRequired = false, Sample = "post" }
             ],
             Localizations =
             [
@@ -72,11 +73,12 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.CommunityComment,
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.Low,
-            RouteTemplate = "/community/{contentid}",
+            RouteTemplate = "/content/{contenttype}/{contentid}",
             Description = "Somebody commented on a member's content.",
             Variables =
             [
-                new TemplateVariableSeed { Name = "contentid", Sample = "8f2c" }
+                new TemplateVariableSeed { Name = "contentid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "contenttype", IsRequired = false, Sample = "post" }
             ],
             Localizations =
             [
@@ -96,11 +98,12 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             Key = NotificationTemplateKeys.CommunityReaction,
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.Low,
-            RouteTemplate = "/community/{contentid}",
+            RouteTemplate = "/content/{contenttype}/{contentid}",
             Description = "Somebody reacted to a member's content.",
             Variables =
             [
-                new TemplateVariableSeed { Name = "contentid", Sample = "8f2c" }
+                new TemplateVariableSeed { Name = "contentid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "contenttype", IsRequired = false, Sample = "post" }
             ],
             Localizations =
             [

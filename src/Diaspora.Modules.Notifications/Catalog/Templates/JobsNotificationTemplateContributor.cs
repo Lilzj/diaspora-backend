@@ -14,6 +14,11 @@ namespace Diaspora.Modules.Notifications.Catalog.Templates;
 /// so the message can name both clocks. A candidate in Lagos reading an interview time in Berlin's
 /// wall clock is the worst bug this module could ship, and it is one missing format hint away.
 /// </para>
+/// <para>
+/// <b>A candidate's messages open My applications and an employer's open Hiring.</b> Those are the
+/// screens that say where an application stands, and both lead on to the job. The app has none for one
+/// interview or one offer.
+/// </para>
 /// </summary>
 public sealed class JobsNotificationTemplateContributor : INotificationTemplateContributor
 {
@@ -26,7 +31,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             Key = NotificationTemplateKeys.JobApplicationReceived,
             CategoryKey = NotificationCategoryKeys.Jobs,
             Priority = NotificationPriority.Normal,
-            RouteTemplate = "/jobs/{jobid}",
+            RouteTemplate = "/job/applications",
             Description = "Acknowledges an application to the candidate.",
             Variables =
             [
@@ -49,7 +54,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             Key = NotificationTemplateKeys.JobApplicationForEmployer,
             CategoryKey = NotificationCategoryKeys.Jobs,
             Priority = NotificationPriority.Normal,
-            RouteTemplate = "/jobs/{jobid}/applications",
+            RouteTemplate = "/job/hiring",
             Description = "Tells an employer an application is waiting. B13.1.",
             Variables =
             [
@@ -76,7 +81,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             Key = NotificationTemplateKeys.JobShortlisted,
             CategoryKey = NotificationCategoryKeys.Jobs,
             Priority = NotificationPriority.High,
-            RouteTemplate = "/jobs/{jobid}",
+            RouteTemplate = "/job/applications",
             Description = "A candidate was shortlisted.",
             Variables =
             [
@@ -101,7 +106,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             Key = NotificationTemplateKeys.JobInterviewScheduled,
             CategoryKey = NotificationCategoryKeys.Jobs,
             Priority = NotificationPriority.High,
-            RouteTemplate = "/jobs/{jobid}",
+            RouteTemplate = "/job/applications",
             Description = "An interview was scheduled or moved.",
             Variables =
             [
@@ -140,7 +145,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             Key = NotificationTemplateKeys.JobInterviewReminder,
             CategoryKey = NotificationCategoryKeys.Jobs,
             Priority = NotificationPriority.Critical,
-            RouteTemplate = "/jobs/{jobid}",
+            RouteTemplate = "/job/applications",
             Description = "Sent a day before an interview.",
 
             // Two days. A reminder about an interview that has happened is worse than none, so the
@@ -178,7 +183,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             Key = NotificationTemplateKeys.JobOfferExtended,
             CategoryKey = NotificationCategoryKeys.Jobs,
             Priority = NotificationPriority.High,
-            RouteTemplate = "/jobs/{jobid}",
+            RouteTemplate = "/job/applications",
             Description = "An employer made an offer.",
             Variables =
             [
@@ -209,7 +214,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             [
                 new TemplateActionSeed
                 {
-                    Key = "view", Label = "View offer", RouteTemplate = "/jobs/{jobid}"
+                    Key = "view", Label = "View offer", RouteTemplate = "/job/applications"
                 }
             ]
         };
@@ -219,7 +224,7 @@ public sealed class JobsNotificationTemplateContributor : INotificationTemplateC
             Key = NotificationTemplateKeys.JobOfferReminder,
             CategoryKey = NotificationCategoryKeys.Jobs,
             Priority = NotificationPriority.High,
-            RouteTemplate = "/jobs/{jobid}",
+            RouteTemplate = "/job/applications",
             Description = "Sent two days before an offer lapses.",
             Variables =
             [
