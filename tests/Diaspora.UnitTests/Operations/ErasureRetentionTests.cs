@@ -125,6 +125,25 @@ public sealed class ErasureRetentionTests
             "the module's own entry is still there");
     }
 
+    [Fact]
+    public async Task The_privacy_audit_finds_nothing_wrong_with_a_period_that_is_kept_in_another_way_than_by_a_sweeper()
+    {
+        var registry = new ModuleRegistry().DiscoverModules([typeof(TrustModule).Assembly]);
+        using var services = new ServiceCollection()
+            .AddSingleton(new RetentionKeptElsewhere(OperationalPolicyNames.Recovery.TrustComplaints))
+            .BuildServiceProvider();
+
+        var auditor = new PrivacyAuditor(registry, services.GetRequiredService<IServiceScopeFactory>(), PlatformCatalogue());
+
+        var complaints = (await auditor.AuditAsync())
+            .Should().ContainSingle(entry => entry.PolicyName == "trust.complaints").Subject;
+
+        complaints.RetentionPeriod.Should().Be(TimeSpan.FromDays(365), "the period is still listed");
+        complaints.HasRetentionSweeper.Should().BeTrue();
+        complaints.Findings.Should().NotContain(finding =>
+            finding.Contains("retention period", StringComparison.Ordinal));
+    }
+
     private static OperationalPolicyCatalog PlatformCatalogue() =>
         new([new PlatformOperationalPolicyContributor()]);
 

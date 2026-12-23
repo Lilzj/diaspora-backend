@@ -68,6 +68,7 @@ public static class DependencyInjection
         // so a member being erased is not stamped onto the rows their erasure touches; the purge is the
         // one real delete a module may stage; the scrubber clears the stamps written before.
         services.AddScoped<IErasureContext, ErasureContext>();
+        services.AddScoped<IErasureReviews, ErasureReviews>();
         services.AddScoped<IErasurePurge, ErasurePurge>();
         services.AddScoped<IAuditStampScrubber, AuditStampScrubber>();
 

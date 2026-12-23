@@ -286,9 +286,8 @@ public sealed class PlatformOperationalPolicyContributor : IOperationalPolicyCon
         {
             // What an erasure keeps about a member for complaints and legal claims — strikes, bans,
             // appeals and the moderation cases about them — and the twelve months the member's receipt
-            // promises (owner's decision 6, 21 Dec 2026). Declared before anything enforces it, so the
-            // privacy audit names the period and the missing sweeper together; the sweep that ages these
-            // records out registers against this name.
+            // promises (owner's decision 6, 21 Dec 2026). The account erasure sweep keeps it: when the
+            // period is over, it goes through the erased account again (23 Dec 2026).
             Description = "Safety records an erasure keeps for complaints and legal claims, then deletes.",
             RecoveryPointObjective = TimeSpan.FromMinutes(15),
             RecoveryTimeObjective = TimeSpan.FromHours(4),

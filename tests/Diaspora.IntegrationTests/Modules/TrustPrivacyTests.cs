@@ -21,6 +21,7 @@ using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.Modules.Media.Extensibility.Storage;
 using Diaspora.Modules.Media.Options;
+using Diaspora.Modules.Trust.Application.Moderation;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Infrastructure.Hosting;
 using Diaspora.Modules.Trust.Infrastructure.Privacy;
@@ -257,6 +258,8 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
                 services.GetRequiredService<DiasporaDbContext>(),
                 [],
                 services.GetRequiredService<IErasureRetention>(),
+                services.GetRequiredService<IErasureContext>(),
+                services.GetRequiredService<ModerationTargetRegistry>(),
                 services.GetRequiredService<IClock>());
 
             receipt = await ActivatorUtilities
@@ -538,6 +541,116 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         await Factory.DrainOutboxAsync();
         (await HeldAsync(member.Id)).Should().Be(new Held(Profiles: 1));
         (await ProfileAsync(member.Id)).ModifiedAt.Should().Be(kept.ModifiedAt);
+    }
+
+    // ── When the time is up ──────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Twelve months later nobody can complain any more, about them or about us. What was kept for that goes, all of
+    /// it: also what they were never told about, because their receipt said of that that there may be some.
+    /// </summary>
+    [Fact]
+    public async Task When_the_time_for_complaints_is_over_every_safety_record_goes_and_nobody_elses()
+    {
+        var (member, neighbour, other) = (await MemberAsync(), await MemberAsync(), await MemberAsync());
+        await EverythingAsync(member, other);
+        await EverythingAsync(neighbour, other);
+        await ChangeAsync<TrustProfile>(profile => profile.UserId == UserId.From(member.Id), (profile, _) =>
+            profile.Suspend("Three strikes in a year.", DateTimeOffset.UtcNow));
+        await Factory.DrainOutboxAsync();
+        var signals = (await HeldAsync(member.Id)).Signals;
+        await EraseAsync(member);
+        var kept = new Held(
+            Checks: 1, Profiles: 1, StaffNotes: 1, Appeals: 2, Strikes: 1, Signals: signals, CasesAbout: 2, Given: 1);
+        (await HeldAsync(member.Id)).Should().Be(kept);
+        var decisions = await DecisionsAboutAsync(member.Id);
+        decisions.Should().BePositive("something of theirs was removed");
+        var neighbours = (
+            Rows: await HeldAsync(neighbour.Id), Decisions: await DecisionsAboutAsync(neighbour.Id),
+            Download: await DownloadAsync(neighbour.Id));
+        var others = await HeldAsync(other.Id);
+
+        // Gone through again while the time still runs, for something in another module: nothing here moves.
+        (await Factory.EraseModuleAgainAsync(Module, member.Id)).Result("strikes").Until
+            .Should().Be(ErasureRetentionEnd.ComplaintsPeriodEnds);
+        (await HeldAsync(member.Id)).Should().Be(kept);
+
+        var receipt = await Factory.EraseModuleAgainAsync(Module, member.Id, complaintsPeriodOver: true);
+
+        receipt.Outcome("trust profile").Should().Be((ErasureOutcome.Deleted, 1));
+        receipt.Outcome("strikes").Should().Be((ErasureOutcome.Deleted, 1));
+        receipt.Outcome("moderation of your content").Should().Be((ErasureOutcome.Deleted, 2),
+            "the one they were told about, and the one about something that is gone and that nobody can decide now");
+        receipt.Outcome("appeals").Should().Be((ErasureOutcome.Deleted, 2));
+        receipt.Outcome(SafetyLine).Should().Be((ErasureOutcome.Deleted, 1), "what staff had written for each other");
+        receipt.Should().OnlyContain(result => result.Until == null, "nothing here waits for anything any more");
+
+        (await HeldAsync(member.Id)).Should().Be(new Held(Checks: 1, Signals: signals, Given: 1),
+            "the organisation's check, a signal that ages out by itself, and what they confirmed of somebody else's");
+        (await DecisionsAboutAsync(member.Id)).Should().Be(0, "a decision goes with its case");
+
+        (await HeldAsync(neighbour.Id)).Should().Be(neighbours.Rows);
+        (await DecisionsAboutAsync(neighbour.Id)).Should().Be(neighbours.Decisions);
+        (await DownloadAsync(neighbour.Id)).Should().Be(neighbours.Download);
+        (await HeldAsync(other.Id)).Should().Be(others with { Reports = others.Reports - 1 },
+            "what they had said in the case about it went with the case");
+
+        (await Factory.EraseModuleAgainAsync(Module, member.Id, complaintsPeriodOver: true))
+            .Should().NotContain(result => result.Outcome == ErasureOutcome.Deleted, "it was all done the first time");
+    }
+
+    /// <summary>
+    /// A date cannot close what staff still have in front of them. It stays for as long as that takes, with what was
+    /// reported in it, and the account is come back to until then.
+    /// </summary>
+    [Fact]
+    public async Task A_case_nobody_has_decided_outlives_the_twelve_months_and_goes_once_somebody_has()
+    {
+        var (member, reporter) = (await MemberAsync(), await MemberAsync());
+        var advert = await AdvertAsync(member);
+        await ReportAsync(reporter, advert, "Asked me for 200 euros.");
+        await EraseAsync(member);
+
+        var waiting = await Factory.EraseModuleAgainAsync(Module, member.Id, complaintsPeriodOver: true);
+
+        waiting.Should().ContainSingle(result => result.Until == ErasureRetentionEnd.ReviewEnds)
+            .Which.RecordsAffected.Should().Be(1);
+        var item = await CaseAsync(advert);
+        item.Reports.Should().ContainSingle().Which.Detail.Should().Be("Asked me for 200 euros.");
+
+        await Factory.EndReviewAsync(item.Id.Value);
+        var receipt = await Factory.EraseModuleAgainAsync(Module, member.Id, complaintsPeriodOver: true);
+
+        receipt.Outcome("moderation of your content").Should().Be((ErasureOutcome.Deleted, 1));
+        receipt.Should().OnlyContain(result => result.Until == null);
+        (await HeldAsync(member.Id)).CasesAbout.Should().Be(0);
+    }
+
+    /// <summary>
+    /// One report that is not about money does not reach staff. There is a case, and it is in nobody's queue, so nobody
+    /// is ever going to decide it. Whatever waited for that would wait for ever.
+    /// </summary>
+    [Fact]
+    public async Task A_report_that_staff_never_see_keeps_nothing_waiting()
+    {
+        var (member, reporter) = (await MemberAsync(), await MemberAsync());
+        var advert = await AdvertAsync(member);
+        await ReportAsync(reporter, advert, "The hours are not what it says.", "Misleading");
+        (await CaseAsync(advert)).IsListed.Should().BeFalse("it takes a second one");
+
+        (await StillOpenAsync(advert)).Should().BeEmpty();
+        await ReportAsync(await MemberAsync(), advert, "Not what it says at all.", "Misleading");
+        (await StillOpenAsync(advert)).Should().Equal([advert], "now it is in front of staff");
+
+        var quiet = await AdvertAsync(member);
+        await ReportAsync(reporter, quiet, "The hours are not what it says.", "Misleading");
+        await EraseAsync(member);
+        var receipt = await Factory.EraseModuleAgainAsync(Module, member.Id, complaintsPeriodOver: true);
+
+        receipt.Outcome("moderation of your content").Should().Be((ErasureOutcome.Deleted, 1));
+        receipt.Should().ContainSingle(result => result.Until == ErasureRetentionEnd.ReviewEnds)
+            .Which.RecordsAffected.Should().Be(1, "only the one that somebody still has to decide");
+        (await CaseAsync(advert)).Reports.Should().HaveCount(2);
     }
 
     // ── The other side of the desk ───────────────────────────────────────────────────────────
@@ -961,6 +1074,12 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
                 await CountAsync<CommunityContribution>(db, row => row.AuthorUserId == id));
         });
 
+    /// <summary>The decisions in every case about what a member published.</summary>
+    private Task<int> DecisionsAboutAsync(Guid member) =>
+        Factory.ReadAsync(db => db.Set<ModerationItem>().Where(item => item.AuthorId == UserId.From(member))
+            .SelectMany(item => item.Decisions)
+            .CountAsync());
+
     private static Task<int> CountAsync<T>(DiasporaDbContext db, Expression<Func<T, bool>> which)
         where T : class =>
         db.Set<T>().IgnoreQueryFilters().CountAsync(which);
@@ -1137,11 +1256,20 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         return advert;
     }
 
-    private async Task ReportAsync(Person reporter, Guid advert, string detail)
+    private async Task ReportAsync(Person reporter, Guid advert, string detail, string reason = "FeeRequested")
     {
         await SucceededAsync(await reporter.Client.PostAsJsonAsync(
-            $"{Jobs}/postings/{advert}/reports", new { reason = "FeeRequested", detail }, JsonOptions));
+            $"{Jobs}/postings/{advert}/reports", new { reason, detail }, JsonOptions));
         await Factory.DrainOutboxAsync();
+    }
+
+    /// <summary>What the modules are told when they ask whether staff still have to decide about a job.</summary>
+    private async Task<IReadOnlySet<Guid>> StillOpenAsync(Guid advert)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        return await scope.ServiceProvider.GetRequiredService<IModerationReviews>()
+            .StillOpenAsync(ModerationContentTypes.Job, [advert]);
     }
 
     // ── An organisation ──────────────────────────────────────────────────────────────────────

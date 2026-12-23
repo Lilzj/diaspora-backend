@@ -104,6 +104,10 @@ public sealed class TrustModule : IPlatformModule
         services.AddScoped<IStrikeRepository, StrikeRepository>();
         // Every module asks this before letting a member post: a strike blocks one area for a while.
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IPostingStanding, StrikePostingStanding>();
+        // What a deleted account left under review goes when nobody has to look at it any more (23 Dec 2026).
+        services.AddScoped<
+            Diaspora.Contracts.Moderation.V1.IModerationReviews,
+            Diaspora.Modules.Trust.Application.Moderation.ModerationReviews>();
         services.AddScoped<ICommunityContributionRepository, CommunityContributionRepository>();
         services.AddScoped<IRiskSignalRepository, RiskSignalRepository>();
 

@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.CommunityLife.Application.Services;
 using Diaspora.Modules.CommunityLife.Domain.Analytics;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
@@ -56,8 +57,13 @@ internal static class CommunityLifePrivacy
     /// <summary>What the page of an organisation nobody else ran says about its closing.</summary>
     public const string OrganisationClosedReason = "The only person running it deleted their account.";
 
-    /// <summary>The owner's words for content Q13 holds (21 Dec 2026).</summary>
-    public const string UnderReviewReason = "Under review; deleted when the review ends.";
+    /// <summary>
+    /// What happens to an event that is under review. It used to say "deleted when the review ends", which is only true
+    /// of one that staff take down for good and nobody else answered: every other stays, as the member's events do
+    /// (23 Dec 2026). What always goes is how to reach them.
+    /// </summary>
+    public const string EventsUnderReviewReason =
+        "Under review. Your contact details on them are deleted when the review ends.";
 
     public const string EventsReason =
         "They stay for the people who were part of them, and show you as a deleted member. "
@@ -72,8 +78,9 @@ internal static class CommunityLifePrivacy
     public const string OrganisationsWithMembersReason =
         "Other members still belong to them, so they stay as they are until somebody else is the owner.";
 
+    /// <summary>An organisation is closed and never deleted, whatever a review finds, so this does not say that it is.</summary>
     public const string OrganisationsUnderReviewReason =
-        "Closed, and under review; deleted when the review ends.";
+        "Closed, and under review. Your contact details on them are deleted when the review ends.";
 
     public const string ReportsReason =
         "Kept word for word, for whoever is responsible for what you reported. They show you as a deleted member.";
@@ -123,6 +130,17 @@ internal static class CommunityLifePrivacy
 /// evidence, so they stay until the review ends.
 /// </para>
 /// <para>
+/// <b>When it has ended (23 Dec 2026, <see cref="IErasureReviews"/>)</b> they are treated like everything else the
+/// member ran: the contact details go. An event that staff took down and nobody else answered goes altogether,
+/// because there is nobody left for whom it would stay.
+/// </para>
+/// <para>
+/// <b>When nobody can complain any more</b> (<see cref="IErasureContext.IsComplaintsPeriodOver"/>) the reports about
+/// their own events and about an organisation nobody is left in go, with what moderators wrote about both. An event
+/// that goes altogether takes the reports about it along: no later run could find them, and Trust keeps the same with
+/// its case until then.
+/// </para>
+/// <para>
 /// <b>Kept with the member's identifier</b>, which shows as a deleted member: the reports they filed, word
 /// for word (Q12); the notes they wrote as staff; and what they did to other people's records — who took
 /// a check-in, who decided a request, who sent an invitation — which are identifiers and nothing else.
@@ -138,6 +156,8 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
     private readonly IMediaAttachments _media;
     private readonly EventCancellationService _cancellations;
     private readonly RsvpWithdrawalService _withdrawals;
+    private readonly IErasureReviews _reviews;
+    private readonly IErasureContext _erasure;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
 
@@ -147,6 +167,8 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
         IMediaAttachments media,
         EventCancellationService cancellations,
         RsvpWithdrawalService withdrawals,
+        IErasureReviews reviews,
+        IErasureContext erasure,
         IGuidGenerator guids,
         IClock clock)
     {
@@ -155,6 +177,8 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(cancellations);
         ArgumentNullException.ThrowIfNull(withdrawals);
+        ArgumentNullException.ThrowIfNull(reviews);
+        ArgumentNullException.ThrowIfNull(erasure);
         ArgumentNullException.ThrowIfNull(guids);
         ArgumentNullException.ThrowIfNull(clock);
 
@@ -163,6 +187,8 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
         _media = media;
         _cancellations = cancellations;
         _withdrawals = withdrawals;
+        _reviews = reviews;
+        _erasure = erasure;
         _guids = guids;
         _clock = clock;
     }
@@ -335,6 +361,14 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
                 _dbContext.Set<OrganizationInvitationLink>().RemoveRange(plan.InvitationLinks);
                 _dbContext.Set<OrganizationOwnershipOffer>().RemoveRange(plan.OwnershipOffers);
                 _dbContext.Set<EventAnalytics>().RemoveRange(plan.AnalyticsOfPurged);
+                _dbContext.Set<CommunityLifeReport>().RemoveRange(plan.ReportsOfPurged);
+
+                if (plan.Safety is { } safety)
+                {
+                    _dbContext.Set<CommunityLifeReport>().RemoveRange(safety.Reports);
+                    _dbContext.RemoveRange(safety.EventNotes);
+                    _dbContext.RemoveRange(safety.OrganisationNotes);
+                }
 
                 // The removal event first, which stops a reminder armed for the date, then the real
                 // delete; the programme, speakers and references go by cascade.
@@ -376,6 +410,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             .ToListAsync(cancellationToken);
 
         var purged = events.Purged.Select(communityEvent => communityEvent.Id).ToHashSet();
+        var purgedIds = purged.Select(id => id.Value).ToList();
         var memberId = member.Value;
 
         // Their name on somebody else's bill, or on a page. Not on what is going anyway.
@@ -391,6 +426,16 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 
         return new Plan
         {
+            Safety = _erasure.IsComplaintsPeriodOver(member.Value)
+                ? await SafetyRecordsAsync(
+                    member,
+                    events,
+                    created.Union(run.Closed.Select(organization => organization.Id))
+                        .Where(id => !held.Contains(id))
+                        .ToList(),
+                    tracking,
+                    cancellationToken)
+                : null,
             Events = events,
             Series = series,
             Responses = responses,
@@ -419,10 +464,64 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
                 : await Read(_dbContext.Set<EventAnalytics>()
                         .Where(row => purged.Contains(row.EventId)), tracking)
                     .ToListAsync(cancellationToken),
+            ReportsOfPurged = purged.Count == 0
+                ? []
+                : await Read(_dbContext.Set<CommunityLifeReport>().IgnoreQueryFilters()
+                        .Where(report => report.SubjectType == ReportSubjectType.Event
+                                         && purgedIds.Contains(report.SubjectId)), tracking)
+                    .ToListAsync(cancellationToken),
             ReportsFiled = await _dbContext.Set<CommunityLifeReport>().AsNoTracking()
                 .CountAsync(report => report.ReportedByUserId == member, cancellationToken),
             ModerationNotes = await NotesWrittenAsync(member, purged, cancellationToken)
         };
+    }
+
+    /// <summary>
+    /// What other people reported about what the member ran, and what moderators wrote about it. An organisation that
+    /// somebody still belongs to is that person's to run, and so is what was said about it.
+    /// </summary>
+    private async Task<SafetyRecords> SafetyRecordsAsync(
+        UserId member,
+        EventPlan events,
+        List<OrganizationId> organisations,
+        bool tracking,
+        CancellationToken cancellationToken)
+    {
+        var carriedOn = organisations.Count == 0
+            ? []
+            : (await _dbContext.Set<OrganizationMembership>().AsNoTracking()
+                    .Where(membership => organisations.Contains(membership.OrganizationId)
+                                         && membership.MemberUserId != member
+                                         && membership.Status == MembershipStatus.Active)
+                    .Select(membership => membership.OrganizationId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                .ToHashSet();
+
+        var leftIds = organisations.Where(id => !carriedOn.Contains(id)).ToList();
+        var left = leftIds.Count == 0
+            ? []
+            : await Read(_dbContext.Set<Organization>().IgnoreQueryFilters()
+                    .Where(organization => leftIds.Contains(organization.Id)), tracking)
+                .ToListAsync(cancellationToken);
+
+        var theirs = events.Own.Where(communityEvent => !events.Waiting.Contains(communityEvent.Id.Value)).ToList();
+        var eventIds = theirs.Select(communityEvent => communityEvent.Id.Value).ToList();
+        var organisationIds = leftIds.Select(id => id.Value).ToList();
+
+        var reports = eventIds.Count + organisationIds.Count == 0
+            ? []
+            : await Read(_dbContext.Set<CommunityLifeReport>().IgnoreQueryFilters()
+                    .Where(report =>
+                        (report.SubjectType == ReportSubjectType.Event && eventIds.Contains(report.SubjectId))
+                        || (report.SubjectType == ReportSubjectType.Organization
+                            && organisationIds.Contains(report.SubjectId))), tracking)
+                .ToListAsync(cancellationToken);
+
+        return new SafetyRecords(
+            reports,
+            theirs.SelectMany(communityEvent => communityEvent.ModerationNotes).ToList(),
+            left.SelectMany(organization => organization.ModerationNotes).ToList());
     }
 
     /// <summary>
@@ -473,8 +572,17 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
                                    && organization.Status != OrganizationStatus.Archived)
             .ToList();
 
+        var waiting = await _reviews.StillWaitingAsync(
+            member.Value,
+            ModerationContentTypes.Organization,
+            organizations.Except(kept)
+                .Where(organization => IsHeldBack(organization.ModerationState))
+                .Select(organization => organization.Id.Value)
+                .ToList(),
+            cancellationToken);
+
         var underReview = organizations.Except(kept)
-            .Where(organization => IsUnderReview(organization.ModerationState))
+            .Where(organization => waiting.Contains(organization.Id.Value))
             .ToList();
 
         return (organizations.Except(kept).Except(underReview).ToList(), underReview, kept);
@@ -503,9 +611,29 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
                                                  || communityEvent.Status == EventStatus.Cancelled)), tracking)
                 .ToListAsync(cancellationToken);
 
-        // Theirs to end: run for nobody, or for an organisation that is closing with them.
+        var elsewhere = theirs
+            .Where(communityEvent => communityEvent.OrganizationId is { } organization && !closing.Contains(organization))
+            .Select(communityEvent => communityEvent.OrganizationId!)
+            .Distinct()
+            .ToList();
+
+        var stillRun = elsewhere.Count == 0
+            ? []
+            : (await _dbContext.Set<OrganizationMembership>().AsNoTracking()
+                    .Where(membership => elsewhere.Contains(membership.OrganizationId)
+                                         && membership.Status == MembershipStatus.Active)
+                    .Select(membership => membership.OrganizationId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                .ToHashSet();
+
+        // Theirs to end: run for nobody, or for an organisation that is closing with them. Or for one that nobody is
+        // left in, which is what a later run finds of one this erasure closed: their own membership went with it, and
+        // an event a moderator was still looking at would otherwise keep their phone number for ever.
         var own = theirs
-            .Where(communityEvent => communityEvent.OrganizationId is not { } organization || closing.Contains(organization))
+            .Where(communityEvent => communityEvent.OrganizationId is not { } organization
+                                     || closing.Contains(organization)
+                                     || !stillRun.Contains(organization))
             .ToList();
 
         var ownIds = own.Select(communityEvent => communityEvent.Id).ToList();
@@ -519,12 +647,22 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
                     .ToListAsync(cancellationToken))
                 .ToHashSet();
 
-        // Nobody else ever saw it, or they deleted it and nobody's answer hangs off it. One a moderator
-        // is holding is neither.
+        var waiting = await _reviews.StillWaitingAsync(
+            member.Value,
+            ModerationContentTypes.Event,
+            own.Where(communityEvent => IsHeldBack(communityEvent.ModerationState))
+                .Select(communityEvent => communityEvent.Id.Value)
+                .ToList(),
+            cancellationToken);
+
+        // Nobody else ever saw it, or they deleted it, or staff took it down for good; and nobody's answer
+        // hangs off it. One that a moderator still has to decide about is none of these.
         var purged = own
-            .Where(communityEvent => (communityEvent.FirstPublishedAt is null || communityEvent.IsDeleted)
+            .Where(communityEvent => (communityEvent.FirstPublishedAt is null
+                                      || communityEvent.IsDeleted
+                                      || IsHeldBack(communityEvent.ModerationState))
                                      && !answeredByOthers.Contains(communityEvent.Id)
-                                     && !IsUnderReview(communityEvent.ModerationState))
+                                     && !waiting.Contains(communityEvent.Id.Value))
             .ToList();
 
         var kept = own.Except(purged).ToList();
@@ -553,12 +691,13 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 
         return new EventPlan(
             theirs.Except(purged).ToList(),
+            kept,
             purged,
             cancelled,
             cancelled.Select(communityEvent => communityEvent.Id).Concat(stillHolding).ToList(),
-            kept.Where(communityEvent => !IsUnderReview(communityEvent.ModerationState)
-                                         && communityEvent.HoldsHost)
-                .ToList());
+            kept.Where(communityEvent => !waiting.Contains(communityEvent.Id.Value) && communityEvent.HoldsHost)
+                .ToList(),
+            waiting);
     }
 
     private async Task<SeriesPlan> SeriesAsync(
@@ -658,8 +797,11 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
         return onEvents + onOrganizations;
     }
 
-    /// <summary>A moderator hid it pending review, or removed it pending a decision about its owner.</summary>
-    private static bool IsUnderReview(CommunityLifeModerationState state) =>
+    /// <summary>
+    /// A moderator took it off the site: to look at it, or for good. The state is the same for both, so whether anybody
+    /// still has to decide is asked of <see cref="IErasureReviews"/>.
+    /// </summary>
+    private static bool IsHeldBack(CommunityLifeModerationState state) =>
         state is CommunityLifeModerationState.Hidden or CommunityLifeModerationState.Suspended;
 
     private static IQueryable<T> Read<T>(IQueryable<T> query, bool tracking)
@@ -670,19 +812,27 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 
     private static IReadOnlyList<ErasureResult> Results(Plan plan)
     {
+        var underReview = plan.Events.Kept.Count(communityEvent => plan.Events.Waiting.Contains(communityEvent.Id.Value));
+        var others = plan.Events.Kept
+            .Where(communityEvent => !plan.Events.Waiting.Contains(communityEvent.Id.Value))
+            .ToList();
+
         // By the organisation the event was made for, not by whether it is closing: a later run finds the
         // organisation closed already, and has to report the same.
-        var own = plan.Events.Kept.Where(communityEvent => communityEvent.OrganizationId is null).ToList();
-        var underReview = own.Count(communityEvent => IsUnderReview(communityEvent.ModerationState));
+        var own = others.Count(communityEvent => communityEvent.OrganizationId is null);
 
         return
         [
-            Retained(CommunityLifePrivacy.EventsDataSet, own.Count - underReview, CommunityLifePrivacy.EventsReason),
+            Retained(CommunityLifePrivacy.EventsDataSet, own, CommunityLifePrivacy.EventsReason),
             Retained(
                 CommunityLifePrivacy.OrganisationEventsDataSet,
-                plan.Events.Kept.Count - own.Count,
+                others.Count - own,
                 CommunityLifePrivacy.OrganisationEventsReason),
-            Retained(CommunityLifePrivacy.EventsUnderReviewDataSet, underReview, CommunityLifePrivacy.UnderReviewReason),
+            KeptUntil.ReviewEnds(
+                CommunityLifePrivacy.Module,
+                CommunityLifePrivacy.EventsUnderReviewDataSet,
+                underReview,
+                CommunityLifePrivacy.EventsUnderReviewReason),
             Deleted(CommunityLifePrivacy.EventDraftsDataSet, plan.Events.Purged.Count + plan.Series.Purged.Count),
             Retained(
                 CommunityLifePrivacy.SeriesDataSet,
@@ -703,7 +853,8 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
                 CommunityLifePrivacy.OrganisationsWithMembersDataSet,
                 plan.OrganisationsWithMembers,
                 CommunityLifePrivacy.OrganisationsWithMembersReason),
-            Retained(
+            KeptUntil.ReviewEnds(
+                CommunityLifePrivacy.Module,
                 CommunityLifePrivacy.OrganisationsUnderReviewDataSet,
                 plan.OrganisationsUnderReview,
                 CommunityLifePrivacy.OrganisationsUnderReviewReason),
@@ -712,6 +863,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             Retained(CommunityLifePrivacy.ReportsDataSet, plan.ReportsFiled, CommunityLifePrivacy.ReportsReason),
             Retained(
                 CommunityLifePrivacy.ModerationNotesDataSet, plan.ModerationNotes, CommunityLifePrivacy.ModerationNotesReason),
+            .. KeptUntil.SafetyRecordsThatGo(CommunityLifePrivacy.Module, plan.Safety?.Count),
         ];
     }
 
@@ -731,16 +883,20 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
     // ── What one erasure of this member will do, read once ───────────────────────────────────
 
     /// <param name="Kept">Every event they organised that stays, whoever it was for.</param>
-    /// <param name="Purged">Drafts nobody else saw, and deleted events nobody answered.</param>
+    /// <param name="Own">Those of them that nobody else runs.</param>
+    /// <param name="Purged">Drafts nobody else saw, and events that were deleted or taken down and nobody answered.</param>
     /// <param name="Cancelled">Still to come, with nobody left to run it.</param>
     /// <param name="Released">The cancelled events whose places have to be given back.</param>
     /// <param name="Forgotten">Their own that stay, with contact details or a host name to clear.</param>
+    /// <param name="Waiting">Their own that a moderator still has to decide about.</param>
     private sealed record EventPlan(
         List<CommunityEvent> Kept,
+        List<CommunityEvent> Own,
         List<CommunityEvent> Purged,
         List<CommunityEvent> Cancelled,
         List<CommunityEventId> Released,
-        List<CommunityEvent> Forgotten);
+        List<CommunityEvent> Forgotten,
+        IReadOnlySet<Guid> Waiting);
 
     /// <summary>The same for the repeating ones, whose dates are events in their own right.</summary>
     private sealed record SeriesPlan(
@@ -749,8 +905,20 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
         List<EventSeries> Cancelled,
         List<EventSeries> Forgotten);
 
+    /// <summary>What goes when nobody can complain any more.</summary>
+    private sealed record SafetyRecords(
+        List<CommunityLifeReport> Reports,
+        List<EventModerationNote> EventNotes,
+        List<OrganizationModerationNote> OrganisationNotes)
+    {
+        public int Count => Reports.Count + EventNotes.Count + OrganisationNotes.Count;
+    }
+
     private sealed class Plan
     {
+        /// <summary>Null while a complaint may still need it.</summary>
+        public required SafetyRecords? Safety { get; init; }
+
         public required EventPlan Events { get; init; }
 
         public required SeriesPlan Series { get; init; }
@@ -782,6 +950,9 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
         public required int Appearances { get; init; }
 
         public required List<EventAnalytics> AnalyticsOfPurged { get; init; }
+
+        /// <summary>What was reported about the events that go altogether, and is found through them.</summary>
+        public required List<CommunityLifeReport> ReportsOfPurged { get; init; }
 
         public required int ReportsFiled { get; init; }
 
@@ -815,7 +986,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
 
         public bool DeletesAnything =>
             Responses.Count + Memberships.Count + InvitationLinks.Count + OwnershipOffers.Count
-            + EventsPurged.Count + SeriesPurged.Count > 0;
+            + EventsPurged.Count + SeriesPurged.Count + (Safety?.Count ?? 0) > 0;
     }
 }
 

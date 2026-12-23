@@ -42,6 +42,21 @@ public static class PrivacyProviderTestDriver
         return await Eraser(scope, module).EraseAsync(userId);
     }
 
+    /// <summary>
+    /// The same erasure once more, for somebody whose account is gone (23 Dec 2026): what the platform asks a module
+    /// for when a review may have ended, or when the time for complaints is over.
+    /// </summary>
+    public static async Task<IReadOnlyList<ErasureResult>> EraseModuleAgainAsync(
+        this WebApplicationFactory<Api.Program> factory, string module, Guid userId, bool complaintsPeriodOver = false)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IErasureContext>().BeginAgain(userId, complaintsPeriodOver);
+
+        return await Eraser(scope, module).EraseAsync(userId);
+    }
+
     public static async Task<IReadOnlyList<ExportSection>> ExportModuleAsync(
         this WebApplicationFactory<Api.Program> factory, string module, Guid userId)
     {

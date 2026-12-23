@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Domain.Analytics;
 using Diaspora.Modules.Marketplace.Domain.Conversations;
@@ -73,7 +74,12 @@ internal static class MarketplacePrivacy
         "It is closed, and nobody can open it. It stays because other people's offers, purchases and reviews may point "
         + "to it. One that was a person rather than a business no longer has a name on it.";
 
-    public const string UnderReviewReason = "Closed to buyers, and under review; deleted when the review ends.";
+    /// <summary>
+    /// It says what goes and not that all of it does: a listing that somebody else dealt with, and the profile, stay
+    /// when the review has ended, closed and emptied like the others.
+    /// </summary>
+    public const string UnderReviewReason =
+        "Closed to buyers, and under review. Your details on them are deleted when the review ends.";
 
     public const string ConversationsReason =
         "The people you wrote to keep the conversation; it shows you as a deleted member.";
@@ -117,9 +123,12 @@ internal static class MarketplacePrivacy
 /// </para>
 /// <para>
 /// <b>Left as it is:</b> a listing a moderator has taken down for review, and whoever sells it, beyond closing them
-/// (Q13). One a moderator has removed for good is erased like any other. <b>Reports they filed</b> stay word for word
-/// and no longer say whose they are: one member may report a listing once, and a unique index says so.
-/// <b>Conversations about a listing</b> stay for the other person, as every conversation does.
+/// (Q13). One a moderator has removed for good is erased like any other, and so is one that nobody still has to decide
+/// about when the erasure is run again (<see cref="IErasureReviews"/>, 23 Dec 2026). <b>Reports they filed</b> stay
+/// word for word and no longer say whose they are: one member may report a listing once, and a unique index says so.
+/// <b>Conversations about a listing</b> stay for the other person, as every conversation does. <b>When nobody can
+/// complain any more</b> (<see cref="IErasureContext.IsComplaintsPeriodOver"/>, 23 Dec 2026) the reports about their
+/// listings go, and so does what moderators wrote about the ones that stay.
 /// </para>
 /// <para>
 /// A logo or a banner is an upload nothing in this module ever claimed: Media's own erasure takes it, as one attached
@@ -132,6 +141,8 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
     private readonly IErasurePurge _purge;
     private readonly MarketplaceMediaClaimer _media;
     private readonly IAuditStampScrubber _stamps;
+    private readonly IErasureReviews _reviews;
+    private readonly IErasureContext _erasure;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
 
@@ -140,6 +151,8 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
         IErasurePurge purge,
         MarketplaceMediaClaimer media,
         IAuditStampScrubber stamps,
+        IErasureReviews reviews,
+        IErasureContext erasure,
         IGuidGenerator guids,
         IClock clock)
     {
@@ -147,6 +160,8 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
         ArgumentNullException.ThrowIfNull(purge);
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(stamps);
+        ArgumentNullException.ThrowIfNull(reviews);
+        ArgumentNullException.ThrowIfNull(erasure);
         ArgumentNullException.ThrowIfNull(guids);
         ArgumentNullException.ThrowIfNull(clock);
 
@@ -154,6 +169,8 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
         _purge = purge;
         _media = media;
         _stamps = stamps;
+        _reviews = reviews;
+        _erasure = erasure;
         _guids = guids;
         _clock = clock;
     }
@@ -300,6 +317,8 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
         _dbContext.Set<SavedListing>().RemoveRange(selling.SavesOfRemoved);
         _dbContext.Set<ListingAnalytics>().RemoveRange(selling.Figures);
         _dbContext.Set<ListingPromotion>().RemoveRange(selling.Promotions);
+        _dbContext.Set<ListingReport>().RemoveRange(selling.ReportsAbout);
+        _dbContext.RemoveRange(selling.NotesAbout);
 
         selling.OffersToForget.ForEach(offer => offer.ForgetWordsOf(OfferParty.Seller));
         selling.ReservationsToForget.ForEach(reservation => reservation.ForgetWordsOf(member));
@@ -404,9 +423,15 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
             .Where(seller => seller.Status == SellerStatus.Suspended)
             .Select(seller => seller.Id)
             .ToHashSet();
+        var waiting = await _reviews.StillWaitingAsync(
+            member.Value,
+            ModerationContentTypes.MarketplaceListing,
+            listings.Where(listing => listing.ModerationState == ListingModerationState.Hidden)
+                .Select(listing => listing.Id.Value)
+                .ToList(),
+            cancellationToken);
         var held = listings
-            .Where(listing => listing.ModerationState == ListingModerationState.Hidden
-                              || suspended.Contains(listing.SellerId))
+            .Where(listing => waiting.Contains(listing.Id.Value) || suspended.Contains(listing.SellerId))
             .ToList();
         var sellersHeld = sellers
             .Where(seller => suspended.Contains(seller.Id) || held.Exists(listing => listing.SellerId == seller.Id))
@@ -424,9 +449,19 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
         var removedIds = removed.Select(listing => listing.Id).ToList();
         var emptied = keptIds.Concat(removedIds).ToList();
         var heldSellerIds = sellersHeld.Select(seller => seller.Id).ToHashSet();
+        var heldIds = held.Select(listing => listing.Id).ToList();
+        var complaintsOver = _erasure.IsComplaintsPeriodOver(member.Value);
 
         return new Selling
         {
+            ComplaintsOver = complaintsOver,
+            ReportsAbout = complaintsOver
+                ? await Read<ListingReport>(tracking)
+                    .Where(report => ids.Contains(report.SellerId) && !heldIds.Contains(report.ListingId))
+                    .ToListAsync(cancellationToken)
+                : [],
+            NotesAbout = complaintsOver ? kept.SelectMany(listing => listing.ModerationNotes).ToList() : [],
+
             Sellers = sellers.Count - sellersHeld.Count,
             SellersClosing = sellers
                 .Where(seller => !seller.IsDeleted
@@ -495,12 +530,17 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
             plan.Selling.SellersToForget.Count + plan.Selling.ToForget.Count + plan.Selling.OffersToForget.Count
             + plan.Selling.ReservationsToForget.Count),
         Deleted(MarketplacePrivacy.RepliesDataSet, plan.Selling.RepliesToForget.Count),
-        Retained(MarketplacePrivacy.UnderReviewDataSet, plan.Selling.UnderReview, MarketplacePrivacy.UnderReviewReason),
+        KeptUntil.ReviewEnds(
+            MarketplacePrivacy.Module,
+            MarketplacePrivacy.UnderReviewDataSet,
+            plan.Selling.UnderReview,
+            MarketplacePrivacy.UnderReviewReason),
         Retained(
             MarketplacePrivacy.ConversationsDataSet, plan.Conversations, MarketplacePrivacy.ConversationsReason),
         Retained(MarketplacePrivacy.ReportsDataSet, plan.Reports.Count, MarketplacePrivacy.ReportsReason),
         Retained(
             MarketplacePrivacy.ModerationNotesDataSet, plan.ModerationNotes, MarketplacePrivacy.ModerationNotesReason),
+        .. KeptUntil.SafetyRecordsThatGo(MarketplacePrivacy.Module, plan.Selling.SafetyRecords),
     ];
 
     private static ErasureResult Deleted(string dataSet, int count) =>
@@ -592,6 +632,16 @@ public sealed class MarketplaceDataErasureProvider : IDataErasureProvider
         public required List<ListingReservation> ReservationsToForget { get; init; }
 
         public required List<SellerReview> RepliesToForget { get; init; }
+
+        public required bool ComplaintsOver { get; init; }
+
+        /// <summary>What other people reported about their listings. Empty while a complaint may need it.</summary>
+        public required List<ListingReport> ReportsAbout { get; init; }
+
+        /// <summary>What moderators wrote about the listings that stay. The same.</summary>
+        public required List<ListingModerationNote> NotesAbout { get; init; }
+
+        public int? SafetyRecords => ComplaintsOver ? ReportsAbout.Count + NotesAbout.Count : null;
     }
 }
 

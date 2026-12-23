@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.Jobs.Application.Services;
 using Diaspora.Modules.Jobs.Domain.Alerts;
 using Diaspora.Modules.Jobs.Domain.Analytics;
@@ -83,8 +84,12 @@ internal static class JobsPrivacy
     public const string EmployersWithTeamReason =
         "Other people still help run them, so they stay as they are until somebody else is an owner.";
 
+    /// <summary>
+    /// It says what goes and not that all of it does: a job that somebody applied to, and its employer, stay when the
+    /// review has ended, closed and emptied like the others.
+    /// </summary>
     public const string UnderReviewReason =
-        "Closed to applicants, and under review; deleted when the review ends.";
+        "Closed to applicants, and under review. Your details on them are deleted when the review ends.";
 
     public const string SharedJobsReason =
         "They belong to the employer and stay with it. They show you as a deleted member.";
@@ -142,6 +147,16 @@ internal static class JobsPrivacy
 /// are: one member may report a job once, and a unique index says so.
 /// </para>
 /// <para>
+/// <b>When a review has ended (23 Dec 2026)</b> the job is one like any other. Its state cannot say so, because a job
+/// has the same one while it is looked at and after it was taken down for good: <see cref="IErasureReviews"/> is asked.
+/// </para>
+/// <para>
+/// <b>When nobody can complain any more</b> (<see cref="IErasureContext.IsComplaintsPeriodOver"/>) the reports about
+/// the jobs of an employer that stays go, and so does what moderators wrote about the ones that stay. An employer that
+/// goes altogether takes the reports about its jobs along: no later run could find them, and Trust keeps the same with
+/// its case until then.
+/// </para>
+/// <para>
 /// A CV, a certificate or a portfolio picture is an upload Media holds and nothing in this module ever claimed:
 /// Media's own erasure takes it, as one attached to nothing. It is not erased by the identifier written here,
 /// which is whatever the app sent, and may name a photograph somebody else still has in a conversation.
@@ -153,6 +168,8 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
     private readonly IErasurePurge _purge;
     private readonly JobMediaClaimer _media;
     private readonly IAuditStampScrubber _stamps;
+    private readonly IErasureReviews _reviews;
+    private readonly IErasureContext _erasure;
     private readonly IClock _clock;
 
     public JobsDataErasureProvider(
@@ -160,18 +177,24 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
         IErasurePurge purge,
         JobMediaClaimer media,
         IAuditStampScrubber stamps,
+        IErasureReviews reviews,
+        IErasureContext erasure,
         IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(purge);
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(stamps);
+        ArgumentNullException.ThrowIfNull(reviews);
+        ArgumentNullException.ThrowIfNull(erasure);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _purge = purge;
         _media = media;
         _stamps = stamps;
+        _reviews = reviews;
+        _erasure = erasure;
         _clock = clock;
     }
 
@@ -332,6 +355,8 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
         _dbContext.Set<HiringPipeline>().RemoveRange(hiring.StagesRemoved);
         _dbContext.Set<JobAnalytics>().RemoveRange(hiring.FiguresRemoved);
         _dbContext.Set<SavedJob>().RemoveRange(hiring.SavesOfJobsRemoved);
+        _dbContext.Set<JobReport>().RemoveRange(hiring.ReportsAbout);
+        _dbContext.RemoveRange(hiring.NotesAbout);
 
         hiring.Noted.ForEach(application => application.ForgetEmployerNotes());
         hiring.WithFeedback.ForEach(interview => interview.ForgetFeedback());
@@ -465,8 +490,15 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
             .Where(employer => employer.Status == EmployerStatus.Suspended)
             .Select(employer => employer.Id)
             .ToHashSet();
+        var waiting = await _reviews.StillWaitingAsync(
+            member.Value,
+            ModerationContentTypes.Job,
+            postings.Where(posting => posting.ModerationState == JobModerationState.Hidden)
+                .Select(posting => posting.Id.Value)
+                .ToList(),
+            cancellationToken);
         var held = postings
-            .Where(posting => posting.ModerationState == JobModerationState.Hidden || suspended.Contains(posting.EmployerId))
+            .Where(posting => waiting.Contains(posting.Id.Value) || suspended.Contains(posting.EmployerId))
             .ToList();
         var employersHeld = theirs
             .Where(employer => suspended.Contains(employer.Id) || held.Exists(posting => posting.EmployerId == employer.Id))
@@ -485,9 +517,23 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
             .ToList();
 
         var people = theirs.Where(employer => employer.IsAPerson).Select(employer => employer.Id).ToHashSet();
+        var heldIds = held.Select(posting => posting.Id).ToList();
+        var complaintsOver = _erasure.IsComplaintsPeriodOver(member.Value);
+
+        // A report names the employer and not the member, so with the employer goes the only way to find it later.
+        var employersRemoved = theirs.Except(employersHeld).Except(employersKept).ToList();
+        var reportedAt = complaintsOver ? ids : employersRemoved.Select(employer => employer.Id).ToList();
 
         return new Hiring
         {
+            ComplaintsOver = complaintsOver,
+            ReportsAbout = reportedAt.Count == 0
+                ? []
+                : await Read<JobReport>(tracking)
+                    .Where(report => reportedAt.Contains(report.EmployerId) && !heldIds.Contains(report.PostingId))
+                    .ToListAsync(cancellationToken),
+            NotesAbout = complaintsOver ? kept.SelectMany(posting => posting.ModerationNotes).ToList() : [],
+
             TeamsLeft = employers.Except(onlyOwner).ToList(),
             WithTeam = withTeam.Count,
             UnderReview = held.Count + employersHeld.Count,
@@ -498,7 +544,7 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
                                    && employer.Status is not (EmployerStatus.Closed or EmployerStatus.Suspended))
                 .ToList(),
             EmployersKept = employersKept.Count,
-            EmployersRemoved = theirs.Except(employersHeld).Except(employersKept).ToList(),
+            EmployersRemoved = employersRemoved,
             EmployersToForget = employersKept.Where(employer => employer.HoldsOwnersDetails).ToList(),
 
             // One that goes only has to be closed if somebody could still find it.
@@ -595,12 +641,14 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
             plan.Hiring.EmployersToForget.Count + plan.Hiring.JobsToForget.Count + plan.Hiring.InterviewsToForget.Count),
         Deleted(JobsPrivacy.NotesDataSet, plan.Hiring.Notes + plan.Hiring.WithFeedback.Count),
         Retained(JobsPrivacy.EmployersWithTeamDataSet, plan.Hiring.WithTeam, JobsPrivacy.EmployersWithTeamReason),
-        Retained(JobsPrivacy.UnderReviewDataSet, plan.Hiring.UnderReview, JobsPrivacy.UnderReviewReason),
+        KeptUntil.ReviewEnds(
+            JobsPrivacy.Module, JobsPrivacy.UnderReviewDataSet, plan.Hiring.UnderReview, JobsPrivacy.UnderReviewReason),
         Retained(JobsPrivacy.SharedJobsDataSet, plan.Hiring.SharedJobs, JobsPrivacy.SharedJobsReason),
         Retained(JobsPrivacy.SharedNotesDataSet, plan.Hiring.SharedNotes, JobsPrivacy.SharedNotesReason),
         Anonymized(JobsPrivacy.InterviewerDataSet, plan.Hiring.Panels.Count),
         Retained(JobsPrivacy.ReportsDataSet, plan.Reports.Count, JobsPrivacy.ReportsReason),
         Retained(JobsPrivacy.ModerationNotesDataSet, plan.ModerationNotes, JobsPrivacy.ModerationNotesReason),
+        .. KeptUntil.SafetyRecordsThatGo(JobsPrivacy.Module, plan.Hiring.SafetyRecords),
     ];
 
     private static ErasureResult Deleted(string dataSet, int count) =>
@@ -710,6 +758,19 @@ public sealed class JobsDataErasureProvider : IDataErasureProvider
         public required int SharedJobs { get; init; }
 
         public required int SharedNotes { get; init; }
+
+        public required bool ComplaintsOver { get; init; }
+
+        /// <summary>
+        /// What other people reported about their jobs. While a complaint may need it, only about those of an employer
+        /// that goes altogether.
+        /// </summary>
+        public required List<JobReport> ReportsAbout { get; init; }
+
+        /// <summary>What moderators wrote about the jobs that stay. The same.</summary>
+        public required List<JobModerationNote> NotesAbout { get; init; }
+
+        public int? SafetyRecords => ComplaintsOver ? ReportsAbout.Count + NotesAbout.Count : null;
 
         public bool IsAPersons(JobPosting posting) => People.Contains(posting.EmployerId);
     }

@@ -63,6 +63,13 @@ public sealed class PolicyErasureRetention : IErasureRetention
 
     public string SecurityActivityReason { get; }
 
+    public string BannedContactsReason(string because)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(because);
+
+        return $"Kept for {Count(Months(Complaints), "month")}, because {because}, then deleted.";
+    }
+
     private static TimeSpan? RetentionOf(IOperationalPolicyCatalog policies, string name) =>
         policies.Find<RecoveryPolicy>(name)?.RetentionPeriod;
 

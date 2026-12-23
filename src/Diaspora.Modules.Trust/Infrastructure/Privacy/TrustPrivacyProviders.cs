@@ -1,7 +1,9 @@
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.Trust.Application.Mapping;
+using Diaspora.Modules.Trust.Application.Moderation;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.Persistence.ChangeTracking;
 using Diaspora.Platform.Operations.Privacy;
@@ -52,6 +54,9 @@ internal static class TrustPrivacy
     public const string RiskSignalsDataSet = "fraud-risk signals";
     public const string SafetyRecordsDataSet = "reports about what you published, and moderators' notes";
 
+    // Only when an erased account is gone through again, and to nobody but the log.
+    public const string CasesStillOpenDataSet = "cases about what you published that staff still have to decide";
+
     // In the export only.
     public const string VerificationsDataSet = "verifications";
     public const string RiskWithheldDataSet = "fraud-risk signals and score";
@@ -66,6 +71,12 @@ internal static class TrustPrivacy
     public const string FindingReason = "Only the finding against your account stays.";
 
     public const string AppealsReason = "Any appeal still open is withdrawn.";
+
+    /// <summary>
+    /// Said of a case that outlives the time for complaints because staff have not decided it. Never to the member:
+    /// they learn only of cases they were told about, and nobody reads what a later run answers.
+    /// </summary>
+    public const string CasesStillOpenReason = "Still to be decided; deleted when the review ends.";
 
     public const string ConfirmationsGivenReason =
         "They count towards what other people wrote, and nobody is shown who gave them.";
@@ -131,6 +142,11 @@ internal static class TrustPrivacy
 /// restricted. What they said about other people's content stays as well, and no longer says who said it.
 /// </para>
 /// <para>
+/// <b>When that time is over it goes</b>, all of it: what the member was told about, and the reports and notes they were
+/// not. One thing outlives it, a case that staff still have in front of them, however old it is. Unless it is about
+/// something that is gone: nobody can decide that one any more, so it is over whatever it says.
+/// </para>
+/// <para>
 /// <b>Two lines of the receipt are the same for every member</b>, whether there is anything behind them or not. The
 /// export withholds fraud signals and other people's reports, and a line that appeared only for some members would
 /// tell them what was withheld.
@@ -146,22 +162,30 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
     private readonly DiasporaDbContext _dbContext;
     private readonly IEnumerable<IMemberFileEraser> _files;
     private readonly IErasureRetention _retention;
+    private readonly IErasureContext _erasure;
+    private readonly ModerationTargetRegistry _targets;
     private readonly IClock _clock;
 
     public TrustDataErasureProvider(
         DiasporaDbContext dbContext,
         IEnumerable<IMemberFileEraser> files,
         IErasureRetention retention,
+        IErasureContext erasure,
+        ModerationTargetRegistry targets,
         IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(retention);
+        ArgumentNullException.ThrowIfNull(erasure);
+        ArgumentNullException.ThrowIfNull(targets);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _files = files;
         _retention = retention;
+        _erasure = erasure;
+        _targets = targets;
         _clock = clock;
     }
 
@@ -180,6 +204,11 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
         await ForgetAsync(plan, cancellationToken);
         await RemoveAsync(plan, cancellationToken);
         await RemoveWhatWasSentAsync(plan, cancellationToken);
+
+        if (plan.KeptForComplaints is { } kept)
+        {
+            await RemoveWhatWasKeptAsync(plan, kept, cancellationToken);
+        }
 
         return Results(plan);
     }
@@ -218,7 +247,7 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
 
     /// <summary>
     /// The third phase: everything the member's checks and contributions added up to. A profile that records a finding
-    /// is left with that and nothing else.
+    /// is left with that and nothing else, until the time for complaints is over.
     /// </summary>
     private Task RemoveAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
@@ -226,7 +255,7 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
             {
                 foreach (var profile in plan.Profiles)
                 {
-                    if (profile.RecordsAFinding)
+                    if (profile.RecordsAFinding && plan.KeptForComplaints is null)
                     {
                         profile.KeepOnlyTheFinding();
                     }
@@ -246,8 +275,8 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
             cancellationToken);
 
     /// <summary>
-    /// The last phase: every file they sent, then the checks that named them. On a check that stays, and on an appeal,
-    /// what named a file is cleared once the file is gone.
+    /// The last phase of the first erasure: every file they sent, then the checks that named them. On a check that
+    /// stays, and on an appeal, what named a file is cleared once the file is gone.
     /// </summary>
     private Task RemoveWhatWasSentAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
@@ -258,6 +287,25 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
                 _dbContext.Set<VerificationRequest>().RemoveRange([.. plan.ChecksAboutThem, .. plan.UngrantedChecks]);
                 plan.GrantedChecks.ForEach(check => check.ForgetWhatWasSent());
                 plan.Appeals.ForEach(appeal => appeal.ForgetEvidence());
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// What was kept for complaints, once the time for those is over. After every file is gone, because an appeal names
+    /// the files that came with it.
+    /// </summary>
+    private Task RemoveWhatWasKeptAsync(Plan plan, KeptForComplaints kept, CancellationToken cancellationToken) =>
+        _dbContext.SaveStagedAsync(
+            () =>
+            {
+                _dbContext.Set<Strike>().RemoveRange(kept.Strikes);
+                _dbContext.Set<TrustEvent>().RemoveRange(kept.StaffEntries);
+
+                // The database takes the decisions and reports in a case with it, and the answers to an appeal.
+                _dbContext.Set<ModerationItem>().RemoveRange(kept.Cases);
+                _dbContext.Set<Appeal>().RemoveRange(plan.Appeals);
+
+                return Task.CompletedTask;
             },
             cancellationToken);
 
@@ -401,6 +449,9 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
                 review.ReviewerId == member
                 && review.DecidedByName is not null
                 && review.DecidedByName != MemberProfile.ErasedDisplayName)),
+            KeptForComplaints = _erasure.IsComplaintsPeriodOver(userId)
+                ? await KeptForComplaintsAsync(member, cancellationToken)
+                : null,
             StaffDecisions =
                 await Read<VerificationReview>(tracking: false)
                     .CountAsync(review => review.ReviewerId == member, cancellationToken)
@@ -412,6 +463,50 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
                     .CountAsync(item => item.OpenedById == member, cancellationToken)
         };
     }
+
+    /// <summary>
+    /// What the time for complaints has run out for. Read apart from what the member was told about, because this is
+    /// all of it: their receipt said of reports and notes that there may be some, and that they go as well.
+    /// </summary>
+    private async Task<KeptForComplaints> KeptForComplaintsAsync(UserId member, CancellationToken cancellationToken)
+    {
+        var cases = await Read<ModerationItem>(tracking: true)
+            .Where(item => item.AuthorId == member)
+            .ToListAsync(cancellationToken);
+        var queued = await Read<ModerationItem>(tracking: false)
+            .Where(item => item.AuthorId == member)
+            .InQueue()
+            .Select(item => item.Id)
+            .ToListAsync(cancellationToken);
+        var waiting = new List<ModerationItem>();
+
+        foreach (var item in cases.Where(item => queued.Contains(item.Id)))
+        {
+            if (await CanStillBeDecidedAsync(item, cancellationToken))
+            {
+                waiting.Add(item);
+            }
+        }
+
+        return new KeptForComplaints(
+            await Read<Strike>(tracking: true)
+                .Where(strike => strike.MemberId == member)
+                .ToListAsync(cancellationToken),
+            await Read<TrustEvent>(tracking: true)
+                .Where(entry => entry.UserId == member && !entry.IsMemberVisible)
+                .ToListAsync(cancellationToken),
+            cases.Except(waiting).ToList(),
+            waiting.Count);
+    }
+
+    /// <summary>
+    /// Whether what a case is about is still there. A decision on something that is gone is refused, so a case about it
+    /// would stay in front of staff for ever, and keep this account on the list of those to come back to.
+    /// </summary>
+    private async Task<bool> CanStillBeDecidedAsync(ModerationItem item, CancellationToken cancellationToken) =>
+        _targets.Find(item.TargetType) is { } target
+        && Guid.TryParse(item.ContentId, out var contentId)
+        && await target.DescribeAsync(contentId, cancellationToken) is not null;
 
     /// <summary>
     /// Every row of one kind. Nothing in this module is soft-deletable, and the day something is, it counts.
@@ -434,22 +529,16 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
         Anonymized(TrustPrivacy.CheckDetailsDataSet, plan.GrantedWithDetails),
         Deleted(TrustPrivacy.DocumentsDataSet, plan.Documents),
         plan.RecordsAFinding
-            ? Retained(
-                TrustPrivacy.ProfileDataSet,
-                plan.Profiles.Count,
-                $"{TrustPrivacy.FindingReason} {_retention.ComplaintsReason}")
+            ? ForComplaints(plan, TrustPrivacy.ProfileDataSet, plan.Profiles.Count, TrustPrivacy.FindingReason)
             : Deleted(TrustPrivacy.ProfileDataSet, plan.Profiles.Count),
         Deleted(TrustPrivacy.BadgesDataSet, plan.Badges),
         Deleted(TrustPrivacy.CountriesDataSet, plan.Countries),
         Deleted(TrustPrivacy.ReputationDataSet, plan.Reputations.Count),
         Deleted(TrustPrivacy.ReputationHistoryDataSet, plan.ReputationHistory),
         Deleted(TrustPrivacy.TimelineDataSet, plan.Timeline.Count),
-        Retained(TrustPrivacy.StrikesDataSet, plan.Strikes, _retention.ComplaintsReason),
-        Retained(TrustPrivacy.CasesDataSet, plan.Cases, _retention.ComplaintsReason),
-        Retained(
-            TrustPrivacy.AppealsDataSet,
-            plan.Appeals.Count,
-            $"{TrustPrivacy.AppealsReason} {_retention.ComplaintsReason}"),
+        ForComplaints(plan, TrustPrivacy.StrikesDataSet, plan.Strikes),
+        ForComplaints(plan, TrustPrivacy.CasesDataSet, plan.KeptForComplaints?.Cases.Count ?? plan.Cases),
+        ForComplaints(plan, TrustPrivacy.AppealsDataSet, plan.Appeals.Count, TrustPrivacy.AppealsReason),
         Deleted(TrustPrivacy.AppealFilesDataSet, plan.AppealFiles),
         Retained(TrustPrivacy.ReportsFiledDataSet, plan.ReportsFiled, TrustPrivacy.ReportsFiledReason),
         Retained(
@@ -459,10 +548,38 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
         Anonymized(TrustPrivacy.StaffNameDataSet, plan.NamesOnDecisions),
         Retained(TrustPrivacy.StaffDecisionsDataSet, plan.StaffDecisions, TrustPrivacy.StaffDecisionsReason),
         ForEverybodyAlike(TrustPrivacy.RiskSignalsDataSet, TrustPrivacy.RiskSignalsReason),
-        ForEverybodyAlike(
-            TrustPrivacy.SafetyRecordsDataSet,
-            $"{TrustPrivacy.SafetyRecordsReason} {_retention.ComplaintsReason}"),
+        .. SafetyRecords(plan),
     ];
+
+    /// <summary>
+    /// The reports and notes they were not told about: one line for everybody alike, and no line about a case that is
+    /// still open. Only when the time for complaints is over does it say what became of them, to nobody but the log.
+    /// </summary>
+    private IReadOnlyList<ErasureResult> SafetyRecords(Plan plan) =>
+        plan.KeptForComplaints is { } kept
+            ?
+            [
+                Deleted(TrustPrivacy.SafetyRecordsDataSet, kept.StaffEntries.Count),
+                KeptUntil.ReviewEnds(
+                    TrustPrivacy.Module,
+                    TrustPrivacy.CasesStillOpenDataSet,
+                    kept.CasesStillOpen,
+                    TrustPrivacy.CasesStillOpenReason),
+            ]
+            :
+            [
+                KeptUntil.ComplaintsPeriodEndsForEverybody(
+                    _retention,
+                    TrustPrivacy.Module,
+                    TrustPrivacy.SafetyRecordsDataSet,
+                    TrustPrivacy.SafetyRecordsReason),
+            ];
+
+    /// <summary>Kept because a complaint may need it, and deleted once that time is over.</summary>
+    private ErasureResult ForComplaints(Plan plan, string dataSet, int count, string? first = null) =>
+        plan.KeptForComplaints is null
+            ? KeptUntil.ComplaintsPeriodEnds(_retention, TrustPrivacy.Module, dataSet, count, first)
+            : Deleted(dataSet, count);
 
     private static ErasureResult Deleted(string dataSet, int count) =>
         new(TrustPrivacy.Module, dataSet, count == 0 ? ErasureOutcome.NothingHeld : ErasureOutcome.Deleted, count);
@@ -552,7 +669,17 @@ public sealed class TrustDataErasureProvider : IDataErasureProvider
         public required int NamesOnDecisions { get; init; }
 
         public required int StaffDecisions { get; init; }
+
+        /// <summary>What goes besides, when the time for complaints is over. Null until then.</summary>
+        public required KeptForComplaints? KeptForComplaints { get; init; }
     }
+
+    /// <param name="Strikes">All of them.</param>
+    /// <param name="StaffEntries">What staff wrote for each other on the member's timeline.</param>
+    /// <param name="Cases">Everything about their content that is decided, or that nobody can decide any more.</param>
+    /// <param name="CasesStillOpen">How many staff still have in front of them. Those stay.</param>
+    private sealed record KeptForComplaints(
+        List<Strike> Strikes, List<TrustEvent> StaffEntries, List<ModerationItem> Cases, int CasesStillOpen);
 }
 
 /// <summary>

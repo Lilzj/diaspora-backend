@@ -287,6 +287,14 @@ public interface IModerationItemRepository
         string targetType, string contentId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Which of these contents have a case in the queue: the queue as staff see it
+    /// (<see cref="ListQueueAsync"/>), so nothing they still have in front of them is missing here, and nothing they
+    /// are done with is in it.
+    /// </summary>
+    Task<IReadOnlyList<string>> ListQueuedContentAsync(
+        string targetType, IReadOnlyCollection<string> contentIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The queue, ordered by priority then age — an urgent item that arrived a minute ago
     /// outranks a low-priority one from yesterday, which is the point of having priorities.
     /// </summary>

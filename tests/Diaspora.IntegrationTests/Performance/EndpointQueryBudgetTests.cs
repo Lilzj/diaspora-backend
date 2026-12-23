@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Performance;
@@ -74,6 +76,25 @@ public sealed class EndpointQueryBudgetTests : IdentityTestBase<QueryCountingWeb
             "the endpoint's whole cost is budgeted, not just its repository's. Raising this " +
             "number is a decision somebody should have to make on purpose. Statements:\n{0}",
             Factory.Counter.Describe());
+    }
+
+    /// <summary>
+    /// Not a request, and measured here because this is the host that counts. The pass that comes back for erased
+    /// accounts asks every hour whether one is due, and in most hours none is (23 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task Looking_for_erased_accounts_to_come_back_for_costs_one_query_while_there_are_none()
+    {
+        var pass = new Infrastructure.Identity.Hosting.ErasureFollowUpPass(
+            Factory.Services.GetRequiredService<IServiceScopeFactory>(), NullLogger.Instance);
+
+        // The first of a day also clears away the addresses and numbers that may be used again.
+        await pass.RunOnceAsync();
+
+        Factory.Counter.Reset();
+        await pass.RunOnceAsync();
+
+        Factory.Counter.Count.Should().Be(1, "it runs every hour for ever. Statements:\n{0}", Factory.Counter.Describe());
     }
 
     /// <summary>

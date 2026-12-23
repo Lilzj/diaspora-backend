@@ -319,7 +319,9 @@ public sealed class JobsPrivacyTests : PooledIdentityTestBase
         await ApplyAsync(ana, nanny);
 
         var idle = await EmployerAsync(member, "Mensah Trading");
-        await JobAsync(member, idle, "Shop assistant");
+        var unwanted = await JobAsync(member, idle, "Shop assistant");
+        await ReportAsync(ana, nanny, "The pay is below the minimum.");
+        await ReportAsync(ana, unwanted, "They ask for a deposit.");
         await Factory.DrainOutboxAsync();
 
         var files = await FilesAsync(portrait);
@@ -331,6 +333,14 @@ public sealed class JobsPrivacyTests : PooledIdentityTestBase
 
         (await Factory.ReadAsync(db => db.Set<EmployerProfile>().IgnoreQueryFilters()
             .CountAsync(row => row.Id == EmployerProfileId.From(idle)))).Should().Be(0);
+
+        // What was reported about a job of theirs is found through the employer, a year later. With that gone nothing
+        // could find it, so it goes too, and Trust has the same with its case (23 Dec 2026).
+        (await Factory.ReadAsync(db => db.Set<JobReport>().AsNoTracking()
+                .Where(row => row.PostingId == JobPostingId.From(nanny) || row.PostingId == JobPostingId.From(unwanted))
+                .Select(row => row.PostingId)
+                .ToListAsync()))
+            .Should().Equal(JobPostingId.From(nanny));
 
         var person = await EmployerAsync(household);
         person.Identity.DisplayName.Should().Be("Closed employer");

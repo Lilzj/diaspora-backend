@@ -376,6 +376,30 @@ public sealed class PhoneChangeTests
         await NothingWasSignedOut(harness);
     }
 
+    /// <summary>
+    /// Whoever had it deleted their account while they were suspended (owner's decision 6). Asking for the code says
+    /// nothing of that, as it says nothing of a number that another account has; whoever then reads the code out of
+    /// their messages has the phone, and is told.
+    /// </summary>
+    [Fact]
+    public async Task A_number_nobody_may_open_an_account_with_yet_is_refused_and_the_code_is_spent()
+    {
+        var harness = new Harness();
+        harness.Codes.Next(SentCode);
+        harness.HeldNumbers.Add(FreeNumber);
+
+        (await harness.RequestAsync(FreeNumber)).IsSuccess.Should().BeTrue();
+        harness.Texts.Sent.Should().ContainSingle();
+
+        var result = await harness.ConfirmAsync(FreeNumber, SentCode);
+
+        result.Error.Should().Be(UserErrors.PhoneNotAccepted);
+        harness.Member.PhoneNumber.Value.Should().Be(OldNumber);
+        harness.Challenges.All.Single().Status.Should().Be(OtpChallengeStatus.Verified);
+        harness.Mailer.Sent.Should().NotContain(notice => notice.Stage == PhoneChangeNoticeStage.Completed);
+        await NothingWasSignedOut(harness);
+    }
+
     [Fact]
     public async Task Confirming_the_number_already_on_the_account_is_refused_without_reading_a_code()
     {
@@ -576,6 +600,9 @@ public sealed class PhoneChangeTests
         /// <summary>Numbers other accounts hold, besides the members' own.</summary>
         public HashSet<string> TakenNumbers { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>Numbers of people who may not come back yet.</summary>
+        public HashSet<string> HeldNumbers { get; } = new(StringComparer.Ordinal);
+
         public ISubjectRateLimiter Limiter { get; } = Substitute.For<ISubjectRateLimiter>();
 
         public IPasswordHasher Hasher { get; } = Substitute.For<IPasswordHasher>();
@@ -604,7 +631,7 @@ public sealed class PhoneChangeTests
 
         public Task<Result<PhoneIdentityResponse>> ConfirmAsync(string number, string code) =>
             new ConfirmPhoneChangeCommandHandler(
-                    Users(), Current(), Otp, Mailer, Revocation, SecurityEvents, UnitOfWork, Clock,
+                    Users(), Banned(), Current(), Otp, Mailer, Revocation, SecurityEvents, UnitOfWork, Clock,
                     NullLogger<ConfirmPhoneChangeCommandHandler>.Instance)
                 .Handle(new ConfirmPhoneChangeCommand { PhoneNumber = number, Code = code }, CancellationToken.None);
 
@@ -624,6 +651,18 @@ public sealed class PhoneChangeTests
                 });
 
             return users;
+        }
+
+        private BannedContactCheck Banned()
+        {
+            var fingerprints = Substitute.For<IContactFingerprinter>();
+            fingerprints.Of(Arg.Any<PhoneNumber>()).Returns(call => $"code of {call.Arg<PhoneNumber>().Value}");
+
+            var contacts = Substitute.For<IBannedContacts>();
+            contacts.HoldsAsync(Arg.Any<string>(), DateOnly.FromDateTime(Now.UtcDateTime), Arg.Any<CancellationToken>())
+                .Returns(call => HeldNumbers.Any(number => call.Arg<string>() == $"code of {number}"));
+
+            return new BannedContactCheck(contacts, fingerprints, Clock);
         }
 
         private ICurrentIdentityContext Current()

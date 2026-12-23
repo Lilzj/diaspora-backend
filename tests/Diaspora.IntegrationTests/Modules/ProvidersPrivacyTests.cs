@@ -328,6 +328,37 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// When staff have decided (23 Dec 2026), how to reach the owner goes either way. One that they let stand is closed
+    /// like any other. One that they took down for good stays down: the page of a closed business opens from a link.
+    /// </summary>
+    [Theory]
+    [InlineData(true, ProviderStatus.Closed)]
+    [InlineData(false, ProviderStatus.Suspended)]
+    public async Task When_staff_have_decided_the_business_is_emptied_and_only_one_they_let_stand_is_closed(
+        bool stands, ProviderStatus status)
+    {
+        var owner = await PersonAsync();
+        var business = await RegisterAsync(owner, "Looked at");
+        await ChangeAsync(business, provider =>
+            provider.Suspend(DateTimeOffset.UtcNow, "Unlicensed money transmission.").IsSuccess.Should().BeTrue());
+        (await Factory.EraseModuleAsync(Module, owner.Id)).Outcome("businesses under review")
+            .Should().Be((ErasureOutcome.Retained, 1));
+
+        if (stands)
+        {
+            await ChangeAsync(business, provider =>
+                provider.Reinstate(DateTimeOffset.UtcNow, UserId.New(), "The licence is real.").IsSuccess.Should().BeTrue());
+        }
+
+        var later = await Factory.EraseModuleAgainAsync(Module, owner.Id);
+
+        later.Outcome("businesses under review").Should().Be((ErasureOutcome.NothingHeld, 0));
+        var left = await BusinessAsync(business);
+        left.Status.Should().Be(status);
+        left.ContactMethods.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// An answer about a check can still be on its way when the account goes: Trust names the case, and with the
     /// check gone the case names nothing. The business stays without a badge and without a sentence.
     /// </summary>

@@ -749,10 +749,24 @@ public sealed class ModerationItemRepository : IModerationItemRepository
         return cases.OrderByDescending(item => item.CreatedAt).FirstOrDefault();
     }
 
+    public async Task<IReadOnlyList<string>> ListQueuedContentAsync(
+        string targetType, IReadOnlyCollection<string> contentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(contentIds);
+
+        return await Items
+            .AsNoTracking()
+            .InQueue()
+            .Where(item => item.TargetType == targetType && contentIds.Contains(item.ContentId))
+            .Select(item => item.ContentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<ModerationItem?> GetOpenForContentAsync(
         ModerationContentType contentType, string contentId, CancellationToken cancellationToken = default)
     {
-        var open = OpenStatuses();
+        var open = ModerationQueue.OpenStatuses;
 
         return await Items.FirstOrDefaultAsync(
             item => item.ContentType == contentType
@@ -775,21 +789,16 @@ public sealed class ModerationItemRepository : IModerationItemRepository
     {
         ArgumentNullException.ThrowIfNull(pagination);
 
-        var open = OpenStatuses();
-
         // Only listed cases: a single non-fraud report does not put something in front of staff.
-        var query = Items
+        var cases = Items
             .AsNoTracking()
             .Include(item => item.Decisions)
             .Include(item => item.Reports)
-            .AsSplitQuery()
-            .Where(item => item.IsListed);
+            .AsSplitQuery();
 
-        // Open, or decided and waiting for a second member of staff: an emergency hide is decided
-        // and still somebody's work.
-        query = status is { } requestedStatus
-            ? query.Where(item => item.Status == requestedStatus)
-            : query.Where(item => open.Contains(item.Status) || item.SecondReview != SecondReviewKind.None);
+        var query = status is { } requestedStatus
+            ? cases.Where(item => item.IsListed && item.Status == requestedStatus)
+            : cases.InQueue();
 
         if (awaitingSecondReview)
         {
@@ -843,14 +852,33 @@ public sealed class ModerationItemRepository : IModerationItemRepository
 
     public async Task AddAsync(ModerationItem item, CancellationToken cancellationToken = default) =>
         await Items.AddAsync(item, cancellationToken);
+}
 
-    private static ModerationQueueStatus[] OpenStatuses() =>
+/// <summary>
+/// What is in front of staff, said once (23 Dec 2026). The queue is drawn from it, and an erased account is gone
+/// through again for as long as something of theirs is in it.
+/// </summary>
+internal static class ModerationQueue
+{
+    public static readonly ModerationQueueStatus[] OpenStatuses =
     [
         ModerationQueueStatus.AIReview,
         ModerationQueueStatus.PendingReview,
         ModerationQueueStatus.Escalated,
         ModerationQueueStatus.Appealed
     ];
+
+    /// <summary>
+    /// Listed cases that are open, or decided and waiting for a second member of staff: an emergency hide is decided
+    /// and still somebody's work.
+    /// </summary>
+    public static IQueryable<ModerationItem> InQueue(this IQueryable<ModerationItem> cases)
+    {
+        var open = OpenStatuses;
+
+        return cases.Where(item => item.IsListed
+            && (open.Contains(item.Status) || item.SecondReview != SecondReviewKind.None));
+    }
 }
 
 public sealed class CommunityContributionRepository : ICommunityContributionRepository

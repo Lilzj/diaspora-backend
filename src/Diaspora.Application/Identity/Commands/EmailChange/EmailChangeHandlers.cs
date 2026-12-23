@@ -3,6 +3,7 @@ using Diaspora.Application.Exceptions;
 using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Application.Identity.Commands.EmailVerification;
 using Diaspora.Application.Identity.Models;
+using Diaspora.Application.Identity.Services;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Domain.Identity.Errors;
@@ -51,6 +52,7 @@ public static class EmailChangeOutcomes
     public const string Changed = "Changed";
     public const string AlreadyChanged = "AlreadyChanged";
     public const string AddressTaken = "AddressTaken";
+    public const string AddressNotAccepted = "AddressNotAccepted";
     public const string Invalid = "Invalid";
 }
 
@@ -303,11 +305,17 @@ public sealed class RequestEmailChangeCommandHandler
 /// the verification page. <c>AddressTaken</c> is told only to whoever holds the link, which was
 /// delivered only to that address.
 /// </para>
+/// <para>
+/// So is <c>AddressNotAccepted</c> (23 Dec 2026): whoever had the address deleted their account while
+/// they were suspended, and nobody uses it for now. The request that sent the link says nothing of it,
+/// because it says nothing about any address.
+/// </para>
 /// </summary>
 public sealed class ConfirmEmailChangeCommandHandler
     : ICommandHandler<ConfirmEmailChangeCommand, EmailChangeOutcomeResponse>
 {
     private readonly IUserRepository _users;
+    private readonly BannedContactCheck _banned;
     private readonly IEmailChangeLinks _links;
     private readonly IEmailChangeMailer _mailer;
     private readonly ISessionRevocationService _revocation;
@@ -318,6 +326,7 @@ public sealed class ConfirmEmailChangeCommandHandler
 
     public ConfirmEmailChangeCommandHandler(
         IUserRepository users,
+        BannedContactCheck banned,
         IEmailChangeLinks links,
         IEmailChangeMailer mailer,
         ISessionRevocationService revocation,
@@ -327,6 +336,7 @@ public sealed class ConfirmEmailChangeCommandHandler
         ILogger<ConfirmEmailChangeCommandHandler> logger)
     {
         _users = users;
+        _banned = banned;
         _links = links;
         _mailer = mailer;
         _revocation = revocation;
@@ -374,6 +384,11 @@ public sealed class ConfirmEmailChangeCommandHandler
         if (await _users.ExistsByEmailAsync(newAddress, cancellationToken))
         {
             return Outcome(EmailChangeOutcomes.AddressTaken);
+        }
+
+        if (await _banned.HoldsAsync(newAddress, cancellationToken))
+        {
+            return Outcome(EmailChangeOutcomes.AddressNotAccepted);
         }
 
         var oldAddress = user.Email?.Value;

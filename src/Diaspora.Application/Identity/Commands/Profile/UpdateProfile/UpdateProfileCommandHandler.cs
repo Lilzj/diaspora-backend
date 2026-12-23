@@ -2,6 +2,7 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Application.Identity.Mapping;
 using Diaspora.Application.Identity.Models;
+using Diaspora.Application.Identity.Services;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Domain.Identity.Errors;
@@ -17,6 +18,7 @@ namespace Diaspora.Application.Identity.Commands.Profile.UpdateProfile;
 public sealed class UpdateProfileCommandHandler : ICommandHandler<UpdateProfileCommand, UserProfileResponse>
 {
     private readonly IUserRepository _users;
+    private readonly BannedContactCheck _banned;
     private readonly ICurrentIdentityContext _currentIdentity;
     private readonly ISecurityEventWriter _securityEvents;
     private readonly IUnitOfWork _unitOfWork;
@@ -25,6 +27,7 @@ public sealed class UpdateProfileCommandHandler : ICommandHandler<UpdateProfileC
 
     public UpdateProfileCommandHandler(
         IUserRepository users,
+        BannedContactCheck banned,
         ICurrentIdentityContext currentIdentity,
         ISecurityEventWriter securityEvents,
         IUnitOfWork unitOfWork,
@@ -32,6 +35,7 @@ public sealed class UpdateProfileCommandHandler : ICommandHandler<UpdateProfileC
         IClock clock)
     {
         _users = users;
+        _banned = banned;
         _currentIdentity = currentIdentity;
         _securityEvents = securityEvents;
         _unitOfWork = unitOfWork;
@@ -104,6 +108,14 @@ public sealed class UpdateProfileCommandHandler : ICommandHandler<UpdateProfileC
             if (user.Email != email && await _users.ExistsByEmailAsync(email, cancellationToken))
             {
                 return Result.Failure<UserProfileResponse>(UserErrors.EmailAlreadyRegistered);
+            }
+
+            // Whoever had it deleted their account while they were suspended. Only asked of an address that is new to
+            // this account: the app sends the whole profile back with every change, and somebody who has the address
+            // already must still be able to correct their name.
+            if (user.Email != email && await _banned.HoldsAsync(email, cancellationToken))
+            {
+                return Result.Failure<UserProfileResponse>(UserErrors.EmailNotAccepted);
             }
 
             user.SetEmail(email, now);

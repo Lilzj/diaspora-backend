@@ -28,6 +28,11 @@ public static class IdentityPersistenceRegistration
         services.AddScoped<IAccountActionProposalRepository, AccountActionProposalRepository>();
         services.AddScoped<IMemberAgreementRepository, MemberAgreementRepository>();
 
+        // What happens after an erasure (23 Dec 2026): which accounts are gone through again, and which
+        // addresses and numbers may not open an account for now.
+        services.AddScoped<IErasureFollowUps, ErasureFollowUpRepository>();
+        services.AddScoped<IBannedContacts, BannedContactRepository>();
+
         return services;
     }
 }

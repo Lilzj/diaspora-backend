@@ -387,14 +387,16 @@ public static class ListingsTestDriver
     /// Every table that holds some words anywhere in it. What an erasure answers for is not only the row it emptied:
     /// a copy may be in an index, a message or a queue.
     /// </summary>
+    /// <param name="schema">One module's tables only, for a test of what that module keeps.</param>
     public static Task<List<string>> TablesHoldingAsync(
-        this WebApplicationFactory<Api.Program> factory, string words) =>
+        this WebApplicationFactory<Api.Program> factory, string words, string? schema = null) =>
         factory.ReadAsync(async db =>
         {
             var names = db.GetService<ISqlGenerationHelper>();
             var holding = new List<string>();
 
-            foreach (var table in db.Model.GetRelationalModel().Tables)
+            foreach (var table in db.Model.GetRelationalModel().Tables
+                         .Where(table => schema is null || table.Schema == schema))
             {
                 // Every name is the model's, never input, so composing them into the text is safe.
                 var says = string.Join(

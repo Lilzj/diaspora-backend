@@ -24,6 +24,9 @@ namespace Diaspora.Infrastructure.Identity.Hosting;
 public sealed record AccountErasurePass(int Erased, int Postponed, int Failed)
 {
     public static readonly AccountErasurePass Nothing = new(0, 0, 0);
+
+    /// <summary>What it did about accounts that were erased before.</summary>
+    public ErasureFollowUpResult FollowUps { get; init; } = ErasureFollowUpResult.Nothing;
 }
 
 /// <summary>
@@ -47,7 +50,12 @@ public sealed record AccountErasurePass(int Erased, int Postponed, int Failed)
 /// <b>Identity goes last inside the erasure, and it is what removes the person.</b> If the account was
 /// not anonymised it stays due and the next pass tries again; what the other modules managed is kept,
 /// since each of them can be asked twice. A module that failed is logged as an error and named on the
-/// security event, for finishing by hand.
+/// security event, and asked again the next day.
+/// </para>
+/// <para>
+/// <b>What an erasure keeps for a while is come back for (23 Dec 2026).</b> The save that ends one also writes down
+/// when to look at the account again, and every pass ends with the accounts whose day has come:
+/// <see cref="ErasureFollowUpPass"/>.
 /// </para>
 /// </summary>
 public sealed class AccountErasureSweep : BackgroundService
@@ -63,6 +71,7 @@ public sealed class AccountErasureSweep : BackgroundService
     private readonly IServiceScopeFactory _scopes;
     private readonly IOptions<IdentityModuleOptions> _options;
     private readonly ILogger<AccountErasureSweep> _logger;
+    private readonly ErasureFollowUpPass _followUps;
 
     public AccountErasureSweep(
         IServiceScopeFactory scopes,
@@ -72,6 +81,7 @@ public sealed class AccountErasureSweep : BackgroundService
         _scopes = scopes;
         _options = options;
         _logger = logger;
+        _followUps = new ErasureFollowUpPass(scopes, logger);
     }
 
     private enum Outcome
@@ -101,7 +111,8 @@ public sealed class AccountErasureSweep : BackgroundService
     }
 
     /// <summary>
-    /// Settles one batch of due accounts. Public so the test suite can drive it without a timer.
+    /// Settles one batch of due accounts, then goes through one batch of those erased before whose time is up. Public
+    /// so the test suite can drive it without a timer.
     /// </summary>
     public async Task<AccountErasurePass> RunOnceAsync(CancellationToken cancellationToken = default)
     {
@@ -132,7 +143,9 @@ public sealed class AccountErasureSweep : BackgroundService
                 var due = await scope.ServiceProvider.GetRequiredService<IDueAccountDeletions>()
                     .ListDueDeletionsAsync(now, BatchSize, cancellationToken);
 
-                return await SettleAllAsync(due, cancellationToken);
+                var pass = await SettleAllAsync(due, cancellationToken);
+
+                return pass with { FollowUps = await _followUps.RunOnceAsync(cancellationToken) };
             }
             finally
             {
@@ -314,9 +327,22 @@ public sealed class AccountErasureSweep : BackgroundService
         if (receipt.Failures.Count > 0)
         {
             _logger.LogError(
-                "Erased {UserId}, but {Failures} could not erase their part and must be finished by hand.",
+                "Erased {UserId}, but {Failures} could not erase their part. They are asked again tomorrow.",
                 user.Id.Value,
                 string.Join(", ", receipt.Failures));
+        }
+
+        // In the save that ends the erasure, so an account is never without a name and without a note of when to come
+        // back for what it left.
+        var followUps = services.GetRequiredService<IErasureFollowUps>();
+
+        foreach (var followUp in ErasureFollowUpPass.For(
+                     user.Id,
+                     receipt,
+                     services.GetRequiredService<IClock>().UtcNow,
+                     services.GetRequiredService<IErasureRetention>().Complaints))
+        {
+            followUps.Add(followUp);
         }
 
         await services.GetRequiredService<ISecurityEventWriter>().WriteAsync(new SecurityEventDraft

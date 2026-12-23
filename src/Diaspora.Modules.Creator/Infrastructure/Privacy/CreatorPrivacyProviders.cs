@@ -255,8 +255,10 @@ public sealed class CreatorDataErasureProvider : IDataErasureProvider
     private IReadOnlyList<ErasureResult> Results(Plan plan) =>
     [
         Anonymized(CreatorPrivacy.ProfileDataSet, plan.Profiles.Count),
-        Retained(CreatorPrivacy.EarningsDataSet, plan.Earnings, _retention.FinancialRecordsReason),
-        Retained(CreatorPrivacy.FundedGrantsDataSet, plan.FundedGrants, _retention.FinancialRecordsReason),
+        KeptUntil.FinancialPeriodEnds(
+            _retention, CreatorPrivacy.Module, CreatorPrivacy.EarningsDataSet, plan.Earnings),
+        KeptUntil.FinancialPeriodEnds(
+            _retention, CreatorPrivacy.Module, CreatorPrivacy.FundedGrantsDataSet, plan.FundedGrants),
         Deleted(CreatorPrivacy.GrantApplicationsDataSet, plan.Unfunded.Count),
         Deleted(CreatorPrivacy.VerificationDataSet, plan.Verifications.Count),
         Deleted(CreatorPrivacy.ActivityDataSet, plan.Activity.Count),

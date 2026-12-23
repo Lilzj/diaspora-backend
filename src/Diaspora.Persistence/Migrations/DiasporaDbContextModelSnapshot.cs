@@ -184,6 +184,45 @@ namespace Diaspora.Persistence.Migrations
                     b.ToTable("user_devices", "identity");
                 });
 
+            modelBuilder.Entity("Diaspora.Domain.Identity.Erasure.BannedContact", b =>
+                {
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateOnly>("EndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Fingerprint");
+
+                    b.ToTable("banned_contacts", "identity");
+                });
+
+            modelBuilder.Entity("Diaspora.Domain.Identity.Erasure.ErasureFollowUp", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "Kind");
+
+                    b.HasIndex("DueAt")
+                        .HasDatabaseName("ix_erasure_follow_ups_due");
+
+                    b.ToTable("erasure_follow_ups", "identity");
+                });
+
             modelBuilder.Entity("Diaspora.Domain.Identity.Security.SecurityEvent", b =>
                 {
                     b.Property<Guid>("Id")

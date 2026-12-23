@@ -25,6 +25,39 @@ public static class UserErrors
         Error.Conflict("Identity.User.EmailAlreadyRegistered", "An account already exists for this email address.");
 
     /// <summary>
+    /// Nobody may open an account with this address or this number for now: whoever had it deleted their account while
+    /// they were suspended (owner's decision 6, 23 Dec 2026).
+    /// <para>
+    /// <b>Not "already registered", which would be untrue</b> and would send them to sign in to an account that is gone.
+    /// It does not say which of the two it is, nor why: somebody else may have been given the number since, and has a
+    /// right to an answer that accuses them of nothing. Support can look into it.
+    /// </para>
+    /// <para>
+    /// Forbidden and not a conflict, because the app adds "Try signing in instead" to a conflict at sign-up.
+    /// </para>
+    /// </summary>
+    public static readonly Error ContactDetailsNotAccepted =
+        Error.Forbidden(
+            "Identity.User.ContactDetailsNotAccepted",
+            "We can't open an account with these details. Contact support if you think this is a mistake.");
+
+    /// <summary>
+    /// The same, for a member who puts such an address on the account they have. Told only once they have shown that the
+    /// address or the number is theirs, wherever that is asked of them. A validation failure, because that is the kind
+    /// whose words the app shows as they are.
+    /// </summary>
+    public static readonly Error EmailNotAccepted =
+        Error.Validation(
+            "Identity.User.EmailNotAccepted",
+            "We can't use this email address. Contact support if you think this is a mistake.");
+
+    /// <inheritdoc cref="EmailNotAccepted"/>
+    public static readonly Error PhoneNotAccepted =
+        Error.Validation(
+            "Identity.User.PhoneNotAccepted",
+            "We can't use this phone number. Contact support if you think this is a mistake.");
+
+    /// <summary>
     /// One coarse refusal for every credential exchange.
     /// <para>
     /// <b>It names no field, and that is deliberate twice over.</b> It has to stay coarse so

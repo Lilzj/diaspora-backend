@@ -1,3 +1,4 @@
+using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Operations.Privacy;
 using Diaspora.Persistence;
@@ -9,6 +10,7 @@ using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 
 namespace Diaspora.UnitTests.Operations;
@@ -84,7 +86,11 @@ public sealed class AccountErasureServiceTests
             new DbContextOptionsBuilder<DiasporaDbContext>().UseSqlite("DataSource=:memory:").Options);
 
         IDataErasureProvider provider = new IdentityDataErasureProvider(
-            context, new PolicyErasureRetention(new OperationalPolicyCatalog([])));
+            context,
+            new PolicyErasureRetention(new OperationalPolicyCatalog([])),
+            new ErasureContext(),
+            Substitute.For<IContactFingerprinter>(),
+            new FakeClock());
 
         provider.Stage.Should().Be(ErasureStage.Identity);
     }
@@ -111,6 +117,34 @@ public sealed class AccountErasureServiceTests
         await Service(erasure, new Provider("Content", [])).PreviewAsync(Member);
 
         erasure.IsActive.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The same erasure once more, for an account that is gone (23 Dec 2026). Every module can tell the three apart: the
+    /// first time, a later time while somebody could still complain, and the time after that.
+    /// </summary>
+    [Fact]
+    public async Task A_module_is_told_that_an_account_is_gone_through_again_and_whether_the_twelve_months_are_over()
+    {
+        (await SeenAsync(service => service.EraseAsync(Member))).Should().Be((true, false, false));
+        (await SeenAsync(service => service.EraseAgainAsync(Member, complaintsPeriodOver: false)))
+            .Should().Be((true, true, false));
+        (await SeenAsync(service => service.EraseAgainAsync(Member, complaintsPeriodOver: true)))
+            .Should().Be((true, true, true));
+
+        static async Task<(bool Erasing, bool Again, bool PeriodOver)> SeenAsync(
+            Func<AccountErasureService, Task<AccountErasureReceipt>> run)
+        {
+            var erasure = new ErasureContext();
+            (bool, bool, bool) seen = default;
+
+            var receipt = await run(Service(erasure, new Provider("Content", [], observe: () =>
+                seen = (erasure.IsErasing(Member), erasure.IsErasingAgain(Member), erasure.IsComplaintsPeriodOver(Member)))));
+
+            receipt.IsPreview.Should().BeFalse();
+
+            return seen;
+        }
     }
 
     [Fact]
