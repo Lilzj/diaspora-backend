@@ -82,6 +82,18 @@ public sealed class MarketplaceMediaClaimer
     }
 
     /// <summary>
+    /// Erases every photograph a listing holds, by the listing and never by an identifier a row carries: what is
+    /// written there is whatever the app sent (22 Dec 2026). Stored files first, their rows with the caller's
+    /// save; see <c>IMediaAttachments.EraseForOwnerAsync</c>.
+    /// <para>
+    /// Unlike a claim, a failure here is the caller's to know about: the listing must not go while its pictures
+    /// are still in the store.
+    /// </para>
+    /// </summary>
+    public Task EraseAsync(Guid listingId, CancellationToken cancellationToken = default) =>
+        _media.EraseForOwnerAsync(MediaOwnerType.MarketplaceListing, listingId, cancellationToken);
+
+    /// <summary>
     /// Claims several assets for one listing.
     /// <para>
     /// Sequential rather than parallel, deliberately: the sender resolves scoped handlers over a

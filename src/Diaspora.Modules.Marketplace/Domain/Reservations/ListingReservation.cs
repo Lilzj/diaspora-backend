@@ -280,7 +280,24 @@ public sealed class ListingReservation
     /// would hold stock hostage until its window lapsed.
     /// </para>
     /// </summary>
-    public Result Cancel(UserId? actorId, string? reason, DateTimeOffset now, Guid entryId)
+    public Result Cancel(UserId? actorId, string? reason, DateTimeOffset now, Guid entryId) =>
+        Cancel(actorId, reason, now, entryId, sellerClosed: false);
+
+    /// <summary>
+    /// Ends it because the seller closed their account, and nobody is left to hand the item over (22 Dec 2026).
+    /// <para>
+    /// Cancelled, the one ending the workflow has for a hand-off that will not happen; but nobody decided against
+    /// this buyer, so no actor is recorded and the buyer is told that the seller has left.
+    /// </para>
+    /// </summary>
+    public Result EndWithSeller(string reason, DateTimeOffset now, Guid entryId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        return Cancel(actorId: null, reason, now, entryId, sellerClosed: true);
+    }
+
+    private Result Cancel(UserId? actorId, string? reason, DateTimeOffset now, Guid entryId, bool sellerClosed)
     {
         var guard = EnsureTransition(ReservationStatus.Cancelled);
 
@@ -298,7 +315,7 @@ public sealed class ListingReservation
         ClosureReason = trimmed;
 
         Record(entryId, Status, actorId, trimmed, now);
-        RaiseStatusChanged(previous, Status, actorId, trimmed, now);
+        RaiseStatusChanged(previous, Status, actorId, trimmed, now, sellerClosed);
 
         return Result.Success();
     }
@@ -326,6 +343,38 @@ public sealed class ListingReservation
         RaiseStatusChanged(previous, Status, null, null, now);
 
         return Result.Success();
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // After one side has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>Whether there is anything here for <see cref="ForgetWordsOf"/> to clear.</summary>
+    public bool HoldsWordsOf(UserId member) =>
+        Window.Place is not null
+        || (ClosureReason is not null && ClosedBy == member)
+        || _history.Exists(entry => entry.Reason is not null && entry.ActorId == member);
+
+    /// <summary>
+    /// Clears what one side wrote, once their account is erased (22 Dec 2026). The item, the figures and the dates
+    /// stay: the record is the other side's too.
+    /// <para>
+    /// <b>The place goes whoever named it.</b> Either side may have, nothing says which, and it is often the door
+    /// of the one who has left.
+    /// </para>
+    /// </summary>
+    public void ForgetWordsOf(UserId member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        Window = Window.WithoutPlace();
+
+        if (ClosedBy == member)
+        {
+            ClosureReason = null;
+        }
+
+        _history.Where(entry => entry.ActorId == member).ToList().ForEach(entry => entry.ForgetReason());
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -399,7 +448,8 @@ public sealed class ListingReservation
         ReservationStatus current,
         UserId? changedBy,
         string? reason,
-        DateTimeOffset now) =>
+        DateTimeOffset now,
+        bool sellerClosed = false) =>
         RaiseDomainEvent(new ReservationStatusChangedDomainEvent
         {
             ReservationId = Id,
@@ -411,6 +461,7 @@ public sealed class ListingReservation
             Quantity = Quantity,
             ChangedBy = changedBy,
             Reason = reason,
+            SellerClosed = sellerClosed,
             ChangedAt = now
         });
 

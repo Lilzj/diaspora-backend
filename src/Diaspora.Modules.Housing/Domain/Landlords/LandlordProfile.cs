@@ -418,6 +418,46 @@ public sealed class LandlordProfile
     public void RecordNoShow() => Statistics = Statistics.RecordNoShow();
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // After the owner has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Whether there is anything here for <see cref="ForgetOwner"/> to clear. The address of the page was made from
+    /// the name, so a profile that still has it has not been through there.
+    /// </summary>
+    public bool HoldsOwnersDetails => !string.Equals(Slug.Value, ForgottenSlug, StringComparison.Ordinal);
+
+    private string ForgottenSlug => $"deleted-{Id.Value:N}";
+
+    /// <summary>
+    /// Empties the profile once its owner's account is erased and it is closed (22 Dec 2026).
+    /// <para>
+    /// <b>The row stays</b>, because other people's viewings, tenancies and reviews point at it; and so do the
+    /// figures and the rating, which are made of those. <b>A business keeps its name</b>, for the same people. A
+    /// person is shown as <paramref name="shownAs"/>, like anybody else who has left. Everything else goes from
+    /// both: papers, words, the logo, contact details, the link to a page in the directory, and what became of
+    /// their check, with the reviewer's own sentence about it.
+    /// </para>
+    /// </summary>
+    public void ForgetOwner(string shownAs)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shownAs);
+
+        // It has to stay unique.
+        Slug = HousingSlug.Create(ForgottenSlug);
+        Identity = Identity.NameOnly(IsBusiness ? Identity.DisplayName : shownAs);
+        Contact = LandlordContact.None;
+        Bio = null;
+        ProviderId = null;
+        LogoMediaId = null;
+        SuspensionReason = null;
+        TrustMark = HousingTrustMark.Unverified;
+
+        // An edit opened before this and saved after it would put some of that back.
+        Revision++;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

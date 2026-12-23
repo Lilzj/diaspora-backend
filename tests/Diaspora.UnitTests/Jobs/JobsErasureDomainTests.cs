@@ -83,6 +83,50 @@ public sealed class JobsErasureDomainTests
         posting.Slug.Value.Should().Be(ofAPerson ? $"closed-{posting.Id.Value:N}" : "registered-nurse-berlin");
     }
 
+    /// <summary>
+    /// A check that was refused leaves a sentence about whoever ran it. It goes from a company as well, and from a page
+    /// with nothing else left to clear; Trust's case goes with it, so an answer that arrives late finds nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(EmployerOrganizationType.Company)]
+    [InlineData(EmployerOrganizationType.Individual)]
+    public void What_a_reviewer_wrote_goes_from_an_employer_and_from_its_job(EmployerOrganizationType type)
+    {
+        const string reason = "The licence is somebody else's.";
+        var ofAPerson = type == EmployerOrganizationType.Individual;
+        var owner = JobFixtures.NewUserId();
+        var verification = Guid.NewGuid();
+
+        var employer = Employer(type);
+        employer.ForgetOwner();
+        employer.SubmitForVerification(Now, owner, verification).IsSuccess.Should().BeTrue();
+        employer.ApplyVerificationDecision(JobVerificationState.Rejected, verification, badge: null, reason, Now.AddMinutes(1))
+            .IsSuccess.Should().BeTrue();
+        employer.HoldsOwnersDetails.Should().BeTrue();
+        var revision = employer.Revision;
+
+        employer.ForgetOwner();
+
+        employer.TrustMark.Should().Be(JobTrustMark.None);
+        employer.Revision.Should().BeGreaterThan(revision, "an answer that is being written down meanwhile must not land on top");
+        employer.HoldsOwnersDetails.Should().BeFalse("the next run has nothing left to do");
+
+        var posting = JobFixtures.Posting();
+        posting.Publish(Now).IsSuccess.Should().BeTrue();
+        posting.ForgetOwner(ofAPerson);
+        posting.SubmitForVerification(Now, owner, verification).IsSuccess.Should().BeTrue();
+        posting.ApplyVerificationDecision(JobVerificationState.Rejected, verification, badge: null, reason, Now.AddMinutes(1))
+            .IsSuccess.Should().BeTrue();
+        posting.HoldsOwnersDetails(ofAPerson).Should().BeTrue();
+        revision = posting.Revision;
+
+        posting.ForgetOwner(ofAPerson);
+
+        posting.TrustMark.Should().Be(JobTrustMark.None);
+        posting.Revision.Should().BeGreaterThan(revision);
+        posting.HoldsOwnersDetails(ofAPerson).Should().BeFalse();
+    }
+
     // ── The application ──────────────────────────────────────────────────────────────────────
 
     [Fact]

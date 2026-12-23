@@ -605,6 +605,52 @@ public sealed class SellerProfile
         Statistics = Statistics.WithResponse(elapsed);
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // After the owner has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Whether this is a person selling, rather than a business. Asked of the kind and not of
+    /// <see cref="SellerType"/>, which calls a person with a page in the directory a store.
+    /// </summary>
+    public bool IsAPerson => Identity.Kind == SellerKind.Individual;
+
+    /// <summary>
+    /// Whether there is anything here for <see cref="ForgetOwner"/> to clear. The address was made from the name,
+    /// so a profile that still has it has not been through there.
+    /// </summary>
+    public bool HoldsOwnersDetails => !string.Equals(Slug.Value, ForgottenSlug, StringComparison.Ordinal);
+
+    private string ForgottenSlug => $"deleted-{Id.Value:N}";
+
+    /// <summary>
+    /// Empties the profile once its owner's account is erased and it is closed (22 Dec 2026).
+    /// <para>
+    /// <b>The row stays</b>, because what other people bought, and what they wrote about it, points at it; and so
+    /// do the figures and the rating, which are made of those. <b>A business keeps its name</b>, for the same
+    /// people. A person is shown as <paramref name="shownAs"/>, like anybody else who has left. Everything else
+    /// goes from both: papers, words, pictures, contact details, the link to a page in the directory, and what
+    /// became of their check, with the reviewer's own sentence about it.
+    /// </para>
+    /// </summary>
+    public void ForgetOwner(string shownAs)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shownAs);
+
+        // It has to stay unique.
+        Slug = ListingSlug.Create(ForgottenSlug).Value;
+        Identity = Identity.NameOnly(IsAPerson ? shownAs : Identity.DisplayName);
+        Contact = SellerContact.InAppOnly;
+        ProviderId = null;
+        LogoMediaId = null;
+        BannerMediaId = null;
+        SuspensionReason = null;
+        TrustMark = ListingTrustMark.None;
+
+        // An edit opened before this and saved after it would put some of that back.
+        Revision++;
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

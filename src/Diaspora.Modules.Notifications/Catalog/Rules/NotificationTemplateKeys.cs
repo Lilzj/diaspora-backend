@@ -84,6 +84,24 @@ public static class NotificationTemplateKeys
     public const string MarketplaceOfferAccepted = "marketplace.offer.accepted";
     public const string MarketplaceReservationConfirmed = "marketplace.reservation.confirmed";
 
+    /// <summary>A buyer took back their offer. For the seller. 22 Dec 2026.</summary>
+    public const string MarketplaceOfferWithdrawn = "marketplace.offer.withdrawn";
+
+    /// <summary>The item went to somebody else while an offer on it was still open. For the buyer.</summary>
+    public const string MarketplaceOfferItemSold = "marketplace.offer.item-sold";
+
+    /// <summary>An offer ended because the seller closed their account. For the buyer.</summary>
+    public const string MarketplaceOfferSellerClosed = "marketplace.offer.seller-closed";
+
+    /// <summary>A seller called off a reservation. For the buyer.</summary>
+    public const string MarketplaceReservationCancelled = "marketplace.reservation.cancelled";
+
+    /// <summary>The same, for the seller, when it was the buyer who called it off.</summary>
+    public const string MarketplaceReservationCancelledByBuyer = "marketplace.reservation.cancelled.by-buyer";
+
+    /// <summary>A reservation ended because the seller closed their account. For the buyer.</summary>
+    public const string MarketplaceReservationSellerClosed = "marketplace.reservation.seller-closed";
+
     public const string HousingViewingScheduled = "housing.viewing.scheduled";
 
     /// <summary>
@@ -92,8 +110,29 @@ public static class NotificationTemplateKeys
     /// the evening before a viewing at 01:00. Its row stays, sent by nothing.
     /// </summary>
     public const string HousingViewingReminder = "housing.viewing.reminder.v2";
+
+    /// <summary>A viewing still to come was called off, for the seeker. 22 Dec 2026.</summary>
+    public const string HousingViewingCancelled = "housing.viewing.cancelled";
+
+    /// <summary>The same, for the landlord, when it was the seeker who called it off.</summary>
+    public const string HousingViewingCancelledBySeeker = "housing.viewing.cancelled.by-seeker";
+
+    /// <summary>The landlord turned down a request before any time was agreed. For the seeker.</summary>
+    public const string HousingViewingRequestDeclined = "housing.viewing.request.declined";
+
+    /// <summary>The seeker took back a request before any time was agreed. For the landlord.</summary>
+    public const string HousingViewingRequestWithdrawn = "housing.viewing.request.withdrawn";
+
+    /// <summary>A request ended because the landlord closed their account. For the seeker.</summary>
+    public const string HousingViewingRequestLandlordClosed = "housing.viewing.request.landlord-closed";
     public const string HousingReservationConfirmed = "housing.reservation.confirmed";
     public const string HousingReservationCancelled = "housing.reservation.cancelled";
+
+    /// <summary>A seeker took back their request for a home. For the landlord. 22 Dec 2026.</summary>
+    public const string HousingReservationWithdrawn = "housing.reservation.withdrawn";
+
+    /// <summary>A request for a home ended because the landlord closed their account. For the seeker.</summary>
+    public const string HousingReservationLandlordClosed = "housing.reservation.landlord-closed";
     public const string HousingLandlordVerified = "housing.landlord.verified";
 
     public const string EventRsvpConfirmed = "events.rsvp.confirmed";
