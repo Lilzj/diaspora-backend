@@ -168,7 +168,9 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
     private async Task<Guid> OpenCheckAsync(HttpClient seller, Guid listingId)
     {
         await BodyAsync(await seller.PostAsJsonAsync(
-            $"{Root}/listings/{listingId}/verification", new { evidenceMediaIds = new[] { Guid.NewGuid() } }, JsonOptions));
+            $"{Root}/listings/{listingId}/verification",
+            new { evidenceMediaIds = new[] { await seller.UploadIdentityPhotoAsync() } },
+            JsonOptions));
 
         using var scope = Factory.Services.CreateScope();
         var id = MarketplaceListingId.From(listingId);

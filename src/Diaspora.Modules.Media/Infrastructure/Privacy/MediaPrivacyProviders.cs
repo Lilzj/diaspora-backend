@@ -205,15 +205,20 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
             ? Fate.Unused
             : asset.Owner.Type switch
             {
-                // Trust names its evidence by identifier and never claims it here, so an identity document or a
-                // selfie is an upload without an owner, and its kind is what tells it from one nobody used. What an
-                // organisation proves itself with is claimed for it, in a role that is shown to nobody.
+                // A check and an appeal hold what was sent with them (23 Dec 2026). An identity document or a selfie
+                // that was never sent has no owner, and its kind is what tells it from an upload nobody used. What an
+                // organisation proved itself with before then is held for it, in a role that is shown to nobody.
                 MediaOwnerType.Verification => Fate.IdentityDocument,
                 MediaOwnerType.Unassigned when asset.Kind is MediaKind.VerificationDocument => Fate.IdentityDocument,
                 _ when asset.Role is MediaReferenceRoles.VerificationEvidence => Fate.IdentityDocument,
                 MediaOwnerType.MarketplaceListing or MediaOwnerType.HousingListing => Fate.ListingPhoto,
                 _ when asset.IsWithheldByModerator => Fate.UnderReview,
-                MediaOwnerType.UserProfile => Fate.ProfilePicture,
+
+                // A seller's or a landlord's page is one member's own, as their profile is, and both have forgotten
+                // their pictures by now.
+                MediaOwnerType.UserProfile
+                    or MediaOwnerType.SellerProfile
+                    or MediaOwnerType.LandlordProfile => Fate.ProfilePicture,
 
                 // Nothing on the platform claims the last four, so nothing shows such a file to anybody.
                 MediaOwnerType.Unassigned

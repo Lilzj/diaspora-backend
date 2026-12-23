@@ -66,6 +66,13 @@ public interface IMediaAssetRepository
     Task<IReadOnlyList<MediaAsset>> FindOrphansAsync(
         DateTimeOffset olderThan, int limit, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// What is kept for reviews and was uploaded before a date, oldest first (23 Dec 2026): everything a check or an
+    /// appeal holds, and what an organisation holds because it was asked to prove itself with it.
+    /// </summary>
+    Task<IReadOnlyList<MediaId>> ListKeptForReviewAsync(
+        DateTimeOffset uploadedBefore, int skip, int take, CancellationToken cancellationToken = default);
+
     /// <summary>Assets whose bytes are gone and whose rows may now go too.</summary>
     Task<IReadOnlyList<MediaAsset>> FindDeletedAsync(
         DateTimeOffset deletedBefore, int limit, CancellationToken cancellationToken = default);

@@ -119,6 +119,9 @@ public sealed class CreatorModule : IPlatformModule
         // A narrow read across the ledger rather than a repository operation on an aggregate — see
         // the type's own summary for why it is not a method on ICreatorActivityRepository.
         services.AddScoped<CreatorActivityLookup>();
+
+        // 23 Dec 2026. What Media asks before it deletes an upload nothing holds.
+        services.AddScoped<IFilesInUse, GrantFilesInUse>();
     }
 
     private static void RegisterServices(IServiceCollection services)
@@ -127,6 +130,7 @@ public sealed class CreatorModule : IPlatformModule
         // write in the module goes through it, so the answer is one answer rather than eleven.
         services.AddScoped<CreatorContext>();
         services.AddScoped<CreatorCoverWriter>();
+        services.AddScoped<GrantFileClaimer>();
 
         // The only caller of CreatorStatusPolicy.Resolve outside its own tests. A handler that set a
         // status directly would be a second place the ladder is decided.

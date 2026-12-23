@@ -123,6 +123,9 @@ public sealed class CommunityModule : IPlatformModule
         services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
             Infrastructure.Privacy.CommunityDataExportProvider>();
 
+        // 23 Dec 2026. What Media asks before it deletes an upload nothing holds.
+        services.AddScoped<Platform.Operations.Privacy.IFilesInUse, Persistence.PollPicturesInUse>();
+
         // 20 Oct 2026. Who follows a member, for Notifications, which cannot reference this module.
         services.AddScoped<
             Diaspora.Contracts.Community.V1.Follows.IMemberFollowerDirectory,

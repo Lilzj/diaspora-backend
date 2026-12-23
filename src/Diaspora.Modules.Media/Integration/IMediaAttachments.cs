@@ -42,6 +42,45 @@ public interface IMediaAttachments
         AttachMediaRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Claims every upload one row names, in the same save as the row: all of them, or none (23 Dec 2026).
+    /// <para>
+    /// <b>Call it before the row is saved, and return its refusal.</b> <see cref="AttachAsync"/> saves on its own, so it
+    /// can only follow the row's own save, which is too late to refuse the row. This one changes nothing when it refuses
+    /// and saves nothing when it does not, so the row and its files are written together.
+    /// </para>
+    /// <para>
+    /// Not through the command pipeline, for that reason. The caller has authorised the member already; whose file it is
+    /// is checked here, for the member it is told.
+    /// </para>
+    /// </summary>
+    /// <param name="memberId">Who names them. Each has to be their own upload, or one they were given to manage.</param>
+    /// <param name="ownerType">What kind of thing holds them from now on.</param>
+    /// <param name="ownerId">Which one.</param>
+    /// <param name="files">Each upload, and what it is there, from <see cref="MediaReferenceRoles"/> or the module's own list.</param>
+    /// <param name="cancellationToken">The usual.</param>
+    Task<Result> ClaimWithRowAsync(
+        Guid memberId,
+        MediaOwnerType ownerType,
+        Guid ownerId,
+        IReadOnlyDictionary<Guid, string> files,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lets go of what a row no longer names, in the same save as the row (23 Dec 2026): a logo that was replaced, a
+    /// document that was taken off a draft. The sweep that collects uploads nothing has claimed deletes them.
+    /// </summary>
+    /// <param name="ownerType">What kind of thing held them. One whose row names everything it holds.</param>
+    /// <param name="ownerId">Which one.</param>
+    /// <param name="stillNamed">The ones the row names now.</param>
+    /// <param name="cancellationToken">The usual.</param>
+    /// <returns>How many were let go of.</returns>
+    Task<int> ReleaseWithRowAsync(
+        MediaOwnerType ownerType,
+        Guid ownerId,
+        IReadOnlyCollection<Guid> stillNamed,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Claims an upload as the caller's avatar or cover and makes it publicly addressable.
     /// </summary>
     /// <param name="role">

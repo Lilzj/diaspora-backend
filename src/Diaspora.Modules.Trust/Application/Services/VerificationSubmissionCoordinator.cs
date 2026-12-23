@@ -36,6 +36,7 @@ public sealed class VerificationSubmissionCoordinator
     private readonly VerificationTypeHandlerRegistry _handlers;
     private readonly VerificationGrantApplier _grants;
     private readonly BadgeEvaluator _badges;
+    private readonly ReviewFiles _files;
     private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
@@ -47,6 +48,7 @@ public sealed class VerificationSubmissionCoordinator
         VerificationTypeHandlerRegistry handlers,
         VerificationGrantApplier grants,
         BadgeEvaluator badges,
+        ReviewFiles files,
         IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IClock clock)
@@ -57,6 +59,7 @@ public sealed class VerificationSubmissionCoordinator
         _handlers = handlers;
         _grants = grants;
         _badges = badges;
+        _files = files;
         _erased = erased;
         _unitOfWork = unitOfWork;
         _clock = clock;
@@ -109,6 +112,10 @@ public sealed class VerificationSubmissionCoordinator
     /// <b>Refused for a member whose account has been deleted (23 Dec 2026).</b> A phone or an email confirmed just
     /// before the deletion reaches Trust just after it. The check it would repeat went with the account, so nothing
     /// else would stop it, and it would bring back the checks, the profile and the badge that were just deleted.
+    /// </para>
+    /// <para>
+    /// <b>Refused when a file it names is not the member's own upload, or is gone (23 Dec 2026).</b> The files are kept
+    /// with the check, in the same save. A reviewer used to open one that had waited two days and find them deleted.
     /// </para>
     /// </summary>
     public async Task<Result<VerificationRequest>> SubmitAsync(
@@ -195,6 +202,12 @@ public sealed class VerificationSubmissionCoordinator
                         Error.Validation(
                             TrustErrorCodes.VerificationTypeUnsupported,
                             string.Join(" ", problems)));
+                }
+
+                // Before anything about the check is staged. A refusal leaves nothing behind.
+                if (!await _files.KeepAsync(verification, token))
+                {
+                    return Result.Failure<VerificationRequest>(TrustErrors.DocumentNotFound);
                 }
 
                 await _verifications.AddAsync(verification, token);

@@ -1,6 +1,8 @@
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Media.Contracts.V1.Requests;
 using Diaspora.Modules.Media.Integration;
+using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Marketplace.Application.Services;
@@ -23,6 +25,11 @@ namespace Diaspora.Modules.Marketplace.Application.Services;
 /// <b>A failure here does not fail the write.</b> An unclaimed asset is a lost photograph, which is
 /// bad; a refused listing because Media was briefly unavailable is worse. Failures are logged and
 /// the committed write stands.
+/// </para>
+/// <para>
+/// <b>Except for a seller's own page (23 Dec 2026)</b>, whose logo and banner nothing here claimed, so
+/// they were gone after two days. Those are claimed before the page is saved and in the same save, and a
+/// file that is not the seller's own upload refuses the edit.
 /// </para>
 /// </summary>
 public sealed class MarketplaceMediaClaimer
@@ -79,6 +86,42 @@ public sealed class MarketplaceMediaClaimer
                 ownerId);
         }
 #pragma warning restore CA1031
+    }
+
+    /// <summary>
+    /// Claims the logo and the banner a seller's page is about to show, and lets go of the ones it showed before.
+    /// </summary>
+    /// <returns>The refusal, when one of them is not the seller's own upload. The page is not to name it then.</returns>
+    public async Task<Result> ClaimForPageAsync(
+        SellerProfile seller,
+        Guid? logoMediaId,
+        Guid? bannerMediaId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(seller);
+
+        var files = new Dictionary<Guid, string>();
+
+        if (bannerMediaId is { } banner && banner != Guid.Empty)
+        {
+            files[banner] = MediaReferenceRoles.Banner;
+        }
+
+        if (logoMediaId is { } logo && logo != Guid.Empty)
+        {
+            files[logo] = MediaReferenceRoles.Logo;
+        }
+
+        var claimed = await _media.ClaimWithRowAsync(
+            seller.OwnerUserId.Value, MediaOwnerType.SellerProfile, seller.Id.Value, files, cancellationToken);
+
+        if (claimed.IsSuccess)
+        {
+            await _media.ReleaseWithRowAsync(
+                MediaOwnerType.SellerProfile, seller.Id.Value, files.Keys, cancellationToken);
+        }
+
+        return claimed;
     }
 
     /// <summary>

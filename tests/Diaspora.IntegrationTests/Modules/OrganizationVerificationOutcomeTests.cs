@@ -114,7 +114,8 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
         var asked = await AskAsync(creator, organization);
 
         // By somebody else who runs it: the check is the organisation's, not the person's.
-        var again = await administrator.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence());
+        var again = await administrator.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", await EvidenceAsync(administrator));
 
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await again.Content.ReadAsStringAsync()).Should().Contain(CommunityLifeErrorCodes.VerificationAlreadyPending);
@@ -201,7 +202,8 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
     /// <summary>Asks, and returns Trust's case. The route answers with the page, so the case is read from the row.</summary>
     private async Task<Guid> AskAsync(Person asker, Guid organization)
     {
-        await SucceededAsync(await asker.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence()));
+        await SucceededAsync(await asker.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", await EvidenceAsync(asker)));
 
         return await StoredAsync(organization, found => found.TrustMark.VerificationId!.Value);
     }

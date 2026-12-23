@@ -38,6 +38,9 @@ public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
     /// <summary>
     /// They may ask while they are suspended, and what they prove waits for them. Nothing is said to them about
     /// their account until it changes, which is when the suspension is lifted.
+    /// <para>
+    /// The photo is one they uploaded before. A suspended member may ask for a check, and may not upload anything.
+    /// </para>
     /// </summary>
     [Theory]
     [InlineData("nothing", "VerificationPending")]
@@ -48,13 +51,14 @@ public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
     {
         var (phone, auth) = await RegisterAndVerifyAsync();
         var member = auth.User.Id;
+        var photo = await SignedInAs(member, auth.Tokens.AccessToken).Client.UploadDocumentAsync();
 
         var first = await StaffAsync();
         var second = await StaffAsync();
         await SuspendAsync(member, first, second);
         var announced = await AnnouncedAsync(member);
 
-        var check = await AskAboutACountryAsync(await SignInAsync(phone), "MU");
+        var check = await AskAboutACountryAsync(await SignInAsync(phone), "MU", photo);
         (await AccountAsync(member, first)).Should().Be(Suspended, "asking changes nothing");
 
         object[] decisions = brings switch

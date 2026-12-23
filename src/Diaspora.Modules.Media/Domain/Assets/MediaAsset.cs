@@ -407,7 +407,7 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
 
         var reference = MediaReference.Create(Id, owner, role);
 
-        Owner = owner;
+        Owner = owner.Copy();
         Role = reference.Role;
 
         RaiseDomainEvent(new MediaAssetAttachedDomainEvent
@@ -419,6 +419,25 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
         });
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Lets go of the asset (23 Dec 2026): it is an upload nothing has claimed again, and the sweep that collects those
+    /// deletes it.
+    /// <para>
+    /// For whoever holds it, once they are done with it: a check that is over, or a logo that was replaced. It is not
+    /// how an asset goes from one owner to another, which <see cref="AttachTo"/> refuses.
+    /// </para>
+    /// </summary>
+    public void Release()
+    {
+        if (!Owner.IsAssigned)
+        {
+            return;
+        }
+
+        Owner = MediaOwner.Unassigned.Copy();
+        Role = null;
     }
 
     /// <summary>Changes who may read the asset.</summary>

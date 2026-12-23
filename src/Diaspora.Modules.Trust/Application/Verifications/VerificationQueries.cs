@@ -76,17 +76,20 @@ public sealed class GetVerificationQueryHandler
     private readonly IVerificationRequestRepository _verifications;
     private readonly ICurrentUser _currentUser;
     private readonly DocumentLinkFactory _links;
+    private readonly ReviewFiles _files;
     private readonly IMemberProfileService _members;
 
     public GetVerificationQueryHandler(
         IVerificationRequestRepository verifications,
         ICurrentUser currentUser,
         DocumentLinkFactory links,
+        ReviewFiles files,
         IMemberProfileService members)
     {
         _verifications = verifications;
         _currentUser = currentUser;
         _links = links;
+        _files = files;
         _members = members;
     }
 
@@ -122,9 +125,15 @@ public sealed class GetVerificationQueryHandler
         // Links are minted per request and only for callers entitled to the file. When no
         // storage provider is registered the map comes back empty and every DocumentUrl is
         // null, which the response type already models.
-        var urls = await _links.CreateLinksAsync(
-            verification.Documents.Select(document => (document.Id.Value, document.StorageKey)),
-            cancellationToken);
+        //
+        // Nor once the files have had their time (23 Dec 2026). They are deleted by then, or will be
+        // within the hour, and asking for a link to one is logged as a fault.
+        var kept = _files.AreKept(verification);
+        var urls = kept
+            ? await _links.CreateLinksAsync(
+                verification.Documents.Select(document => (document.Id.Value, document.StorageKey)),
+                cancellationToken)
+            : new Dictionary<Guid, string>();
 
         var detail = verification.ToDetailResponse(urls, forStaff: isStaff);
 
@@ -143,7 +152,7 @@ public sealed class GetVerificationQueryHandler
             MemberName = members.TryGetValue(verification.UserId.Value, out var member)
                 ? member.DisplayName
                 : null,
-            SelfieUrl = verification.SelfieStorageKey is { } selfie
+            SelfieUrl = kept && verification.SelfieStorageKey is { } selfie
                 ? await _links.TryCreateLinkAsync(selfie, cancellationToken)
                 : null
         });

@@ -168,6 +168,13 @@ public sealed class CreatePostCommandHandler
             }
 
             post.AttachPoll(poll.Value);
+
+            var pictures = await _composer.ClaimPollAsync(post, cancellationToken);
+
+            if (pictures.IsFailure)
+            {
+                return Result.Failure<CommunityPostResponse>(pictures.Error);
+            }
         }
 
         await _posts.AddAsync(post, cancellationToken);

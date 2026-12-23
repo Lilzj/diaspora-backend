@@ -95,10 +95,10 @@ public sealed class RegisterVerificationOutcomeTests : TrustOutcomeTestBase
         return new Entry(register, (added.IssuingAuthorityId ?? added.EmbassyId)!.Value);
     }
 
-    private static Task<HttpResponseMessage> AskAsync(Person editor, Entry entry) =>
-        editor.Client.PostAsJsonAsync(
+    private static async Task<HttpResponseMessage> AskAsync(Person editor, Entry entry) =>
+        await editor.Client.PostAsJsonAsync(
             $"{entry.Path}/verification",
-            new { evidence = new[] { new { mediaId = Guid.NewGuid() } } },
+            new { evidence = new[] { new { mediaId = await editor.Client.UploadIdentityPhotoAsync() } } },
             JsonOptions);
 
     /// <summary>Asks, and gives the case a reviewer then holds. The route answers with the record alone.</summary>

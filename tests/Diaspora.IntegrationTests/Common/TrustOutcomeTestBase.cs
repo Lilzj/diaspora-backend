@@ -90,21 +90,24 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 
     // ── Asking about oneself ─────────────────────────────────────────────────────────────────
 
-    protected static Task<Guid> AskAboutThemselvesAsync(Person person) =>
-        AskAsync(person, $"{Verifications}/identity", new
+    protected static async Task<Guid> AskAboutThemselvesAsync(Person person) =>
+        await AskAsync(person, $"{Verifications}/identity", new
         {
             documentType = "Passport",
             issueCountry = "NG",
-            documentReference = Media(),
-            selfieReference = Media()
+            documentReference = await person.Client.UploadDocumentAsync(),
+            selfieReference = await person.Client.UploadDocumentAsync()
         });
 
-    protected static Task<Guid> AskAboutACountryAsync(Person person, string countryCode) =>
-        AskAsync(person, $"{Verifications}/country", new
+    /// <param name="person">Who asks.</param>
+    /// <param name="countryCode">Where they say they live.</param>
+    /// <param name="document">A photo they uploaded earlier. Left out, they upload one now.</param>
+    protected static async Task<Guid> AskAboutACountryAsync(Person person, string countryCode, string? document = null) =>
+        await AskAsync(person, $"{Verifications}/country", new
         {
             countryCode,
             documentType = "UtilityBill",
-            documentReference = Media(),
+            documentReference = document ?? await person.Client.UploadDocumentAsync(),
             arrivalDate = new DateOnly(2020, 3, 1)
         });
 
@@ -113,9 +116,6 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         (await IdentityApiClient.ReadDataAsync<Asked>(
             await person.Client.PostAsJsonAsync(route, request, JsonOptions))).VerificationId;
 
-    /// <summary>A document as an ask names it.</summary>
-    protected static string Media() => $"media:{Guid.NewGuid()}";
-
     private sealed record Asked
     {
         public Guid VerificationId { get; init; }
@@ -123,8 +123,9 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 
     // ── Decisions ────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>What a module sends with an ask: one document, held by Media.</summary>
-    protected static object Evidence() => new { evidenceMediaIds = new[] { Guid.NewGuid() } };
+    /// <summary>What a module sends with an ask: one document, uploaded by whoever asks.</summary>
+    protected static async Task<object> EvidenceAsync(Person person) =>
+        new { evidenceMediaIds = new[] { await person.Client.UploadIdentityPhotoAsync() } };
 
     /// <summary>Decides a case the way a reviewer does, and lets the decision travel to whoever asked.</summary>
     protected async Task DecideAsync(Guid verificationId, object decision)

@@ -677,10 +677,17 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         _ => AskAboutSomethingTheyRunAsync(person, kind)
     };
 
-    private static Task<Guid> AskAboutSomethingTheyRunAsync(Person person, string type) =>
-        AskAsync(person, Verifications, new
+    private static async Task<Guid> AskAboutSomethingTheyRunAsync(Person person, string type) =>
+        await AskAsync(person, Verifications, new
         {
             type,
-            documents = new[] { new { documentType = "BusinessRegistration", documentReference = Media() } }
+            documents = new[]
+            {
+                new
+                {
+                    documentType = "BusinessRegistration",
+                    documentReference = await person.Client.UploadDocumentAsync()
+                }
+            }
         });
 }

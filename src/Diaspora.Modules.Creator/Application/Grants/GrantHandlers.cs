@@ -464,6 +464,7 @@ public sealed class SaveGrantApplicationCommandHandler
     private readonly CreatorContext _context;
     private readonly ICommunityGrantRepository _grants;
     private readonly IGrantApplicationRepository _applications;
+    private readonly GrantFileClaimer _files;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -472,6 +473,7 @@ public sealed class SaveGrantApplicationCommandHandler
         CreatorContext context,
         ICommunityGrantRepository grants,
         IGrantApplicationRepository applications,
+        GrantFileClaimer files,
         IUnitOfWork unitOfWork,
         IGuidGenerator guids,
         IClock clock)
@@ -479,6 +481,7 @@ public sealed class SaveGrantApplicationCommandHandler
         _context = context;
         _grants = grants;
         _applications = applications;
+        _files = files;
         _unitOfWork = unitOfWork;
         _guids = guids;
         _clock = clock;
@@ -550,6 +553,13 @@ public sealed class SaveGrantApplicationCommandHandler
             return Result.Failure<GrantApplicationResponse>(saved.Error);
         }
 
+        var claimed = await _files.ClaimAsync(application, cancellationToken);
+
+        if (claimed.IsFailure)
+        {
+            return Result.Failure<GrantApplicationResponse>(claimed.Error);
+        }
+
         // Add or Update, never both — see TrackingSafety for the trap this avoids.
         if (isNew)
         {
@@ -599,6 +609,7 @@ public sealed class SubmitGrantApplicationCommandHandler
     private readonly CreatorContext _context;
     private readonly ICommunityGrantRepository _grants;
     private readonly IGrantApplicationRepository _applications;
+    private readonly GrantFileClaimer _files;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
@@ -606,12 +617,14 @@ public sealed class SubmitGrantApplicationCommandHandler
         CreatorContext context,
         ICommunityGrantRepository grants,
         IGrantApplicationRepository applications,
+        GrantFileClaimer files,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
         _context = context;
         _grants = grants;
         _applications = applications;
+        _files = files;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -697,6 +710,14 @@ public sealed class SubmitGrantApplicationCommandHandler
             {
                 return Result.Failure<GrantApplicationResponse>(saved.Error);
             }
+        }
+
+        // Whether or not this call brought any: a draft may have been waiting since before its files were claimed.
+        var claimed = await _files.ClaimAsync(application, cancellationToken);
+
+        if (claimed.IsFailure)
+        {
+            return Result.Failure<GrantApplicationResponse>(claimed.Error);
         }
 
         var submitted = application.Submit(grant, key, now);

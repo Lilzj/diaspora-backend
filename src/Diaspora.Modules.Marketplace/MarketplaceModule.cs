@@ -133,6 +133,9 @@ public sealed class MarketplaceModule : IPlatformModule
         services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
             Infrastructure.Privacy.MarketplaceDataExportProvider>();
 
+        // 23 Dec 2026. What Media asks before it deletes an upload nothing holds.
+        services.AddScoped<Platform.Operations.Privacy.IFilesInUse, Persistence.SellerPageFilesInUse>();
+
         services.AddScoped<SellerReviewSummaryService>();
         services.AddScoped<ListingCategoryResolver>();
         services.AddScoped<ListingAttributeValidator>();

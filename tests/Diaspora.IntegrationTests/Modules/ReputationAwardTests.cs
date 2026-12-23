@@ -106,7 +106,7 @@ public sealed class ReputationAwardTests : PooledIdentityTestBase
             {
                 countryCode = "MU",
                 documentType = "UtilityBill",
-                documentReference = "media:" + Guid.NewGuid(),
+                documentReference = await HttpClient.UploadDocumentAsync(),
                 arrivalDate = new DateOnly(2019, 3, 1)
             });
 

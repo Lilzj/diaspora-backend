@@ -200,9 +200,8 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         var household = await StoreAsync("household-bill.png");
 
         await SubmitIdentityAsync(member, $"media:{passport}", $"media:{selfie}");
-        await SubmitCountryAsync(member, bill);
-        await SubmitDiasporaAsync(member, $"media:{neighbours}", household);
-        await SubmitCountryAsync(neighbour, household);
+        await SeedAsync(
+            Sent(member, bill), Sent(member, $"media:{neighbours}", selfie: household), Sent(neighbour, household));
         await Factory.DrainOutboxAsync();
 
         var gone = await LocationsAsync(passport, selfie, unsent);
@@ -246,7 +245,7 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
     {
         var member = await MemberAsync();
         await SubmitIdentityAsync(member, $"media:{await UploadAsync(member, "Passport.png", "verificationDocument")}",
-            $"media:{Guid.NewGuid()}");
+            $"media:{await UploadAsync(member, "Selfie.png")}");
         var before = await HeldAsync(member.Id);
         AccountErasureReceipt receipt;
 
@@ -296,7 +295,7 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         var certificate = await UploadAsync(administrator, "Certificate.png");
 
         var lapses = await AskAsync(administrator, lapsing, certificate);
-        var ends = await AskAsync(administrator, withdrawn, Guid.NewGuid());
+        var ends = await AskAsync(administrator, withdrawn, await UploadAsync(administrator, "Statutes.png"));
         await DecideAsync(lapses, Approve);
         await DecideAsync(ends, Approve);
         var day = DateTimeOffset.UtcNow.AddDays(30);
@@ -556,7 +555,8 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         named.Queue(now);
         named.Approve(id, "Amara Okafor", "On the register of nurses.", now);
         await SeedAsync(named, Removed(member.Id, by: id));
-        var unnamed = await SubmitIdentityAsync(member, $"media:{Guid.NewGuid()}", $"media:{Guid.NewGuid()}");
+        var unnamed = await SubmitIdentityAsync(
+            member, await member.Client.UploadDocumentAsync(), await member.Client.UploadDocumentAsync());
         await SucceededAsync(await staff.Client.PostAsJsonAsync(
             $"{Root}/verifications/{unnamed}/review", Approve, JsonOptions));
         await Factory.DrainOutboxAsync();
@@ -867,11 +867,13 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         var identity = await SubmitIdentityAsync(member, $"media:{passport}", $"media:{selfie}");
         await DecideAsync(identity, Approve);
         var bill = await StoreAsync("bill.png");
-        await DecideAsync(await SubmitCountryAsync(member, bill), Approve);
+        var country = Sent(member, bill);
+        await SeedAsync(country);
+        await DecideAsync(country.Id.Value, Approve);
 
         // For an organisation others can join, granted; and for a business, still waiting.
         var organisation = await OrganisationAsync(member);
-        await DecideAsync(await AskAsync(member, organisation, Guid.NewGuid()), Approve);
+        await DecideAsync(await AskAsync(member, organisation, await UploadAsync(member, "Statutes.png")), Approve);
         var business = VerificationRequest.Open(id, VerificationType.Business, now).WithSubject(
             "Business", Guid.NewGuid(), requestedBy: "Marketplace", metadata: "displayName=Mensah Fabrics");
         business.AttachMediaEvidence(Guid.NewGuid(), VerificationDocumentType.BusinessRegistration, now);
@@ -1018,33 +1020,6 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
                 documentType = "Passport",
                 issueCountry = "GH",
                 documentNumber = "A12345678",
-                documentReference = document,
-                selfieReference = selfie
-            },
-            JsonOptions))).VerificationId;
-
-    private static async Task<Guid> SubmitCountryAsync(Person member, string document) =>
-        (await IdentityApiClient.ReadDataAsync<Submitted>(await member.Client.PostAsJsonAsync(
-            $"{Root}/verifications/country",
-            new
-            {
-                countryCode = "GB",
-                documentType = "UtilityBill",
-                documentReference = document,
-                arrivalDate = new DateOnly(2019, 3, 1),
-                expertiseAreas = new[] { "Housing" }
-            },
-            JsonOptions))).VerificationId;
-
-    private static async Task<Guid> SubmitDiasporaAsync(Person member, string document, string selfie) =>
-        (await IdentityApiClient.ReadDataAsync<Submitted>(await member.Client.PostAsJsonAsync(
-            $"{Root}/verifications/diaspora",
-            new
-            {
-                nationality = "GH",
-                residenceCountry = "GB",
-                documentType = "Passport",
-                issueCountry = "GH",
                 documentReference = document,
                 selfieReference = selfie
             },
@@ -1252,6 +1227,22 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
     }
 
     // ── Rows ─────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A check that waits for a reviewer, with whatever its row holds where the files are named. What is sent today
+    /// names the member's own uploads (23 Dec 2026). Older rows can hold a key in the store as well.
+    /// </summary>
+    private static VerificationRequest Sent(Person member, string document, string? selfie = null)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var check = VerificationRequest.Open(UserId.From(member.Id), VerificationType.Country, now)
+            .WithResidencyClaim("GB", new DateOnly(2019, 3, 1), ["Housing"])
+            .WithSelfie(selfie);
+        check.AttachDocument(VerificationDocumentType.UtilityBill, document, now);
+        check.Queue(now);
+
+        return check;
+    }
 
     /// <summary>A granted check about something other than the member, sent with everything there is to send.</summary>
     private static VerificationRequest GrantedCheck(Guid member, string about)

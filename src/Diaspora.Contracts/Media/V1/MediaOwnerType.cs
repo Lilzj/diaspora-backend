@@ -58,6 +58,18 @@ public enum MediaOwnerType
     /// </summary>
     Comment = 15,
 
+    /// <summary>
+    /// A seller's own page: their logo and banner (23 Dec 2026). Not <see cref="MarketplaceListing"/>, which is asked
+    /// about by the identifier of a listing.
+    /// </summary>
+    SellerProfile = 16,
+
+    /// <summary>A landlord's own page: their logo (23 Dec 2026). Not <see cref="HousingListing"/>, for the same reason.</summary>
+    LandlordProfile = 17,
+
+    /// <summary>A creator's application for a grant: what they attached to it (23 Dec 2026).</summary>
+    GrantApplication = 18,
+
     /// <summary>An owner type a later module introduced before this enum caught up.</summary>
     Other = 99
 }

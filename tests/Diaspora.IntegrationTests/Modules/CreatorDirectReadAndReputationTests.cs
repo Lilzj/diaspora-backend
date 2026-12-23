@@ -587,8 +587,8 @@ public sealed class CreatorDirectReadAndReputationTests : IdentityTestBase
                 {
                     documentType = "Passport",
                     issueCountry = "NG",
-                    documentReference = $"media:{Guid.NewGuid():N}",
-                    selfieReference = $"media:{Guid.NewGuid():N}",
+                    documentReference = await HttpClient.UploadDocumentAsync(),
+                    selfieReference = await HttpClient.UploadDocumentAsync(),
                     documentNumber = "A0000000",
                     expiryDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(5))
                 },
