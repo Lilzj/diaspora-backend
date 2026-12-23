@@ -2,9 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Diaspora.Modules.Notifications.Extensibility.Channels;
-using Diaspora.Modules.Notifications.Options;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Diaspora.Push.Firebase;
 
@@ -35,7 +33,6 @@ namespace Diaspora.Push.Firebase;
 /// </summary>
 public sealed class CloudMessagingPushSender : IPushNotificationSender
 {
-    private readonly IOptionsMonitor<PushProviderOptions> _options;
     private readonly ServiceAccountCredential _credential;
     private readonly HttpClient _http;
     private readonly ILogger<CloudMessagingPushSender> _logger;
@@ -47,12 +44,10 @@ public sealed class CloudMessagingPushSender : IPushNotificationSender
     private const int MaxParallelEndpoints = 5;
 
     public CloudMessagingPushSender(
-        IOptionsMonitor<PushProviderOptions> options,
         ServiceAccountCredential credential,
         HttpClient http,
         ILogger<CloudMessagingPushSender> logger)
     {
-        _options = options;
         _credential = credential;
         _http = http;
         _logger = logger;
@@ -162,7 +157,7 @@ public sealed class CloudMessagingPushSender : IPushNotificationSender
     /// FCM's data map is <c>map&lt;string,string&gt;</c> and a number here is rejected outright.
     /// </para>
     /// </summary>
-    private string BuildPayload(ChannelEndpoint target, PushMessage message)
+    private static string BuildPayload(ChannelEndpoint target, PushMessage message)
     {
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -192,10 +187,7 @@ public sealed class CloudMessagingPushSender : IPushNotificationSender
                 android = new
                 {
                     priority = androidPriority,
-                    // `Settings` is the provider's free key/value bag — the channel id belongs to
-                    // the Android client, not to this module's schema, which is why it is read
-                    // from there rather than given a typed option.
-                    notification = new { channel_id = AndroidChannelId() },
+                    notification = new { channel_id = AndroidNotificationChannels.For(message) },
                 },
                 apns = new
                 {
@@ -243,22 +235,6 @@ public sealed class CloudMessagingPushSender : IPushNotificationSender
                 : $"The provider accepted none of {outcomes.Count} endpoint(s).",
             isPermanent: allGone) with
         { DeadEndpoints = dead };
-    }
-
-    /// <summary>
-    /// The Android notification channel banners are posted to. Must match a channel the client
-    /// created — `app.json` declares `expo-notifications` with `defaultChannel: "default"` — or
-    /// Android silently drops the banner on API 26 and above.
-    /// </summary>
-    private string AndroidChannelId()
-    {
-        var settings = _options.CurrentValue.Settings;
-
-        return settings is not null
-            && settings.TryGetValue("AndroidChannelId", out var configured)
-            && !string.IsNullOrWhiteSpace(configured)
-                ? configured
-                : "default";
     }
 
     private static string? ReadMessageName(string body)

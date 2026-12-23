@@ -61,7 +61,8 @@ public sealed class PushNotificationChannel : INotificationChannel
             // passed straight through.
             IsTimeSensitive = request.Priority == NotificationPriority.Critical,
             NotificationId = request.NotificationId.Value,
-            CategoryKey = request.CategoryKey
+            CategoryKey = request.CategoryKey,
+            IsDigest = request.IsDigest
         };
 
         var result = await _sender.SendAsync(message, cancellationToken);

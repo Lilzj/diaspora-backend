@@ -38,4 +38,7 @@ public sealed record PushMessage
 
     /// <summary>The category, so a client can group banners the way the OS expects.</summary>
     public required string CategoryKey { get; init; }
+
+    /// <summary>Whether this is the member's daily push. It arrives quietly, whatever its category is.</summary>
+    public bool IsDigest { get; init; }
 }
