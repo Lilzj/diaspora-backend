@@ -16,6 +16,12 @@ public sealed record RsvpQueryFilter
     public IReadOnlyList<RsvpStatus>? Statuses { get; init; }
 
     /// <summary>
+    /// Leaves these out, whatever else is asked for: those waiting for their account to be deleted, on a list
+    /// drawn up for anybody but whoever runs the event.
+    /// </summary>
+    public IReadOnlyList<UserId> Without { get; init; } = [];
+
+    /// <summary>
     /// Restricts the page to responses to events that have not finished by this moment.
     /// <para>
     /// A moment rather than a flag, because an RSVP row carries no start time and the answer has to

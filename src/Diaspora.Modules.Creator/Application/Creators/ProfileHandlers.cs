@@ -9,6 +9,7 @@ using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 using FluentValidation;
 
@@ -205,13 +206,18 @@ public sealed class GetPublicCreatorQueryHandler
     private readonly ICreatorProfileRepository _creators;
     private readonly CreatorBadgeReader _badges;
     private readonly CreatorContext _context;
+    private readonly ILeavingMembers _leaving;
 
     public GetPublicCreatorQueryHandler(
-        ICreatorProfileRepository creators, CreatorBadgeReader badges, CreatorContext context)
+        ICreatorProfileRepository creators,
+        CreatorBadgeReader badges,
+        CreatorContext context,
+        ILeavingMembers leaving)
     {
         _creators = creators;
         _badges = badges;
         _context = context;
+        _leaving = leaving;
     }
 
     public async Task<Result<PublicCreatorResponse>> Handle(
@@ -230,7 +236,10 @@ public sealed class GetPublicCreatorQueryHandler
         var isSelf = caller.IsSuccess && caller.Value == creator.UserId;
 
         var visible = isSelf
-            || (creator.IsDiscoverable && !creator.IsSuspended && !creator.IsRestricted);
+            || (creator.IsDiscoverable
+                && !creator.IsSuspended
+                && !creator.IsRestricted
+                && !await _leaving.IncludesAsync(UserId.From(creator.UserId), cancellationToken));
 
         if (!visible)
         {
@@ -258,7 +267,8 @@ public sealed class GetPublicCreatorQueryHandler
 /// </para>
 /// <para>
 /// <b>So does the erasure of the member's account (22 Dec 2026).</b> A guide other people built on keeps a byline,
-/// "Deleted member". It opens on nobody rather than on an emptied record with a button to follow it.
+/// "Deleted member". It opens on nobody rather than on an emptied record with a button to follow it. It opens on
+/// nobody from the day the deletion is asked for (23 Dec 2026).
 /// </para>
 /// </summary>
 [RequirePermission(CreatorPermissions.ProfileRead)]
@@ -274,17 +284,20 @@ public sealed class GetPublicCreatorByUserQueryHandler
     private readonly CreatorBadgeReader _badges;
     private readonly CreatorContext _context;
     private readonly IErasedMemberCheck _erased;
+    private readonly ILeavingMembers _leaving;
 
     public GetPublicCreatorByUserQueryHandler(
         ICreatorProfileRepository creators,
         CreatorBadgeReader badges,
         CreatorContext context,
-        IErasedMemberCheck erased)
+        IErasedMemberCheck erased,
+        ILeavingMembers leaving)
     {
         _creators = creators;
         _badges = badges;
         _context = context;
         _erased = erased;
+        _leaving = leaving;
     }
 
     public async Task<Result<PublicCreatorResponse>> Handle(
@@ -310,6 +323,7 @@ public sealed class GetPublicCreatorByUserQueryHandler
         if (!isSelf
             && (creator.IsSuspended
                 || creator.IsRestricted
+                || await _leaving.IncludesAsync(UserId.From(creator.UserId), cancellationToken)
                 || await _erased.IsErasedAsync(creator.UserId, cancellationToken)))
         {
             return Result.Failure<PublicCreatorResponse>(CreatorErrors.CreatorNotFound);

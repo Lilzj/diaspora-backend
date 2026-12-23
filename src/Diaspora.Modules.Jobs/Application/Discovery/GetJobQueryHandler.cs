@@ -111,9 +111,10 @@ public sealed class GetJobQueryHandler : IQueryHandler<GetJobQuery, JobResponse>
     }
 
     /// <summary>
-    /// Whether the caller applied to a posting that has since been archived (22 Dec 2026).
+    /// Whether the caller applied to a posting that has since been archived (22 Dec 2026), or whose employer is
+    /// waiting for their account to be deleted (23 Dec 2026).
     /// <para>
-    /// Archiving takes a job off every surface but this one: their own list of applications still opens it, and
+    /// Either takes a job off every surface but this one: their own list of applications still opens it, and
     /// until now it opened on "not found", for an employer that closed as for one that only tidied up. Reading
     /// it is all this allows; applying, saving and reporting ask <c>CanSeeAsync</c>, which still says no. A
     /// posting a moderator has hidden stays hidden from everybody but its own team.
@@ -123,9 +124,10 @@ public sealed class GetJobQueryHandler : IQueryHandler<GetJobQuery, JobResponse>
         JobPosting posting, CancellationToken cancellationToken)
     {
         if (posting.IsDeleted
-            || posting.Status != JobStatus.Archived
             || posting.ModerationState == JobModerationState.Hidden
-            || _authorization.CallerId is not { } caller)
+            || _authorization.CallerId is not { } caller
+            || (posting.Status != JobStatus.Archived
+                && !await _authorization.IsHiddenByLeavingAsync(posting, cancellationToken)))
         {
             return false;
         }

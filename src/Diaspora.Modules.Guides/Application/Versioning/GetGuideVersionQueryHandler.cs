@@ -48,7 +48,7 @@ public sealed class GetGuideVersionQueryHandler
         var guideId = GuideId.From(query.GuideId);
         var guide = await _guides.GetForReadAsync(guideId, cancellationToken);
 
-        if (guide is null || !_authorization.CanSee(guide))
+        if (guide is null || !await _authorization.CanSeeAsync(guide, cancellationToken))
         {
             return Result.Failure<GuideVersionResponse>(GuideErrors.NotFound);
         }

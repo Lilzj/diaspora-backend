@@ -3,6 +3,7 @@ using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Policies;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -45,12 +46,14 @@ public sealed class MarketplaceAuthorizationService
 
     private readonly ICurrentUser _currentUser;
     private readonly ISellerProfileRepository _sellers;
+    private readonly ILeavingMembers _leaving;
 
     public MarketplaceAuthorizationService(
-        ICurrentUser currentUser, ISellerProfileRepository sellers)
+        ICurrentUser currentUser, ISellerProfileRepository sellers, ILeavingMembers leaving)
     {
         _currentUser = currentUser;
         _sellers = sellers;
+        _leaving = leaving;
     }
 
     /// <summary>The caller, or null when the request is anonymous.</summary>
@@ -189,6 +192,9 @@ public sealed class MarketplaceAuthorizationService
     /// publicly visible, unhidden listings: public and unlisted alike, because unlisted means
     /// "reachable by link" and the caller evidently has the link.
     /// </para>
+    /// <para>
+    /// Not those of a seller waiting for their account to be deleted: a buyer would be answered by nobody.
+    /// </para>
     /// </summary>
     public async Task<bool> CanSeeAsync(
         MarketplaceListing listing, CancellationToken cancellationToken = default)
@@ -210,10 +216,49 @@ public sealed class MarketplaceAuthorizationService
             return true;
         }
 
-        return listing.ModerationState
+        return IsOpenByItsLink(listing) && !await IsSellerLeavingAsync(listing, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether nothing keeps this listing from the caller but its seller's waiting for their account to be
+    /// deleted (23 Dec 2026). Somebody with an offer or a reservation on it may still open it.
+    /// </summary>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        MarketplaceListing listing, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+
+        return !listing.IsDeleted
+            && IsOpenByItsLink(listing)
+            && await IsSellerLeavingAsync(listing, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether a shop is out of the caller's sight because its owner is waiting for their account to be deleted.
+    /// </summary>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        SellerProfile seller, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(seller);
+
+        return !IsStaff && await _leaving.IncludesAsync(seller.OwnerUserId, cancellationToken);
+    }
+
+    private static bool IsOpenByItsLink(MarketplaceListing listing) =>
+        listing.ModerationState
                 is ListingModerationState.Clear or ListingModerationState.Flagged
             && ListingStatusTransitions.IsPubliclyVisible(listing.Status)
             && listing.Visibility is ListingVisibility.Public or ListingVisibility.Unlisted;
+
+    private async Task<bool> IsSellerLeavingAsync(
+        MarketplaceListing listing, CancellationToken cancellationToken)
+    {
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        // The seller is read only when somebody is waiting, which on most days nobody is.
+        return leaving.Count > 0
+            && await _sellers.GetForReadAsync(listing.SellerId, cancellationToken) is { } seller
+            && leaving.Contains(seller.OwnerUserId);
     }
 
     /// <summary>

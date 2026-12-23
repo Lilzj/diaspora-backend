@@ -8,6 +8,8 @@ using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Domain.Verification;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Paging;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Diaspora.Modules.Creator.Persistence.Repositories;
@@ -277,9 +279,13 @@ public sealed class CreatorChallengeRepository : ICreatorChallengeRepository
 public sealed class CreatorChallengeEnrollmentRepository : ICreatorChallengeEnrollmentRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CreatorChallengeEnrollmentRepository(DiasporaDbContext dbContext) =>
+    public CreatorChallengeEnrollmentRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
         _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CreatorChallengeEnrollment> Enrollments =>
         _dbContext.Set<CreatorChallengeEnrollment>();
@@ -352,8 +358,7 @@ public sealed class CreatorChallengeEnrollmentRepository : ICreatorChallengeEnro
     {
         ArgumentNullException.ThrowIfNull(challengeId);
 
-        return await Enrollments
-            .AsNoTracking()
+        return await OnTheBoard(await _leaving.ListAsync(cancellationToken))
             .Where(enrollment => enrollment.ChallengeId == challengeId && enrollment.Score > 0)
             .OrderByDescending(enrollment => enrollment.Score)
             .ThenBy(enrollment => enrollment.JoinedAt)
@@ -373,13 +378,32 @@ public sealed class CreatorChallengeEnrollmentRepository : ICreatorChallengeEnro
     {
         ArgumentNullException.ThrowIfNull(challengeId);
 
-        var ahead = await Enrollments
-            .AsNoTracking()
+        var ahead = await OnTheBoard(await _leaving.ListAsync(cancellationToken))
             .CountAsync(
                 enrollment => enrollment.ChallengeId == challengeId && enrollment.Score > score,
                 cancellationToken);
 
         return ahead + 1;
+    }
+
+    /// <summary>
+    /// The enrolments a challenge's board is made of, for the page and for a place on it alike: not those of a
+    /// creator waiting for their account to be deleted (23 Dec 2026).
+    /// </summary>
+    private IQueryable<CreatorChallengeEnrollment> OnTheBoard(IReadOnlyList<UserId> leaving)
+    {
+        var enrollments = Enrollments.AsNoTracking();
+
+        if (leaving.Count == 0)
+        {
+            return enrollments;
+        }
+
+        var visible = _dbContext.Set<Domain.Creators.CreatorProfile>()
+            .WithoutLeaving(leaving)
+            .Select(creator => creator.Id);
+
+        return enrollments.Where(enrollment => visible.Contains(enrollment.CreatorId));
     }
 
     public async Task<CreatorChallengeEnrollment?> FindByJoinKeyAsync(
@@ -408,8 +432,13 @@ public sealed class CreatorChallengeEnrollmentRepository : ICreatorChallengeEnro
 public sealed class CreatorActivityRepository : ICreatorActivityRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CreatorActivityRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CreatorActivityRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CreatorActivityEntry> Entries => _dbContext.Set<CreatorActivityEntry>();
 
@@ -555,7 +584,7 @@ public sealed class CreatorActivityRepository : ICreatorActivityRepository
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var rows = await Filtered(query)
+        var rows = await Filtered(query, await _leaving.ListAsync(cancellationToken))
             .GroupBy(entry => entry.CreatorId)
             .Select(group => new { CreatorId = group.Key, Score = group.Sum(entry => entry.Weight) })
             .OrderByDescending(row => row.Score)
@@ -581,7 +610,9 @@ public sealed class CreatorActivityRepository : ICreatorActivityRepository
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(creatorId);
 
-        var mine = await Filtered(query)
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        var mine = await Filtered(query, leaving)
             .Where(entry => entry.CreatorId == creatorId)
             .Select(entry => entry.Weight)
             .ToListAsync(cancellationToken);
@@ -595,7 +626,7 @@ public sealed class CreatorActivityRepository : ICreatorActivityRepository
 
         var score = mine.Sum();
 
-        var ahead = await Filtered(query)
+        var ahead = await Filtered(query, leaving)
             .GroupBy(entry => entry.CreatorId)
             .Select(group => new { Score = group.Sum(entry => entry.Weight) })
             .CountAsync(row => row.Score > score, cancellationToken);
@@ -624,7 +655,7 @@ public sealed class CreatorActivityRepository : ICreatorActivityRepository
     /// rather than asserting against an empty table.
     /// </para>
     /// </summary>
-    private IQueryable<CreatorActivityEntry> Filtered(LeaderboardQuery query)
+    private IQueryable<CreatorActivityEntry> Filtered(LeaderboardQuery query, IReadOnlyList<UserId> leaving)
     {
         var entries = Entries.AsNoTracking().AsQueryable();
 
@@ -658,6 +689,7 @@ public sealed class CreatorActivityRepository : ICreatorActivityRepository
 
         var visible = _dbContext.Set<Domain.Creators.CreatorProfile>()
             .AsNoTracking()
+            .WithoutLeaving(leaving)
             .Where(creator =>
                 creator.IsDiscoverable && !creator.IsSuspended && !creator.IsRestricted)
             .Select(creator => creator.Id);

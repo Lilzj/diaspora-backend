@@ -39,6 +39,13 @@ public interface ICommentRepository
         int maxPerRoot,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// How many replies each of these comments has from members waiting for their account to be deleted
+    /// (23 Dec 2026). The stored number of replies counts them until the erasure takes them off.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountRepliesByLeavingAsync(
+        IReadOnlyCollection<CommentId> commentIds, CancellationToken cancellationToken = default);
+
     Task<int> CountAsync(
         ContentReference content, CancellationToken cancellationToken = default);
 

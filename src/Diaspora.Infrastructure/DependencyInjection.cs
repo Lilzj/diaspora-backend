@@ -45,6 +45,10 @@ public static class DependencyInjection
         // (21 Dec 2026). Identity's to answer for the same reason, and scoped because it remembers.
         services.AddScoped<IErasedMemberCheck, ErasedMemberCheck>();
 
+        // Everybody waiting for their account to be deleted, asked by what decides who sees what
+        // (23 Dec 2026). Scoped for the same reason.
+        services.AddScoped<ILeavingMembers, LeavingMembers>();
+
         // Subject rate limiter. Singleton because its whole job is to hold state across
         // requests. The in-memory implementation is correct on one instance and approximate
         // across several; swapping it for the Redis-backed one is a single line here and

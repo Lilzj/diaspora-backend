@@ -8,6 +8,7 @@ using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Paging;
 using Diaspora.Persistence.Querying;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -31,8 +32,13 @@ namespace Diaspora.Modules.Community.Persistence.Repositories;
 public sealed class CommunityPostRepository : ICommunityPostRepository, ICommunityPostReader, ICommunityPostSearch
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CommunityPostRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CommunityPostRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CommunityPost> Posts => _dbContext.Set<CommunityPost>();
 
@@ -92,7 +98,7 @@ public sealed class CommunityPostRepository : ICommunityPostRepository, ICommuni
             .Include(post => post.Poll!.Options)
             .AsQueryable();
 
-        query = Apply(query, filter);
+        query = Apply(WithoutLeaving(query, await _leaving.ListAsync(cancellationToken)), filter);
 
         // One more than asked for, so "is there another page" needs no count.
         var limit = Math.Clamp(filter.Limit, 1, CommunityLimits.MaxFeedPageSize);
@@ -153,7 +159,7 @@ public sealed class CommunityPostRepository : ICommunityPostRepository, ICommuni
 
     public async Task<int> CountInAreaAsync(
         string hierarchyPathPrefix, CancellationToken cancellationToken = default) =>
-        await Posts.CountAsync(
+        await WithoutLeaving(Posts, await _leaving.ListAsync(cancellationToken)).CountAsync(
             post =>
                 post.Status == PostStatus.Published &&
                 post.Location.HierarchyPath != null &&
@@ -178,8 +184,7 @@ public sealed class CommunityPostRepository : ICommunityPostRepository, ICommuni
         var wanted = categories.ToList();
         PostStatus[] happened = [PostStatus.Published, PostStatus.Expired, PostStatus.Cancelled];
 
-        var rows = await Posts
-            .AsNoTracking()
+        var rows = await WithoutLeaving(Posts.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .Where(post =>
                 happened.Contains(post.Status)
                 && post.VerificationStatus == PostVerificationStatus.CommunityVerified
@@ -198,7 +203,7 @@ public sealed class CommunityPostRepository : ICommunityPostRepository, ICommuni
 
     public async Task<int> CountInCountryAsync(
         string countryCode, CancellationToken cancellationToken = default) =>
-        await Posts.CountAsync(
+        await WithoutLeaving(Posts, await _leaving.ListAsync(cancellationToken)).CountAsync(
             post => post.Status == PostStatus.Published && post.Location.CountryCode == countryCode,
             cancellationToken);
 
@@ -260,6 +265,17 @@ public sealed class CommunityPostRepository : ICommunityPostRepository, ICommuni
         await Posts.AddAsync(post, cancellationToken);
 
     public void Remove(CommunityPost post) => Posts.Remove(post);
+
+    /// <summary>
+    /// Leaves out the posts that go with an account waiting to be deleted (23 Dec 2026): those their author wrote
+    /// as themselves. With nobody waiting the query is returned as it came.
+    /// </summary>
+    private static IQueryable<CommunityPost> WithoutLeaving(
+        IQueryable<CommunityPost> query, IReadOnlyList<UserId> leaving) =>
+        leaving.Count == 0
+            ? query
+            : query.Where(post =>
+                post.Publisher.Type != PublishingIdentityType.Personal || !leaving.Contains(post.AuthorId));
 
     /// <summary>
     /// Narrows neighbourhood-only posts to the ones the reader is near (14 Oct 2026).

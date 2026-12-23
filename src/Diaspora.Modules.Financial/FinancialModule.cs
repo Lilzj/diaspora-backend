@@ -430,6 +430,7 @@ public sealed class FinancialModule : IPlatformModule
             Infrastructure.Memberships.UnknownMembershipSubjectAuthority>();
 
         services.AddScoped<Application.Campaigns.CampaignAccessService>();
+        services.AddScoped<Application.Campaigns.LeavingFundraisers>();
 
         // The one thing on this platform that decides whether a payment bought a membership. A
         // service rather than a handler because the route that needs it belongs to another module

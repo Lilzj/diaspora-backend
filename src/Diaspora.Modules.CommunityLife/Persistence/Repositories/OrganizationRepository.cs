@@ -7,6 +7,7 @@ using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Paging;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -30,8 +31,13 @@ namespace Diaspora.Modules.CommunityLife.Persistence.Repositories;
 public sealed class OrganizationRepository : IOrganizationRepository, IOrganizationSearch, IOrganizationGuards, IOrganizationStatistics
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public OrganizationRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public OrganizationRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<Organization> Organizations => _dbContext.Set<Organization>();
 
@@ -110,6 +116,12 @@ public sealed class OrganizationRepository : IOrganizationRepository, IOrganizat
         ArgumentNullException.ThrowIfNull(filter);
 
         var query = Apply(Organizations.AsNoTracking(), filter);
+
+        if (!filter.IncludeNonPublic)
+        {
+            query = await WithoutLeavingAsync(query, cancellationToken);
+        }
+
         var parsed = CommunityLifeCursor.Parse(filter.Cursor);
 
         query = filter.SortOrder switch
@@ -236,8 +248,7 @@ public sealed class OrganizationRepository : IOrganizationRepository, IOrganizat
             return 0;
         }
 
-        return await Organizations
-            .AsNoTracking()
+        return await (await WithoutLeavingAsync(Organizations.AsNoTracking(), cancellationToken))
             .CountAsync(
                 organization => organization.Location.AreaPath != null
                     && organization.Location.AreaPath.StartsWith(areaPathPrefix)
@@ -257,8 +268,7 @@ public sealed class OrganizationRepository : IOrganizationRepository, IOrganizat
             return 0;
         }
 
-        return await Organizations
-            .AsNoTracking()
+        return await (await WithoutLeavingAsync(Organizations.AsNoTracking(), cancellationToken))
             .CountAsync(
                 organization => organization.Location.CountryCode == normalized
                     && (organization.Status == OrganizationStatus.Published
@@ -287,6 +297,11 @@ public sealed class OrganizationRepository : IOrganizationRepository, IOrganizat
     public void Update(Organization organization) => Organizations.Update(organization);
 
     // ── Query composition ───────────────────────────────────────────────────────────────────
+
+    private async Task<IQueryable<Organization>> WithoutLeavingAsync(
+        IQueryable<Organization> query, CancellationToken cancellationToken) =>
+        query.WithoutLeaving(
+            _dbContext.Set<OrganizationMembership>(), await _leaving.ListAsync(cancellationToken));
 
     [SuppressMessage(
         "Globalization", "CA1304:Specify CultureInfo",

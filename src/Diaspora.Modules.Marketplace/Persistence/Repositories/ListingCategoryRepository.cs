@@ -1,6 +1,10 @@
 using Diaspora.Modules.Marketplace.Domain.Catalog;
+using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Identifiers;
+using Diaspora.Modules.Marketplace.Domain.Listings;
+using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Microsoft.EntityFrameworkCore;
 
 namespace Diaspora.Modules.Marketplace.Persistence.Repositories;
@@ -16,8 +20,13 @@ namespace Diaspora.Modules.Marketplace.Persistence.Repositories;
 public sealed class ListingCategoryRepository : IListingCategoryRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public ListingCategoryRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public ListingCategoryRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<ListingCategory> Categories => _dbContext.Set<ListingCategory>();
 
@@ -77,6 +86,34 @@ public sealed class ListingCategoryRepository : IListingCategoryRepository
             .ThenBy(category => category.Order)
             .ThenBy(category => category.Name)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<string, int>> CountHiddenByLeavingAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        if (leaving.Count == 0)
+        {
+            return new Dictionary<string, int>(StringComparer.Ordinal);
+        }
+
+        var theirs = _dbContext.Set<SellerProfile>()
+            .Where(seller => leaving.Contains(seller.OwnerUserId))
+            .Select(seller => seller.Id);
+
+        // The stored count goes up with a first publication and down when a listing leaves the market, so these
+        // are the ones that are in it.
+        var rows = await _dbContext.Set<MarketplaceListing>().AsNoTracking()
+            .Where(listing => theirs.Contains(listing.SellerId)
+                && listing.FirstPublishedAt != null
+                && listing.Status != ListingStatus.Draft
+                && listing.Status != ListingStatus.Archived)
+            .GroupBy(listing => listing.CategoryKey)
+            .Select(group => new { Key = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+
+        return rows.ToDictionary(row => row.Key, row => row.Count, StringComparer.Ordinal);
     }
 
     public async Task<IReadOnlyList<ListingCategory>> GetSubtreeAsync(

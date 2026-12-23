@@ -3,6 +3,7 @@ using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Domain.Identifiers;
 using Diaspora.Modules.Recommendations.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -32,13 +33,15 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
     private readonly DiasporaDbContext _dbContext;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
+    private readonly ILeavingMembers _leaving;
 
     public RecommendationCandidateRepository(
-        DiasporaDbContext dbContext, IGuidGenerator guids, IClock clock)
+        DiasporaDbContext dbContext, IGuidGenerator guids, IClock clock, ILeavingMembers leaving)
     {
         _dbContext = dbContext;
         _guids = guids;
         _clock = clock;
+        _leaving = leaving;
     }
 
     private DbSet<RecommendationCandidate> Candidates => _dbContext.Set<RecommendationCandidate>();
@@ -107,7 +110,7 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var candidates = Candidates
+        var candidates = (await InSightAsync(cancellationToken))
             .Include(candidate => candidate.Attributes)
             .Where(candidate => candidate.IsActive)
             .Where(candidate => candidate.ExpiresAt == null || candidate.ExpiresAt > query.AsOf);
@@ -195,7 +198,7 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
         // summary for why the pair is not expressed as a disjunction.
         var ids = targets.Select(target => target.TargetId).Distinct().ToList();
 
-        var loaded = await Candidates
+        var loaded = await (await InSightAsync(cancellationToken))
             .Include(candidate => candidate.Attributes)
             .Where(candidate => ids.Contains(candidate.Target.TargetId))
             .ToListAsync(cancellationToken);
@@ -214,7 +217,7 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
         DateTimeOffset asOf,
         CancellationToken cancellationToken = default)
     {
-        var candidates = Candidates
+        var candidates = (await InSightAsync(cancellationToken))
             .Include(candidate => candidate.Attributes)
             .Where(candidate => candidate.IsActive)
             .Where(candidate => candidate.ExpiresAt == null || candidate.ExpiresAt > asOf);
@@ -239,6 +242,22 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
             .ThenByDescending(candidate => candidate.PublishedAt)
             .Take(Math.Max(1, limit))
             .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The candidates a page may show: not those of a member waiting for their account to be deleted
+    /// (23 Dec 2026). By their owner, which is all this module knows about them, so a business that somebody
+    /// else still helps run is not suggested either until its owner signs in. With nobody waiting this is the
+    /// whole table, as it was.
+    /// </summary>
+    private async Task<IQueryable<RecommendationCandidate>> InSightAsync(CancellationToken cancellationToken)
+    {
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return leaving.Count == 0
+            ? Candidates
+            : Candidates.Where(candidate =>
+                candidate.OwnerUserId == null || !leaving.Contains(candidate.OwnerUserId));
     }
 
     public async Task<IReadOnlyList<RecommendationCandidate>> ListOwnedLiveAsync(

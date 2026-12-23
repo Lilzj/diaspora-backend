@@ -6,6 +6,7 @@ using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
 using Diaspora.Modules.Providers.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Diaspora.SharedKernel.Search;
@@ -32,8 +33,13 @@ namespace Diaspora.Modules.Providers.Persistence.Repositories;
 public sealed class ProviderRepository : IProviderRepository, IProviderSearch, IProviderMembership, IProviderStatistics
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public ProviderRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public ProviderRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<Provider> Providers => _dbContext.Set<Provider>();
 
@@ -83,7 +89,9 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var query = CardGraph(Apply(Providers.AsNoTracking(), filter));
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        var query = CardGraph(Apply(Providers.AsNoTracking(), filter, leaving));
 
         var cursor = ProviderCursor.Parse(filter.Cursor);
 
@@ -103,7 +111,7 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
         }
 
         int? total = filter.IncludeTotalCount
-            ? await Apply(Providers.AsNoTracking(), filter).CountAsync(cancellationToken)
+            ? await Apply(Providers.AsNoTracking(), filter, leaving).CountAsync(cancellationToken)
             : null;
 
         var nextCursor = hasMore && items.Count > 0
@@ -118,9 +126,11 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
     {
         ArgumentNullException.ThrowIfNull(filter);
 
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
         // The same predicate as a page, so a nearest-first search only reorders what an ordinary
         // search returns. Four columns and no graph; the handler reads cards for one page after.
-        return await Apply(Providers.AsNoTracking(), filter)
+        return await Apply(Providers.AsNoTracking(), filter, leaving)
             .OrderBy(provider => provider.Slug.Value)
             .Take(Math.Max(1, limit))
             .Select(provider => new ProviderNearestCandidate(
@@ -136,7 +146,9 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        return await Apply(Providers.AsNoTracking(), filter).CountAsync(cancellationToken);
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return await Apply(Providers.AsNoTracking(), filter, leaving).CountAsync(cancellationToken);
     }
 
     public async Task<bool> SlugExistsAsync(
@@ -264,6 +276,28 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
             .ToDictionary(row => row.Id.Value, row => row.Owner!.UserId.Value);
     }
 
+    public async Task<IReadOnlySet<Guid>> FindHiddenByLeavingAsync(
+        IReadOnlyCollection<Guid> providerIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(providerIds);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        if (leaving.Count == 0 || providerIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var keys = providerIds.Distinct().Select(ProviderId.From).ToList();
+
+        var hidden = await RunOnlyBy(leaving)
+            .Where(provider => keys.Contains(provider.Id))
+            .Select(provider => provider.Id)
+            .ToListAsync(cancellationToken);
+
+        return hidden.Select(id => id.Value).ToHashSet();
+    }
+
     public async Task<int> CountInAreaAsync(
         string hierarchyPathPrefix, CancellationToken cancellationToken = default)
     {
@@ -272,8 +306,7 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
             return 0;
         }
 
-        return await Providers
-            .AsNoTracking()
+        return await WithoutLeaving(Providers.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .CountAsync(
                 provider => provider.Status == ProviderStatus.Active
                     && provider.Location.HierarchyPath != null
@@ -291,8 +324,7 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
 
         var normalized = countryCode.Trim().ToUpperInvariant();
 
-        return await Providers
-            .AsNoTracking()
+        return await WithoutLeaving(Providers.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .CountAsync(
                 provider => provider.Status == ProviderStatus.Active
                     && provider.Location.CountryCode == normalized,
@@ -302,8 +334,7 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
     public async Task<IReadOnlyDictionary<Guid, int>> CountByCategoryAsync(
         CancellationToken cancellationToken = default)
     {
-        var rows = await Providers
-            .AsNoTracking()
+        var rows = await WithoutLeaving(Providers.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .Where(provider => provider.Status == ProviderStatus.Active)
             .GroupBy(provider => provider.CategoryId)
             .Select(group => new { CategoryId = group.Key, Count = group.Count() })
@@ -387,13 +418,14 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
     // Filtering
     // ════════════════════════════════════════════════════════════════════════════════════════
 
-    private static IQueryable<Provider> Apply(IQueryable<Provider> query, ProviderQueryFilter filter)
+    private IQueryable<Provider> Apply(
+        IQueryable<Provider> query, ProviderQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
         query = ApplyLifecycle(query, filter);
         query = ApplyClassification(query, filter);
         query = ApplyQuality(query, filter);
         query = ApplyGeography(query, filter);
-        query = ApplyAudience(query, filter);
+        query = ApplyAudience(query, filter, leaving);
 
         return query;
     }
@@ -665,9 +697,12 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
         return query;
     }
 
-    private static IQueryable<Provider> ApplyAudience(
-        IQueryable<Provider> query, ProviderQueryFilter filter)
+    private IQueryable<Provider> ApplyAudience(
+        IQueryable<Provider> query, ProviderQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
+        // Nothing of the viewer's own goes with it: signing in is what takes a deletion back.
+        query = WithoutLeaving(query, leaving);
+
         if (filter.AllowedVisibility is { Count: > 0 })
         {
             var levels = filter.AllowedVisibility.ToList();
@@ -691,6 +726,33 @@ public sealed class ProviderRepository : IProviderRepository, IProviderSearch, I
 
         return query;
     }
+
+    /// <summary>
+    /// Leaves out the businesses that go with an account waiting to be deleted (23 Dec 2026). With nobody
+    /// waiting the query is returned as it came.
+    /// </summary>
+    private IQueryable<Provider> WithoutLeaving(IQueryable<Provider> query, IReadOnlyList<UserId> leaving)
+    {
+        if (leaving.Count == 0)
+        {
+            return query;
+        }
+
+        var theirs = RunOnlyBy(leaving).Select(provider => provider.Id);
+
+        return query.Where(provider => !theirs.Contains(provider.Id));
+    }
+
+    /// <summary>
+    /// The businesses with nobody on their team but members who are leaving. One that somebody else still helps
+    /// run stays where it is: an erasure leaves it to them.
+    /// </summary>
+    private IQueryable<Provider> RunOnlyBy(IReadOnlyList<UserId> leaving) =>
+        Providers
+            .AsNoTracking()
+            .Where(provider =>
+                provider.Members.Any(member => leaving.Contains(member.UserId))
+                && !provider.Members.Any(member => !leaving.Contains(member.UserId)));
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Ordering

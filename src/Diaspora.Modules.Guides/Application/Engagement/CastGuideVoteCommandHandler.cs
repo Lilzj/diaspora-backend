@@ -76,7 +76,7 @@ public sealed class CastGuideVoteCommandHandler
         var guideId = GuideId.From(command.GuideId);
         var guide = await _guides.GetAsync(guideId, cancellationToken);
 
-        if (guide is null || !_authorization.CanSee(guide))
+        if (guide is null || !await _authorization.CanSeeAsync(guide, cancellationToken))
         {
             return Result.Failure<GuideEngagementResponse>(GuideErrors.NotFound);
         }

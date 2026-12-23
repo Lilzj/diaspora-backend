@@ -7,6 +7,7 @@ using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Marketplace.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Querying;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -32,14 +33,20 @@ namespace Diaspora.Modules.Marketplace.Persistence.Repositories;
 /// <para>
 /// <b>Visibility is applied here, from the filter's audience fields, and nowhere else.</b> Drafts
 /// and private listings appear only to their own seller and to staff; hidden ones only to staff.
+/// So do those of a seller who is waiting for their account to be deleted (23 Dec 2026).
 /// Soft-deleted rows never appear at all — the shared context's global filter owns that predicate.
 /// </para>
 /// </summary>
 public sealed class MarketplaceListingRepository : IMarketplaceListingRepository, IMarketplaceListingSearch, IMarketplaceListingSellerFacts, IMarketplaceListingStatistics
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public MarketplaceListingRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public MarketplaceListingRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<MarketplaceListing> Listings => _dbContext.Set<MarketplaceListing>();
 
@@ -104,7 +111,9 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var query = CardGraph(Apply(Listings.AsNoTracking(), filter));
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        var query = CardGraph(Apply(Listings.AsNoTracking(), filter, leaving));
 
         var sellers = _dbContext.Set<SellerProfile>().AsNoTracking();
 
@@ -150,7 +159,9 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        return await Apply(Listings.AsNoTracking(), filter).CountAsync(cancellationToken);
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return await Apply(Listings.AsNoTracking(), filter, leaving).CountAsync(cancellationToken);
     }
 
     public async Task<bool> SlugExistsAsync(
@@ -188,7 +199,8 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
 
     public async Task<IReadOnlyList<MarketplaceListing>> GetPublishedSinceAsync(
         DateTimeOffset since, int limit, CancellationToken cancellationToken = default) =>
-        await CardGraph(Listings.AsNoTracking())
+        await CardGraph(WithoutLeavingSellers(
+                Listings.AsNoTracking(), await _leaving.ListAsync(cancellationToken)))
             .Where(listing =>
                 listing.PublishedAt != null
                 && listing.PublishedAt > since
@@ -292,7 +304,9 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
             return 0;
         }
 
-        return await Listings.AsNoTracking()
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return await WithoutLeavingSellers(Listings.AsNoTracking(), leaving)
             .Where(listing =>
                 listing.Location.AreaPath != null
                 && listing.Location.AreaPath.StartsWith(areaPath)
@@ -313,7 +327,9 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
             return 0;
         }
 
-        return await Listings.AsNoTracking()
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return await WithoutLeavingSellers(Listings.AsNoTracking(), leaving)
             .Where(listing =>
                 listing.Location.CountryCode == country
                 && listing.Visibility == ListingVisibility.Public
@@ -357,9 +373,9 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
     // ════════════════════════════════════════════════════════════════════════════════════════
 
     private IQueryable<MarketplaceListing> Apply(
-        IQueryable<MarketplaceListing> query, ListingQueryFilter filter)
+        IQueryable<MarketplaceListing> query, ListingQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
-        query = ApplyAudience(query, filter);
+        query = ApplyAudience(query, filter, leaving);
 
         if (filter.ListingIds is { Count: > 0 })
         {
@@ -430,13 +446,16 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
     /// The one place drafts, unlisted and hidden listings are let through. Every listing query in
     /// the module goes through it, so the rule is written once rather than remembered per caller.
     /// </summary>
-    private static IQueryable<MarketplaceListing> ApplyAudience(
-        IQueryable<MarketplaceListing> query, ListingQueryFilter filter)
+    private IQueryable<MarketplaceListing> ApplyAudience(
+        IQueryable<MarketplaceListing> query, ListingQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
         if (filter.ViewerIsStaff)
         {
             return query;
         }
+
+        // Nothing of the caller's own goes with it: signing in is what takes a deletion back.
+        query = WithoutLeavingSellers(query, leaving);
 
         if (filter.IncludeNonPublic && filter.ViewerSellerId is { } viewerSellerId)
         {
@@ -457,6 +476,25 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
                 || listing.ModerationState == ListingModerationState.Flagged)
             && listing.Status != ListingStatus.Draft
             && listing.Status != ListingStatus.Archived);
+    }
+
+    /// <summary>
+    /// Leaves out what is sold by somebody waiting for their account to be deleted, all of which goes with the
+    /// account (23 Dec 2026). With nobody waiting the query is returned as it came.
+    /// </summary>
+    private IQueryable<MarketplaceListing> WithoutLeavingSellers(
+        IQueryable<MarketplaceListing> query, IReadOnlyList<UserId> leaving)
+    {
+        if (leaving.Count == 0)
+        {
+            return query;
+        }
+
+        var theirs = _dbContext.Set<SellerProfile>()
+            .Where(seller => leaving.Contains(seller.OwnerUserId))
+            .Select(seller => seller.Id);
+
+        return query.Where(listing => !theirs.Contains(listing.SellerId));
     }
 
     /// <summary>

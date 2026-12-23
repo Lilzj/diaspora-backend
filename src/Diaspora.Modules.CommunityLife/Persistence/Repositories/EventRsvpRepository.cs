@@ -95,6 +95,11 @@ public sealed class EventRsvpRepository : IEventRsvpRepository, IEventRsvpSearch
             query = query.Where(rsvp => statuses.Contains(rsvp.Status));
         }
 
+        if (filter.Without is { Count: > 0 } without)
+        {
+            query = query.Where(rsvp => !without.Contains(rsvp.AttendeeUserId));
+        }
+
         // Correlated against the event rather than the response, because an RSVP row has no start
         // time of its own. Translated to an EXISTS over an indexed identifier, which is why this is
         // written as a subquery rather than a join returning a pair the caller would discard.

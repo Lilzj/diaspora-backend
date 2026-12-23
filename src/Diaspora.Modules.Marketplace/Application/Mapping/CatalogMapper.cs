@@ -15,7 +15,12 @@ namespace Diaspora.Modules.Marketplace.Application.Mapping;
 /// </summary>
 internal static class CatalogMapper
 {
-    public static ListingCategoryResponse ToResponse(ListingCategory category)
+    /// <param name="hidden">
+    /// How many of a category's listings are out of sight for now, by key. A category that says twelve shows
+    /// twelve.
+    /// </param>
+    public static ListingCategoryResponse ToResponse(
+        ListingCategory category, IReadOnlyDictionary<string, int>? hidden = null)
     {
         ArgumentNullException.ThrowIfNull(category);
 
@@ -31,7 +36,7 @@ internal static class CatalogMapper
             IconKey = category.IconKey,
             Order = category.Order,
             IsActive = category.IsActive,
-            ListingCount = category.ListingCount
+            ListingCount = Math.Max(0, category.ListingCount - (hidden?.GetValueOrDefault(category.Key) ?? 0))
         };
     }
 

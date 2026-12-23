@@ -70,7 +70,7 @@ public sealed class CreateGuideTranslationCommandHandler
         var source = await _guideReader.GetForReadAsync(
             GuideId.From(command.GuideId), cancellationToken);
 
-        if (source is null || !_authorization.CanSee(source))
+        if (source is null || !await _authorization.CanSeeAsync(source, cancellationToken))
         {
             return Result.Failure<GuideResponse>(GuideErrors.NotFound);
         }

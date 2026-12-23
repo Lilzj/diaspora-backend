@@ -6,7 +6,9 @@ using Diaspora.Modules.Housing.Domain.Analytics;
 using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Listings;
+using Diaspora.Modules.Housing.Domain.Reservations;
 using Diaspora.Modules.Housing.Domain.ValueObjects;
+using Diaspora.Modules.Housing.Domain.Viewings;
 using Diaspora.Modules.Housing.Extensibility.Views;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
@@ -36,6 +38,8 @@ public sealed class GetHousingListingQueryHandler
     : IQueryHandler<GetHousingListingQuery, HousingListingResponse>
 {
     private readonly IHousingListingRepository _listings;
+    private readonly IHousingViewingRepository _viewings;
+    private readonly IHousingReservationRepository _reservations;
     private readonly IHousingAnalyticsRepository _analytics;
     private readonly IUnitOfWork _unitOfWork;
     private readonly HousingAuthorizationService _authorization;
@@ -45,6 +49,8 @@ public sealed class GetHousingListingQueryHandler
 
     public GetHousingListingQueryHandler(
         IHousingListingRepository listings,
+        IHousingViewingRepository viewings,
+        IHousingReservationRepository reservations,
         IHousingAnalyticsRepository analytics,
         IUnitOfWork unitOfWork,
         HousingAuthorizationService authorization,
@@ -53,6 +59,8 @@ public sealed class GetHousingListingQueryHandler
         IClock clock)
     {
         _listings = listings;
+        _viewings = viewings;
+        _reservations = reservations;
         _analytics = analytics;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
@@ -68,7 +76,9 @@ public sealed class GetHousingListingQueryHandler
 
         var listing = await ResolveAsync(request.IdOrSlug, cancellationToken);
 
-        if (listing is null || !await _authorization.CanSeeAsync(listing, cancellationToken))
+        if (listing is null
+            || (!await _authorization.CanSeeAsync(listing, cancellationToken)
+                && !await IsOnASeekersRecordAsync(listing, cancellationToken)))
         {
             return Result.Failure<HousingListingResponse>(HousingErrors.ListingNotFound);
         }
@@ -83,6 +93,30 @@ public sealed class GetHousingListingQueryHandler
         await RecordViewAsync(listing, response.IsOwner, request.RecordView, cancellationToken);
 
         return Result.Success(response);
+    }
+
+    /// <summary>
+    /// Whether the caller asked to view this home, asked for it or lives in it, and its landlord is waiting for
+    /// their account to be deleted (23 Dec 2026).
+    /// <para>
+    /// That takes a home off every surface but this one: their own list of viewings still opens it. Reading it is
+    /// all this allows; a viewing, a request, a message and a report ask <c>CanSeeAsync</c>, which says no. How
+    /// much of the address they read is decided where it always was.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsOnASeekersRecordAsync(
+        HousingListing listing, CancellationToken cancellationToken)
+    {
+        if (_authorization.CallerId is not { } caller
+            || !await _authorization.IsHiddenByLeavingAsync(listing, cancellationToken))
+        {
+            return false;
+        }
+
+        return await _viewings.CountAsync(
+                new ViewingQueryFilter { ListingId = listing.Id, SeekerUserId = caller }, cancellationToken) > 0
+            || await _reservations.CountAsync(
+                new ReservationQueryFilter { ListingId = listing.Id, SeekerUserId = caller }, cancellationToken) > 0;
     }
 
     /// <summary>

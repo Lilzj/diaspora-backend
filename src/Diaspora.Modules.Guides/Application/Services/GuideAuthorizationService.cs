@@ -21,7 +21,7 @@ namespace Diaspora.Modules.Guides.Application.Services;
 /// on somebody else's guide only through the moderation routes — hide, unhide, moderation notes,
 /// featuring and the queue — which are gated on their own permission and never come through
 /// <see cref="RequireAuthor"/>; and Trust's decisions and Community's moderation hook apply to
-/// the aggregate directly. What staff keep is <em>sight</em>: <see cref="CanSee"/> and the
+/// the aggregate directly. What staff keep is <em>sight</em>: <see cref="CanSeeAsync"/> and the
 /// staff audience on the query filters, because a moderator must see a hidden or unpublished
 /// guide to review it.
 /// </para>
@@ -32,8 +32,13 @@ public sealed class GuideAuthorizationService
         new(StringComparer.OrdinalIgnoreCase) { "Moderator", "Admin", "SuperAdmin" };
 
     private readonly ICurrentUser _currentUser;
+    private readonly IGuideReader _guides;
 
-    public GuideAuthorizationService(ICurrentUser currentUser) => _currentUser = currentUser;
+    public GuideAuthorizationService(ICurrentUser currentUser, IGuideReader guides)
+    {
+        _currentUser = currentUser;
+        _guides = guides;
+    }
 
     /// <summary>The caller, or null when the request is anonymous.</summary>
     public UserId? CallerId => _currentUser.UserId;
@@ -107,8 +112,12 @@ public sealed class GuideAuthorizationService
     /// guides: public and unlisted alike, because unlisted means "reachable by link", and the
     /// caller evidently has the link.
     /// </para>
+    /// <para>
+    /// Not one that goes with an author waiting for their account to be deleted (23 Dec 2026): it answers like
+    /// a deleted one until they sign in.
+    /// </para>
     /// </summary>
-    public bool CanSee(Guide guide)
+    public async Task<bool> CanSeeAsync(Guide guide, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(guide);
 
@@ -131,6 +140,7 @@ public sealed class GuideAuthorizationService
 
         // Published, Public or Unlisted, not hidden. One rule, on the aggregate, because the
         // contract that tells savers about an edit reads the same one.
-        return guide.IsReadableByOthers;
+        return guide.IsReadableByOthers
+            && (await _guides.FindHiddenByLeavingAsync([guide.Id.Value], cancellationToken)).Count == 0;
     }
 }

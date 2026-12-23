@@ -4,6 +4,7 @@ using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 
 namespace Diaspora.Modules.CommunityLife.Application.Services;
@@ -30,6 +31,7 @@ public sealed class CommunityEventReadContext
     private readonly IEventRsvpSearch _rsvpSearch;
     private readonly CommunityLifeCatalogResolver _catalog;
     private readonly CommunityLifeAuthorizationService _authorization;
+    private readonly ILeavingMembers _leaving;
     private readonly IClock _clock;
 
     public CommunityEventReadContext(
@@ -38,6 +40,7 @@ public sealed class CommunityEventReadContext
         IEventRsvpSearch rsvpSearch,
         CommunityLifeCatalogResolver catalog,
         CommunityLifeAuthorizationService authorization,
+        ILeavingMembers leaving,
         IClock clock)
     {
         _organizations = organizations;
@@ -45,6 +48,7 @@ public sealed class CommunityEventReadContext
     _rsvpSearch = rsvpSearch;
         _catalog = catalog;
         _authorization = authorization;
+        _leaving = leaving;
         _clock = clock;
     }
 
@@ -70,7 +74,7 @@ public sealed class CommunityEventReadContext
         var seesOrganizerFigures = _authorization.CallerId is { } caller
             && (communityEvent.OrganizerUserId == caller || _authorization.IsStaff);
 
-        return CommunityEventMapper.ToResponse(
+        var response = CommunityEventMapper.ToResponse(
             communityEvent,
             category.IsSuccess ? category.Value : null,
             organization?.Name.Value,
@@ -79,6 +83,14 @@ public sealed class CommunityEventReadContext
             viewerRsvp,
             seesOrganizerFigures,
             _clock.UtcNow);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        // Whoever runs the event saves its bill as a whole, so they still read all of it.
+        return leaving.Count == 0
+            || (await _authorization.RequireEventManagementReadAsync(communityEvent, cancellationToken)).IsSuccess
+                ? response
+                : CommunityEventMapper.WithoutLeaving(response, leaving);
     }
 
     /// <summary>

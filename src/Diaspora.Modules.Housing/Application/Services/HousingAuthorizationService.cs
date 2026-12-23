@@ -3,6 +3,7 @@ using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Housing.Domain.Policies;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -44,12 +45,14 @@ public sealed class HousingAuthorizationService
 
     private readonly ICurrentUser _currentUser;
     private readonly ILandlordProfileRepository _landlords;
+    private readonly ILeavingMembers _leaving;
 
     public HousingAuthorizationService(
-        ICurrentUser currentUser, ILandlordProfileRepository landlords)
+        ICurrentUser currentUser, ILandlordProfileRepository landlords, ILeavingMembers leaving)
     {
         _currentUser = currentUser;
         _landlords = landlords;
+        _leaving = leaving;
     }
 
     /// <summary>The caller, or null when the request is anonymous.</summary>
@@ -192,6 +195,9 @@ public sealed class HousingAuthorizationService
     /// sees publicly visible, unhidden listings: public and unlisted alike, because unlisted means
     /// "reachable by link" and the caller evidently has the link.
     /// </para>
+    /// <para>
+    /// Not those of a landlord waiting for their account to be deleted: a seeker would be answered by nobody.
+    /// </para>
     /// </summary>
     public async Task<bool> CanSeeAsync(
         HousingListing listing, CancellationToken cancellationToken = default)
@@ -213,10 +219,50 @@ public sealed class HousingAuthorizationService
             return true;
         }
 
-        return listing.ModerationState
+        return IsOpenByItsLink(listing) && !await IsLandlordLeavingAsync(listing, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether nothing keeps this home from the caller but its landlord's waiting for their account to be
+    /// deleted (23 Dec 2026). Somebody with a viewing or a reservation on it may still open it.
+    /// </summary>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        HousingListing listing, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+
+        return !listing.IsDeleted
+            && IsOpenByItsLink(listing)
+            && await IsLandlordLeavingAsync(listing, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether a landlord's page is out of the caller's sight because its owner is waiting for their account to
+    /// be deleted.
+    /// </summary>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        LandlordProfile landlord, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(landlord);
+
+        return !IsStaff && await _leaving.IncludesAsync(landlord.OwnerUserId, cancellationToken);
+    }
+
+    private static bool IsOpenByItsLink(HousingListing listing) =>
+        listing.ModerationState
                 is HousingModerationState.Clear or HousingModerationState.Flagged
             && HousingListingStatusTransitions.IsPubliclyVisible(listing.Status)
             && listing.Visibility is HousingVisibility.Public or HousingVisibility.Unlisted;
+
+    private async Task<bool> IsLandlordLeavingAsync(
+        HousingListing listing, CancellationToken cancellationToken)
+    {
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        // The landlord is read only when somebody is waiting, which on most days nobody is.
+        return leaving.Count > 0
+            && await _landlords.GetForReadAsync(listing.LandlordId, cancellationToken) is { } landlord
+            && leaving.Contains(landlord.OwnerUserId);
     }
 
     /// <summary>

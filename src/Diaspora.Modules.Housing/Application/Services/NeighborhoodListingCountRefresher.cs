@@ -68,6 +68,6 @@ public sealed class NeighborhoodListingCountRefresher
         }
 
         profile.SetListingCount(
-            await _listings.CountInNeighborhoodAsync(area, cancellationToken));
+            await _listings.CountInNeighborhoodAsync(area, includeLeaving: true, cancellationToken));
     }
 }

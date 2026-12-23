@@ -65,7 +65,8 @@ public sealed class ProviderMediaPolicy : IMediaAccessPolicy
         var visible = !provider.IsDeleted
             && provider.Visibility.Level != ProviderVisibilityLevel.Private
             && provider.Status is not (ProviderStatus.Draft or ProviderStatus.Archived or ProviderStatus.Suspended)
-            && (provider.Visibility.Level == ProviderVisibilityLevel.Public || _authorization.CallerId is not null);
+            && (provider.Visibility.Level == ProviderVisibilityLevel.Public || _authorization.CallerId is not null)
+            && !await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken);
 
         return visible
             ? MediaAccessDecision.Allow("The provider carrying this image is visible to the caller.")

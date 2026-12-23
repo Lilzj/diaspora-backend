@@ -5,6 +5,7 @@ using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Paging;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -14,9 +15,17 @@ namespace Diaspora.Modules.Community.Persistence.Repositories;
 /// <summary>EF Core repository for comments.</summary>
 public sealed class CommentRepository : ICommentRepository
 {
-    private readonly DiasporaDbContext _dbContext;
+    // Comment.PathSeparator as text: added to a path inside a query, a char does not translate.
+    private const string Separator = "/";
 
-    public CommentRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
+
+    public CommentRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<Comment> Comments => _dbContext.Set<Comment>();
 
@@ -50,6 +59,8 @@ public sealed class CommentRepository : ICommentRepository
         {
             query = query.Where(comment => comment.Status != CommentStatus.Hidden);
         }
+
+        query = InSight(query, await _leaving.ListAsync(cancellationToken));
 
         if (cursor is not null)
         {
@@ -140,10 +151,12 @@ public sealed class CommentRepository : ICommentRepository
         // One query for every root's replies, rather than one per root. The per-root cap is
         // applied after materialising, because a per-group limit is not translatable on every
         // provider and correctness here matters more than shaving a round trip.
-        var replies = await Comments
+        var written = Comments
             .Include(comment => comment.Mentions)
             .Where(comment =>
-                comment.ParentCommentId != null && rootIds.Contains(comment.ParentCommentId))
+                comment.ParentCommentId != null && rootIds.Contains(comment.ParentCommentId));
+
+        var replies = await InSight(written, await _leaving.ListAsync(cancellationToken))
             .OrderBy(comment => comment.CreatedAt)
             .ToListAsync(cancellationToken);
 
@@ -153,12 +166,37 @@ public sealed class CommentRepository : ICommentRepository
             .ToList();
     }
 
+    public async Task<IReadOnlyDictionary<Guid, int>> CountRepliesByLeavingAsync(
+        IReadOnlyCollection<CommentId> commentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(commentIds);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        if (leaving.Count == 0 || commentIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        // A deleted reply came off the stored number when it was deleted; one under review stays on it.
+        var parents = await Comments
+            .Where(comment => comment.ParentCommentId != null
+                && commentIds.Contains(comment.ParentCommentId)
+                && leaving.Contains(comment.AuthorId)
+                && comment.Status != CommentStatus.Deleted
+                && comment.Status != CommentStatus.Hidden)
+            .Select(comment => comment.ParentCommentId!)
+            .ToListAsync(cancellationToken);
+
+        return parents.GroupBy(parent => parent.Value).ToDictionary(group => group.Key, group => group.Count());
+    }
+
     public async Task<int> CountAsync(
         ContentReference content, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
 
-        return await Comments.CountAsync(
+        return await InSight(Comments, await _leaving.ListAsync(cancellationToken)).CountAsync(
             comment => comment.Content.Type == content.Type && comment.Content.Id == content.Id,
             cancellationToken);
     }
@@ -176,7 +214,7 @@ public sealed class CommentRepository : ICommentRepository
 
         var ids = contents.Select(content => content.Id).Distinct().ToList();
 
-        var rows = await Comments
+        var rows = await InSight(Comments, await _leaving.ListAsync(cancellationToken))
             .Where(comment => ids.Contains(comment.Content.Id))
             .GroupBy(comment => new { comment.Content.Type, comment.Content.Id })
             .Select(group => new { group.Key.Type, group.Key.Id, Count = group.Count() })
@@ -204,4 +242,26 @@ public sealed class CommentRepository : ICommentRepository
         await Comments.AddAsync(comment, cancellationToken);
 
     public void Remove(Comment comment) => Comments.Remove(comment);
+
+    /// <summary>
+    /// The comments a thread and its count are made of. What a member waiting for their account to be deleted
+    /// wrote is left out (23 Dec 2026), unless somebody else answered beneath it: that one keeps its place, and
+    /// the mapper empties it. With nobody waiting the query is returned as it came.
+    /// </summary>
+    private IQueryable<Comment> InSight(IQueryable<Comment> query, IReadOnlyList<UserId> leaving)
+    {
+        if (leaving.Count == 0)
+        {
+            return query;
+        }
+
+        var answers = Comments.Where(comment => !leaving.Contains(comment.AuthorId));
+
+        return query.Where(comment =>
+            !leaving.Contains(comment.AuthorId)
+            || answers.Any(answer =>
+                answer.Content.Type == comment.Content.Type
+                && answer.Content.Id == comment.Content.Id
+                && answer.Path.StartsWith(comment.Path + Separator)));
+    }
 }

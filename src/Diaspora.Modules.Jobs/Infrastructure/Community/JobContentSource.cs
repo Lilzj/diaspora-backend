@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.Jobs.Domain.Employers;
 using Diaspora.Modules.Jobs.Domain.Enums;
 using Diaspora.Modules.Jobs.Domain.Identifiers;
 using Diaspora.Modules.Jobs.Domain.Policies;
@@ -35,10 +36,12 @@ namespace Diaspora.Modules.Jobs.Infrastructure.Community;
 public sealed class JobContentSource : ICommunityContentSource
 {
     private readonly IJobPostingRepository _postings;
+    private readonly IEmployerProfileRepository _employers;
 
-    public JobContentSource(IJobPostingRepository postings)
+    public JobContentSource(IJobPostingRepository postings, IEmployerProfileRepository employers)
     {
         _postings = postings;
+        _employers = employers;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Job;
@@ -57,7 +60,9 @@ public sealed class JobContentSource : ICommunityContentSource
         // Null rather than a "missing" descriptor: a report about a posting that has never existed
         // is a mistake to refuse, not a withdrawal to explain. B6 answers
         // `community.content.not-found`, which is the honest 404.
-        return posting is null ? null : Describe(posting);
+        return posting is null
+            ? null
+            : Describe(posting, await _employers.FindHiddenByLeavingAsync([posting.EmployerId], cancellationToken));
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -78,9 +83,12 @@ public sealed class JobContentSource : ICommunityContentSource
             [.. contentIds.Where(id => id != Guid.Empty).Distinct().Select(JobPostingId.From)],
             cancellationToken);
 
+        var hidden = await _employers.FindHiddenByLeavingAsync(
+            [.. postings.Select(posting => posting.EmployerId)], cancellationToken);
+
         foreach (var posting in postings)
         {
-            described[posting.Id.Value] = Describe(posting);
+            described[posting.Id.Value] = Describe(posting, hidden);
         }
 
         return described;
@@ -89,7 +97,8 @@ public sealed class JobContentSource : ICommunityContentSource
     // ApplyModerationAsync is gone (7 Nov 2026). Staff act on an advert only by deciding its Trust
     // case, carried out by JobModerationTarget; this hook recorded the poster as the moderator.
 
-    private static ContentDescriptor Describe(JobPosting posting) => new()
+    private static ContentDescriptor Describe(
+        JobPosting posting, IReadOnlySet<EmployerProfileId> hidden) => new()
     {
         Reference = ContentReference.Create(CommunityContentType.Job, posting.Id.Value),
 
@@ -97,7 +106,10 @@ public sealed class JobContentSource : ICommunityContentSource
         // a report is filed against whoever is answerable for the content.
         AuthorId = posting.CreatedByUserId.Value,
         Title = posting.Title.Value,
-        Exists = !posting.IsDeleted,
+
+        // Nobody can open one whose employer is waiting for their account to be deleted, so nobody saves it,
+        // shares it or reports it.
+        Exists = !posting.IsDeleted && !hidden.Contains(posting.EmployerId),
         Visibility = ToCommunityVisibility(posting),
         CountryCode = posting.Location.CountryCode,
         AreaId = posting.Location.AreaId,

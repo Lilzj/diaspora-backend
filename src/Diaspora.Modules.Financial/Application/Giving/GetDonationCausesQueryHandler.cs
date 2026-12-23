@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Modules.Financial.Application.Campaigns;
 using Diaspora.Modules.Financial.Application.Mapping;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
@@ -14,12 +15,14 @@ public sealed class GetDonationCausesQueryHandler
 {
     private readonly IDonationCauseRepository _causes;
     private readonly CurrencyCatalog _currencies;
+    private readonly LeavingFundraisers _leaving;
 
     public GetDonationCausesQueryHandler(
-        IDonationCauseRepository causes, CurrencyCatalog currencies)
+        IDonationCauseRepository causes, CurrencyCatalog currencies, LeavingFundraisers leaving)
     {
         _causes = causes;
         _currencies = currencies;
+        _leaving = leaving;
     }
 
     public async Task<Result<IReadOnlyList<DonationCauseResponse>>> Handle(
@@ -34,10 +37,11 @@ public sealed class GetDonationCausesQueryHandler
             ? causes.Where(cause => cause.Accepts(kind)).ToList()
             : causes;
 
-        return Result.Success<IReadOnlyList<DonationCauseResponse>>(
-        [
-            .. filtered.Select(cause => FinancialMapper.ToResponse(
-                cause, facts.TryGetValue(cause.Currency, out var currency) ? currency.Symbol : null))
-        ]);
+        return Result.Success(await _leaving.ShowAsync(
+            [
+                .. filtered.Select(cause => FinancialMapper.ToResponse(
+                    cause, facts.TryGetValue(cause.Currency, out var currency) ? currency.Symbol : null))
+            ],
+            cancellationToken));
     }
 }

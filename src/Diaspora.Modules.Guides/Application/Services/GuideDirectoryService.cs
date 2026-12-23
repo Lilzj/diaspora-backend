@@ -40,7 +40,7 @@ public sealed class GuideDirectoryService : IGuideDirectory
     {
         var guide = await _guides.GetForReadAsync(GuideId.From(guideId), cancellationToken);
 
-        return guide is null || !IsResolvable(guide) ? null : ToSummary(guide);
+        return guide is null || !await IsResolvableAsync(guide, cancellationToken) ? null : ToSummary(guide);
     }
 
     public async Task<GuideSummary?> FindBySlugAsync(
@@ -55,7 +55,7 @@ public sealed class GuideDirectoryService : IGuideDirectory
 
         var guide = await _guides.GetBySlugAsync(parsed.Value, cancellationToken);
 
-        return guide is null || !IsResolvable(guide) ? null : ToSummary(guide);
+        return guide is null || !await IsResolvableAsync(guide, cancellationToken) ? null : ToSummary(guide);
     }
 
     public async Task<IReadOnlyDictionary<Guid, GuideSummary>> FindManyAsync(
@@ -69,7 +69,7 @@ public sealed class GuideDirectoryService : IGuideDirectory
         {
             var guide = await _guides.GetForReadAsync(GuideId.From(guideId), cancellationToken);
 
-            if (guide is not null && IsResolvable(guide))
+            if (guide is not null && await IsResolvableAsync(guide, cancellationToken))
             {
                 found[guide.Id.Value] = ToSummary(guide);
             }
@@ -83,18 +83,20 @@ public sealed class GuideDirectoryService : IGuideDirectory
     {
         var guide = await _guides.GetForReadAsync(GuideId.From(guideId), cancellationToken);
 
-        return guide is not null && IsResolvable(guide);
+        return guide is not null && await IsResolvableAsync(guide, cancellationToken);
     }
 
     /// <summary>
     /// What the directory answers for: published, unhidden, undeleted. Unlisted guides
-    /// resolve — a consumer holding the id evidently has the link — but private ones do not.
+    /// resolve — a consumer holding the id evidently has the link — but private ones do not, and nor do
+    /// those that go with an author waiting for their account to be deleted (23 Dec 2026).
     /// </summary>
-    private static bool IsResolvable(Guide guide) =>
+    private async Task<bool> IsResolvableAsync(Guide guide, CancellationToken cancellationToken) =>
         !guide.IsDeleted
         && guide.Status == GuideStatus.Published
         && guide.ModerationState != GuideModerationState.Hidden
-        && guide.Visibility != GuideVisibility.Private;
+        && guide.Visibility != GuideVisibility.Private
+        && (await _guides.FindHiddenByLeavingAsync([guide.Id.Value], cancellationToken)).Count == 0;
 
     private static GuideSummary ToSummary(Guide guide) => new()
     {

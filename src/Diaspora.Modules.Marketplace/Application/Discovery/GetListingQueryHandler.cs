@@ -101,7 +101,8 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
         }
 
         // Not-found rather than forbidden. A 403 on a hidden listing confirms it exists.
-        if (!await _authorization.CanSeeAsync(listing, cancellationToken))
+        if (!await _authorization.CanSeeAsync(listing, cancellationToken)
+            && !await IsOnABuyersRecordAsync(listing, cancellationToken))
         {
             return Result.Failure<ListingResponse>(MarketplaceErrors.ListingNotFound);
         }
@@ -140,6 +141,30 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
             definitions,
             providers,
             guides));
+    }
+
+    /// <summary>
+    /// Whether the caller made an offer on this listing or reserved it, and its seller is waiting for their
+    /// account to be deleted (23 Dec 2026).
+    /// <para>
+    /// That takes a listing off every surface but this one: what they agreed is the buyer's too, and their own
+    /// list of offers and reservations still opens it. Reading it is all this allows; an offer, a reservation, a
+    /// message and a report ask <c>CanSeeAsync</c>, which says no.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsOnABuyersRecordAsync(
+        MarketplaceListing listing, CancellationToken cancellationToken)
+    {
+        if (_authorization.CallerId is not { } caller
+            || !await _authorization.IsHiddenByLeavingAsync(listing, cancellationToken))
+        {
+            return false;
+        }
+
+        return await _offers.CountAsync(
+                new OfferQueryFilter { ListingId = listing.Id, BuyerUserId = caller }, cancellationToken) > 0
+            || await _reservations.CountAsync(
+                new ReservationQueryFilter { ListingId = listing.Id, BuyerUserId = caller }, cancellationToken) > 0;
     }
 
     private async Task<MarketplaceListing?> ResolveAsync(

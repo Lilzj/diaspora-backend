@@ -58,7 +58,7 @@ public sealed class ListGuideTranslationsQueryHandler
         var source = await _guides.GetForReadAsync(
             GuideId.From(query.GuideId), cancellationToken);
 
-        if (source is null || !_authorization.CanSee(source))
+        if (source is null || !await _authorization.CanSeeAsync(source, cancellationToken))
         {
             return Result.Failure<IReadOnlyList<GuideCardResponse>>(GuideErrors.NotFound);
         }

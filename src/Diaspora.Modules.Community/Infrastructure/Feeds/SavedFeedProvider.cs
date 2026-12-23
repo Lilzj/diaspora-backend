@@ -1,10 +1,12 @@
 using Diaspora.Contracts.Community.V1;
+using Diaspora.Modules.Community.Application.Services;
 using Diaspora.Modules.Community.Domain.Bookmarks;
 using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Modules.Community.Extensibility.Feeds;
 using Diaspora.Modules.Community.Extensibility.Ranking;
+using Diaspora.Platform.Operations.Privacy;
 
 namespace Diaspora.Modules.Community.Infrastructure.Feeds;
 
@@ -30,11 +32,14 @@ public sealed class SavedFeedProvider : IFeedProvider
 {
     private readonly IBookmarkRepository _bookmarks;
     private readonly ICommunityPostReader _posts;
+    private readonly ILeavingMembers _leaving;
 
-    public SavedFeedProvider(IBookmarkRepository bookmarks, ICommunityPostReader posts)
+    public SavedFeedProvider(
+        IBookmarkRepository bookmarks, ICommunityPostReader posts, ILeavingMembers leaving)
     {
         _bookmarks = bookmarks;
         _posts = posts;
+        _leaving = leaving;
     }
 
     public string FeedKey => FeedKeys.Saved;
@@ -76,9 +81,13 @@ public sealed class SavedFeedProvider : IFeedProvider
             .Select(bookmark => CommunityPostId.From(bookmark.Content.Id))
             .ToList();
 
+        // A saved post whose author waits for their account to be deleted reads like one that was deleted.
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
         var posts = postIds.Count == 0
             ? []
             : (await _posts.GetManyAsync(postIds, cancellationToken))
+                .Where(post => !leaving.Hide(post))
                 .ToDictionary(post => post.Id.Value);
 
         var items = page.Items

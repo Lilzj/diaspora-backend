@@ -9,6 +9,7 @@ using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Marketplace.Infrastructure.Trust;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
+using Diaspora.UnitTests.Common;
 using Diaspora.UnitTests.Marketplace.TestData;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -72,7 +73,7 @@ public sealed class ListingVerificationAskTests
         return await new SubmitListingVerificationCommandHandler(
                 listings,
                 Substitute.For<IUnitOfWork>(),
-                new MarketplaceAuthorizationService(owner, sellers),
+                new MarketplaceAuthorizationService(owner, sellers, new FakeLeavingMembers()),
                 new MarketplaceTrustVerificationProvider(
                     NullLogger<MarketplaceTrustVerificationProvider>.Instance, _trust),
                 clock)

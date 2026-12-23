@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Housing.Application.Mapping;
+using Diaspora.Modules.Housing.Application.Services;
 using Diaspora.Modules.Housing.Contracts.V1.Responses;
 using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Identifiers;
@@ -40,13 +41,18 @@ public sealed class ListLandlordReviewsQueryHandler
 {
     private readonly ILandlordProfileRepository _landlords;
     private readonly ILandlordReviewRepository _reviews;
+    private readonly HousingAuthorizationService _authorization;
     private readonly IClock _clock;
 
     public ListLandlordReviewsQueryHandler(
-        ILandlordProfileRepository landlords, ILandlordReviewRepository reviews, IClock clock)
+        ILandlordProfileRepository landlords,
+        ILandlordReviewRepository reviews,
+        HousingAuthorizationService authorization,
+        IClock clock)
     {
         _landlords = landlords;
         _reviews = reviews;
+        _authorization = authorization;
         _clock = clock;
     }
 
@@ -58,7 +64,9 @@ public sealed class ListLandlordReviewsQueryHandler
         var landlordId = LandlordProfileId.From(request.LandlordId);
         var landlord = await _landlords.GetForReadAsync(landlordId, cancellationToken);
 
-        if (landlord is null || landlord.IsDeleted)
+        if (landlord is null
+            || landlord.IsDeleted
+            || await _authorization.IsHiddenByLeavingAsync(landlord, cancellationToken))
         {
             return Result.Failure<LandlordReviewPageResponse>(HousingErrors.LandlordNotFound);
         }

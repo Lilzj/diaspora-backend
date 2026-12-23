@@ -5,6 +5,8 @@ using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Housing.Domain.Policies;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Housing.Infrastructure.Community;
 
@@ -38,12 +40,14 @@ public sealed class HousingContentSource : ICommunityContentSource
 {
     private readonly IHousingListingRepository _listings;
     private readonly ILandlordProfileRepository _landlords;
+    private readonly ILeavingMembers _leaving;
 
     public HousingContentSource(
-        IHousingListingRepository listings, ILandlordProfileRepository landlords)
+        IHousingListingRepository listings, ILandlordProfileRepository landlords, ILeavingMembers leaving)
     {
         _listings = listings;
         _landlords = landlords;
+        _leaving = leaving;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Housing;
@@ -61,7 +65,7 @@ public sealed class HousingContentSource : ICommunityContentSource
 
         var landlord = await _landlords.GetForReadAsync(listing.LandlordId, cancellationToken);
 
-        return Describe(listing, landlord);
+        return Describe(listing, landlord, await _leaving.ListAsync(cancellationToken));
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -84,10 +88,12 @@ public sealed class HousingContentSource : ICommunityContentSource
         var landlords = await _landlords.GetManyAsync(
             [.. listings.Select(listing => listing.LandlordId).Distinct()], cancellationToken);
 
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
         foreach (var listing in listings)
         {
             described[listing.Id.Value] =
-                Describe(listing, landlords.GetValueOrDefault(listing.LandlordId));
+                Describe(listing, landlords.GetValueOrDefault(listing.LandlordId), leaving);
         }
 
         return described;
@@ -98,7 +104,7 @@ public sealed class HousingContentSource : ICommunityContentSource
     // real moderator recorded; this hook recorded the listing's creator as the moderator.
 
     private static ContentDescriptor Describe(
-        HousingListing listing, LandlordProfile? landlord) => new()
+        HousingListing listing, LandlordProfile? landlord, IReadOnlyList<UserId> leaving) => new()
     {
         Reference = ContentReference.Create(
             CommunityContentType.Housing, listing.Id.Value),
@@ -107,7 +113,10 @@ public sealed class HousingContentSource : ICommunityContentSource
         // property belongs to the profile; the author of the content is whoever owns it.
         AuthorId = landlord?.OwnerUserId.Value ?? listing.CreatedByUserId.Value,
         Title = listing.Title.Value,
-        Exists = !listing.IsDeleted,
+
+        // Nobody can open one whose landlord is waiting for their account to be deleted, so nobody asks a
+        // question under it, saves it or shares it.
+        Exists = !listing.IsDeleted && (landlord is null || !leaving.Contains(landlord.OwnerUserId)),
         Visibility = ToCommunityVisibility(listing),
         CountryCode = listing.Location.CountryCode,
         AreaId = listing.Location.NeighborhoodAreaId,

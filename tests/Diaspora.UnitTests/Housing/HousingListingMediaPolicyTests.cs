@@ -5,6 +5,7 @@ using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using Diaspora.UnitTests.Housing.TestData;
 using FluentAssertions;
 using NSubstitute;
@@ -134,7 +135,7 @@ public sealed class HousingListingMediaPolicyTests
 
         var landlords = Substitute.For<ILandlordProfileRepository>();
 
-        return new HousingAuthorizationService(currentUser, landlords);
+        return new HousingAuthorizationService(currentUser, landlords, new FakeLeavingMembers());
     }
 
     private static MediaAccessRequest Request(HousingListing listing) => new()

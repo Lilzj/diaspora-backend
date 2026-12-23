@@ -2,6 +2,7 @@ using Diaspora.Modules.CommunityProgramme.Domain.Communities;
 using Diaspora.Modules.CommunityProgramme.Domain.Identifiers;
 using Diaspora.Modules.CommunityProgramme.Domain.Repositories;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -141,8 +142,13 @@ public sealed class CommunityMemberPreferencesRepository : ICommunityMemberPrefe
 public sealed class CommunityMembershipStatistics : ICommunityMembershipStatistics
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CommunityMembershipStatistics(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CommunityMembershipStatistics(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private IQueryable<CommunityMembership> Memberships =>
         _dbContext.Set<CommunityMembership>().AsNoTracking();
@@ -209,7 +215,9 @@ public sealed class CommunityMembershipStatistics : ICommunityMembershipStatisti
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var query = Memberships.Where(membership =>
+        var inSight = Memberships.WithoutLeaving(await _leaving.ListAsync(cancellationToken));
+
+        var query = inSight.Where(membership =>
             membership.CommunityId == communityId
             && (membership.State == CommunityMembershipState.Member
                 || membership.State == CommunityMembershipState.VerifiedMember)
