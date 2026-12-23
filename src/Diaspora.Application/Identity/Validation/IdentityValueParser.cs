@@ -91,6 +91,9 @@ public static class IdentityValueParser
             case "revoked":
                 outcome = TrustDecisionOutcome.Revoked;
                 return true;
+            case "unchanged":
+                outcome = TrustDecisionOutcome.Unchanged;
+                return true;
             default:
                 outcome = TrustDecisionOutcome.UnderReview;
                 return false;

@@ -51,25 +51,66 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
     {
         var (_, auth) = await RegisterVerifiedMemberAsync();
 
-        return Signed(auth.User.Id, auth.Tokens.AccessToken);
+        return SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
     }
 
-    protected async Task<Person> StaffAsync()
+    /// <summary>Somebody who has confirmed a phone number and nothing else, so only Trust can verify them.</summary>
+    protected async Task<Person> NewcomerAsync()
     {
-        var (id, auth) = await SignInAsRoleAsync("Moderator");
+        var (_, auth) = await RegisterAndVerifyAsync();
 
-        return Signed(id, auth.Tokens.AccessToken);
+        return SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
+    }
+
+    protected async Task<Person> StaffAsync(string role = "Moderator")
+    {
+        var (id, auth) = await SignInAsRoleAsync(role);
+
+        return SignedInAs(id, auth.Tokens.AccessToken);
     }
 
     /// <summary>Somebody who has not signed in.</summary>
     protected Person SignedOut() => new(Guid.Empty, Factory.CreateClient());
 
-    private Person Signed(Guid id, string token)
+    protected Person SignedInAs(Guid id, string token)
     {
         var client = Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         return new Person(id, client);
+    }
+
+    // ── Asking about oneself ─────────────────────────────────────────────────────────────────
+
+    protected static Task<Guid> AskAboutThemselvesAsync(Person person) =>
+        AskAsync(person, $"{Verifications}/identity", new
+        {
+            documentType = "Passport",
+            issueCountry = "NG",
+            documentReference = Media(),
+            selfieReference = Media()
+        });
+
+    protected static Task<Guid> AskAboutACountryAsync(Person person, string countryCode) =>
+        AskAsync(person, $"{Verifications}/country", new
+        {
+            countryCode,
+            documentType = "UtilityBill",
+            documentReference = Media(),
+            arrivalDate = new DateOnly(2020, 3, 1)
+        });
+
+    /// <summary>Opens a check and gives its id.</summary>
+    protected static async Task<Guid> AskAsync(Person person, string route, object request) =>
+        (await IdentityApiClient.ReadDataAsync<Asked>(
+            await person.Client.PostAsJsonAsync(route, request, JsonOptions))).VerificationId;
+
+    /// <summary>A document as an ask names it.</summary>
+    protected static string Media() => $"media:{Guid.NewGuid()}";
+
+    private sealed record Asked
+    {
+        public Guid VerificationId { get; init; }
     }
 
     // ── Decisions ────────────────────────────────────────────────────────────────────────────

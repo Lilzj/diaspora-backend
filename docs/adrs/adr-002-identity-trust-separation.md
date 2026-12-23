@@ -33,10 +33,24 @@ Concretely:
 2. A `UserVerificationRequested` integration event is published. Identity does not wait for
    a reply and holds no model of what happens next.
 3. The Trust & Verification Engine (B3) replies through `POST /trust/decisions` with one of
-   `UnderReview`, `Granted`, `Rejected`, `Revoked`.
+   `Submitted`, `UnderReview`, `Granted`, `Rejected`, `Revoked`, `Unchanged`.
 4. `User.ApplyTrustDecision()` translates that outcome into a position on the access ladder
    and nothing more. It does not store evidence, scores, or reasoning beyond a free-text
    reason string.
+
+How far a decision reaches (23 December 2026):
+
+- **It never ends a restriction.** Who a member is, and why staff stopped them, are two
+  questions, and Trust answers the first. While an account is suspended or locked, a decision
+  moves only the rung the account will return to, and nobody is told that anything changed. A
+  closed account takes no decision at all: it reopens at `LimitedAccess`, and trust is earned
+  again from there.
+- **An approval verifies from any rung.** It is also the asking and the review, so the member
+  passes through the rungs in between in one move, announced once. An upheld appeal brings
+  somebody back this way, and so do staff who re-apply an approval that still stands.
+- **A refusal takes nothing while another check verifies the member.** Trust knows whether one
+  does and Identity does not, so Trust says which it is: `Rejected` or `Unchanged`. The account
+  hears either way, because a member who asked again is waiting for an answer.
 
 ## Enforcement
 
@@ -45,7 +59,9 @@ independent ways:
 
 **Domain.** `AccessStateTransitions` has no edge from `LimitedAccess` to `Verified`. The
 only paths into `Verified` are from `VerificationUnderReview` (a Trust Engine decision) or
-from `Suspended`/`Locked` (restoring a member who was already verified).
+from `Suspended`/`Locked` (returning a member to their rung once the restriction is lifted).
+A restriction is left only for a reason that lifts one (`LiftsRestriction`), and no Trust
+Engine decision carries such a reason.
 
 **Authorisation.** The endpoint requires `identity:trust:apply-decision`, and
 `PermissionResolver` grants it to **no role in any access state**. Reaching it requires a
@@ -53,7 +69,8 @@ service token — a distinct token type that carries no session and cannot be ob
 signing in.
 
 **Tests.** Each layer asserts it independently:
-- unit — `Identity_cannot_grant_verification_without_the_trust_engine`
+- unit — `Identity_cannot_grant_verification_without_the_trust_engine`, and `TrustDecisionTests`
+  for every outcome on every rung, with the account open, suspended, locked and closed
 - architecture — `Verification_is_reachable_only_through_the_trust_engine`,
   `No_human_role_can_apply_a_trust_decision`
 - integration — `Identity_cannot_verify_a_member_on_its_own`
