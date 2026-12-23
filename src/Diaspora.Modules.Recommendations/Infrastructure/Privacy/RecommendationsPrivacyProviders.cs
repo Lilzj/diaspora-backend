@@ -20,8 +20,8 @@ internal static class RecommendationsPrivacy
     public const string Module = RecommendationsModuleMetadata.Name;
 
     public const string SignalsDataSet = "activity signals";
-    public const string ProfileDataSet = "personalization profile";
-    public const string SettingsDataSet = "personalization settings";
+    public const string ProfileDataSet = "what your suggestions are based on";
+    public const string SettingsDataSet = "your choices about suggestions";
     public const string FeedbackDataSet = "recommendation feedback";
     public const string SetsDataSet = "recommendations shown";
     public const string WithdrawnDataSet = "copies of your pages that are no longer shown";

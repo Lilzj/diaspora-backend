@@ -26,6 +26,24 @@ public sealed class ModerationDecision : AggregateRoot<ModerationDecisionId>, IA
 {
     public const int MaxReasonLength = 2_000;
 
+    /// <summary>
+    /// The actions the author is written to about: what they published was taken down, or came back.
+    /// <para>
+    /// <b>An approval is not one of them (23 Dec 2026).</b> It says somebody reported the content and there was
+    /// nothing wrong with it, and nobody tells its author that there was a report. Whatever shows a member the
+    /// decisions about their own content shows these, or it tells them that. The notices are Notifications' own
+    /// list, and a test holds the two together.
+    /// </para>
+    /// </summary>
+    public static readonly IReadOnlyList<ModerationActionType> ToldToTheAuthor =
+    [
+        ModerationActionType.Reject,
+        ModerationActionType.Hide,
+        ModerationActionType.Archive,
+        ModerationActionType.Suspend,
+        ModerationActionType.Restore,
+    ];
+
     private ModerationDecision(
         ModerationDecisionId id,
         ContentReference content,
