@@ -383,6 +383,23 @@ public sealed class MediaAssetTests
             .Which.Should().BeOfType<MediaAssetAttachedDomainEvent>();
     }
 
+    /// <summary>
+    /// What held it is done with it: a check that is over, or a page that shows another logo. It is an upload nothing
+    /// has claimed again, so the sweep takes it, unless something else claims it first.
+    /// </summary>
+    [Fact]
+    public void An_asset_that_was_let_go_of_belongs_to_nobody_and_can_be_claimed_again()
+    {
+        var asset = Record()!;
+        asset.AttachTo(MediaOwner.Create(MediaOwnerType.SellerProfile, Guid.NewGuid()), "logo").IsSuccess.Should().BeTrue();
+
+        asset.Release();
+
+        asset.Owner.Should().Be(MediaOwner.Unassigned);
+        asset.Role.Should().BeNull();
+        asset.AttachTo(MediaOwner.Create(MediaOwnerType.Guide, Guid.NewGuid()), "cover").IsSuccess.Should().BeTrue();
+    }
+
     // ── Variants ─────────────────────────────────────────────────────────
 
     /// <summary>

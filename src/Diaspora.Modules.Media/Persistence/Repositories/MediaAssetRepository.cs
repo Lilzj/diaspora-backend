@@ -148,6 +148,21 @@ public sealed class MediaAssetRepository : IMediaAssetRepository, IMediaAssetsFo
             .Take(limit)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<MediaId>> ListKeptForReviewAsync(
+        DateTimeOffset uploadedBefore, int skip, int take, CancellationToken cancellationToken = default) =>
+        await Assets
+            .Where(asset =>
+                (asset.Owner.Type == MediaOwnerType.Verification ||
+                 (asset.Owner.Type != MediaOwnerType.Unassigned &&
+                  asset.Role == MediaReferenceRoles.VerificationEvidence)) &&
+                asset.CreatedAt < uploadedBefore)
+            .OrderBy(asset => asset.CreatedAt)
+            .ThenBy(asset => asset.Id)
+            .Skip(skip)
+            .Take(take)
+            .Select(asset => asset.Id)
+            .ToListAsync(cancellationToken);
+
     /// <summary>
     /// Deleted assets past their grace, oldest first. With their variants and grants (21 Dec 2026), because
     /// the sweeper's pass over them purges the rows, and a tracked delete removes what it has loaded.

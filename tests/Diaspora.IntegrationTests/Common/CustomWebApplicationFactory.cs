@@ -330,7 +330,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
                 // same two reasons as every loop above (DEBT-049). Automation had no switch at all;
                 // Every_background_loop_can_be_switched_off had been fooled by the word "Runnable".
                 //
-                // Left on: the Operations workers, which queried nothing in those twenty minutes.
+                // Left on: the Operations workers, which queried nothing in those twenty minutes. All but
+                // one since 23 Dec 2026, when retention got its first data set to age out. It runs once as the
+                // host starts, and tests run the sweeper itself.
+                ["Operations:Workers:retention:Enabled"] = "false",
                 ["AutomationDefinition:EnableSweep"] = "false",
                 ["Conversations:EnableAttentionSweep"] = "false",
                 ["Creator:EnableLifecycleSweep"] = "false",

@@ -129,8 +129,8 @@ public sealed class VerificationLadderTests : PooledIdentityTestBase
                 residenceCountry = "MU",
                 documentType = "Passport",
                 issueCountry = "NG",
-                documentReference = "media:" + Guid.NewGuid(),
-                selfieReference = "media:" + Guid.NewGuid()
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             });
 
     private async Task<string> ReadAccessStateAsync()

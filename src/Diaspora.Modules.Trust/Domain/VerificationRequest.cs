@@ -227,7 +227,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
 
     public VerificationRequest WithSelfie(string? selfieStorageKey)
     {
-        SelfieStorageKey = Truncate(selfieStorageKey, VerificationDocument.MaxStorageKeyLength);
+        SelfieStorageKey = Truncate(VerificationDocument.KeyFor(selfieStorageKey), VerificationDocument.MaxStorageKeyLength);
         return this;
     }
 

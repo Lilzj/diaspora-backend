@@ -8,6 +8,7 @@ using Diaspora.Modules.Trust.Options;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Modules;
 using Diaspora.Platform.Operations.Privacy;
+using Diaspora.Platform.Operations.Recovery;
 using Diaspora.Platform.Operations.Resilience;
 using Diaspora.Platform.Services.Abstractions;
 using FluentValidation;
@@ -110,6 +111,10 @@ public sealed class TrustModule : IPlatformModule
         // 23 Dec 2026, PR 6. A member's erasure and their export.
         services.AddScoped<IDataErasureProvider, TrustDataErasureProvider>();
         services.AddScoped<IDataExportProvider, TrustDataExportProvider>();
+
+        // 23 Dec 2026. What was sent with a check stays until nobody has to look at it, and then goes.
+        services.AddScoped<IRetentionSweeper, ReviewFileRetention>();
+        services.AddScoped<IFilesInUse, ReviewFilesInUse>();
     }
 
     /// <summary>
@@ -168,6 +173,7 @@ public sealed class TrustModule : IPlatformModule
         // route through MediatR, and the published in-process contract below.
         services.AddScoped<VerificationGrantApplier>();
         services.AddScoped<VerificationSubmissionCoordinator>();
+        services.AddScoped<ReviewFiles>();
         services.AddScoped<BadgeEvaluator>();
         services.AddScoped<EligibilityEvaluator>();
 

@@ -1,6 +1,8 @@
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Media.Contracts.V1.Requests;
 using Diaspora.Modules.Media.Integration;
+using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Housing.Application.Services;
@@ -22,6 +24,11 @@ namespace Diaspora.Modules.Housing.Application.Services;
 /// <para>
 /// <b>A failure here does not fail the write.</b> An unclaimed asset is a lost photograph, which is
 /// bad; a refused listing because Media was briefly unavailable is worse.
+/// </para>
+/// <para>
+/// <b>Except for a landlord's own page (23 Dec 2026)</b>, whose logo nothing here claimed, so it was gone
+/// after two days. It is claimed before the page is saved and in the same save, and a file that is not the
+/// landlord's own upload refuses the edit.
 /// </para>
 /// </summary>
 public sealed class HousingMediaClaimer
@@ -77,6 +84,35 @@ public sealed class HousingMediaClaimer
                 ownerId);
         }
 #pragma warning restore CA1031
+    }
+
+    /// <summary>
+    /// Claims the logo a landlord's page is about to show, and lets go of the one it showed before. Null or an empty
+    /// identifier takes the logo off.
+    /// </summary>
+    /// <returns>The refusal, when it is not the landlord's own upload. The page is not to name it then.</returns>
+    public async Task<Result> ClaimForPageAsync(
+        LandlordProfile landlord, Guid? logoMediaId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(landlord);
+
+        var files = new Dictionary<Guid, string>();
+
+        if (logoMediaId is { } logo && logo != Guid.Empty)
+        {
+            files[logo] = MediaReferenceRoles.Logo;
+        }
+
+        var claimed = await _media.ClaimWithRowAsync(
+            landlord.OwnerUserId.Value, MediaOwnerType.LandlordProfile, landlord.Id.Value, files, cancellationToken);
+
+        if (claimed.IsSuccess)
+        {
+            await _media.ReleaseWithRowAsync(
+                MediaOwnerType.LandlordProfile, landlord.Id.Value, files.Keys, cancellationToken);
+        }
+
+        return claimed;
     }
 
     /// <summary>

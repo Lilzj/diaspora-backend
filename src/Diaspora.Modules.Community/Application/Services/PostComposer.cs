@@ -94,6 +94,12 @@ public sealed class PostComposer
     }
 
     /// <summary>
+    /// Claims what the post's poll shows, or refuses a picture that is not the author's. Before the post is stored.
+    /// </summary>
+    public Task<Result> ClaimPollAsync(CommunityPost post, CancellationToken cancellationToken) =>
+        _media.ClaimPollAsync(post, cancellationToken);
+
+    /// <summary>
     /// Extracts tags and mentions from the body, registers them, and runs the enrichers.
     /// <para>
     /// Called after the aggregate is valid and inside the same transaction, so nothing an

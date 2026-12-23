@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Trust.Domain.Events;
 using Diaspora.SharedKernel;
@@ -180,7 +181,8 @@ public sealed class Appeal : AggregateRoot<AppealId>, IAuditableEntity
                 $"An appeal may carry at most {MaxEvidenceItems} evidence items.");
         }
 
-        var key = Guard.Against.NullOrWhiteSpace(storageKey, nameof(storageKey)).Trim();
+        var key = MediaFileReference.Canonical(
+            Guard.Against.NullOrWhiteSpace(storageKey, nameof(storageKey)).Trim());
         if (!_evidenceKeys.Contains(key, StringComparer.Ordinal))
         {
             _evidenceKeys.Add(key);

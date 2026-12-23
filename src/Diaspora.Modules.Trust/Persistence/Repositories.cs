@@ -77,8 +77,24 @@ public interface IVerificationRequestRepository
     Task<IReadOnlyList<VerificationRequest>> ListExpiredGrantsAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Those of these uploads that a check was sent with, once for each check that names them (23 Dec 2026). A selfie
+    /// counts as one.
+    /// </summary>
+    Task<IReadOnlyList<ReviewFile>> ListFilesAsync(
+        IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default);
+
     Task AddAsync(VerificationRequest request, CancellationToken cancellationToken = default);
 }
+
+/// <summary>An upload one check or appeal was sent with, and what decides for how long it is needed.</summary>
+/// <param name="MediaId">The upload.</param>
+/// <param name="ReviewId">The check or the appeal.</param>
+/// <param name="SentBy">The member who sent it.</param>
+/// <param name="IsOpen">Whether somebody still has to look at it.</param>
+/// <param name="AnsweredAt">When it was last answered. When it was sent, if it never was.</param>
+public sealed record ReviewFile(
+    Guid MediaId, Guid ReviewId, UserId SentBy, bool IsOpen, DateTimeOffset AnsweredAt);
 
 /// <summary>Persistence contract for the <see cref="TrustProfile"/> aggregate.</summary>
 public interface ITrustProfileRepository
@@ -245,6 +261,17 @@ public interface IAppealRepository
         AppealStatus? status = null,
         AppealType? type = null,
         UserId? assignedTo = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Those of these uploads that were attached to an appeal, once for each appeal that names them (23 Dec 2026).
+    /// </summary>
+    /// <param name="mediaIds">The uploads.</param>
+    /// <param name="answeredSince">Leaves out the appeals that were answered before this. Null asks about all of them.</param>
+    /// <param name="cancellationToken">The usual.</param>
+    Task<IReadOnlyList<ReviewFile>> ListFilesAsync(
+        IReadOnlyCollection<Guid> mediaIds,
+        DateTimeOffset? answeredSince,
         CancellationToken cancellationToken = default);
 
     Task AddAsync(Appeal appeal, CancellationToken cancellationToken = default);

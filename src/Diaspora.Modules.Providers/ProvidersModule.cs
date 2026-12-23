@@ -181,6 +181,9 @@ public sealed class ProvidersModule : IPlatformModule
             Infrastructure.Privacy.ProvidersDataErasureProvider>();
         services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
             Infrastructure.Privacy.ProvidersDataExportProvider>();
+
+        // 23 Dec 2026. What Media asks before it deletes an upload nothing holds.
+        services.AddScoped<Platform.Operations.Privacy.IFilesInUse, Persistence.LicenceFilesInUse>();
     }
 
     /// <summary>

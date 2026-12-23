@@ -69,6 +69,7 @@ public sealed class SubmitAppealCommandHandler : ICommandHandler<SubmitAppealCom
     private readonly TrustProfileProvisioner _provisioner;
     private readonly ITrustEventRepository _timeline;
     private readonly IAccountSuspensionRecord _suspensions;
+    private readonly ReviewFiles _files;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
@@ -80,6 +81,7 @@ public sealed class SubmitAppealCommandHandler : ICommandHandler<SubmitAppealCom
         TrustProfileProvisioner provisioner,
         ITrustEventRepository timeline,
         IAccountSuspensionRecord suspensions,
+        ReviewFiles files,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork,
         IClock clock)
@@ -90,6 +92,7 @@ public sealed class SubmitAppealCommandHandler : ICommandHandler<SubmitAppealCom
         _provisioner = provisioner;
         _timeline = timeline;
         _suspensions = suspensions;
+        _files = files;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _clock = clock;
@@ -240,6 +243,12 @@ public sealed class SubmitAppealCommandHandler : ICommandHandler<SubmitAppealCom
         foreach (var key in request.EvidenceKeys ?? [])
         {
             appeal.AttachEvidence(key);
+        }
+
+        // Before anything is staged or moved, so that a refusal leaves the decision as it was (23 Dec 2026).
+        if (!await _files.KeepAsync(appeal, cancellationToken))
+        {
+            return Result.Failure<AppealResponse>(TrustErrors.DocumentNotFound);
         }
 
         await _appeals.AddAsync(appeal, cancellationToken);

@@ -1,9 +1,16 @@
+using System.Linq.Expressions;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Diaspora.Contracts.Media.V1;
+using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Extensibility.Storage;
 using Diaspora.Modules.Media.Infrastructure.Hosting;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Policies;
+using Diaspora.Platform.Operations.Recovery;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +55,10 @@ internal static class UploadTestDriver
     public static Task<Guid> UploadIdentityPhotoAsync(this HttpClient client) =>
         client.UploadAsync("verificationDocument");
 
+    /// <summary>The same photograph, named the way a member's own check names it.</summary>
+    public static async Task<string> UploadDocumentAsync(this HttpClient client) =>
+        MediaFileReference.To(await client.UploadIdentityPhotoAsync());
+
     /// <summary>Lets time pass over some uploads, and runs the sweep once.</summary>
     public static async Task SweepAfterAsync(
         this CustomWebApplicationFactory factory, TimeSpan time, params Guid[] mediaIds)
@@ -60,26 +71,56 @@ internal static class UploadTestDriver
     /// Moves uploads back in time. Straight to the rows, because the save that audits a change keeps the date a row
     /// was made.
     /// </summary>
-    public static async Task AgeUploadsAsync(
-        this CustomWebApplicationFactory factory, TimeSpan time, params Guid[] mediaIds)
+    public static Task AgeUploadsAsync(
+        this CustomWebApplicationFactory factory, TimeSpan time, params Guid[] mediaIds) =>
+        factory.WriteAsync(asset => asset.CreatedAt, DateTimeOffset.UtcNow - time, mediaIds);
+
+    /// <summary>Makes some uploads another member's. A row that names them names somebody else's file from then on.</summary>
+    public static Task GiveUploadsToAsync(
+        this CustomWebApplicationFactory factory, Guid member, params Guid[] mediaIds) =>
+        factory.WriteAsync(asset => asset.UploadedBy, UserId.From(member), mediaIds);
+
+    /// <summary>
+    /// Takes the claims off some uploads, which is how a file was stored before the module whose row names it learned to
+    /// claim it.
+    /// </summary>
+    public static async Task ForgetClaimsAsync(this CustomWebApplicationFactory factory, params Guid[] mediaIds)
     {
         using var scope = factory.Services.CreateScope();
 
         var ids = mediaIds.Select(MediaId.From).ToList();
-        var when = DateTimeOffset.UtcNow - time;
-
-        var moved = await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+        var assets = await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
             .Set<MediaAsset>()
-            .IgnoreQueryFilters()
             .Where(asset => ids.Contains(asset.Id))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(asset => asset.CreatedAt, when));
+            .ToListAsync();
 
-        moved.Should().Be(ids.Count, "every upload the test names exists");
+        assets.Should().HaveCount(ids.Count, "every upload the test names exists");
+        assets.ForEach(asset => asset.Release());
+
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
     }
 
     /// <summary>One pass of the sweep. The host leaves it to the tests.</summary>
     public static Task SweepUploadsAsync(this CustomWebApplicationFactory factory) =>
         factory.Services.GetServices<IHostedService>().OfType<MediaSweeper>().Single().SweepAsync();
+
+    /// <summary>
+    /// One pass of the retention worker over what members sent to be checked, with the period the platform sets for it.
+    /// The host leaves this to the tests as well.
+    /// </summary>
+    public static async Task LetGoOfReviewFilesAsync(this CustomWebApplicationFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+
+        var sweeper = scope.ServiceProvider.GetServices<IRetentionSweeper>()
+            .Should().ContainSingle(candidate => candidate.DataSet == "files sent for review").Subject;
+        var period = scope.ServiceProvider.GetRequiredService<IOperationalPolicyCatalog>()
+            .Find<RecoveryPolicy>(sweeper.PolicyName)?.RetentionPeriod;
+
+        period.Should().NotBeNull("without a period the worker never runs the sweep");
+
+        await sweeper.SweepAsync(DateTimeOffset.UtcNow - period!.Value, batchSize: 500);
+    }
 
     /// <summary>Whether an upload can still be read: its row is not deleted, and its file is in storage.</summary>
     public static async Task<bool> IsKeptAsync(this CustomWebApplicationFactory factory, Guid mediaId)
@@ -100,6 +141,32 @@ internal static class UploadTestDriver
         return stored;
     }
 
+    /// <summary>Those of some uploads that can still be read, in the order they are named.</summary>
+    public static async Task<IReadOnlyList<Guid>> KeptAsync(
+        this CustomWebApplicationFactory factory, params Guid[] mediaIds)
+    {
+        var kept = new List<Guid>();
+
+        foreach (var mediaId in mediaIds)
+        {
+            if (await factory.IsKeptAsync(mediaId))
+            {
+                kept.Add(mediaId);
+            }
+        }
+
+        return kept;
+    }
+
+    /// <summary>What an upload is held for: the kind of thing, and which one. Null when nothing holds it.</summary>
+    public static async Task<(MediaOwnerType Kind, Guid Id)?> HolderAsync(
+        this CustomWebApplicationFactory factory, Guid mediaId)
+    {
+        var owner = (await factory.UploadedAsync(mediaId))?.Owner;
+
+        return owner is { IsAssigned: true } ? (owner.Type, owner.Id) : null;
+    }
+
     /// <summary>What Media records about an upload, a deleted one included.</summary>
     public static async Task<MediaAsset?> UploadedAsync(this CustomWebApplicationFactory factory, Guid mediaId)
     {
@@ -113,5 +180,44 @@ internal static class UploadTestDriver
             .SingleOrDefaultAsync(asset => asset.Id == id);
     }
 
+    private static async Task WriteAsync<TValue>(
+        this CustomWebApplicationFactory factory,
+        Expression<Func<MediaAsset, TValue>> field,
+        TValue value,
+        IReadOnlyCollection<Guid> mediaIds)
+    {
+        using var scope = factory.Services.CreateScope();
+
+        var ids = mediaIds.Select(MediaId.From).ToList();
+
+        var written = await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+            .Set<MediaAsset>()
+            .IgnoreQueryFilters()
+            .Where(asset => ids.Contains(asset.Id))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(field, value));
+
+        written.Should().Be(ids.Count, "every upload the test names exists");
+    }
+
     private sealed record Uploaded(Guid MediaId);
+}
+
+/// <summary>What the app is told when something it sent was not taken.</summary>
+internal sealed record Refusal(HttpStatusCode Status, string? Code, string? Words)
+{
+    /// <summary>A file that is not the member's own upload, or is gone, on anything but a check or an appeal.</summary>
+    public static readonly Refusal FileNotFound = new(
+        HttpStatusCode.BadRequest,
+        "media.named-file.not-found",
+        "We could not find one of the files you added. Please add it again.");
+
+    public static async Task<Refusal> ReadAsync(HttpResponseMessage response)
+    {
+        response.IsSuccessStatusCode.Should().BeFalse(await response.Content.ReadAsStringAsync());
+
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        return new Refusal(
+            response.StatusCode, problem.GetProperty("code").GetString(), problem.GetProperty("detail").GetString());
+    }
 }

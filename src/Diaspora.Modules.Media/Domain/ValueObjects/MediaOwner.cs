@@ -58,6 +58,15 @@ public sealed class MediaOwner : ValueObject
         return Result.Success(new MediaOwner(type, id));
     }
 
+    /// <summary>
+    /// The same owner as an object of its own (23 Dec 2026).
+    /// <para>
+    /// An asset's owner is stored in the asset's own row, and the change tracker knows which row by which object it is.
+    /// One object given to two assets belongs to the second, and the first is saved without an owner.
+    /// </para>
+    /// </summary>
+    internal MediaOwner Copy() => new(Type, Id);
+
     public static MediaOwner Create(MediaOwnerType type, Guid id) =>
         TryCreate(type, id) is { IsSuccess: true } result
             ? result.Value

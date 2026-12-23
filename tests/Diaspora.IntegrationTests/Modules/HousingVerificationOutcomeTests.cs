@@ -132,7 +132,7 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         var subject = await SubjectAsync(kind);
         var asked = await AskAsync(subject);
 
-        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence());
+        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner));
 
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await again.Content.ReadAsStringAsync()).Should().Contain(HousingErrorCodes.VerificationAlreadyPending);
@@ -223,7 +223,7 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
     {
         var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
 
-        var alone = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence());
+        var alone = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner));
         alone.IsSuccessStatusCode.Should().BeFalse();
         (await alone.Content.ReadAsStringAsync()).Should().Contain("selfie");
         (await ReadAsync(subject.Owner, subject)).Should().Be(NothingProven, "a refused ask changes nothing");
@@ -233,8 +233,8 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
             {
                 documentType = "Passport",
                 issueCountry = "NG",
-                documentReference = $"media:{Guid.NewGuid()}",
-                selfieReference = $"media:{Guid.NewGuid()}"
+                documentReference = await subject.Owner.Client.UploadDocumentAsync(),
+                selfieReference = await subject.Owner.Client.UploadDocumentAsync()
             }));
 
         (await AskAsync(subject)).Should().Be(identity.VerificationId);
@@ -253,7 +253,7 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
 
     private static async Task<Guid> AskAsync(Subject subject) =>
         await IdentityApiClient.ReadDataAsync<Guid>(
-            await subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence()));
+            await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner)));
 
     private static async Task<Mark> ReadAsync(Person reader, Subject subject) =>
         (await IdentityApiClient.ReadDataAsync<Page>(await reader.Client.GetAsync(subject.Page))).Trust;

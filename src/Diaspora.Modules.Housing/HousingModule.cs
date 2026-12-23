@@ -130,6 +130,9 @@ public sealed class HousingModule : IPlatformModule
         services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
             Infrastructure.Privacy.HousingDataExportProvider>();
 
+        // 23 Dec 2026. What Media asks before it deletes an upload nothing holds.
+        services.AddScoped<Platform.Operations.Privacy.IFilesInUse, Persistence.LandlordPageFilesInUse>();
+
         services.AddScoped<ILandlordProfileRepository, LandlordProfileRepository>();
         services.AddScoped<IHousingViewingRepository, HousingViewingRepository>();
         services.AddScoped<IHousingReservationRepository, HousingReservationRepository>();

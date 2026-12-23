@@ -175,16 +175,16 @@ public sealed class ProviderTrustSubmissionTests : PooledIdentityTestBase
                 "one member with two businesses is making two claims, not one twice");
     }
 
-    private Task<SharedKernel.Results.Result<ProviderVerificationClaimAccepted>> SubmitAsync(
+    private async Task<SharedKernel.Results.Result<ProviderVerificationClaimAccepted>> SubmitAsync(
         Guid providerId, string accessToken) =>
-        SendAsync(
+        await SendAsync(
             new SubmitProviderVerificationCommand
             {
                 ProviderId = providerId,
                 Request = new SubmitProviderVerificationRequest
                 {
                     Kind = "Business",
-                    EvidenceMediaIds = [Guid.NewGuid()]
+                    EvidenceMediaIds = [await HttpClient.UploadIdentityPhotoAsync()]
                 }
             },
             accessToken);

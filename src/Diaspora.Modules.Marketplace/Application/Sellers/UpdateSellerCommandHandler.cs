@@ -26,17 +26,20 @@ public sealed class UpdateSellerCommandHandler
     private readonly ISellerProfileRepository _sellers;
     private readonly IUnitOfWork _unitOfWork;
     private readonly MarketplaceAuthorizationService _authorization;
+    private readonly MarketplaceMediaClaimer _media;
     private readonly IClock _clock;
 
     public UpdateSellerCommandHandler(
         ISellerProfileRepository sellers,
         IUnitOfWork unitOfWork,
         MarketplaceAuthorizationService authorization,
+        MarketplaceMediaClaimer media,
         IClock clock)
     {
         _sellers = sellers;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
+        _media = media;
         _clock = clock;
     }
 
@@ -93,6 +96,15 @@ public sealed class UpdateSellerCommandHandler
 
         if (request.LogoMediaId is not null || request.BannerMediaId is not null)
         {
+            // First, so that the page never names a file that is not the seller's.
+            var claimed = await _media.ClaimForPageAsync(
+                profile, request.LogoMediaId, request.BannerMediaId, cancellationToken);
+
+            if (claimed.IsFailure)
+            {
+                return Result.Failure<SellerProfileResponse>(claimed.Error);
+            }
+
             var branding = profile.SetBranding(
                 request.LogoMediaId, request.BannerMediaId, baseRevision: null);
 

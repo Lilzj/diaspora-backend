@@ -4,6 +4,7 @@ using Diaspora.Modules.Media.Domain.Uploads;
 using Diaspora.Modules.Media.Extensibility.Storage;
 using Diaspora.Modules.Media.Observability;
 using Diaspora.Modules.Media.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Media.Domain.ValueObjects;
@@ -26,7 +27,8 @@ namespace Diaspora.Modules.Media.Infrastructure.Hosting;
 /// 60%, and never comes back. The parts sit in storage forever.</item>
 /// <item><b>Orphaned assets.</b> A vertical uploads a photograph, then fails to save the
 /// listing that would have owned it. The photograph is stored, valid, processed and referenced
-/// by nothing.</item>
+/// by nothing. Every module is asked first (23 Dec 2026): one that a row still names was never claimed,
+/// and is claimed now.</item>
 /// <item><b>Deleted assets.</b> Soft-deleted rows whose bytes are still paid for. Promised here from
 /// the start and never swept until 21 Dec 2026: every upload a member deleted kept its file, its name
 /// and its caption for good.</item>
@@ -159,6 +161,10 @@ public sealed class MediaSweeper : BackgroundService
     /// photographs, closes the app and finishes the listing the next morning must not find them
     /// gone — every composer in the client persists a draft and expects precisely that.
     /// </para>
+    /// <para>
+    /// <b>Nothing is deleted on half an answer</b> (23 Dec 2026). When a module cannot say what its rows name, this
+    /// pass leaves every unclaimed upload where it is and the next one asks again.
+    /// </para>
     /// </summary>
     private async Task SweepOrphanedAssetsAsync(
         IServiceScope scope,
@@ -169,7 +175,14 @@ public sealed class MediaSweeper : BackgroundService
         var assets = scope.ServiceProvider.GetRequiredService<IMediaAssetRepository>();
 
         var cutoff = now.AddHours(-Math.Max(1, _options.OrphanGraceHours));
-        var orphans = await assets.FindOrphansAsync(cutoff, BatchSize, cancellationToken);
+        var unclaimed = await assets.FindOrphansAsync(cutoff, BatchSize, cancellationToken);
+
+        if (!await TryClaimWhatIsNamedAsync(scope, unclaimed, cancellationToken))
+        {
+            return;
+        }
+
+        var orphans = unclaimed.Where(asset => !asset.Owner.IsAssigned).ToList();
 
         foreach (var asset in orphans)
         {
@@ -197,6 +210,71 @@ public sealed class MediaSweeper : BackgroundService
                 "count means a module is uploading without attaching.",
                 orphans.Count, _options.OrphanGraceHours);
         }
+    }
+
+    /// <summary>
+    /// The last look before an upload is deleted because nothing claimed it (23 Dec 2026): asks every module which of
+    /// these its rows still name, and claims those for them.
+    /// <para>
+    /// For what was saved before its module learned to claim its files, and for a claim that went wrong since. A row
+    /// holds what a client sent, so a file is claimed only when it is the upload of somebody the row belongs to.
+    /// </para>
+    /// </summary>
+    /// <returns>False when a module could not answer.</returns>
+    private async Task<bool> TryClaimWhatIsNamedAsync(
+        IServiceScope scope,
+        IReadOnlyList<MediaAsset> unclaimed,
+        CancellationToken cancellationToken)
+    {
+        if (unclaimed.Count == 0)
+        {
+            return true;
+        }
+
+        var byId = unclaimed.ToDictionary(asset => asset.Id.Value);
+        var named = new List<FileInUse>();
+
+        try
+        {
+            foreach (var module in scope.ServiceProvider.GetServices<IFilesInUse>())
+            {
+                named.AddRange(await module.FindAsync([.. byId.Keys], cancellationToken));
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogError(
+                exception,
+                "A module could not say which uploads its rows name. No unclaimed upload was deleted; the next " +
+                "pass asks again.");
+
+            return false;
+        }
+
+        var claimed = 0;
+
+        foreach (var file in named)
+        {
+            if (byId.TryGetValue(file.MediaId, out var asset) &&
+                !asset.Owner.IsAssigned &&
+                file.Members.Contains(asset.UploadedBy.Value))
+            {
+                asset.AttachTo(MediaOwner.Create(file.OwnerType, file.OwnerId), file.Role);
+                claimed++;
+            }
+        }
+
+        if (claimed > 0)
+        {
+            // A warning, for the reason the one above is: after the first passes this should say nothing, and a
+            // module that keeps appearing here is not claiming what it saves.
+            _logger.LogWarning(
+                "{Count} upload(s) nothing had claimed are named by a row and were claimed for it instead of " +
+                "being deleted.",
+                claimed);
+        }
+
+        return true;
     }
 
     /// <summary>

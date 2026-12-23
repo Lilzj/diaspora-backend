@@ -1,4 +1,5 @@
-﻿using Diaspora.Modules.Trust.Domain;
+﻿using Diaspora.Contracts.Media.V1;
+using Diaspora.Modules.Trust.Domain;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Querying;
 using Diaspora.SharedKernel.Identity;
@@ -192,6 +193,51 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
             .Take(limit)
             .Include(request => request.Documents)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ReviewFile>> ListFilesAsync(
+        IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mediaIds);
+
+        var references = mediaIds.Select(MediaFileReference.To).ToList();
+
+        var documents = await Requests
+            .AsNoTracking()
+            .SelectMany(
+                request => request.Documents.Where(document => references.Contains(document.StorageKey)),
+                (request, document) => new
+                {
+                    Reference = document.StorageKey,
+                    request.Id,
+                    request.UserId,
+                    request.Status,
+                    AnsweredAt = request.ReviewedAt ?? request.SubmittedAt
+                })
+            .ToListAsync(cancellationToken);
+
+        var selfies = await Requests
+            .AsNoTracking()
+            .Where(request => request.SelfieStorageKey != null && references.Contains(request.SelfieStorageKey))
+            .Select(request => new
+            {
+                Reference = request.SelfieStorageKey!,
+                request.Id,
+                request.UserId,
+                request.Status,
+                AnsweredAt = request.ReviewedAt ?? request.SubmittedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. documents.Concat(selfies).Select(file => new ReviewFile(
+                MediaFileReference.Read(file.Reference)!.Value,
+                file.Id.Value,
+                file.UserId,
+                VerificationWorkflow.IsOpen(file.Status),
+                file.AnsweredAt))
+        ];
+    }
 
     public async Task AddAsync(
         VerificationRequest request, CancellationToken cancellationToken = default) =>
@@ -637,6 +683,39 @@ public sealed class AppealRepository : IAppealRepository
             .ToListAsync(cancellationToken);
 
         return PagedResult<Appeal>.Create(items, pagination.Page, pagination.PageSize, total);
+    }
+
+    /// <summary>
+    /// The names are compared here and not in the database: an appeal keeps its attachments as one piece of text. Read
+    /// are the open ones, and those answered since a date, which is all that anybody asks about.
+    /// </summary>
+    public async Task<IReadOnlyList<ReviewFile>> ListFilesAsync(
+        IReadOnlyCollection<Guid> mediaIds,
+        DateTimeOffset? answeredSince,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mediaIds);
+
+        var wanted = mediaIds.ToHashSet();
+        var appeals = await Appeals
+            .AsNoTracking()
+            .Where(appeal =>
+                answeredSince == null || appeal.ResolvedAt == null || appeal.ResolvedAt >= answeredSince)
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. appeals.SelectMany(appeal => appeal.EvidenceKeys
+                .Select(MediaFileReference.Read)
+                .OfType<Guid>()
+                .Where(wanted.Contains)
+                .Select(upload => new ReviewFile(
+                    upload,
+                    appeal.Id.Value,
+                    appeal.UserId,
+                    appeal.IsOpen,
+                    appeal.ResolvedAt ?? appeal.SubmittedAt)))
+        ];
     }
 
     public async Task AddAsync(Appeal appeal, CancellationToken cancellationToken = default) =>
