@@ -1,3 +1,4 @@
+using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.SharedKernel.Identity;
 
@@ -6,10 +7,14 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// <summary>
 /// What a consumer wants projected into the candidate table.
 /// <para>
-/// <b>Every property is optional and null means "unchanged", which is the only sound reading for a
-/// projection assembled from several contracts.</b> Contracts are not all the same shape: a
-/// <c>ListingUpdated</c> event carries a title and no location, and treating its silence about
-/// location as "the listing has no location" would blank the field every time somebody fixed a typo.
+/// <b>What a card shows is taken whole once there is a title, and not at all without one</b>: see
+/// <see cref="Card"/>. A publication names the subject and says how it is, so a field it leaves empty is
+/// empty.
+/// </para>
+/// <para>
+/// <b>Everything else is optional and null means "unchanged".</b> Who owns a subject, how popular it is and who
+/// may see it arrive on several contracts, and one that is silent about the owner does not say that there is
+/// none.
 /// </para>
 /// <para>
 /// <b>The three required fields are the identity and the source.</b> Everything else is enrichment
@@ -71,6 +76,25 @@ public sealed record CandidateProjectionRequest
 
     /// <summary>When it stops being recommendable — a closing date, an event's start.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
+
+    /// <summary>All that a card shows. Null when there is no title to put on it.</summary>
+    public CandidateCard? Card =>
+        string.IsNullOrWhiteSpace(Title)
+            ? null
+            : new CandidateCard
+            {
+                Title = Title,
+                Summary = Summary,
+                Slug = Slug,
+                MediaReference = MediaReference,
+                CategoryKey = CategoryKey,
+                LanguageCode = LanguageCode,
+                CountryCode = CountryCode,
+                RegionName = RegionName,
+                CityName = CityName,
+                NeighborhoodName = NeighborhoodName,
+                ExpiresAt = ExpiresAt
+            };
 
     /// <summary>Tags, skills and amenities, in the shared interest vocabulary.</summary>
     public IReadOnlyList<(InterestKind Kind, string Key)> Attributes { get; init; } = [];

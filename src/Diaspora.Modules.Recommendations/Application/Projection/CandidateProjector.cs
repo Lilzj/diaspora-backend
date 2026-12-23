@@ -27,7 +27,8 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// <para>
 /// <b>Only a publication says that a subject is there</b>, so only a publication goes through
 /// <see cref="ProjectAsync"/>. What happens to a subject says nothing about whether anybody may find it, so
-/// the rest leave a hidden candidate hidden.
+/// the rest leave a hidden candidate hidden. <see cref="ReturnAsync"/> is for the subjects whose publication is
+/// announced once.
 /// </para>
 /// </summary>
 public sealed class CandidateProjector
@@ -63,7 +64,9 @@ public sealed class CandidateProjector
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (string.IsNullOrWhiteSpace(request.Title) &&
+        var card = request.Card;
+
+        if (card is null &&
             await _candidates.FindAsync(request.TargetType, request.TargetId, cancellationToken) is null)
         {
             return null;
@@ -76,16 +79,10 @@ public sealed class CandidateProjector
             request.Title ?? string.Empty,
             cancellationToken);
 
-        candidate.Describe(
-            request.Title,
-            request.Summary,
-            request.Slug,
-            request.MediaReference,
-            request.CategoryKey,
-            request.LanguageCode);
-
-        candidate.Place(
-            request.CountryCode, request.RegionName, request.CityName, request.NeighborhoodName);
+        if (card is not null)
+        {
+            candidate.Rewrite(card);
+        }
 
         candidate.Attribute(request.OwnerUserId, request.IsVerified, request.IsFeatured);
 
@@ -100,7 +97,7 @@ public sealed class CandidateProjector
             candidate.Restrict(candidate.Visibility, trustLevel);
         }
 
-        candidate.Schedule(request.PublishedAt, request.SourceUpdatedAt, request.ExpiresAt);
+        candidate.Schedule(request.PublishedAt, request.SourceUpdatedAt);
 
         if (request.ReplaceAttributes || request.Attributes.Count > 0)
         {
@@ -125,18 +122,17 @@ public sealed class CandidateProjector
     }
 
     /// <summary>
-    /// Records what a subject is called and when it ends, between one publication and the next.
+    /// Records how a subject is after an edit that says all that a card shows.
     /// <para>
     /// Not through <see cref="ProjectAsync"/>, for the reason <see cref="ChangeOwnerAsync"/> gives. An
-    /// edit does not say that anybody may find it, nor that it is new.
+    /// edit does not say that anybody may find it, nor that it is new. One that is hidden is rewritten as
+    /// well, so that it comes back as it is.
     /// </para>
     /// </summary>
-    public async Task CorrectAsync(
+    public async Task RewriteAsync(
         RecommendationTargetType targetType,
         Guid targetId,
-        string title,
-        string slug,
-        DateTimeOffset expiresAt,
+        CandidateCard card,
         CancellationToken cancellationToken = default)
     {
         var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
@@ -146,7 +142,37 @@ public sealed class CandidateProjector
             return;
         }
 
-        candidate.Describe(title: title, slug: slug);
+        candidate.Rewrite(card);
+
+        _candidates.Update(candidate);
+    }
+
+    /// <summary>
+    /// Records an edit that says only a part of what a card shows. Null leaves the field as it was.
+    /// <para>
+    /// For what <see cref="RewriteAsync"/> is not, and with the same limits: it adds nothing, brings nothing
+    /// back and makes nothing look new.
+    /// </para>
+    /// </summary>
+    public async Task CorrectAsync(
+        RecommendationTargetType targetType,
+        Guid targetId,
+        string? title = null,
+        string? slug = null,
+        string? categoryKey = null,
+        string? languageCode = null,
+        DateTimeOffset? expiresAt = null,
+        CancellationToken cancellationToken = default)
+    {
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        candidate.Describe(
+            title: title, slug: slug, categoryKey: categoryKey, languageCode: languageCode);
         candidate.Schedule(expiresAt: expiresAt);
 
         _candidates.Update(candidate);
@@ -216,11 +242,40 @@ public sealed class CandidateProjector
     }
 
     /// <summary>
-    /// Brings back a subject that was withdrawn, as it was.
+    /// Brings back a subject that was withdrawn, as it is now.
     /// <para>
     /// For a subject whose publication is announced once, and whose return is announced as something else.
-    /// Nothing is made where there is no candidate: that message does not carry what a card shows.
+    /// Where the candidate is still there, only its card is new: what people thought of the subject and the day
+    /// it was published have not changed. Where it was withdrawn so long ago that the sweep has deleted it, one
+    /// is made as for a publication.
     /// </para>
+    /// </summary>
+    public async Task ReturnAsync(
+        CandidateProjectionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var candidate = await _candidates.FindAsync(request.TargetType, request.TargetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            await ProjectAsync(request, cancellationToken);
+            return;
+        }
+
+        if (request.Card is { } card)
+        {
+            candidate.Rewrite(card);
+        }
+
+        candidate.Reinstate();
+
+        _candidates.Update(candidate);
+    }
+
+    /// <summary>
+    /// Brings back a subject that was withdrawn, as it was. For a message that does not carry what a card shows,
+    /// so nothing is made where there is no candidate. One that does goes to <see cref="ReturnAsync"/>.
     /// </summary>
     public async Task ReinstateAsync(
         RecommendationTargetType targetType, Guid targetId, CancellationToken cancellationToken = default)
