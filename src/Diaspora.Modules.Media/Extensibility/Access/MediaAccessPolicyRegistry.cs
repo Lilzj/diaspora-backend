@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Modules.Media.Domain.ValueObjects;
 
 namespace Diaspora.Modules.Media.Extensibility.Access;
 
@@ -55,5 +56,17 @@ public sealed class MediaAccessPolicyRegistry
         return _policies.TryGetValue(request.OwnerType, out var policy)
             ? await policy.EvaluateAsync(request, cancellationToken)
             : MediaAccessDecision.Abstain();
+    }
+
+    /// <summary>
+    /// Asks whoever holds the thing whether the signed-in member may change it. No when nobody claims the type: a
+    /// file still has an uploader to fall back on, and a collection has nobody.
+    /// </summary>
+    public async Task<bool> CanManageOwnerAsync(MediaOwner owner, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        return _policies.TryGetValue(owner.Type, out var policy)
+            && await policy.CanManageOwnerAsync(owner.Id, cancellationToken);
     }
 }
