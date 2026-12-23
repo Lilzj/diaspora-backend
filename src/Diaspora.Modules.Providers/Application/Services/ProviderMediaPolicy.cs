@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Contracts.Providers.V1;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Modules.Providers.Domain.Enums;
 using Diaspora.Modules.Providers.Domain.Identifiers;
@@ -70,5 +71,13 @@ public sealed class ProviderMediaPolicy : IMediaAccessPolicy
         return visible
             ? MediaAccessDecision.Allow("The provider carrying this image is visible to the caller.")
             : MediaAccessDecision.Abstain();
+    }
+
+    /// <summary>Whoever may add a photograph to its page: an editor, or anyone above one.</summary>
+    public async Task<bool> CanManageOwnerAsync(Guid ownerId, CancellationToken cancellationToken = default)
+    {
+        var provider = await _providers.GetForReadAsync(ProviderId.From(ownerId), cancellationToken);
+
+        return provider is not null && _authorization.RequireRole(provider, ProviderRole.Editor).IsSuccess;
     }
 }

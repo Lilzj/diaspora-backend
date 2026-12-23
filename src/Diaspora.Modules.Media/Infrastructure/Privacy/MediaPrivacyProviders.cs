@@ -63,8 +63,9 @@ internal static class MediaPrivacy
 /// <para>
 /// <b>Deleted for good, the stored files first</b> (<see cref="MediaEraser"/>): what they uploaded and never
 /// used, what they had already deleted, their own profile pictures and covers, and every upload they started,
-/// with the parts an unfinished one left. The collections they made go too, which nobody else can change and
-/// nothing but the collection route reads, and so does the access other people gave them to a file.
+/// with the parts an unfinished one left. The collections they made go too, and so does the access other people
+/// gave them to a file. A collection is only an order to show files in: nothing but the collection route reads it,
+/// and a file that somebody else put in one stays theirs.
 /// </para>
 /// <para>
 /// <b>So do identity documents and selfies</b> (23 Dec 2026, PR 6). Trust takes the ones a check names before this

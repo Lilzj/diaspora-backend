@@ -1,8 +1,6 @@
 using Diaspora.Application.Abstractions;
-using Diaspora.Modules.Media.Application.Mapping;
 using Diaspora.Modules.Media.Application.Services;
 using Diaspora.Modules.Media.Contracts.V1.Responses;
-using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Collections;
 using Diaspora.Modules.Media.Domain.Errors;
 using Diaspora.Modules.Media.Domain.Identifiers;
@@ -13,29 +11,25 @@ namespace Diaspora.Modules.Media.Application.Collections;
 /// <summary>
 /// Reads a collection, filtered to the assets the caller may actually see.
 /// <para>
-/// One query for every asset in the collection, not one per item. A gallery of forty
-/// photographs is the exact shape that turns a naive implementation into forty round trips,
-/// and it is a shape a member chooses.
+/// One that has nothing to show the caller does not exist for them: its name, and what it belongs to, are for
+/// whoever arranges it and for staff.
 /// </para>
 /// </summary>
 public sealed class GetCollectionQueryHandler
     : IQueryHandler<GetCollectionQuery, MediaCollectionResponse>
 {
     private readonly IMediaCollectionRepository _collections;
-    private readonly IMediaAssetRepository _assets;
+    private readonly MediaCollectionGate _gate;
     private readonly MediaAccessGuard _guard;
-    private readonly CollectionMapper _mapper;
 
     public GetCollectionQueryHandler(
         IMediaCollectionRepository collections,
-        IMediaAssetRepository assets,
-        MediaAccessGuard guard,
-        CollectionMapper mapper)
+        MediaCollectionGate gate,
+        MediaAccessGuard guard)
     {
         _collections = collections;
-        _assets = assets;
+        _gate = gate;
         _guard = guard;
-        _mapper = mapper;
     }
 
     public async Task<Result<MediaCollectionResponse>> Handle(
@@ -51,21 +45,18 @@ public sealed class GetCollectionQueryHandler
             return Result.Failure<MediaCollectionResponse>(MediaErrors.CollectionNotFound);
         }
 
-        var ids = collection.Items.Select(item => item.MediaId).ToList();
-        var assets = await _assets.GetManyAsync(ids, cancellationToken);
+        var shown = await _gate.ShowAsync(collection, cancellationToken);
 
-        var visible = new Dictionary<SharedKernel.Identity.MediaId, MediaAsset>();
-
-        foreach (var asset in assets)
+        if (shown.Items.Count == 0 && !_guard.IsAdministrator)
         {
-            var allowed = await _guard.CanReadMetadataAsync(asset, cancellationToken);
+            var arranges = await _gate.RequireOwnerAsync(collection.Owner, cancellationToken);
 
-            if (allowed.IsSuccess)
+            if (arranges.IsFailure)
             {
-                visible[asset.Id] = asset;
+                return Result.Failure<MediaCollectionResponse>(arranges.Error);
             }
         }
 
-        return Result.Success(_mapper.ToResponse(collection, visible));
+        return Result.Success(shown);
     }
 }

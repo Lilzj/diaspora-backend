@@ -96,4 +96,13 @@ public sealed class HousingListingMediaPolicy : IMediaAccessPolicy
             ? MediaAccessDecision.Allow("The listing carrying this image is visible to the caller.")
             : MediaAccessDecision.Abstain();
     }
+
+    /// <summary>Whoever may edit the listing: its landlord, while they may let.</summary>
+    public async Task<bool> CanManageOwnerAsync(Guid ownerId, CancellationToken cancellationToken = default)
+    {
+        var listing = await _listings.GetForReadAsync(HousingListingId.From(ownerId), cancellationToken);
+
+        return listing is not null
+            && (await _authorization.RequireListingAccessAsync(listing, cancellationToken)).IsSuccess;
+    }
 }
