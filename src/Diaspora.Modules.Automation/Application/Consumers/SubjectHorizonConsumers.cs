@@ -70,6 +70,45 @@ public abstract class SubjectHorizonConsumer<TIntegrationEvent>
 
 // ── Jobs ────────────────────────────────────────────────────────────────────────────────────────
 
+/// <summary>
+/// The <c>job.closingSoon</c> horizon, which a publication arms and an edit moves. Written once, so that a
+/// posting is remembered in the same words by both.
+/// </summary>
+internal static class JobClosingHorizon
+{
+    /// <summary>
+    /// The owner set is empty, which is everybody, so this is for a posting that everybody may find. See
+    /// <see cref="JobPublishedAutomationConsumer"/>.
+    /// </summary>
+    public static Task ArmJobClosingAsync(
+        this AutomationSubjectHorizonService horizons,
+        Guid jobId,
+        string title,
+        DateTimeOffset closingAt,
+        string? countryCode,
+        string? categoryKey,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(horizons);
+
+        var values = AutomationTriggerContext.NewValues();
+        values["country"] = countryCode;
+        values["category"] = categoryKey;
+
+        return horizons.ArmAsync(
+            "job.closingSoon",
+            AutomationSubjectKinds.Job,
+            jobId,
+            title,
+            closingAt,
+            null,
+            [],
+            values,
+            $"{title} is about to stop taking applications.",
+            cancellationToken);
+    }
+}
+
 /// <summary>A posting closed. Whatever the horizon said, there is nothing left to warn about.</summary>
 public sealed class JobClosedHorizonConsumer
     : SubjectHorizonConsumer<JobClosedIntegrationEvent>
@@ -87,12 +126,16 @@ public sealed class JobClosedHorizonConsumer
 }
 
 /// <summary>
-/// People can no longer find a posting: staff hid it, or its employer keeps it for people with the link —
-/// 23 Dec 2026.
+/// A posting was edited.
 /// <para>
-/// The <c>job.closingSoon</c> horizon speaks to anybody watching, as the one for an event does, so it goes for
-/// the reason <see cref="EventArchivedHorizonConsumer"/> gives. A posting that comes back does not get it back:
-/// <see cref="AutomationSubjectHorizonService.ArmAsync"/> leaves a cancelled one alone.
+/// <b>One that people can no longer find is forgotten — 23 Dec 2026.</b> Staff hid it, or its employer keeps it
+/// for people with the link. The <c>job.closingSoon</c> horizon speaks to anybody watching, as the one for an
+/// event does, so it goes for the reason <see cref="EventArchivedHorizonConsumer"/> gives. A posting that comes
+/// back does not get it back: <see cref="AutomationSubjectHorizonService.ArmAsync"/> leaves a cancelled one alone.
+/// </para>
+/// <para>
+/// <b>One that they can is remembered as it is now — 24 Dec 2026.</b> Moving the work of a simple job moves its
+/// closing date with it, and people were told of the date it had before.
 /// </para>
 /// </summary>
 public sealed class JobUpdatedHorizonConsumer
@@ -105,10 +148,29 @@ public sealed class JobUpdatedHorizonConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        return integrationEvent.IsListedPublicly is false
-            ? Horizons.CancelForSubjectAsync(
-                integrationEvent.JobId, "The posting is no longer shown.", cancellationToken)
-            : Task.CompletedTask;
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            return Horizons.CancelForSubjectAsync(
+                integrationEvent.JobId, "The posting is no longer shown.", cancellationToken);
+        }
+
+        if (integrationEvent.Title is not { } title || integrationEvent.IsOpen is false)
+        {
+            // The message is from before 24 Dec 2026 and does not say. Or the posting is filled: its employer can
+            // still edit it, and there is nothing left to warn about.
+            return Task.CompletedTask;
+        }
+
+        return integrationEvent.ClosingAt is { } closingAt
+            ? Horizons.ArmJobClosingAsync(
+                integrationEvent.JobId,
+                title,
+                closingAt,
+                integrationEvent.CountryCode,
+                integrationEvent.CategoryKey,
+                cancellationToken)
+            : Horizons.CancelForSubjectAsync(
+                integrationEvent.JobId, "The posting has no closing date any more.", cancellationToken);
     }
 }
 

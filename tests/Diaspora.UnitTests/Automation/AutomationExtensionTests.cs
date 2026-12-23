@@ -270,6 +270,51 @@ public sealed class AutomationExtensionTests
         horizon.Status.Should().Be(AutomationOccurrenceStatus.Cancelled);
     }
 
+    /// <summary>
+    /// A date that came too near to say anything of ends nothing: nobody has been told, and it can be put off again.
+    /// </summary>
+    [Fact]
+    public void A_skipped_horizon_moves_with_its_subject()
+    {
+        var now = new DateTimeOffset(2026, 8, 12, 9, 0, 0, TimeSpan.Zero);
+        var horizon = Horizon(now, now.AddDays(30));
+
+        horizon.Skip("Too near.", now);
+
+        horizon.Rebase(now.AddDays(40), now.AddDays(39), "Put off", "Put off", "{}")
+            .Should().BeTrue();
+
+        horizon.Should().BeEquivalentTo(new
+        {
+            Status = AutomationOccurrenceStatus.Pending,
+            SubjectMoment = now.AddDays(40),
+            DueAt = now.AddDays(39),
+            Resolution = (string?)null,
+            CompletedAt = (DateTimeOffset?)null
+        });
+    }
+
+    /// <summary>
+    /// What is over cannot be skipped. A horizon that fired would otherwise be armed again by the next edit, and one
+    /// whose subject went away would come back.
+    /// </summary>
+    [Fact]
+    public void A_horizon_that_is_over_is_not_skipped()
+    {
+        var now = new DateTimeOffset(2026, 8, 12, 9, 0, 0, TimeSpan.Zero);
+        var fired = Horizon(now, now.AddDays(30));
+        var cancelled = Horizon(now, now.AddDays(30));
+
+        fired.Complete(now);
+        cancelled.Cancel("The posting closed.", now);
+
+        fired.Skip("Too near.", now);
+        cancelled.Skip("Too near.", now);
+
+        fired.Status.Should().Be(AutomationOccurrenceStatus.Completed);
+        cancelled.Status.Should().Be(AutomationOccurrenceStatus.Cancelled);
+    }
+
     /// <summary>The owner list round-trips, and empty means anybody.</summary>
     [Fact]
     public void The_owner_list_round_trips()

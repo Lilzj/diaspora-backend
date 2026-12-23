@@ -102,11 +102,12 @@ public sealed class AutomationSubjectHorizonService
             // a job closes "soon" when it closes in an hour, or has already closed — and the frontend's
             // own wording for all four of these is "a set time before".
             //
-            // A horizon already written for an earlier date is cancelled rather than left pending, so a
-            // listing whose expiry was brought forward stops being remembered.
+            // A horizon already written for a later date is skipped rather than left pending, so a
+            // listing whose expiry was brought forward stops being remembered. Skipped and not cancelled:
+            // the subject is still there, and if its date is put off again there is time to say so.
             if (existing is not null)
             {
-                existing.Cancel(
+                existing.Skip(
                     "The subject's date moved to within the platform's notice period.", now);
 
                 await _horizons.SaveChangesAsync(cancellationToken);

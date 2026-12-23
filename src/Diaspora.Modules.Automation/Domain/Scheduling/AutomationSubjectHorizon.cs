@@ -158,8 +158,12 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
     /// <para>
     /// <b>A horizon that already fired is not re-armed.</b> A republished listing whose expiry did not
     /// change must not produce a second "about to expire" — that is the same notification twice, and it
-    /// is the most likely way a redelivered message becomes a duplicate here. Only a pending row is
-    /// rebased; a completed one stays completed, and the member hears once.
+    /// is the most likely way a redelivered message becomes a duplicate here. A completed row stays
+    /// completed, and the member hears once.
+    /// </para>
+    /// <para>
+    /// <b>One that was skipped is (24 Dec 2026).</b> Its date had come too near to say anything, so nobody
+    /// has heard, and the subject is still there.
     /// </para>
     /// </summary>
     public bool Rebase(
@@ -169,7 +173,9 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
         string summary,
         string values)
     {
-        if (Status is not (AutomationOccurrenceStatus.Pending or AutomationOccurrenceStatus.Claimed))
+        if (Status is not (AutomationOccurrenceStatus.Pending
+            or AutomationOccurrenceStatus.Claimed
+            or AutomationOccurrenceStatus.Skipped))
         {
             return false;
         }
@@ -220,9 +226,20 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
         Revision++;
     }
 
-    /// <summary>Too late to be worth firing. The same catch-up policy the occurrence store applies.</summary>
+    /// <summary>
+    /// Too late to be worth firing. The same catch-up policy the occurrence store applies.
+    /// <para>
+    /// Only one that is still waiting can be too late. One that fired stays completed, or
+    /// <see cref="Rebase"/> would let it fire again.
+    /// </para>
+    /// </summary>
     public void Skip(string reason, DateTimeOffset now)
     {
+        if (Status is not (AutomationOccurrenceStatus.Pending or AutomationOccurrenceStatus.Claimed))
+        {
+            return;
+        }
+
         Status = AutomationOccurrenceStatus.Skipped;
         Resolution = Cap(reason, 200);
         CompletedAt = now;

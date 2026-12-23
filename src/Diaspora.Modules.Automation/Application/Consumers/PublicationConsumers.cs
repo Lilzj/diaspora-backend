@@ -91,20 +91,12 @@ public sealed class JobPublishedAutomationConsumer
             return;
         }
 
-        var horizonValues = Values();
-        horizonValues["country"] = integrationEvent.CountryCode;
-        horizonValues["category"] = integrationEvent.CategoryKey;
-
-        await _horizons.ArmAsync(
-            "job.closingSoon",
-            AutomationSubjectKinds.Job,
+        await _horizons.ArmJobClosingAsync(
             integrationEvent.JobId,
             integrationEvent.Title,
             closingAt,
-            null,
-            [],
-            horizonValues,
-            $"{integrationEvent.Title} is about to stop taking applications.",
+            integrationEvent.CountryCode,
+            integrationEvent.CategoryKey,
             cancellationToken);
     }
 
