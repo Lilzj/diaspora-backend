@@ -137,7 +137,8 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
         LanguageCode preferredLanguage,
         TimeZoneIdentifier preferredTimeZone,
         DateTimeOffset now,
-        string? referralCode = null)
+        string? referralCode = null,
+        bool? allowsMarketing = null)
     {
         ArgumentNullException.ThrowIfNull(fullName);
         ArgumentNullException.ThrowIfNull(phoneNumber);
@@ -158,7 +159,8 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
             nationality.Value,
             countryOfResidence.Value,
             preferredLanguage.Value,
-            string.IsNullOrWhiteSpace(referralCode) ? null : referralCode.Trim()));
+            string.IsNullOrWhiteSpace(referralCode) ? null : referralCode.Trim(),
+            allowsMarketing));
 
         return user;
     }

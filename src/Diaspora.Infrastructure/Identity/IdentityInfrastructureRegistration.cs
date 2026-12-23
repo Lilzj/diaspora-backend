@@ -4,6 +4,7 @@ using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Application.Identity.Access;
 using Diaspora.Application.Identity.Administration;
 using Diaspora.Application.Identity.Authorization;
+using Diaspora.Application.Identity.Legal;
 using Diaspora.Application.Identity.Services;
 using Diaspora.Infrastructure.Identity.Auditing;
 using Diaspora.Infrastructure.Identity.Authorization;
@@ -50,6 +51,10 @@ public static class IdentityInfrastructureRegistration
         services.AddSingleton<IFeatureAccessResolver, FeatureAccessResolver>();
         services.AddSingleton<IPermissionResolver, PermissionResolver>();
         services.AddSingleton<IAccessGateway, AccessGateway>();
+
+        // The Terms and the Privacy Policy ship inside the platform, so they are read once.
+        services.AddSingleton<ILegalTexts>(provider =>
+            new LegalTexts(EmbeddedLegalTexts.Read(), provider.GetRequiredService<IClock>()));
 
         services.AddScoped<IOtpChallengeService, OtpChallengeService>();
 

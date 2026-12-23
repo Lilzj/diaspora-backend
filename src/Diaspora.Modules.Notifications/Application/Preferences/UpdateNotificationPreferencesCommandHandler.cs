@@ -10,6 +10,7 @@ using Diaspora.Modules.Notifications.Domain.Errors;
 using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Domain.ValueObjects;
 using Diaspora.Modules.Notifications.Options;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Options;
 
@@ -35,6 +36,7 @@ public sealed class UpdateNotificationPreferencesCommandHandler
     private readonly INotificationCategoryRepository _categories;
     private readonly NotificationAuthorizationService _authorization;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IClock _clock;
     private readonly IOptions<NotificationOptions> _options;
 
     public UpdateNotificationPreferencesCommandHandler(
@@ -42,12 +44,14 @@ public sealed class UpdateNotificationPreferencesCommandHandler
         INotificationCategoryRepository categories,
         NotificationAuthorizationService authorization,
         IUnitOfWork unitOfWork,
+        IClock clock,
         IOptions<NotificationOptions> options)
     {
         _preferences = preferences;
         _categories = categories;
         _authorization = authorization;
         _unitOfWork = unitOfWork;
+        _clock = clock;
         _options = options;
     }
 
@@ -93,7 +97,8 @@ public sealed class UpdateNotificationPreferencesCommandHandler
 
         if (request.AllowsMarketing is { } marketing)
         {
-            preference.SetMarketing(marketing);
+            preference.SetMarketing(
+                marketing, NotificationPreference.MarketingPlaces.Settings, _clock.UtcNow);
         }
 
         _preferences.Update(preference);
