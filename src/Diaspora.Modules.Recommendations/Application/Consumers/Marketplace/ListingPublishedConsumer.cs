@@ -23,6 +23,10 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Marketplace;
 /// The cover media identifier is carried as an opaque reference rather than a URL — B5's rule, and
 /// this module honours it: the client resolves a media reference through Media.
 /// </para>
+/// <para>
+/// <b>Published does not mean that everybody may hear of it.</b> One for people with the link, or one that
+/// staff still have to look at, is not recommended, and is withdrawn if it was.
+/// </para>
 /// </summary>
 public sealed class ListingPublishedConsumer
     : RecommendationEventConsumer<ListingPublishedIntegrationEvent>
@@ -36,6 +40,14 @@ public sealed class ListingPublishedConsumer
         ListingPublishedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            await Projector.WithdrawAsync(
+                RecommendationTargetType.MarketplaceListing, integrationEvent.ListingId, cancellationToken);
+
+            return;
+        }
 
         var attributes = new List<(InterestKind Kind, string Key)>();
         attributes.AddRange(Attributes(InterestKind.Tag, integrationEvent.Tags));

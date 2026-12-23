@@ -132,7 +132,8 @@ public sealed class MarketplaceIntegrationEventRelay
                 // The member behind the profile. Already loaded above for the name and the badge, so
                 // this costs nothing, and without it a seller-scoped consumer has a profile
                 // identifier and no way to reach the person it belongs to.
-                SellerUserId = seller?.OwnerUserId.Value
+                SellerUserId = seller?.OwnerUserId.Value,
+                IsListedPublicly = listing?.IsDiscoverable ?? false
             },
             cancellationToken);
     }

@@ -31,14 +31,8 @@ public sealed class ProviderReviewReceivedConsumer
     /// <summary>The scale ratings arrive on.</summary>
     private const decimal MaximumRating = 5m;
 
-    private readonly Domain.Candidates.IRecommendationCandidateRepository _candidates;
-
-    public ProviderReviewReceivedConsumer(
-        CandidateProjector projector,
-        ISignalStore signals,
-        Domain.Candidates.IRecommendationCandidateRepository candidates)
-        : base(projector, signals) =>
-        _candidates = candidates;
+    public ProviderReviewReceivedConsumer(CandidateProjector projector, ISignalStore signals)
+        : base(projector, signals) { }
 
     protected override SignalSource Source => SignalSource.Providers;
 
@@ -57,29 +51,12 @@ public sealed class ProviderReviewReceivedConsumer
                 integrationEvent.ProviderId),
             cancellationToken);
 
-        var existing = await _candidates.FindAsync(
-            RecommendationTargetType.Provider, integrationEvent.ProviderId, cancellationToken);
-
-        if (existing is null)
-        {
-            // A review for a provider this module has never seen published. Nothing to fold into,
-            // and inventing a projection from a review would create a candidate with no title.
-            return;
-        }
-
-        var rating = Math.Clamp(integrationEvent.Rating / MaximumRating, 0m, 1m);
-        var folded = existing.QualityScore + ((rating - existing.QualityScore) * FoldRate);
-
-        await Projector.ProjectAsync(
-            new CandidateProjectionRequest
-            {
-                TargetType = RecommendationTargetType.Provider,
-                TargetId = integrationEvent.ProviderId,
-                SourceModule = SourceModule,
-                QualityScore = decimal.Round(folded, 6),
-                EngagementCount = existing.EngagementCount + 1,
-                SourceUpdatedAt = integrationEvent.ReceivedAt
-            },
+        await Projector.ReviewAsync(
+            RecommendationTargetType.Provider,
+            integrationEvent.ProviderId,
+            Math.Clamp(integrationEvent.Rating / MaximumRating, 0m, 1m),
+            FoldRate,
+            integrationEvent.ReceivedAt,
             cancellationToken);
     }
 }

@@ -32,6 +32,10 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Jobs;
 /// which nobody would, because it is ranked below everything. Jobs republishes engagement figures
 /// separately.
 /// </para>
+/// <para>
+/// <b>Published does not mean that everybody may hear of it.</b> One for people with the link is not
+/// recommended, and is withdrawn if it was.
+/// </para>
 /// </summary>
 public sealed class JobPublishedConsumer : RecommendationEventConsumer<JobPublishedIntegrationEvent>
 {
@@ -47,6 +51,14 @@ public sealed class JobPublishedConsumer : RecommendationEventConsumer<JobPublis
         JobPublishedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            await Projector.WithdrawAsync(
+                RecommendationTargetType.Job, integrationEvent.JobId, cancellationToken);
+
+            return;
+        }
 
         var attributes = new List<(InterestKind Kind, string Key)>();
         attributes.AddRange(Attributes(InterestKind.Tag, integrationEvent.Tags));

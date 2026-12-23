@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.Events;
+using Diaspora.Contracts.Housing.V1.Events;
 using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Platform.Messaging.Outbox.Model;
@@ -188,6 +189,29 @@ public sealed class OutboxPartitionKeyTests
         ];
 
         keys.Should().AllBe($"CommunityEventId:{communityEventId}");
+    }
+
+    /// <summary>
+    /// The same for a home. Its messages are named for their module, and call the home a listing.
+    /// </summary>
+    [Fact]
+    public void Every_message_about_a_home_is_ordered_against_the_others()
+    {
+        var strategy = new ConventionOutboxPartitionKeyStrategy();
+
+        var contracts = typeof(HousingPublishedIntegrationEvent).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract
+                && type.IsAssignableTo(typeof(IIntegrationEvent))
+                && type.Name.StartsWith("Housing", StringComparison.Ordinal))
+            .ToList();
+
+        contracts.Should().Contain(
+            [typeof(HousingPublishedIntegrationEvent), typeof(HousingUpdatedIntegrationEvent)]);
+
+        contracts
+            .Select(contract => strategy.Resolve(
+                (IIntegrationEvent)RuntimeHelpers.GetUninitializedObject(contract)))
+            .Should().AllBe($"ListingId:{Guid.Empty}");
     }
 
     /// <summary>

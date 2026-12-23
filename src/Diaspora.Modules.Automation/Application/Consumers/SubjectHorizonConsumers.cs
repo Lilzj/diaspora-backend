@@ -86,6 +86,32 @@ public sealed class JobClosedHorizonConsumer
     }
 }
 
+/// <summary>
+/// People can no longer find a posting: staff hid it, or its employer keeps it for people with the link —
+/// 23 Dec 2026.
+/// <para>
+/// The <c>job.closingSoon</c> horizon speaks to anybody watching, as the one for an event does, so it goes for
+/// the reason <see cref="EventArchivedHorizonConsumer"/> gives. A posting that comes back does not get it back:
+/// <see cref="AutomationSubjectHorizonService.ArmAsync"/> leaves a cancelled one alone.
+/// </para>
+/// </summary>
+public sealed class JobUpdatedHorizonConsumer
+    : SubjectHorizonConsumer<JobUpdatedIntegrationEvent>
+{
+    public JobUpdatedHorizonConsumer(AutomationSubjectHorizonService horizons) : base(horizons) { }
+
+    protected override Task HandleAsync(
+        JobUpdatedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        return integrationEvent.IsListedPublicly is false
+            ? Horizons.CancelForSubjectAsync(
+                integrationEvent.JobId, "The posting is no longer shown.", cancellationToken)
+            : Task.CompletedTask;
+    }
+}
+
 // ── Events ──────────────────────────────────────────────────────────────────────────────────────
 
 /// <summary>

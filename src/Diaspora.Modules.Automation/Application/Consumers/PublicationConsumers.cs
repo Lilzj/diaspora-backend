@@ -23,15 +23,15 @@ namespace Diaspora.Modules.Automation.Application.Consumers;
 // Nothing here knows what a saved search is.
 //
 // **A saved search must never surface an item the member could not have found by searching**, and
-// that is a property of *which contracts these consume* rather than of a visibility check here. Only
-// publication contracts reach this file, so a private or unpublished item never becomes a candidate.
-// A check in this file would be a second, divergent copy of five modules' visibility rules.
+// the contract says so rather than this file deciding. Something can be published and still not be found:
+// it is unlisted, or it is held until staff have looked at it. The publishing module decides which it is
+// and sends the answer as `IsListedPublicly` — events since 21 Oct 2026, homes, listings, jobs and guides
+// since 23 Dec 2026. The consumers below read that flag and keep no rule of their own: a check in this
+// file would be a second, divergent copy of five modules' visibility rules.
 //
-// **Events are the exception, and the contract says so rather than this file deciding — 21 Oct
-// 2026.** An event is published with an audience: Public, members-only or unlisted. Only the first is
-// something a stranger could have found by searching, and CommunityLife decides which it is and sends
-// the answer as `IsListedPublicly`; the event consumer below reads that flag and keeps no rule of its
-// own.
+// When it can be found later, its module publishes it again and says it is not the first time. The matcher
+// tells a saved search about one item once, so an item that was held is sent then, and one that was already
+// sent is not sent twice.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 /// <summary>
@@ -60,8 +60,8 @@ public sealed class JobPublishedAutomationConsumer
     /// <para>
     /// <b>The owner set is empty, and that is the platform's established reading rather than an
     /// omission.</b> The frontend calls this "a job I saved is about to close", and the honest backend
-    /// answer to "which jobs did this member save" lives in the Bookmarks module. A published job is
-    /// public, so the fact may concern anybody watching for it, and the member's own conditions —
+    /// answer to "which jobs did this member save" lives in the Bookmarks module. Everybody may find
+    /// the job, so the fact may concern anybody watching for it, and the member's own conditions —
     /// <c>country</c> and <c>category</c>, which are exactly the two the frontend offers on this
     /// trigger — narrow it.
     /// </para>
@@ -78,6 +78,12 @@ public sealed class JobPublishedAutomationConsumer
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
         await base.HandleAsync(integrationEvent, cancellationToken);
+
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            // The empty owner set below is everybody. It is armed when the job opens to them.
+            return;
+        }
 
         if (integrationEvent.ClosingAt is not { } closingAt)
         {
@@ -108,7 +114,7 @@ public sealed class JobPublishedAutomationConsumer
 
         // Only a first publication counts. A republished edit is not a new job, and a member told
         // twice about one posting stops trusting the alert.
-        if (!integrationEvent.IsFirstPublication)
+        if (!integrationEvent.IsFirstPublication || integrationEvent.IsListedPublicly is false)
         {
             return null;
         }
@@ -297,6 +303,12 @@ public sealed class ListingPublishedAutomationConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
+        // A listing can be held as it is published. It is announced again once staff clear it.
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            return null;
+        }
+
         var fields = Fields();
         fields["country"] = integrationEvent.CountryCode;
         fields["category"] = integrationEvent.CategoryKey;
@@ -441,6 +453,11 @@ public sealed class HousingPublishedAutomationConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            return null;
+        }
+
         var fields = Fields();
         fields["accommodationType"] = integrationEvent.AccommodationTypeKey;
         fields["bedrooms"] = integrationEvent.Bedrooms.ToString(CultureInfo.InvariantCulture);
@@ -509,8 +526,8 @@ public sealed class ProviderPublishedAutomationConsumer
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
         // A provider a member could not have found by searching must not reach a saved search. The
-        // publication contract carries the visibility it was published at, so this is the one place a
-        // check is not a second copy of somebody else's rule.
+        // publication contract carries the visibility it was published at rather than the answer, so this
+        // is the one consumer that compares.
         if (!string.Equals(integrationEvent.Visibility, "Public", StringComparison.OrdinalIgnoreCase))
         {
             return null;
@@ -793,7 +810,8 @@ public sealed class GuidePublishedAutomationConsumer
     protected override IEnumerable<AutomationTriggerContext> Translate(
         GuidePublishedIntegrationEvent integrationEvent)
     {
-        if (!integrationEvent.IsFirstPublication)
+        // The empty owner set below is everybody, so it has to be a guide that everybody may find.
+        if (!integrationEvent.IsFirstPublication || integrationEvent.IsListedPublicly is false)
         {
             yield break;
         }

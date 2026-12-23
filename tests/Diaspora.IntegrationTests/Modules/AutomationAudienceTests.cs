@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Diaspora.Contracts.Guides.V1.Events;
 using Diaspora.Contracts.Housing.V1.Events;
 using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.IntegrationTests.Common;
@@ -87,6 +88,29 @@ public sealed class AutomationAudienceTests : PooledIdentityTestBase
         Api.Authenticate(strangerToken);
         (await RunsForAsync(strangerRule)).Items.Should().BeEmpty(
             "a member who never saved the guide is not told about it");
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // guide.published
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// This one does speak to everybody who asked, so it has to be a guide that anybody could find
+    /// (23 Dec 2026). An author can publish one for people with the link.
+    /// </summary>
+    [Fact]
+    public async Task A_new_guide_is_announced_when_anybody_could_find_it()
+    {
+        await NewMemberAsync();
+        var rule = await CreateAutomationAsync("Any new guide", "guide.published");
+
+        await PublishAsync(NewGuide("For people with the link", isListedPublicly: false));
+        await PublishAsync(NewGuide("For everybody", isListedPublicly: true));
+        await Factory.DrainOutboxAsync();
+
+        (await RunsForAsync(rule)).Items.Select(run => run.TriggerSummary).Should()
+            .Contain("A new guide: For everybody")
+            .And.NotContain("A new guide: For people with the link");
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -248,6 +272,22 @@ public sealed class AutomationAudienceTests : PooledIdentityTestBase
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
+
+    private static GuidePublishedIntegrationEvent NewGuide(string title, bool isListedPublicly) => new()
+    {
+        GuideId = Guid.NewGuid(),
+        Slug = $"guide-{Guid.NewGuid():N}",
+        Title = title,
+        CategoryKey = "immigration",
+        Tags = [],
+        CountryCode = "NG",
+        Language = "en",
+        AuthorId = Guid.NewGuid(),
+        Version = 1,
+        IsFirstPublication = true,
+        PublishedAt = DateTimeOffset.UtcNow,
+        IsListedPublicly = isListedPublicly
+    };
 
     private static ListingUpdatedIntegrationEvent PriceChange(
         Guid listingId, string category, bool isListedPublicly) => new()

@@ -3,6 +3,8 @@ using System.Text.Json;
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Automation.V1.Events;
 using Diaspora.Contracts.Events;
+using Diaspora.Contracts.Housing.V1.Events;
+using Diaspora.Contracts.Jobs.V1.Events;
 using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
@@ -114,6 +116,35 @@ public sealed class SavedSearchAlertTests : PooledIdentityTestBase
         (await AlertsAsync()).Should().Equal(new Alert("New match for Bicycles", "Road bike"));
     }
 
+    /// <summary>
+    /// Something can be published for people with the link, or be held until staff have looked at it. Null is a
+    /// message from before that was said.
+    /// </summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Only_what_anybody_could_find_is_sent(bool? isListedPublicly, bool isSent)
+    {
+        await SignInNewMemberAsync();
+        await SaveSearchAsync("Bicycles", new { category = _category });
+        await SaveSearchAsync("Homes", new { accommodationType = _category }, "housing");
+        await SaveSearchAsync("Jobs", new { category = _category }, "jobs");
+
+        await PublishAsync(Listing("Road bike", _category) with { IsListedPublicly = isListedPublicly });
+        await PublishAsync(Home("Two rooms by the sea", _category) with { IsListedPublicly = isListedPublicly });
+        await PublishAsync(Job("Bicycle mechanic", _category) with { IsListedPublicly = isListedPublicly });
+
+        Alert[] everything =
+        [
+            new Alert("New match for Bicycles", "Road bike"),
+            new Alert("New match for Homes", "Two rooms by the sea"),
+            new Alert("New match for Jobs", "Bicycle mechanic")
+        ];
+
+        (await AlertsAsync()).Should().BeEquivalentTo(isSent ? everything : []);
+    }
+
     /// <summary>It said that no match was ever announced, whatever the member had been sent.</summary>
     [Fact]
     public async Task The_data_export_says_that_a_match_was_announced()
@@ -138,12 +169,12 @@ public sealed class SavedSearchAlertTests : PooledIdentityTestBase
         return auth.User.Id;
     }
 
-    private async Task SaveSearchAsync(string name, object criteria) =>
+    private async Task SaveSearchAsync(string name, object criteria, string subject = "marketplace") =>
         await DataAsync(await HttpClient.PostAsJsonAsync(
             SavedSearches,
             new
             {
-                subject = "marketplace",
+                subject,
                 name,
                 criteria = JsonSerializer.Serialize(criteria, JsonOptions),
                 alertsEnabled = true,
@@ -229,6 +260,64 @@ public sealed class SavedSearchAlertTests : PooledIdentityTestBase
             OffersPickup = true,
             OffersDelivery = false,
             OffersShipping = false,
+            IsFirstPublication = true,
+            PublishedAt = DateTimeOffset.UtcNow
+        };
+    }
+
+    private static HousingPublishedIntegrationEvent Home(string title, string accommodationType)
+    {
+        var id = Guid.NewGuid();
+
+        return new HousingPublishedIntegrationEvent
+        {
+            ListingId = id,
+            LandlordId = Guid.NewGuid(),
+            LandlordName = "Rose Hill Homes",
+            LandlordKind = "Private",
+            IsLandlordVerified = false,
+            Title = title,
+            Slug = $"home-{id:N}",
+            AccommodationTypeKey = accommodationType,
+            IsRentDisclosed = false,
+            Bedrooms = 2,
+            Bathrooms = 1m,
+            FurnishedStatus = "Furnished",
+            TotalUnits = 1,
+            AcceptsShortStay = false,
+            AcceptsLongStay = true,
+            IsStudentFriendly = false,
+            IsFamilyFriendly = true,
+            IsSharedAccommodation = false,
+            CountryCode = "MU",
+            IsFirstPublication = true,
+            PublishedAt = DateTimeOffset.UtcNow
+        };
+    }
+
+    private static JobPublishedIntegrationEvent Job(string title, string category)
+    {
+        var id = Guid.NewGuid();
+
+        return new JobPublishedIntegrationEvent
+        {
+            JobId = id,
+            EmployerId = Guid.NewGuid(),
+            EmployerName = "Rose Hill Cycles",
+            IsEmployerVerified = false,
+            Title = title,
+            Slug = $"job-{id:N}",
+            CategoryKey = category,
+            Tags = [],
+            SkillKeys = [],
+            CountryCode = "MU",
+            WorkplaceType = "OnSite",
+            JobType = "FullTime",
+            ExperienceLevel = "Entry",
+            OffersVisaSponsorship = false,
+            OffersRelocationAssistance = false,
+            IsSalaryDisclosed = false,
+            VacancyCount = 1,
             IsFirstPublication = true,
             PublishedAt = DateTimeOffset.UtcNow
         };
