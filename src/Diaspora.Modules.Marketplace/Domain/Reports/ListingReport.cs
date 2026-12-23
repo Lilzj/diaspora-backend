@@ -179,6 +179,14 @@ public sealed class ListingReport : AggregateRoot<ListingReportId>, IAuditableEn
         Resolution = trimmed;
         ResolvedAt = now;
 
+        // Announced for one purpose: an upheld report is credited to whoever filed it. One whose reporter was
+        // erased has nobody to credit, and announcing it would open a reputation for an identifier that is only
+        // a report's.
+        if (IsReporterForgotten)
+        {
+            return Result.Success();
+        }
+
         RaiseDomainEvent(new ListingReportResolvedDomainEvent
         {
             ReportId = Id,
@@ -193,6 +201,19 @@ public sealed class ListingReport : AggregateRoot<ListingReportId>, IAuditableEn
 
         return Result.Success();
     }
+
+    /// <summary>Whether the member who filed it has been erased. See <see cref="ForgetReporter"/>.</summary>
+    public bool IsReporterForgotten => ReporterId.Value == Id.Value;
+
+    /// <summary>
+    /// Cuts the link to the member who filed this, once their account is erased (22 Dec 2026). What they said
+    /// stays, word for word, for whoever is responsible for the listing.
+    /// <para>
+    /// The reporter becomes the report's own identifier rather than nobody: one member may report a listing once,
+    /// a unique index says so, and two erased members who reported the same one would collide.
+    /// </para>
+    /// </summary>
+    public void ForgetReporter() => ReporterId = UserId.From(Id.Value);
 
     /// <summary>The reporter adds to what they said. Only while the report is still open.</summary>
     public Result AmendDetail(ListingReportReason reason, string? detail)

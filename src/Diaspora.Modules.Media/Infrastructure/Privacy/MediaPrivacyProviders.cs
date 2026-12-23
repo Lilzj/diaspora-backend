@@ -43,9 +43,12 @@ internal static class MediaPrivacy
     /// <summary>The owner's words for content Q13 holds (21 Dec 2026).</summary>
     public const string UnderReviewReason = "Under review; deleted when the review ends.";
 
-    /// <summary>Marketplace's and Housing's, whose erasure is the next PR.</summary>
+    /// <summary>
+    /// Marketplace's and Housing's to erase, and they are asked first. True of the preview as well as the receipt,
+    /// for the reason above: what is left when this module is asked belongs to one under review.
+    /// </summary>
     public const string ListingPhotosReason =
-        "Still held. Deleting an account does not remove listing photos yet.";
+        "They go with the listing or home they are on. One that is under review keeps them until the review ends.";
 
     public const string StorageWithheldReason =
         "They say nothing about you, and could be used to reach or recognise a file from outside the app.";
@@ -79,8 +82,8 @@ internal static class MediaPrivacy
 /// in the row at all.
 /// </para>
 /// <para>
-/// <b>Left as they are, and said so:</b> a file a moderator took down (Q13), and the photographs of listings and
-/// homes, until Marketplace and Housing erase theirs.
+/// <b>Left as they are, and said so:</b> a file a moderator took down (Q13), and the photographs of a listing or a
+/// home. Marketplace and Housing have taken those by now, except from one that is under review.
 /// </para>
 /// </summary>
 public sealed class MediaDataErasureProvider : IDataErasureProvider

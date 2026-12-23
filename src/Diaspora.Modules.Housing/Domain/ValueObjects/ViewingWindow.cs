@@ -97,6 +97,13 @@ public sealed class ViewingWindow : ValueObject
             IsVirtual,
             Clamp(place, HousingLimits.MaxViewingNote) ?? Place);
 
+    /// <summary>
+    /// The same times without where to meet, once the home it was a visit to has been emptied (22 Dec 2026). It is
+    /// a landlord's words, and often the address the listing no longer has.
+    /// </summary>
+    public ViewingWindow WithoutPlace() =>
+        new(PreferredAt, ConfirmedAt, DurationMinutes, IsVirtual, place: null);
+
     private static string? Clamp(string? value, int maximum)
     {
         if (string.IsNullOrWhiteSpace(value))

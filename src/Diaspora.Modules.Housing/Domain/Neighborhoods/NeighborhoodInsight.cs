@@ -408,6 +408,16 @@ public sealed class NeighborhoodInsight
         return Result.Success();
     }
 
+    /// <summary>
+    /// Sets the count from the endorsements that are left, once somebody who had given one is erased (22 Dec 2026).
+    /// <para>
+    /// Beside <see cref="Endorse"/> and not through it: that one is about a member agreeing, and its event names
+    /// them. In any state, because an insight that was retired since still counts who had agreed with it.
+    /// </para>
+    /// </summary>
+    public void RecountEndorsements(int totalEndorsements) =>
+        EndorsementCount = Math.Max(0, totalEndorsements);
+
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════

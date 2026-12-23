@@ -63,6 +63,11 @@ public sealed class CollectionWindow : ValueObject
         return Result.Success(new CollectionWindow(from, until, trimmed));
     }
 
+    /// <summary>
+    /// The same hours and nowhere in particular (22 Dec 2026). See <c>ListingReservation.ForgetWordsOf</c>.
+    /// </summary>
+    public CollectionWindow WithoutPlace() => new(From, Until, place: null);
+
     protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return From;

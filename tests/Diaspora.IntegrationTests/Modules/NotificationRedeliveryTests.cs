@@ -39,6 +39,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
+// Housing publishes a contract with this name as well.
+using MarketplaceReservationCancelled = Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent;
+
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
@@ -448,11 +451,15 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         InterviewCancelledIntegrationEvent interview => interview with { ScheduledAt = Now.AddDays(1) },
         LandlordVerifiedIntegrationEvent landlord => landlord with { ListingId = null },
         LearningPathUpdatedIntegrationEvent path => path with { Status = "Published" },
+        MarketplaceReservationCancelled reservation => reservation with { WasExpired = false },
         ModerationActionTakenIntegrationEvent action => action with { Outcome = "Remove" },
         OfferAnsweredIntegrationEvent answer => answer with { Status = "Withdrawn" },
+        OfferRejectedIntegrationEvent offer => offer with { Status = "Withdrawn" },
         ProgrammeMembershipStatusChangedIntegrationEvent membership => membership with { CurrentStatus = "Approved" },
         RefundRequestDecidedIntegrationEvent decision => decision with { Decision = "Approved" },
         SubscriptionActivatedIntegrationEvent subscription => subscription with { IsRenewal = false },
+        ViewingCompletedIntegrationEvent viewing =>
+            viewing with { Outcome = "Cancelled", ScheduledFor = Now.AddDays(1) },
         WalletStatusChangedIntegrationEvent wallet => wallet with { OwnerType = "Personal" },
         WithdrawalStatusChangedIntegrationEvent withdrawal => withdrawal with { PreviousStatus = null },
         _ => fact

@@ -62,4 +62,10 @@ public sealed class ViewingHistoryEntry
 
         return new ViewingHistoryEntry(entryId, status, actorId, trimmed, occurredAt);
     }
+
+    /// <summary>
+    /// Takes the words off a step whose author has been erased (22 Dec 2026). The step itself stays, with when it
+    /// happened and which side it was: that much is the other side's record too.
+    /// </summary>
+    internal void ForgetReason() => Reason = null;
 }

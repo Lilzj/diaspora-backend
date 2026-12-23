@@ -77,6 +77,12 @@ public sealed class LandlordIdentity : ValueObject
             Clamp(registrationNumber, HousingLimits.MaxDisplayName)));
     }
 
+    /// <summary>
+    /// The same kind of landlord under a name and nothing else: no papers (22 Dec 2026). See
+    /// <c>LandlordProfile.ForgetOwner</c>.
+    /// </summary>
+    public LandlordIdentity NameOnly(string displayName) => new(displayName, Kind, null, null);
+
     private static string? Clamp(string? value, int maximum)
     {
         if (string.IsNullOrWhiteSpace(value))

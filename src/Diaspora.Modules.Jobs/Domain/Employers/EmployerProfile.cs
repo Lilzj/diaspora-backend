@@ -678,6 +678,7 @@ public sealed class EmployerProfile
         !Contact.Equals(CompanyContact.Empty)
         || Identity.LegalName is not null
         || Identity.RegistrationNumber is not null
+        || TrustMark != JobTrustMark.None
         || (IsAPerson
             && (!string.Equals(Identity.DisplayName, ForgottenName, StringComparison.Ordinal)
                 || Description is not null
@@ -686,7 +687,8 @@ public sealed class EmployerProfile
 
     /// <summary>
     /// Clears what says how to reach the person who ran this and who they are on paper, once their account is
-    /// erased and nobody else runs it: its contact details, legal name and registration number.
+    /// erased and nobody else runs it: its contact details, legal name and registration number, and what became of
+    /// its check, with the sentence a reviewer wrote about it.
     /// <para>
     /// <b>A company's name, words and pictures stay</b>: people applied to it, and their applications say so
     /// through this row. <b>An employer that is a person loses them too</b>, and its address with them, which
@@ -702,6 +704,10 @@ public sealed class EmployerProfile
     {
         Contact = CompanyContact.Empty;
         Identity = Identity.WithoutPapers(IsAPerson ? ForgottenName : null);
+        TrustMark = JobTrustMark.None;
+
+        // An edit opened before this and saved after it, or an answer about that check, would put some of it back.
+        Touch();
 
         if (!IsAPerson)
         {

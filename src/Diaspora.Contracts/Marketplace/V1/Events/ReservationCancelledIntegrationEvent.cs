@@ -14,6 +14,10 @@ namespace Diaspora.Contracts.Marketplace.V1.Events;
 /// people involved. A cancellation is somebody's decision; an expiry is nobody's, and holding it
 /// against a seller's cancellation rate would penalise them for a buyer who never turned up.
 /// </para>
+/// <para>
+/// <b>The last three fields are for the message to the side that did not call it off</b> (22 Dec 2026). The first
+/// two are null on one published before that.
+/// </para>
 /// </summary>
 public sealed record ReservationCancelledIntegrationEvent : IntegrationEvent
 {
@@ -39,4 +43,18 @@ public sealed record ReservationCancelledIntegrationEvent : IntegrationEvent
     public string? Reason { get; init; }
 
     public required DateTimeOffset CancelledAt { get; init; }
+
+    /// <summary>
+    /// The seller's own account. <see cref="SellerId"/> is their seller profile, which is not somebody a message
+    /// can be sent to.
+    /// </summary>
+    public Guid? SellerUserId { get; init; }
+
+    /// <summary>What the listing is called.</summary>
+    public string? ListingTitle { get; init; }
+
+    /// <summary>
+    /// True when it ended because the seller closed their account, and not on a decision about this buyer.
+    /// </summary>
+    public bool SellerClosed { get; init; }
 }
