@@ -1,6 +1,7 @@
 using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.UnitTests.Recommendations.TestData;
@@ -52,6 +53,7 @@ public sealed class CandidateOwnerTests
     }
 
     private Task HandOnAsync(Guid targetId) =>
-        new CandidateProjector(_candidates, Substitute.For<IGuidGenerator>())
+        new CandidateProjector(
+                _candidates, Substitute.For<IGuidGenerator>(), Substitute.For<IErasedMemberCheck>())
             .ChangeOwnerAsync(RecommendationTargetType.Organization, targetId, After);
 }
