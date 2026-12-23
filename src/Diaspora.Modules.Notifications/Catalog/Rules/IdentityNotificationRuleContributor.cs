@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Contracts.Notifications.V1;
+using Diaspora.Modules.Notifications.Application.Consumers.Identity;
 using Diaspora.Modules.Notifications.Extensibility.Routing;
 
 namespace Diaspora.Modules.Notifications.Catalog.Rules;
@@ -58,9 +59,28 @@ public sealed class IdentityNotificationRuleContributor : INotificationRuleContr
                 NotificationChannelKind.Email
             ],
 
-            // No de-duplication. Every movement along the access ladder is genuinely news, and two in
-            // an hour means something is happening the member needs to see both halves of.
-            DeduplicationWindow = null
+            // No window. Restricting an account and giving it back are both news, however close together: with
+            // the platform's hour here, the last its owner heard was that they were suspended.
+            DeduplicationWindow = TimeSpan.Zero
+        };
+
+        // The member's own way up: signing up, confirming a phone, being verified. Four or five steps in as
+        // many minutes, each one theirs or told by Trust's own notice, so an hour of them is one message.
+        yield return new NotificationRuleSeed
+        {
+            Key = "security.access.progressed",
+            EventName = typeof(UserAccessStateChangedIntegrationEvent).FullName!,
+            Audience = UserAccessStateChangedConsumer.Progress,
+            TemplateKey = NotificationTemplateKeys.AccessStateChangedWithReason,
+            CategoryKey = NotificationCategoryKeys.Security,
+            Priority = NotificationPriority.Critical,
+            Channels =
+            [
+                NotificationChannelKind.InApp,
+                NotificationChannelKind.Push,
+                NotificationChannelKind.Email
+            ],
+            DeduplicationWindow = TimeSpan.FromHours(1)
         };
 
         // A role changed by staff (7 Nov 2026). Critical like the access notice: it is a change
@@ -81,7 +101,7 @@ public sealed class IdentityNotificationRuleContributor : INotificationRuleContr
             ],
 
             // A role given and taken back within the hour is two changes, and the member reads both.
-            DeduplicationWindow = null
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         // Signing in was paused after repeated wrong passwords (7 Dec 2026). Critical in the

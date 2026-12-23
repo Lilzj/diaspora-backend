@@ -39,7 +39,9 @@ public sealed class TrustNotificationRuleContributor : INotificationRuleContribu
             CategoryKey = NotificationCategoryKeys.Trust,
             Priority = NotificationPriority.High,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push, NotificationChannelKind.Email],
-            DeduplicationWindow = null
+
+            // No window: somebody who answers and is asked again within the hour is asked for something else.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed

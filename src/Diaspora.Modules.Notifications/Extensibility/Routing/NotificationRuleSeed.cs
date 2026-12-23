@@ -43,8 +43,8 @@ public sealed record NotificationRuleSeed
     public TimeSpan? RetentionPeriod { get; init; }
 
     /// <summary>
-    /// How long two facts about one subject make one message. Null is the platform's default, zero is
-    /// none, and it has no effect on a message with a group key.
+    /// How long two facts about one subject make one message. Left out it is the platform's default, zero
+    /// is none, and it has no effect on a message with a group key.
     /// </summary>
     public TimeSpan? DeduplicationWindow { get; init; }
 }
