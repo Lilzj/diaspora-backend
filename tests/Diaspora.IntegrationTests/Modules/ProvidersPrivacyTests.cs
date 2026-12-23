@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.Contracts.Providers.V1;
 using Diaspora.Contracts.Providers.V1.Events;
+using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Media.Domain.Assets;
@@ -28,8 +29,9 @@ namespace Diaspora.IntegrationTests.Modules;
 /// Account erasure and data export reach the business directory — 22 Dec 2026, PR 4b.
 /// <para>
 /// What the member wrote about businesses goes, and each rating is counted again without them. A business only
-/// they ran closes with nothing left on it that reaches them, and other people's reviews of it still read. One
-/// other people help run is not theirs to close, so the account cannot be deleted until somebody else owns it.
+/// they ran closes with nothing left on it that reaches them or that a reviewer wrote about its checks, and other
+/// people's reviews of it still read. One other people help run is not theirs to close, so the account cannot be
+/// deleted until somebody else owns it.
 /// </para>
 /// </summary>
 [Collection(AssortedCollection.Name)]
@@ -75,7 +77,10 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         preview.Outcome("businesses you own that other people help run").Should().Be((ErasureOutcome.NothingHeld, 0));
         preview.Outcome("businesses under review").Should().Be((ErasureOutcome.NothingHeld, 0));
         preview.Outcome("replies you wrote to business reviews").Should().Be((ErasureOutcome.Retained, 1));
-        preview.Outcome("business verifications you asked for").Should().Be((ErasureOutcome.Retained, 1));
+        preview.Outcome("business verifications you asked for")
+            .Should().Be((ErasureOutcome.NothingHeld, 0), "the one they asked for goes with what it was about");
+
+        (await BusinessAsync(world.Own)).VerificationSummary.IsVerified.Should().BeTrue();
 
         preview.Should().OnlyContain(result => result.Outcome != ErasureOutcome.Retained
             || !string.IsNullOrWhiteSpace(result.Reason), "a retained set always says why");
@@ -116,7 +121,8 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         own.Name.Value.Should().StartWith("Mama Efua");
         own.Members.Should().ContainSingle().Which.Should().Match<ProviderMembership>(row =>
             row.UserId == member && row.Role == ProviderRole.Owner && row.Title == null && !row.IsPubliclyListed);
-        own.Verifications.Should().ContainSingle().Which.SubmittedBy.Should().Be(member);
+        own.Verifications.Should().BeEmpty("the one somebody else on the team had asked for goes as well");
+        own.VerificationSummary.Should().Be(ProviderVerificationSummary.Unverified);
 
         (await MediaCountAsync(world.Licence)).Should().Be(0, "the copy of their licence goes with the licence");
 
@@ -251,7 +257,11 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         var owner = await PersonAsync();
         var manager = await PersonAsync();
         var business = await RegisterAsync(owner, "Kente House");
-        await ChangeAsync(business, provider => AddToTeam(provider, owner, manager, ProviderRole.Manager));
+        await ChangeAsync(business, provider =>
+        {
+            AddToTeam(provider, owner, manager, ProviderRole.Manager);
+            Refuse(provider, UserId.From(owner.Id), DateTimeOffset.UtcNow);
+        });
 
         (await BlockersAsync(owner)).Should().ContainSingle().Which.Should().Match<AccountDeletionBlocker>(blocker =>
             blocker.Module == Module
@@ -272,6 +282,7 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         preview.ShouldMatchErasure(asked);
         asked.Outcome("businesses you own that other people help run").Should().Be((ErasureOutcome.Retained, 1));
         asked.Outcome("business teams you belonged to").Should().Be((ErasureOutcome.NothingHeld, 0));
+        asked.Outcome("business verifications you asked for").Should().Be((ErasureOutcome.Retained, 1));
         (await BusinessAsync(business)).Should().Match<Provider>(provider =>
             provider.Status == ProviderStatus.Active && provider.ContactMethods.Count == 1 && provider.Members.Count == 2);
 
@@ -287,6 +298,8 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         carriedOn.PrimaryOwnerId.Should().Be(UserId.From(manager.Id));
         carriedOn.Status.Should().Be(ProviderStatus.Active);
         carriedOn.ContactMethods.Should().ContainSingle("how to reach it is the business's own");
+        carriedOn.Verifications.Should().ContainSingle().Which.Reason
+            .Should().Be("The licence was altered.", "the people who run it still have to put it right");
     }
 
     [Fact]
@@ -295,18 +308,64 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         var owner = await PersonAsync();
         var business = await RegisterAsync(owner, "Under review");
         await ChangeAsync(business, provider =>
-            provider.Suspend(DateTimeOffset.UtcNow, "Unlicensed money transmission.").IsSuccess.Should().BeTrue());
+        {
+            Refuse(provider, UserId.From(owner.Id), DateTimeOffset.UtcNow);
+            provider.Suspend(DateTimeOffset.UtcNow, "Unlicensed money transmission.").IsSuccess.Should().BeTrue();
+        });
 
         var preview = await Factory.PreviewModuleAsync(Module, owner.Id);
         preview.Result("businesses under review").Should().Match<ErasureResult>(result =>
             result.Outcome == ErasureOutcome.Retained && result.RecordsAffected == 1
             && result.Reason == "Under review. They are closed, and your contact details cleared, when the review ends.");
         preview.Outcome("businesses only you ran").Should().Be((ErasureOutcome.NothingHeld, 0));
+        preview.Outcome("business verifications you asked for").Should().Be((ErasureOutcome.Retained, 1));
 
         preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, owner.Id));
 
         (await BusinessAsync(business)).Should().Match<Provider>(provider =>
-            provider.Status == ProviderStatus.Suspended && provider.ContactMethods.Count == 1);
+            provider.Status == ProviderStatus.Suspended && provider.ContactMethods.Count == 1
+            && provider.Verifications.Single().Reason == "The licence was altered.");
+    }
+
+    /// <summary>
+    /// An answer about a check can still be on its way when the account goes: Trust names the case, and with the
+    /// check gone the case names nothing. The business stays without a badge and without a sentence.
+    /// </summary>
+    [Fact]
+    public async Task A_decision_that_arrives_after_the_erasure_puts_nothing_back()
+    {
+        var (gone, here) = (await PersonAsync(), await PersonAsync());
+        var (closed, open) = (await RegisterAsync(gone, "Kofi Travel"), await RegisterAsync(here, "Ama Travel"));
+        var (ofClosed, ofOpen) = (Guid.NewGuid(), Guid.NewGuid());
+
+        await ChangeAsync(closed, provider => Submit(provider, gone, ofClosed));
+        await ChangeAsync(open, provider => Submit(provider, here, ofOpen));
+
+        await Factory.EraseModuleAsync(Module, gone.Id);
+        await Factory.EraseAccountAsync(gone.Id);
+
+        await Factory.PublishFactsAsync(
+            [.. new[] { (Case: ofClosed, Asker: gone), (Case: ofOpen, Asker: here) }.Select(check =>
+                new VerificationApprovedIntegrationEvent
+                {
+                    VerificationId = check.Case,
+                    UserId = check.Asker.Id,
+                    VerificationType = "Business",
+                    Partial = false,
+                    ApprovedAt = DateTimeOffset.UtcNow
+                })]);
+        await Factory.DrainOutboxAsync();
+
+        (await BusinessAsync(open)).VerificationSummary.IsVerified.Should().BeTrue("it was delivered");
+
+        var after = await BusinessAsync(closed);
+        after.Verifications.Should().BeEmpty();
+        after.VerificationSummary.Should().Be(ProviderVerificationSummary.Unverified);
+
+        static void Submit(Provider provider, Person asker, Guid verification) =>
+            provider.SubmitVerification(
+                ProviderVerificationKind.Business, ProviderVerificationId.New(), verification, UserId.From(asker.Id),
+                DateTimeOffset.UtcNow).IsSuccess.Should().BeTrue();
     }
 
     /// <summary>
@@ -377,9 +436,14 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         ((Dictionary<string, object?>)own["registration"]!)["taxIdentifier"].Should().Be("TAX-77");
         ((List<Dictionary<string, object?>>)own["licences"]!).Should().ContainSingle(licence => (string?)licence["reference"] == "FH-1");
 
-        sections.Records("business verifications you asked for").Should().ContainSingle().Which["state"].Should().Be("Rejected");
-        sections.Should().ContainSingle(section => section.DataSet == "reasons for decisions on your business verifications")
-            .Which.WithheldReason.Should().NotBeNullOrWhiteSpace();
+        // What a reviewer wrote to them is theirs, as the app shows it. The code beside it is for staff.
+        sections.Records("business verifications you asked for").Should().ContainSingle()
+            .Which.Should().Contain("state", "Rejected").And.Contain("reason", "The licence was altered.");
+        ((List<Dictionary<string, object?>>)own["verifications"]!)
+            .Select(check => ((string?)check["kind"], (string?)check["state"], (string?)check["reason"]))
+            .Should().BeEquivalentTo<(string?, string?, string?)>(
+                [("Business", "Rejected", "The licence was altered."), ("Organization", "Verified", null)],
+                "an erasure clears the one somebody else on the team had asked for too");
 
         var values = sections.AllValues();
         values.Should().NotContain(world.Other.Id.ToString());
@@ -458,7 +522,7 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
             (await db.Set<ProviderReview>().SingleAsync(row => row.ProviderId == own))
                 .Respond("Thank you, come again.", memberId, now).IsSuccess.Should().BeTrue());
         var licence = await UploadAsync(member);
-        await ChangeAsync(own, provider => FillIn(provider, memberId, licence, now));
+        await ChangeAsync(own, provider => FillIn(provider, memberId, otherId, licence, now));
 
         // And one they never published.
         var draft = await RegisterAsync(member, "An idea for a bakery", publish: false);
@@ -466,7 +530,7 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         return new World(member, other, reviewed, helped, own, draft, licence);
     }
 
-    private static void FillIn(Provider provider, UserId owner, Guid licence, DateTimeOffset now)
+    private static void FillIn(Provider provider, UserId owner, UserId formerHelper, Guid licence, DateTimeOffset now)
     {
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var licenceId = ProviderCertificationId.New();
@@ -488,8 +552,19 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
             today).IsSuccess.Should().BeTrue();
         provider.Members.Single().Describe("Owner and chef", isPubliclyListed: true);
 
+        Refuse(provider, owner, now);
         provider.SubmitVerification(
-            ProviderVerificationKind.Business, ProviderVerificationId.New(), Guid.NewGuid(), owner, now).IsSuccess.Should().BeTrue();
+            ProviderVerificationKind.Organization, ProviderVerificationId.New(), Guid.NewGuid(), formerHelper, now)
+            .IsSuccess.Should().BeTrue();
+        provider.ApplyVerificationOutcome(ProviderVerificationKind.Organization, ProviderVerificationState.Verified, now)
+            .IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>A check they asked for, turned down in the reviewer's own words.</summary>
+    private static void Refuse(Provider provider, UserId asker, DateTimeOffset now)
+    {
+        provider.SubmitVerification(
+            ProviderVerificationKind.Business, ProviderVerificationId.New(), Guid.NewGuid(), asker, now).IsSuccess.Should().BeTrue();
         provider.ApplyVerificationOutcome(
             ProviderVerificationKind.Business, ProviderVerificationState.Rejected, now, reasonCode: "DOC_FORGED", reason: "The licence was altered.")
             .IsSuccess.Should().BeTrue();

@@ -14,6 +14,7 @@ using Diaspora.Modules.Guides.Domain.Guides;
 using Diaspora.Modules.Guides.Domain.Identifiers;
 using Diaspora.Modules.Guides.Domain.Sections;
 using Diaspora.Modules.Guides.Domain.Suggestions;
+using Diaspora.Modules.Guides.Domain.ValueObjects;
 using Diaspora.Modules.Guides.Domain.Versions;
 using Diaspora.Modules.Guides.Domain.Votes;
 using Diaspora.Modules.Media.Domain.Assets;
@@ -34,10 +35,10 @@ namespace Diaspora.IntegrationTests.Modules;
 /// <para>
 /// A guide the member wrote alone goes for good — archived and deleted first, so Trust and the
 /// recommendations hear of it — with its versions, analytics and drafts, and every member's
-/// suggestions and votes on it (Q5). A guide another member built on stays, and one under review is
-/// held. Their suggestions elsewhere stay, a pending one withdrawn; their helpful votes go and the
-/// counts come down; their author standing goes and a Trust fact delivered afterwards does not bring it
-/// back.
+/// suggestions and votes on it (Q5). A guide another member built on stays, without what a reviewer wrote
+/// about it, and one under review is held. Their suggestions elsewhere stay, a pending one withdrawn; their
+/// helpful votes go and the counts come down; their author standing goes and a Trust fact delivered
+/// afterwards does not bring it back.
 /// </para>
 /// </summary>
 [Collection(AssortedCollection.Name)]
@@ -79,6 +80,7 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
 
         preview.Outcome("guides").Should().Be((ErasureOutcome.Deleted, 3), "the published one, the draft and the deleted one");
         preview.Outcome("guides other members contributed to").Should().Be((ErasureOutcome.Retained, 1));
+        preview.Outcome("checks without a badge on guides that stay").Should().Be((ErasureOutcome.Deleted, 1));
         preview.Outcome("guides under review").Should().Be((ErasureOutcome.Retained, 1));
         preview.Outcome("guide versions").Should().Be((ErasureOutcome.Deleted, 2), "one each for the two that were published");
         preview.Outcome("guide drafts").Should().Be((ErasureOutcome.Deleted, drafts));
@@ -96,6 +98,8 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
                 .Select(guide => guide.Id)
                 .ToListAsync()))
             .Should().BeEquivalentTo([world.BuiltOn, world.UnderReview]);
+
+        (await MarkAsync(world.BuiltOn)).Should().Be(GuideTrustMark.None, "what the reviewer wrote was for the author");
 
         (await Factory.OwnedRowsAsync<GuideSection>()).Should().Be(sections - 3, "one section each, by cascade");
         (await Factory.ReadAsync(db => db.Set<MediaAsset>().IgnoreQueryFilters()
@@ -191,6 +195,10 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
         guides.Should().HaveCount(5, "every guide they wrote, the deleted one included");
         guides.Should().Contain(guide => (string?)guide["title"] == "Renewing a passport abroad"
             && guide["sections"] is List<Dictionary<string, object?>>);
+        guides.Should().ContainSingle(guide => guide["verificationReason"] != null, "one was checked and turned down")
+            .Which.Should().Contain("title", "Opening a bank account")
+            .And.Contain("verificationReason", CopiedText)
+            .And.Contain("verification", "None");
 
         sections.Records("guide versions").Should().HaveCount(4).And.OnlyContain(version => version["snapshot"] is string);
         sections.Records("guide drafts").Should().NotBeEmpty();
@@ -263,7 +271,69 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
         (await StandingsAsync(erased)).Should().Be(0, "but never one who has gone");
     }
 
+    /// <summary>
+    /// A guide that outlives its author keeps the badge it was granted: it is about the guide, and Trust finds the
+    /// guide by it to take it back. When Trust does, the badge goes, and nobody is left to read why.
+    /// </summary>
+    [Fact]
+    public async Task A_badge_outlives_the_author_and_a_later_decision_writes_nothing_about_them()
+    {
+        var (gone, here, suggester) = (await MemberAsync(), await MemberAsync(), await MemberAsync());
+        var (ofPending, ofBadge, ofOther) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var pending = await BuiltOnAsync(gone, suggester, "Finding a school", ofPending);
+        var badged = await BuiltOnAsync(gone, suggester, "Paying tax in two countries", ofBadge);
+        var others = await BuiltOnAsync(here, suggester, "Choosing a doctor", ofOther);
+
+        foreach (var (guide, verification) in new[] { (badged, ofBadge), (others, ofOther) })
+        {
+            await DecideCheckAsync(guide, verification, GuideVerificationState.Verified, "expert-reviewed", reason: null);
+        }
+
+        var preview = await Factory.PreviewModuleAsync(Module, gone.Id);
+        preview.Outcome("guides other members contributed to").Should().Be((ErasureOutcome.Retained, 2));
+        preview.Outcome("checks without a badge on guides that stay")
+            .Should().Be((ErasureOutcome.Deleted, 1), "nobody will answer the one still open");
+
+        preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, gone.Id));
+        await Factory.EraseAccountAsync(gone.Id);
+
+        (await MarkAsync(pending)).Should().Be(GuideTrustMark.None);
+        (await MarkAsync(badged)).Should().Match<GuideTrustMark>(mark =>
+            mark.State == GuideVerificationState.Verified && mark.VerificationId == ofBadge);
+
+        // Decided while the account was going, and delivered once it had gone.
+        await Factory.PublishFactsAsync(
+            new VerificationApprovedIntegrationEvent
+            {
+                VerificationId = ofPending,
+                UserId = gone.Id,
+                VerificationType = "CommunityGuide",
+                Partial = false,
+                ApprovedAt = DateTimeOffset.UtcNow
+            },
+            Withdrawn(ofBadge, gone),
+            Withdrawn(ofOther, here));
+        await Factory.DrainOutboxAsync();
+
+        (await MarkAsync(pending)).Should().Be(GuideTrustMark.None);
+        (await MarkAsync(badged)).Should().Match<GuideTrustMark>(mark =>
+            mark.State == GuideVerificationState.Revoked && mark.Badge == null && mark.Reason == null);
+        (await MarkAsync(others)).Reason.Should().Be(CopiedText, "an author who is here is told why");
+
+        static VerificationRevokedIntegrationEvent Withdrawn(Guid verification, Member author) => new()
+        {
+            VerificationId = verification,
+            UserId = author.Id,
+            VerificationType = "CommunityGuide",
+            Reason = CopiedText,
+            RevokedAt = DateTimeOffset.UtcNow
+        };
+    }
+
     // ── Seeding ─────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>What a reviewer wrote to an author, and about them.</summary>
+    private const string CopiedText = "The author copied this from somebody else's page.";
 
     private sealed record Member(Guid Id, HttpClient Client);
 
@@ -284,9 +354,10 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
 
     /// <summary>
     /// A member with a guide written alone (with another member's pending suggestion and vote on it,
-    /// and a draft saved), one another member built on, a draft never published, one hidden for review
-    /// and one they deleted; their vote and two suggestions — one accepted, one pending — on another
-    /// member's guide, a moderation note they wrote on it as staff, and an author standing.
+    /// and a draft saved), one another member built on whose check was refused, a draft never published,
+    /// one hidden for review and one they deleted; their vote and two suggestions — one accepted, one
+    /// pending — on another member's guide, a moderation note they wrote on it as staff, and an author
+    /// standing.
     /// </summary>
     private async Task<World> SeedAsync()
     {
@@ -304,9 +375,9 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
         await SuggestAsync(suggester.Client, alone, "Mention the photo rules.");
         await VoteAsync(voter.Client, alone);
 
-        var builtOn = await GuideAsync(member.Client, "Opening a bank account");
-        var accepted = await SuggestAsync(suggester.Client, builtOn, "Bring a utility bill.");
-        await DecideAsync(member.Client, accepted);
+        var refused = Guid.NewGuid();
+        var builtOn = await BuiltOnAsync(member, suggester, "Opening a bank account", refused);
+        await DecideCheckAsync(builtOn, refused, GuideVerificationState.None, badge: null, CopiedText);
 
         var draft = await GuideAsync(member.Client, "Half a guide", publish: false);
         var underReview = await GuideAsync(member.Client, "Something somebody reported");
@@ -393,6 +464,25 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
         return GuideId.From(id);
     }
 
+    /// <summary>A guide with another member's suggestion in it, and a check asked for that nobody has answered.</summary>
+    private async Task<GuideId> BuiltOnAsync(Member author, Member suggester, string title, Guid verification)
+    {
+        var id = await GuideAsync(author.Client, title);
+        await DecideAsync(author.Client, await SuggestAsync(suggester.Client, id, "Bring a utility bill."));
+
+        await WithGuideAsync(id, guide =>
+            guide.SubmitForVerification(DateTimeOffset.UtcNow, UserId.From(author.Id), verification)
+                .IsSuccess.Should().BeTrue());
+
+        return id;
+    }
+
+    private Task DecideCheckAsync(
+        GuideId id, Guid verification, GuideVerificationState outcome, string? badge, string? reason) =>
+        WithGuideAsync(id, guide =>
+            guide.ApplyVerificationDecision(outcome, verification, badge, reason, DateTimeOffset.UtcNow)
+                .IsSuccess.Should().BeTrue());
+
     private static async Task<Guid> SuggestAsync(HttpClient client, GuideId guide, string text) =>
         (await DataAsync(await client.PostAsJsonAsync($"{Root}/{guide.Value}/suggestions",
             new { proposedContent = text, rationale = "Readers ask." }, JsonOptions)))
@@ -440,6 +530,10 @@ public sealed class GuidesPrivacyTests : PooledIdentityTestBase
 
             return new OtherCounts(guide.Engagement.HelpfulCount, analytics?.HelpfulVotes);
         });
+
+    private Task<GuideTrustMark> MarkAsync(GuideId id) =>
+        Factory.ReadAsync(async db =>
+            (await db.Set<Guide>().IgnoreQueryFilters().AsNoTracking().SingleAsync(guide => guide.Id == id)).TrustMark);
 
     private Task<int> StandingsAsync(Guid userId) =>
         Factory.ReadAsync(db => db.Set<GuideAuthorStanding>().CountAsync(row => row.UserId == UserId.From(userId)));

@@ -34,7 +34,6 @@ internal static class ProvidersPrivacy
     public const string RepliesDataSet = "replies you wrote to business reviews";
     public const string VerificationsDataSet = "business verifications you asked for";
     public const string OwnedBusinessesDataSet = "businesses you own";
-    public const string DecisionReasonsWithheldDataSet = "reasons for decisions on your business verifications";
 
     /// <summary>What the page of a business nobody else ran says about its closing, to whoever manages it.</summary>
     public const string BusinessClosedReason = "The only person running it deleted their account.";
@@ -54,9 +53,6 @@ internal static class ProvidersPrivacy
 
     public const string VerificationsReason =
         "They are part of the business's own record of what was checked, and stay with it.";
-
-    public const string DecisionReasonsWithheldReason =
-        "Why a check was refused or taken back is the safety team's record.";
 }
 
 /// <summary>
@@ -68,10 +64,11 @@ internal static class ProvidersPrivacy
 /// deleted flag, so hiding a second one would break its unique index.
 /// </para>
 /// <para>
-/// <b>A business only they ran is closed, never purged (Q10)</b>: other people's reviews hang off it, and so
-/// does the record of what was checked. What says how to reach them and where is cleared, and from a page
-/// listed as a person everything that says who (<see cref="Provider.ForgetOwner"/>). One that was never published is archived instead: a closed business can
-/// still be opened from a link, and closing a draft would publish it.
+/// <b>A business only they ran is closed, never purged (Q10)</b>: other people's reviews hang off it. What says
+/// how to reach them and where is cleared, with what became of its checks and what a reviewer wrote about them
+/// (23 Dec 2026), and from a page listed as a person everything that says who (<see cref="Provider.ForgetOwner"/>).
+/// One that was never published is archived instead: a closed business can still be opened from a link, and closing
+/// a draft would publish it.
 /// </para>
 /// <para>
 /// <b>They stay its owner</b>, under an identifier that points at the anonymised account. A provider always has
@@ -86,7 +83,7 @@ internal static class ProvidersPrivacy
 /// </para>
 /// <para>
 /// <b>Kept with the member's identifier</b>, which shows as a deleted member: the replies they wrote for a business,
-/// the verifications they asked for, and who invited whom to a team.
+/// the verifications they asked for on one that is not emptied, and who invited whom to a team.
 /// </para>
 /// </summary>
 public sealed class ProvidersDataErasureProvider : IDataErasureProvider
@@ -256,6 +253,7 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
 
         var theirs = onlyOwner.Except(withTeam).Except(underReview).ToList();
         var forgotten = theirs.Where(provider => provider.HoldsDetailsOf(member)).ToList();
+        var emptied = forgotten.Select(provider => provider.Id).ToList();
 
         return new Plan
         {
@@ -281,6 +279,7 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
             Replies = await _dbContext.Set<ProviderReview>().IgnoreQueryFilters().AsNoTracking()
                 .CountAsync(review => review.RespondedBy == member && review.ReviewerId != member, cancellationToken),
             Verifications = await _dbContext.Set<Provider>().IgnoreQueryFilters().AsNoTracking()
+                .Where(provider => !emptied.Contains(provider.Id))
                 .SelectMany(provider => provider.Verifications)
                 .CountAsync(verification => verification.SubmittedBy == member, cancellationToken)
         };
@@ -451,14 +450,11 @@ public sealed class ProvidersDataExportProvider : IDataExportProvider
                         ["business"] = provider.Name.Value,
                         ["kind"] = row.Kind.ToString(),
                         ["state"] = row.State.ToString(),
+                        ["reason"] = row.Reason,
                         ["submittedAt"] = row.SubmittedAt,
                         ["decidedAt"] = row.DecidedAt,
                         ["expiresAt"] = row.ExpiresAt,
                     }))),
-            ExportSection.Withheld(
-                ProvidersPrivacy.Module,
-                ProvidersPrivacy.DecisionReasonsWithheldDataSet,
-                ProvidersPrivacy.DecisionReasonsWithheldReason),
         ];
     }
 
@@ -555,6 +551,20 @@ public sealed class ProvidersDataExportProvider : IDataExportProvider
                     ["priceFrom"] = service.Pricing.MinAmount,
                     ["priceTo"] = service.Pricing.MaxAmount,
                     ["currency"] = service.Pricing.Currency,
+                })
+                .ToList(),
+
+            // Every check, whoever on the team asked for it: an erasure clears them all, and the page shows the
+            // owner the same. Without the code beside the sentence, which is for staff.
+            ["verifications"] = provider.Verifications
+                .Select(claim => new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["kind"] = claim.Kind.ToString(),
+                    ["state"] = claim.State.ToString(),
+                    ["reason"] = claim.Reason,
+                    ["submittedAt"] = claim.SubmittedAt,
+                    ["decidedAt"] = claim.DecidedAt,
+                    ["expiresAt"] = claim.ExpiresAt,
                 })
                 .ToList(),
             ["averageRating"] = provider.ReviewSummary.HasReviews ? provider.ReviewSummary.Average : null,

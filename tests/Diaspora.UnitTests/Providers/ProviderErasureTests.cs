@@ -26,7 +26,8 @@ public sealed class ProviderErasureTests
 
     public static TheoryData<string> Details =>
     [
-        "contact", "address", "branch", "area served", "registration", "licence", "away", "hours note", "title", "listed"
+        "contact", "address", "branch", "area served", "registration", "licence", "check", "away", "hours note", "title",
+        "listed"
     ];
 
     [Theory]
@@ -131,6 +132,28 @@ public sealed class ProviderErasureTests
         page.Slug.Value.Should().Be($"closed-{page.Id.Value:N}", "the old one spelled their name, and two closed pages cannot share one");
     }
 
+    /// <summary>The sentence under a refused check is often about the person, and a badge said who had been checked.</summary>
+    [Fact]
+    public void Its_checks_go_with_what_a_reviewer_wrote_and_so_does_its_badge()
+    {
+        var provider = Bare();
+        Add(provider, "check");
+        provider.ApplyVerificationOutcome(
+            ProviderVerificationKind.Business, ProviderVerificationState.Rejected, Now, reason: "The licence was altered.")
+            .IsSuccess.Should().BeTrue();
+        provider.SubmitVerification(
+            ProviderVerificationKind.Organization, ProviderVerificationId.New(), Guid.NewGuid(), UserId.New(), Now)
+            .IsSuccess.Should().BeTrue();
+        provider.ApplyVerificationOutcome(
+            ProviderVerificationKind.Organization, ProviderVerificationState.Verified, Now).IsSuccess.Should().BeTrue();
+        provider.VerificationSummary.IsVerified.Should().BeTrue();
+
+        provider.ForgetOwner(Owner);
+
+        provider.Verifications.Should().BeEmpty("whoever on the team had asked for them");
+        provider.VerificationSummary.Should().Be(ProviderVerificationSummary.Unverified);
+    }
+
     [Fact]
     public void Nobody_else_on_the_team_loses_their_title()
     {
@@ -170,6 +193,8 @@ public sealed class ProviderErasureTests
                 ProviderOrganizationId.New(), null, null, null, null, "TAX-77", isNonProfit: false, null, null),
             "licence" => provider.AddCertification(
                 ProviderCertification.Create(ProviderCertificationId.New(), "Food hygiene", "The council").Value),
+            "check" => provider.SubmitVerification(
+                ProviderVerificationKind.Business, ProviderVerificationId.New(), Guid.NewGuid(), Owner, Now),
             "away" => provider.AddAvailabilityException(
                 AvailabilityException.Closure(
                     AvailabilityExceptionId.New(), AvailabilityExceptionKind.Holiday, Today, Today, "My sister's wedding").Value,

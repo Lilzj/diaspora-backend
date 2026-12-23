@@ -291,6 +291,61 @@ public class GuideTrustMarkTests
             "an unclaimed mark has no decision to be newer than");
     }
 
+    // ── When the author is erased and the guide stays (23 Dec 2026) ──────────────────────────
+
+    /// <summary>What a reviewer wrote was for the author, and no reader ever saw it.</summary>
+    [Theory]
+    [InlineData(GuideVerificationState.Pending)]
+    [InlineData(GuideVerificationState.None)]
+    [InlineData(GuideVerificationState.Revoked)]
+    public void A_check_that_gave_no_badge_goes_without_a_word(GuideVerificationState outcome)
+    {
+        var guide = PendingReview();
+
+        if (outcome != GuideVerificationState.Pending)
+        {
+            guide.ApplyVerificationDecision(outcome, CaseId, badge: null, "The author copied it.", Approved)
+                .IsSuccess.Should().BeTrue();
+        }
+
+        guide.ClearDomainEvents();
+        var revision = guide.Revision;
+        guide.HoldsAnUngrantedCheck.Should().BeTrue();
+
+        guide.ForgetUngrantedCheck();
+
+        guide.TrustMark.Should().Be(GuideTrustMark.None);
+        guide.HoldsAnUngrantedCheck.Should().BeFalse();
+        guide.DomainEvents.Should().BeEmpty();
+        guide.Revision.Should().Be(revision + 1,
+            "an answer read before this and saved after it would put the sentence back");
+    }
+
+    [Fact]
+    public void A_badge_stays_and_trust_can_still_take_it_back()
+    {
+        var guide = VerifiedGuide();
+        var (mark, revision) = (guide.TrustMark, guide.Revision);
+        guide.HoldsAnUngrantedCheck.Should().BeFalse();
+
+        guide.ForgetUngrantedCheck();
+
+        guide.TrustMark.Should().Be(mark, "the case on the mark is how Trust finds the guide again");
+        guide.Revision.Should().Be(revision);
+    }
+
+    [Fact]
+    public void A_guide_that_was_never_checked_is_not_touched()
+    {
+        var guide = GuideLifecycleTests.Published();
+        var revision = guide.Revision;
+        guide.HoldsAnUngrantedCheck.Should().BeFalse();
+
+        guide.ForgetUngrantedCheck();
+
+        guide.Revision.Should().Be(revision);
+    }
+
     // ── Builders ────────────────────────────────────────────────────────────────────────────
 
     private static Guide PendingReview()
