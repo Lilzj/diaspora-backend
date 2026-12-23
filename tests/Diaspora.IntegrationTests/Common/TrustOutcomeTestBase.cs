@@ -28,7 +28,15 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
     /// <summary>A reviewer's decisions, as the review screen sends them.</summary>
     protected static readonly object Approve = new { decision = "Approve", notes = "The documents check out." };
 
-    protected static readonly object ApproveInPart = new { decision = "PartiallyApprove", notes = "The name checks out." };
+    /// <summary>What the reviewer writes for the person when only part of a check is approved.</summary>
+    protected const string StillNeeded = "The photo of the back of the card is missing.";
+
+    protected static readonly object ApproveInPart = new
+    {
+        decision = "PartiallyApprove",
+        notes = "The name checks out.",
+        details = StillNeeded
+    };
 
     protected static readonly object Refuse = new
     {
