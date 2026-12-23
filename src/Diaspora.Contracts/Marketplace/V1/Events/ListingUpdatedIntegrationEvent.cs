@@ -28,7 +28,7 @@ public sealed record ListingUpdatedIntegrationEvent : IntegrationEvent
     /// <summary>
     /// Short field names: <c>title</c>, <c>description</c>, <c>price</c>, <c>stock</c>,
     /// <c>location</c>, <c>fulfillment</c>, <c>attributes</c>, <c>tags</c>, <c>category</c>,
-    /// <c>visibility</c>, <c>moderation</c>.
+    /// <c>visibility</c>, <c>moderation</c>, <c>media</c>.
     /// </summary>
     public required IReadOnlyList<string> ChangedFields { get; init; }
 
@@ -76,4 +76,22 @@ public sealed record ListingUpdatedIntegrationEvent : IntegrationEvent
 
     /// <summary>The item's condition, as <c>ListingPublished</c> names it.</summary>
     public string? Condition { get; init; }
+
+    // ── 24 Dec 2026: what a suggestion shows, so that it can follow an edit. Appended, never inserted.
+
+    /// <summary>
+    /// What the listing is called after this change. <b>Null says nothing about the listing</b>: people cannot
+    /// find it, or the message is from before this field. With a title, the category, the place and the fields
+    /// below say how the listing is now, and one that is empty is empty now.
+    /// </summary>
+    public string? Title { get; init; }
+
+    public string? Slug { get; init; }
+
+    public string? Summary { get; init; }
+
+    public Guid? CoverMediaId { get; init; }
+
+    /// <summary>When it runs out.</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
 }

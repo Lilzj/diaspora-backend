@@ -714,6 +714,9 @@ public sealed class CommunityLifeIntegrationEventRelay
             return;
         }
 
+        // 24 Dec 2026. What a suggestion shows is sent only of an event that anybody can find.
+        var found = communityEvent.IsListedPublicly ? communityEvent : null;
+
         await PublishSafelyAsync(
             new EventUpdatedIntegrationEvent
             {
@@ -731,7 +734,14 @@ public sealed class CommunityLifeIntegrationEventRelay
                 ChangedByUserId = domainEvent.ChangedBy?.Value,
                 OrganizerUserId = communityEvent.OrganizerUserId.Value,
                 UpdatedAt = domainEvent.OccurredAt,
-                IsListedPublicly = communityEvent.IsListedPublicly
+                IsListedPublicly = communityEvent.IsListedPublicly,
+                CategoryKey = found?.CategoryKey,
+                Summary = found?.Description.Summary,
+                CoverMediaId = found?.CoverImage?.MediaId,
+                CountryCode = found?.Location.CountryCode,
+                RegionName = found?.Location.RegionName,
+                CityName = found?.Location.CityName,
+                NeighborhoodName = found?.Location.NeighborhoodName
             },
             cancellationToken);
     }

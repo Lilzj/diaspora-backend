@@ -37,4 +37,34 @@ public sealed record JobUpdatedIntegrationEvent : IntegrationEvent
     /// null on a message from before it.
     /// </summary>
     public bool? IsListedPublicly { get; init; }
+
+    // ── 24 Dec 2026: what a suggestion shows, so that it can follow an edit. Appended, never inserted.
+
+    /// <summary>
+    /// What the vacancy is called after this change. <b>Null says nothing about the vacancy</b>: people cannot
+    /// find it, or the message is from before this field. With a title, the fields below say how the vacancy is
+    /// now, and one that is empty is empty now.
+    /// </summary>
+    public string? Title { get; init; }
+
+    public string? Slug { get; init; }
+
+    public string? Summary { get; init; }
+
+    public string? CategoryKey { get; init; }
+
+    public string? CountryCode { get; init; }
+
+    public string? RegionName { get; init; }
+
+    public string? CityName { get; init; }
+
+    /// <summary>When it closes. Null, with a title, for one that is open until its employer closes it.</summary>
+    public DateTimeOffset? ClosingAt { get; init; }
+
+    /// <summary>
+    /// Whether it is still open. People can find one that is filled or has run out, and its employer can still
+    /// edit it. Null without a title.
+    /// </summary>
+    public bool? IsOpen { get; init; }
 }

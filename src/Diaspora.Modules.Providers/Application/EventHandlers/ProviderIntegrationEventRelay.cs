@@ -2,6 +2,7 @@
 using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.Modules.Providers.Application.Services;
 using Diaspora.Modules.Providers.Domain.Categories;
+using Diaspora.Modules.Providers.Domain.Enums;
 using Diaspora.Modules.Providers.Domain.Events;
 using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
@@ -32,7 +33,11 @@ namespace Diaspora.Modules.Providers.Application.EventHandlers;
 /// carry the owner stamped at raise time, because the aggregate is holding its own membership
 /// already and asking the database for what is in front of it would be absurd. The two facts
 /// somebody else's aggregate raises — a review, a recommendation — do not know the provider at
-/// all, so those are the only two that read it back.
+/// all, so those two read it back.
+/// </para>
+/// <para>
+/// <b>An edit and a status move read it back as well, since 24 Dec 2026</b>, for what a suggestion shows of
+/// it: a name, a category and a country as they are after everything in the same save.
 /// </para>
 /// </summary>
 public sealed class ProviderIntegrationEventRelay
@@ -147,29 +152,52 @@ public sealed class ProviderIntegrationEventRelay
 #pragma warning restore CA1031
     }
 
-    public Task PublishAsync(
+    /// <summary>
+    /// The provider, if other people are shown it. One that has paused still is: what was paid to show it first
+    /// goes on running.
+    /// </summary>
+    private async Task<Provider?> ShownAsync(ProviderId providerId, CancellationToken cancellationToken)
+    {
+        var provider = await _providers.GetAsync(providerId, cancellationToken);
+
+        return provider is { IsDeleted: false, Status: ProviderStatus.Active or ProviderStatus.Paused }
+            ? provider
+            : null;
+    }
+
+    public async Task PublishAsync(
         ProviderUpdatedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        return PublishSafelyAsync(
+        var shown = await ShownAsync(domainEvent.ProviderId, cancellationToken);
+
+        await PublishSafelyAsync(
             new ProviderUpdatedIntegrationEvent
             {
                 ProviderId = domainEvent.ProviderId.Value,
                 ChangedBy = domainEvent.ChangedBy?.Value,
                 ChangedFields = domainEvent.ChangedFields,
                 ChangedAt = domainEvent.OccurredAt,
-                OwnerUserId = domainEvent.OwnerUserId?.Value
+                OwnerUserId = domainEvent.OwnerUserId?.Value,
+                Name = shown?.Name.Value,
+                CategoryId = shown?.CategoryId.Value,
+                CategoryKey = shown is null
+                    ? null
+                    : await ResolveCategoryKeyAsync(shown.CategoryId, cancellationToken),
+                CountryCode = shown?.Location.CountryCode
             },
             cancellationToken);
     }
 
-    public Task PublishAsync(
+    public async Task PublishAsync(
         ProviderStatusChangedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        return PublishSafelyAsync(
+        var shown = await ShownAsync(domainEvent.ProviderId, cancellationToken);
+
+        await PublishSafelyAsync(
             new ProviderStatusChangedIntegrationEvent
             {
                 ProviderId = domainEvent.ProviderId.Value,
@@ -178,7 +206,16 @@ public sealed class ProviderIntegrationEventRelay
                 ChangedBy = domainEvent.ChangedBy?.Value,
                 Reason = domainEvent.Reason,
                 ChangedAt = domainEvent.OccurredAt,
-                OwnerUserId = domainEvent.OwnerUserId?.Value
+                OwnerUserId = domainEvent.OwnerUserId?.Value,
+                Name = shown?.Name.Value,
+                ProviderType = shown?.Type.ToString(),
+                CategoryId = shown?.CategoryId.Value,
+                CategoryKey = shown is null
+                    ? null
+                    : await ResolveCategoryKeyAsync(shown.CategoryId, cancellationToken),
+                CountryCode = shown?.Location.CountryCode,
+                Visibility = shown?.Visibility.Level.ToString(),
+                PublishedAt = shown?.PublishedAt
             },
             cancellationToken);
     }
