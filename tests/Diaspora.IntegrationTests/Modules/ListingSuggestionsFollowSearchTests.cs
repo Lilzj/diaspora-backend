@@ -84,6 +84,7 @@ public sealed class ListingSuggestionsFollowSearchTests : IdentityTestBase<Listi
     [InlineData(Listings, "archived")]
     [InlineData(Listings, "deleted")]
     [InlineData(Jobs, "made unlisted")]
+    [InlineData(Jobs, "closed")]
     [InlineData(Guides, "made unlisted")]
     [InlineData(Guides, "archived")]
     [InlineData(Guides, "deleted")]
@@ -214,6 +215,9 @@ public sealed class ListingSuggestionsFollowSearchTests : IdentityTestBase<Listi
     private sealed record Scene(string Kind, HttpClient Owner, Guid? EmployerId, HttpClient Stranger)
     {
         public Thing? Beside { get; init; }
+
+        /// <summary>Its jobs are a few days of work from this day on, and close when the work is over.</summary>
+        public DateOnly WorkStarts { get; init; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
     }
 
     private sealed record Thing(string Kind, Guid Id, string Title);
@@ -336,6 +340,10 @@ public sealed class ListingSuggestionsFollowSearchTests : IdentityTestBase<Listi
             countryCode = Country,
             cityName = "Harbour Town",
             workplaceType = "OnSite",
+            postingMode = "Simple",
+            startsOn = scene.WorkStarts,
+            lengthAmount = 2,
+            lengthUnit = "Days",
             visibility
         },
         Guides => new
@@ -402,19 +410,28 @@ public sealed class ListingSuggestionsFollowSearchTests : IdentityTestBase<Listi
     private Task CloseAsync(Scene scene, Thing thing, string how) => how switch
     {
         "made unlisted" => ShowAsync(scene, thing, "Unlisted"),
+        "closed" => SendAsync(scene.Owner.PostAsJsonAsync($"{Page(thing)}/close", new { outcome = "withdrawn" }, JsonOptions)),
         "archived" => SendAsync(scene.Owner.PostAsJsonAsync($"{Page(thing)}/archive", new { }, JsonOptions)),
         "deleted" => SendAsync(scene.Owner.DeleteAsync(Page(thing))),
         _ => throw new ArgumentOutOfRangeException(nameof(how), how, "Not a way of closing it.")
     };
 
     /// <summary>
-    /// A guide comes back from the archive as it was. A home or a listing is a draft until it is published.
+    /// A guide comes back from the archive as it was. A home or a listing is a draft until it is published. A job
+    /// that was closed is open again once the work is on a later day.
     /// </summary>
     private async Task OpenAsync(Scene scene, Thing thing, string closed)
     {
         if (closed == "made unlisted")
         {
             await ShowAsync(scene, thing, "Public");
+
+            return;
+        }
+
+        if (closed == "closed")
+        {
+            await ShowAsync(scene with { WorkStarts = scene.WorkStarts.AddDays(7) }, thing, "Public");
 
             return;
         }

@@ -10,7 +10,7 @@ namespace Diaspora.Modules.Jobs.Application.EventHandlers;
 /// Tells the other modules when people can no longer find a vacancy, and when they can again.
 /// <para>
 /// Recommendations suggests vacancies from a copy of its own. It heard of one that was published, closed or
-/// archived, and not of one that staff hid.
+/// archived. It did not hear of one that staff hid, nor of a closed one that its employer opened again.
 /// </para>
 /// <para>
 /// <b>Closing is said as an edit, and opening as a publication that is not the first.</b> Not as the end of the
@@ -20,7 +20,8 @@ namespace Diaspora.Modules.Jobs.Application.EventHandlers;
 /// </summary>
 public sealed class JobPostingDiscoverabilityEventHandler :
     INotificationHandler<DomainEventNotification<JobPostingModerationChangedDomainEvent>>,
-    INotificationHandler<DomainEventNotification<JobPostingUpdatedDomainEvent>>
+    INotificationHandler<DomainEventNotification<JobPostingUpdatedDomainEvent>>,
+    INotificationHandler<DomainEventNotification<JobPostingStatusChangedDomainEvent>>
 {
     private readonly JobIntegrationEventRelay _relay;
     private readonly IJobPostingRepository _postings;
@@ -74,6 +75,24 @@ public sealed class JobPostingDiscoverabilityEventHandler :
         if (edited.ChangedFields.Contains("visibility"))
         {
             await OpenAsync(await _postings.GetAsync(edited.PostingId, cancellationToken), cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Only a closed vacancy that is open again, which is what a later closing date does to it. One that is
+    /// published again says so itself as well, and hearing it twice changes nothing.
+    /// </summary>
+    public async Task Handle(
+        DomainEventNotification<JobPostingStatusChangedDomainEvent> notification,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+
+        var moved = notification.DomainEvent;
+
+        if (moved is { PreviousStatus: JobStatus.Expired, CurrentStatus: JobStatus.Open })
+        {
+            await OpenAsync(await _postings.GetAsync(moved.PostingId, cancellationToken), cancellationToken);
         }
     }
 
