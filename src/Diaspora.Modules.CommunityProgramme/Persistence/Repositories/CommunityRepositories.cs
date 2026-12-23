@@ -100,6 +100,19 @@ public sealed class CommunityRepository : ICommunityRepository
             .AnyAsync(community => community.Slug == slug, cancellationToken);
     }
 
+    public async Task<bool> IsClosingAsync(CommunityId id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return leaving.Count > 0
+            && !await Communities
+                .AsNoTracking()
+                .WithoutLeaving(_dbContext.Set<CommunityMembership>().AsNoTracking(), leaving)
+                .AnyAsync(community => community.Id == id, cancellationToken);
+    }
+
     /// <summary>
     /// The directory.
     /// <para>

@@ -142,7 +142,13 @@ public sealed class SubmitMembershipApplicationCommandHandler
         var programme = await _programmes.FindByOrganizationAsync(
             command.OrganizationId, cancellationToken);
 
-        if (programme is null)
+        var organization = await _access.FindOrganizationAsync(command.OrganizationId, cancellationToken);
+
+        // What the programme's page asks as well. Whoever is told there that the organization runs no
+        // programme, because it is private or closes with somebody's account, applies for nothing in it.
+        if (programme is null
+            || organization is null
+            || !await _access.CanOpenAsync(organization, cancellationToken))
         {
             return Result.Failure<ProgrammeMembershipResponse>(
                 CommunityProgrammeErrors.ProgrammeNotFound);

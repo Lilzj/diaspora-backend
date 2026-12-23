@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
 using FluentAssertions;
@@ -134,8 +133,64 @@ public sealed class CommunityLifeHiddenWhileWaitingTests : HiddenWhileWaitingTes
     }
 
     /// <summary>
-    /// An invitation can still be taken up while the owner waits. Then the deletion has to wait for the members,
-    /// and what does not close is not hidden.
+    /// Whoever joined would bring it back for everybody, and the account could not be deleted while they belong.
+    /// So each way in is shut, and open again when the owner signs in.
+    /// </summary>
+    [Fact]
+    public async Task Nobody_joins_an_organization_that_closes_with_the_account_of_its_owner()
+    {
+        var founder = await MemberAsync();
+        var stranger = await MemberAsync();
+        var invited = await MemberAsync();
+        var holder = await MemberAsync();
+
+        var organization = await OrganizationAsync(founder, Words("brass band"), Street);
+        var members = $"{Root}/organizations/{organization}/members";
+        var decision = $"{members}/" + (await PostAsync(
+            founder, $"{members}/invitations", new { memberUserId = invited.Id })).GetProperty("membershipId") + "/decision";
+        var link = new
+        {
+            code = (await PostAsync(founder, $"{Root}/organizations/{organization}/invitation-links"))
+                .GetProperty("code").GetString()
+        };
+
+        await AskToBeDeletedAsync(founder);
+
+        await RefusesAsForNothingAsync(
+            stranger.Client, HttpMethod.Post, Root + "/organizations/{0}/members", organization, new { });
+        (await RefusalAsync(invited, decision, new { approve = true }))
+            .Should().Be("community-life.organization.not-found", "its page says so too");
+        (await RefusalAsync(holder, $"{Root}/invitation-links/open", link))
+            .Should().Be("community-life.invitation.cancelled");
+        (await Opens(stranger.Client, $"{Root}/organizations/{organization}")()).Should().Be(0);
+
+        await SignInAgainAsync(founder);
+
+        await PostAsync(stranger, members);
+        await PostAsync(invited, decision, new { approve = true });
+        await PostAsync(holder, $"{Root}/invitation-links/open", link);
+    }
+
+    [Fact]
+    public async Task An_invitation_to_an_organization_that_closes_can_be_declined()
+    {
+        var founder = await MemberAsync();
+        var invited = await MemberAsync();
+
+        var organization = await OrganizationAsync(founder, Words("quartet"), Street);
+        var members = $"{Root}/organizations/{organization}/members";
+        var invitation = (await PostAsync(founder, $"{members}/invitations", new { memberUserId = invited.Id }))
+            .GetProperty("membershipId");
+
+        await AskToBeDeletedAsync(founder);
+
+        (await PostAsync(invited, $"{members}/{invitation}/decision", new { approve = false }))
+            .GetProperty("status").GetString().Should().Be("Rejected");
+    }
+
+    /// <summary>
+    /// Somebody may have joined at the very moment the owner asked. Then the deletion has to wait for them, and
+    /// what does not close is not hidden.
     /// </summary>
     [Fact]
     public async Task An_organization_that_somebody_else_belongs_to_stays_while_its_owner_waits()
@@ -218,9 +273,12 @@ public sealed class CommunityLifeHiddenWhileWaitingTests : HiddenWhileWaitingTes
             .IsSuccessStatusCode.Should().BeTrue("nobody is held to an answer");
 
         (await Opens(passing.Client, $"{Root}/events/{gathering}")()).Should().Be(0);
-        (await passing.Client.PutAsJsonAsync(
-                $"{Root}/events/{gathering}/rsvp", new { status = "Going", partySize = 1 }, JsonOptions))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await RefusesAsForNothingAsync(
+            passing.Client,
+            HttpMethod.Put,
+            Root + "/events/{0}/rsvp",
+            gathering,
+            new { status = "Going", partySize = 1 });
     }
 
     [Fact]

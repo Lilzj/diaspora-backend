@@ -86,10 +86,11 @@ public sealed class JoinOrganizationCommandHandler
         var existing = await _memberships.FindAsync(
             organization.Id, caller.Value, cancellationToken);
 
-        // Nobody walks into a private organization. Its page tells them it does not exist, and
-        // joining it by its identifier would open that page.
-        if (organization.Visibility == OrganizationVisibility.Private
-            && existing?.OpensPrivateOrganization != true)
+        // Nobody walks into a private organization, or into one that closes with somebody's account.
+        // Its page tells them it does not exist, and joining it by its identifier would open that page.
+        if ((organization.Visibility == OrganizationVisibility.Private
+                && existing?.OpensPrivateOrganization != true)
+            || await _authorization.IsHiddenByLeavingAsync(organization, cancellationToken))
         {
             return Result.Failure<MembershipResponse>(CommunityLifeErrors.OrganizationNotFound);
         }

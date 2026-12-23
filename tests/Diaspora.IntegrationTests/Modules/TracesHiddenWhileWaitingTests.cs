@@ -79,6 +79,37 @@ public sealed class TracesHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
         };
     }
 
+    /// <summary>Somebody new is suggested what is popular. Whoever has a history gets theirs another way.</summary>
+    [Fact]
+    public async Task Nor_is_it_suggested_to_somebody_with_a_history()
+    {
+        var member = await MemberAsync();
+        var (_, item) = await ItemAsync(member, Words("canoe"), Street);
+        await Factory.DrainOutboxAsync();
+
+        // Somebody else each time, because a page that is made is kept for a while.
+        (await SuggestedAsync()).Should().BeTrue("everybody could see it");
+
+        await AskToBeDeletedAsync(member);
+        (await SuggestedAsync()).Should().BeFalse("they were told their account is hidden straight away");
+
+        await SignInAgainAsync(member);
+        (await SuggestedAsync()).Should().BeTrue("signing in takes the deletion back");
+
+        async Task<bool> SuggestedAsync()
+        {
+            var reader = await MemberAsync();
+            var looked = new { kind = "Viewed", key = "bicycles", keyKind = "Category", countryCode = Country };
+            await PostAsync(reader, $"{Suggestions}/signals", new { signals = Enumerable.Repeat(looked, 5) });
+            await PostAsync(reader, $"{Suggestions}/profile/refresh");
+
+            var page = await GetAsync(reader.Client, ThingsForSale);
+            page.GetProperty("isColdStart").GetBoolean().Should().BeFalse();
+
+            return page.GetRawText().Contains(item.ToString(), StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A copy that does not say whose it is belongs to nobody who is leaving.</summary>
     [Fact]
     public async Task What_no_owner_is_known_of_is_still_suggested_while_somebody_waits()

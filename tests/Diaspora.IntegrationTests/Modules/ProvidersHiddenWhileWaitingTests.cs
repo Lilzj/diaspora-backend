@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using Diaspora.Contracts.Providers.V1;
 using Diaspora.IntegrationTests.Common;
@@ -148,14 +147,20 @@ public sealed class ProvidersHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         await AnswersAsForNothingAsync(reader.Client, Root + "/{0}", business);
         await AnswersAsForNothingAsync(reader.Client, Root + "/{0}/reviews", business);
 
-        (await reader.Client.PostAsJsonAsync(
-                $"{Root}/{business}/reviews", new { rating = 5, body = "Lovely people." }, JsonOptions))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await reader.Client.PostAsJsonAsync(
-                $"/api/v1/community/content/provider/{business}/comments", new { body = "Are you open?" }, JsonOptions))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await reader.Client.PutAsJsonAsync($"{Root}/{business}/bookmark", new { }, JsonOptions))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await RefusesAsForNothingAsync(
+            reader.Client,
+            HttpMethod.Post,
+            Root + "/{0}/reviews",
+            business,
+            new { rating = 5, body = "Lovely people." });
+        await RefusesAsForNothingAsync(
+            reader.Client,
+            HttpMethod.Post,
+            "/api/v1/community/content/provider/{0}/comments",
+            business,
+            new { body = "Are you open?" });
+        await RefusesAsForNothingAsync(
+            reader.Client, HttpMethod.Put, Root + "/{0}/bookmark", business, new { });
     }
 
     /// <summary>A guide of somebody else's that names the business.</summary>

@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Community.Domain.Enums;
 using Diaspora.Modules.Community.Domain.Identifiers;
@@ -70,7 +68,7 @@ public sealed class CommunityHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         var other = await MemberAsync();
 
         var post = await UpdateAsync(author, "Is the market open on Friday?", Street);
-        await SayAsync(leaving, post, "Only in the morning.");
+        var unanswered = await SayAsync(leaving, post, "Only in the morning.");
         var question = await SayAsync(leaving, post, "Which market do you mean?");
         await AnswerAsync(other, question, "The one by the harbour.");
         await AnswerAsync(leaving, question, "That one is always open.");
@@ -99,6 +97,12 @@ public sealed class CommunityHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         await AskToBeDeletedAsync(leaving);
 
         (await Says(other.Client, thread, "The one by the harbour.")()).Should().Be(1, "somebody else wrote it");
+
+        foreach (var comment in (Guid[])[unanswered, question])
+        {
+            await RefusesAsForNothingAsync(
+                other.Client, HttpMethod.Post, Root + "/comments/{0}/replies", comment, new { body = "Which one?" });
+        }
     }
 
     /// <summary>What happened somewhere is counted from what members reported and others confirmed.</summary>
@@ -168,16 +172,45 @@ public sealed class CommunityHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         await AnswersAsForNothingAsync(reader.Client, Root + "/posts/{0}", post);
         await AnswersAsForNothingAsync(reader.Client, Root + "/posts/{0}/revisions", post);
 
-        foreach (var (path, body) in ((string, object)[])
+        foreach (var (path, id, body) in ((string, Guid, object)[])
         [
-            ($"{Root}/posts/{post}/comments", new { body = "Which line?" }),
-            ($"{Root}/comments/{comment}/replies", new { body = "Which one?" }),
-            ($"{Root}/posts/{post}/reactions", new { reactionKey = "like" })
+            ("posts/{0}/comments", post, new { body = "Which line?" }),
+            ("comments/{0}/replies", comment, new { body = "Which one?" }),
+            ("posts/{0}/reactions", post, new { reactionKey = "like" })
         ])
         {
-            (await reader.Client.PostAsJsonAsync(path, body, JsonOptions))
-                .StatusCode.Should().Be(HttpStatusCode.NotFound, path);
+            await RefusesAsForNothingAsync(reader.Client, HttpMethod.Post, $"{Root}/{path}", id, body);
         }
+    }
+
+    /// <summary>A vote is answered with the question, so it would show what the post no longer does.</summary>
+    [Fact]
+    public async Task Nobody_votes_in_their_poll_while_they_wait()
+    {
+        var author = await MemberAsync();
+        var voter = await MemberAsync();
+
+        var asked = await PostAsync(author, $"{Root}/posts", new
+        {
+            body = "Does the ferry run on Sundays?",
+            category = "Transportation",
+            poll = new
+            {
+                question = "Does the ferry run on Sundays?",
+                options = new[] { new { label = "Yes" }, new { label = "No" } }
+            }
+        });
+        var post = asked.GetProperty("postId").GetGuid();
+        var vote = new
+        {
+            optionIds = new[] { asked.GetProperty("poll").GetProperty("options")[0].GetProperty("optionId").GetGuid() }
+        };
+
+        await AskToBeDeletedAsync(author);
+        await RefusesAsForNothingAsync(voter.Client, HttpMethod.Post, Root + "/posts/{0}/poll/votes", post, vote);
+
+        await SignInAgainAsync(author);
+        await PostAsync(voter, $"{Root}/posts/{post}/poll/votes", vote);
     }
 
     private static async Task<Guid> SayAsync(WaitingTestMember member, Guid post, string body) =>

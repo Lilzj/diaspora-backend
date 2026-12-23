@@ -121,7 +121,12 @@ public sealed class WriteLandlordReviewCommandHandler
             || reservation.SeekerUserId != caller.Value
             || reservation.LandlordId != landlordId)
         {
-            return Result.Failure<LandlordReviewResponse>(HousingErrors.ReviewNoTenancy);
+            // Whoever lived there may still say how it was. To anybody else a landlord who waits for their
+            // account to be deleted is not there.
+            return Result.Failure<LandlordReviewResponse>(
+                await _authorization.IsHiddenByLeavingAsync(landlord, cancellationToken)
+                    ? HousingErrors.LandlordNotFound
+                    : HousingErrors.ReviewNoTenancy);
         }
 
         if (reservation.Status != HousingReservationStatus.Occupied)

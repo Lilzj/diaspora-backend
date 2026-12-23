@@ -82,11 +82,35 @@ public sealed class CommunityProgrammeHiddenWhileWaitingTests : HiddenWhileWaiti
         (await directory()).Should().Be(1, "its owner is not the one who is leaving");
         (await Opens(guest, $"{Root}/{community}")()).Should().Be(1);
 
-        // Somebody else can have joined before the owner's day comes. Then the deletion has to wait for them.
+        // Somebody may have joined at the very moment the owner asked. Then the deletion has to wait for them.
         await SignInAgainAsync(joining);
         await Factory.DeletionDueAtAsync(founder.Id, DateTimeOffset.UtcNow.AddDays(20));
 
         (await directory()).Should().Be(1, "it does not close while somebody else belongs to it");
+    }
+
+    /// <summary>
+    /// Whoever joined would have nobody to run it, and the account could not be deleted while they belong. To
+    /// follow it is not to belong to it.
+    /// </summary>
+    [Fact]
+    public async Task Nobody_joins_a_community_that_closes_with_the_account_of_its_owner()
+    {
+        var founder = await MemberAsync();
+        var staying = await MemberAsync();
+        var joining = await MemberAsync();
+
+        var membership = $"{Root}/{await CommunityAsync(founder, Words("weavers"))}/membership";
+        var other = $"{Root}/{await CommunityAsync(staying, Words("potters"))}/membership";
+
+        await AskToBeDeletedAsync(founder);
+
+        (await RefusalAsync(joining, membership, new { action = "join" })).Should().Be("communities.community.not-joinable");
+        await PostAsync(joining, membership, new { action = "follow" });
+        await PostAsync(joining, other, new { action = "join" });
+
+        await SignInAgainAsync(founder);
+        await PostAsync(joining, membership, new { action = "join" });
     }
 
     /// <summary>It belongs to an organization that closes with the account.</summary>
@@ -98,7 +122,7 @@ public sealed class CommunityProgrammeHiddenWhileWaitingTests : HiddenWhileWaiti
 
         var words = Words("friends");
         var organization = await OrganizationAsync(founder, words, Street);
-        await DataAsync(await founder.Client.PutAsJsonAsync($"{Root}/{organization}/membership", new
+        var programme = await DataAsync(await founder.Client.PutAsJsonAsync($"{Root}/{organization}/membership", new
         {
             summary = "Join us.",
             visibility = "Public",
@@ -114,6 +138,15 @@ public sealed class CommunityProgrammeHiddenWhileWaitingTests : HiddenWhileWaiti
             ["the search"] = Lists(reader.Client, $"{Root}/search?q={words}&types=membership", organization),
             ["the programme"] = Opens(reader.Client, $"{Root}/{organization}/membership")
         });
+
+        var application = new { tierId = programme.GetProperty("tiers")[0].GetProperty("tierId").GetGuid() };
+
+        await AskToBeDeletedAsync(founder);
+        await RefusesAsForNothingAsync(
+            reader.Client, HttpMethod.Post, Root + "/{0}/memberships/applications", organization, application);
+
+        await SignInAgainAsync(founder);
+        await PostAsync(reader, $"{Root}/{organization}/memberships/applications", application);
     }
 
     private static async Task JoinAsync(WaitingTestMember person, string community)

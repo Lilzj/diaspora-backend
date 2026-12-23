@@ -155,20 +155,53 @@ public abstract partial class HiddenWhileWaitingTestBase : PooledIdentityTestBas
     /// A link to something that is out of sight answers word for word as it does for something that never existed.
     /// </summary>
     /// <param name="path">The route, with <c>{0}</c> where the identifier goes.</param>
-    protected static async Task AnswersAsForNothingAsync(HttpClient reader, string path, Guid hidden)
-    {
-        var nothing = Guid.NewGuid();
+    protected static async Task AnswersAsForNothingAsync(HttpClient reader, string path, Guid hidden) =>
+        (await AnswerAsync(reader, HttpMethod.Get, path, hidden))
+            .Should().Be(
+                await AnswerAsync(reader, HttpMethod.Get, path, Guid.NewGuid()),
+                "{0} is about nothing",
+                WithoutBraces(path));
 
-        (await AnswerAsync(reader, path, hidden))
-            .Should().Be(await AnswerAsync(reader, path, nothing), path);
+    /// <summary>So does whatever somebody tries to do with it, such as leaving a comment.</summary>
+    protected static async Task RefusesAsForNothingAsync(
+        HttpClient reader, HttpMethod method, string path, Guid hidden, object body)
+    {
+        var refusal = await AnswerAsync(reader, method, path, hidden, body);
+
+        refusal.Should().StartWith("404 ", "{0} is about nothing", WithoutBraces(path));
+        refusal.Should().Be(
+            await AnswerAsync(reader, method, path, Guid.NewGuid(), body),
+            "{0} is about nothing",
+            WithoutBraces(path));
     }
 
-    /// <summary>What a link answers, apart from what differs between any two requests.</summary>
-    private static async Task<string> AnswerAsync(HttpClient reader, string path, Guid id)
+    /// <summary>A brace in the reason for a check makes the message of its failure unreadable.</summary>
+    private static string WithoutBraces(string path) => path.Replace("{0}", "(id)", StringComparison.Ordinal);
+
+    /// <summary>The code somebody is refused with.</summary>
+    protected static async Task<string?> RefusalAsync(WaitingTestMember member, string path, object body)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        var answer = await member.Client.PostAsJsonAsync(path, body, JsonOptions);
+        var said = await answer.Content.ReadAsStringAsync();
+        answer.IsSuccessStatusCode.Should().BeFalse("{0} answered {1}", path, said);
+
+        return JsonNode.Parse(said)!["code"]?.GetValue<string>();
+    }
+
+    /// <summary>What a route answers, apart from what differs between any two requests.</summary>
+    private static async Task<string> AnswerAsync(
+        HttpClient reader, HttpMethod method, string path, Guid id, object? body = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
 
-        var answer = await reader.GetAsync(path.Replace("{0}", id.ToString(), StringComparison.Ordinal));
+        using var request = new HttpRequestMessage(method, path.Replace("{0}", id.ToString(), StringComparison.Ordinal))
+        {
+            Content = body is null ? null : JsonContent.Create(body, options: JsonOptions)
+        };
+
+        var answer = await reader.SendAsync(request);
         var said = JsonNode.Parse(await answer.Content.ReadAsStringAsync())!.AsObject();
 
         foreach (var own in (string[])["traceId", "correlationId", "timestamp", "instance", "meta"])

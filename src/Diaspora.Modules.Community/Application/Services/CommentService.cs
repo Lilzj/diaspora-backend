@@ -7,6 +7,7 @@ using Diaspora.Modules.Community.Domain.Policies;
 using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Modules.Community.Integration;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -27,6 +28,7 @@ public sealed class CommentService : ICommunityCommentService
     private readonly ICommentRepository _comments;
     private readonly ICommunityPostRepository _posts;
     private readonly ContentReferenceResolver _references;
+    private readonly ILeavingMembers _leaving;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
@@ -34,12 +36,14 @@ public sealed class CommentService : ICommunityCommentService
         ICommentRepository comments,
         ICommunityPostRepository posts,
         ContentReferenceResolver references,
+        ILeavingMembers leaving,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
         _comments = comments;
         _posts = posts;
         _references = references;
+        _leaving = leaving;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -79,7 +83,9 @@ public sealed class CommentService : ICommunityCommentService
         {
             parent = await _comments.GetAsync(parentCommentId, cancellationToken);
 
-            if (parent is null)
+            // Nobody reads what is written under the comment of somebody who waits for their account to be
+            // deleted, and an answer would put the comment back in the thread as one that says nothing.
+            if (parent is null || await _leaving.IncludesAsync(parent.AuthorId, cancellationToken))
             {
                 return Result.Failure<Comment>(CommunityErrors.CommentNotFound);
             }
