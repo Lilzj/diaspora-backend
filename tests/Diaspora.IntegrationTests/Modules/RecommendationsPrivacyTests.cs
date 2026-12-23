@@ -44,8 +44,8 @@ public sealed class RecommendationsPrivacyTests : PooledIdentityTestBase
     private const string Root = "/api/v1/recommendations";
 
     private const string SignalsDataSet = "activity signals";
-    private const string ProfileDataSet = "personalization profile";
-    private const string SettingsDataSet = "personalization settings";
+    private const string ProfileDataSet = "what your suggestions are based on";
+    private const string SettingsDataSet = "your choices about suggestions";
     private const string FeedbackDataSet = "recommendation feedback";
     private const string SetsDataSet = "recommendations shown";
 

@@ -65,7 +65,7 @@ public sealed class CommunityPrivacyTests : PooledIdentityTestBase
         "audience rules that posts which stay still use",
         "poll votes",
         "reports you filed",
-        "moderation records about your content",
+        "moderation of your content",
     ];
 
     public CommunityPrivacyTests(CustomWebApplicationFactory factory) : base(factory) { }
@@ -107,10 +107,10 @@ public sealed class CommunityPrivacyTests : PooledIdentityTestBase
         preview.Outcome("audience rules that posts which stay still use").Should().Be((ErasureOutcome.Retained, 1));
         preview.Outcome("poll votes").Should().Be((ErasureOutcome.Retained, 1));
         preview.Outcome("reports you filed").Should().Be((ErasureOutcome.Retained, 1));
-        preview.Outcome("your name and country in the community").Should().Be((ErasureOutcome.Anonymized, 1));
+        preview.Outcome("your community profile").Should().Be((ErasureOutcome.Anonymized, 1));
         preview.Outcome("mentions of you in other members' posts and comments").Should().Be((ErasureOutcome.Anonymized, 1));
-        preview.Outcome("moderation records about your content").Should().Be((ErasureOutcome.Retained, 1),
-            "another member's report about their post");
+        preview.Outcome("moderation of your content").Should().Be((ErasureOutcome.NothingHeld, 0),
+            "another member's report about their post is kept, and nobody told them of it");
 
         preview.Should().OnlyContain(result => result.Outcome != ErasureOutcome.Retained
             || !string.IsNullOrWhiteSpace(result.Reason), "a retained set always says why");
@@ -257,10 +257,58 @@ public sealed class CommunityPrivacyTests : PooledIdentityTestBase
 
         var fresh = await Factory.EraseModuleAsync(Module, auth.User.Id);
 
-        fresh.Where(result => result.DataSet != "your name and country in the community").ToList().ShouldHoldNothing();
-        fresh.Outcome("your name and country in the community").Should().Be((ErasureOutcome.Anonymized, 1));
+        fresh.Where(result => result.DataSet != "your community profile").ToList().ShouldHoldNothing();
+        fresh.Outcome("your community profile").Should().Be((ErasureOutcome.Anonymized, 1));
 
         (await Factory.EraseModuleAsync(Module, auth.User.Id)).ShouldHoldNothing();
+    }
+
+    /// <summary>
+    /// A count that rose with every report told a member how often they had been reported, whether staff had
+    /// found anything wrong or not. Nothing else on the platform tells them.
+    /// </summary>
+    [Fact]
+    public async Task A_member_is_shown_only_the_decisions_they_were_told_of()
+    {
+        var author = await MemberAsync();
+        var reporter = await MemberAsync();
+        var moderator = Guid.NewGuid();
+
+        var waiting = await PostAsync(author.Client, "Reported, and nobody has looked yet.");
+        var fine = await PostAsync(author.Client, "Reported, and there was nothing wrong with it.");
+        var back = await PostAsync(author.Client, "Hidden, and put back.");
+        await ReportAsync(reporter.Client, waiting, "Not true.");
+        await ReportAsync(reporter.Client, fine, "Not true either.");
+        await DecideAsync(author.Id, fine, ModerationActionType.Approve, moderator, "Nothing wrong with it.");
+        await DecideAsync(author.Id, fine, ModerationActionType.Pin, moderator, "Useful to everybody.");
+
+        (await Factory.PreviewModuleAsync(Module, author.Id)).Outcome("moderation of your content")
+            .Should().Be((ErasureOutcome.NothingHeld, 0), "they were told of none of it");
+        (await Factory.ExportModuleAsync(Module, author.Id)).Records("moderation of your content").Should().BeEmpty();
+
+        await DecideAsync(author.Id, back, ModerationActionType.Hide, moderator, "It gives somebody's address.");
+        await DecideAsync(author.Id, back, ModerationActionType.Restore, moderator, "The address is a shop's.");
+
+        var preview = await Factory.PreviewModuleAsync(Module, author.Id);
+        preview.Outcome("moderation of your content").Should().Be((ErasureOutcome.Retained, 2));
+        preview.Result("moderation of your content").Reason.Should().Be(
+            "Kept for 12 months for complaints and legal claims, then deleted.");
+
+        // The download says what was decided and why, as their notices did, and not who decided it.
+        var sections = await Factory.ExportModuleAsync(Module, author.Id);
+        sections.Records("moderation of your content")
+            .Select(record => (record["contentId"], record["decision"], record["reason"]))
+            .Should().Equal(
+                (back.Value, "Hide", "It gives somebody's address."),
+                (back.Value, "Restore", "The address is a shop's."));
+        sections.AllValues().Should().NotContain(moderator.ToString()).And.NotContain(reporter.Id.ToString());
+
+        // Counted or not, all of it stays for the safety team.
+        preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, author.Id));
+        (await Factory.ReadAsync(db => db.Set<ModerationDecision>().CountAsync(row => row.ContentAuthorId == author.Id)))
+            .Should().Be(4);
+        (await Factory.ReadAsync(db => db.Set<ContentReport>().CountAsync(row => row.ContentAuthorId == author.Id)))
+            .Should().Be(2);
     }
 
     [Fact]
@@ -581,6 +629,25 @@ public sealed class CommunityPrivacyTests : PooledIdentityTestBase
         }, JsonOptions);
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
     }
+
+    /// <summary>A decision on record. What it does to the post is the moderation route's business, not this test's.</summary>
+    private Task DecideAsync(
+        Guid authorId, CommunityPostId post, ModerationActionType action, Guid moderatorId, string reason) =>
+        WithContextAsync(db =>
+        {
+            db.Add(ModerationDecision.Record(
+                ContentReference.Create(CommunityContentType.Post, post.Value),
+                action,
+                ModerationSource.Staff,
+                moderatorId,
+                reason,
+                "Published",
+                "Published",
+                DateTimeOffset.UtcNow,
+                contentAuthorId: authorId));
+
+            return Task.CompletedTask;
+        });
 
     /// <summary>A post published for an organisation. The route checks a membership Community does not hold.</summary>
     private async Task<CommunityPostId> SeedOrganisationPostAsync(Guid memberId)

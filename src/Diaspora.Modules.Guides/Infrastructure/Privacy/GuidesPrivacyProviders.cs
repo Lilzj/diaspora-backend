@@ -39,7 +39,7 @@ internal static class GuidesPrivacy
     public const string ModerationStateWithheldDataSet = "moderation state and flags on your guides";
 
     /// <summary>The owner's words for content Q13 holds (21 Dec 2026).</summary>
-    public const string UnderReviewReason = "Under review; deleted when the review ends";
+    public const string UnderReviewReason = "Under review; deleted when the review ends.";
 
     public const string GuidesBuiltOnReason =
         "Another member's suggestion is part of them, so they stay; they show you as a deleted member.";
