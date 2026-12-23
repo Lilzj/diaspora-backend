@@ -77,14 +77,14 @@ public sealed class AggregateSurfaceArchitectureTests
         // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,
         // ForgetLandlord), and a unit held on a deleted one had to come back (SettleUnits).
         ("HousingListing", 1574),
+        // 1,409 until 23 Dec 2026, when an erasure needed to take what a reviewer wrote off one that stays because
+        // other members built on it (HoldsAnUngrantedCheck, ForgetUngrantedCheck).
+        ("Guide", 1438),
         // 1,297 until 22 Dec 2026 (PR 4b), when an erasure needed the same of an organization that is closed
         // (ForgetContact, ForgetMember); 1,345 until later that day, when it began to hear Trust's decisions
         // too, as on a home; 1,360 until it could be private from its first day (Publish, Announce, SetVisibility);
         // 1,403 until PR 5b, when what a reviewer wrote about a closed one had to go with its contact details.
         ("Organization", 1414),
-        // 1,409 until 23 Dec 2026, when an erasure needed to take what a reviewer wrote off one that stays because
-        // other members built on it (HoldsAnUngrantedCheck, ForgetUngrantedCheck).
-        ("Guide", 1438),
         ("OfficialNotice", 1209),
         // 1,042 until 23 Dec 2026 (PR 6), when an erasure needed to take a member's name off a report they had
         // made and leave the report, and to put a case whose appeal they withdrew back where it stood

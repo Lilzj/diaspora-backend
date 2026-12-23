@@ -554,8 +554,8 @@ public sealed class ProvidersDataExportProvider : IDataExportProvider
                 })
                 .ToList(),
 
-            // Every check, whoever on the team asked for it: an erasure clears them all, and the page shows the
-            // owner the same. Without the code beside the sentence, which is for staff.
+            // Every check, whoever on the team asked for it: an erasure clears them all, and the API gives whoever
+            // manages the business the same. Without the code beside the sentence, which is for staff.
             ["verifications"] = provider.Verifications
                 .Select(claim => new Dictionary<string, object?>(StringComparer.Ordinal)
                 {

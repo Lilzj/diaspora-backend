@@ -436,7 +436,7 @@ public sealed class ProvidersPrivacyTests : PooledIdentityTestBase
         ((Dictionary<string, object?>)own["registration"]!)["taxIdentifier"].Should().Be("TAX-77");
         ((List<Dictionary<string, object?>>)own["licences"]!).Should().ContainSingle(licence => (string?)licence["reference"] == "FH-1");
 
-        // What a reviewer wrote to them is theirs, as the app shows it. The code beside it is for staff.
+        // What a reviewer wrote to them is theirs, and the API gives it to them. The code beside it is for staff.
         sections.Records("business verifications you asked for").Should().ContainSingle()
             .Which.Should().Contain("state", "Rejected").And.Contain("reason", "The licence was altered.");
         ((List<Dictionary<string, object?>>)own["verifications"]!)
