@@ -113,8 +113,11 @@ public sealed class CommunityLifeHiddenWhileWaitingTests : HiddenWhileWaitingTes
 
         var words = Words("fair");
         var organization = await OrganizationAsync(owner, words, Street);
-        await JoinAsync(administrator, organization, owner, "Administrator");
+        await JoinOrganizationAsync(administrator, organization, owner, "Administrator");
         var gathering = await EventAsync(administrator, $"{words} day", Street, organization);
+        var update = await UpdateAsync(
+            administrator, $"The {words} opens at nine.", Street, publishAsOrganizationId: organization);
+        var reader = await MemberAsync();
 
         await AskToBeDeletedAsync(administrator);
 
@@ -123,8 +126,35 @@ public sealed class CommunityLifeHiddenWhileWaitingTests : HiddenWhileWaitingTes
             ["the organization"] = Opens(guest, $"{Root}/organizations/{organization}"),
             ["the directory"] = Lists(guest, $"{Root}/organizations?q={words}", organization),
             ["the event"] = Opens(guest, $"{Root}/events/{gathering}"),
-            ["the search"] = Lists(guest, $"{Root}/events?q={words}", gathering)
+            ["the search"] = Lists(guest, $"{Root}/events?q={words}", gathering),
+            ["what it told people"] = Opens(reader.Client, $"/api/v1/community/posts/{update}"),
+            ["everything it told people"] = Lists(
+                reader.Client, $"/api/v1/community/feeds/organization?subjectId={organization}", update)
         }, 1)).Should().BeEmpty("others run it too");
+    }
+
+    /// <summary>
+    /// An invitation can still be taken up while the owner waits. Then the deletion has to wait for the members,
+    /// and what does not close is not hidden.
+    /// </summary>
+    [Fact]
+    public async Task An_organization_that_somebody_else_belongs_to_stays_while_its_owner_waits()
+    {
+        var owner = await MemberAsync();
+        var member = await MemberAsync();
+        var guest = Factory.CreateClient();
+
+        var words = Words("regiment");
+        var organization = await OrganizationAsync(owner, words, Street);
+        await PostAsync(member, $"{Root}/organizations/{organization}/members");
+
+        await Factory.DeletionDueAtAsync(owner.Id, DateTimeOffset.UtcNow.AddDays(20));
+
+        (await OtherThanAsync(new Dictionary<string, Func<Task<int>>>
+        {
+            ["the organization"] = Opens(guest, $"{Root}/organizations/{organization}"),
+            ["the directory"] = Lists(guest, $"{Root}/organizations?q={words}", organization)
+        }, 1)).Should().BeEmpty("somebody else belongs to it");
     }
 
     /// <summary>Whoever runs it still sees them: the place is held, and they may be back tomorrow.</summary>
@@ -287,16 +317,6 @@ public sealed class CommunityLifeHiddenWhileWaitingTests : HiddenWhileWaitingTes
     }
 
     // ── Making things ────────────────────────────────────────────────────────────────────────
-
-    private static async Task JoinAsync(
-        WaitingTestMember person, Guid organization, WaitingTestMember owner, string role)
-    {
-        var membership = (await PostAsync(person, $"{Root}/organizations/{organization}/members"))
-            .GetProperty("membershipId").GetGuid();
-
-        await DataAsync(await owner.Client.PutAsJsonAsync(
-            $"{Root}/organizations/{organization}/members/{membership}/role", new { role }, JsonOptions));
-    }
 
     private static async Task AnswerAsync(WaitingTestMember person, Guid gathering) =>
         await DataAsync(await person.Client.PutAsJsonAsync(

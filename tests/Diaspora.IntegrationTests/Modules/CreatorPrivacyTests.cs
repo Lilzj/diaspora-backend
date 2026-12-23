@@ -94,6 +94,9 @@ public sealed class CreatorPrivacyTests : PooledIdentityTestBase
 
         preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member));
 
+        // Its last step. Until the account is closed, everything of theirs is out of sight whatever became of it.
+        await Factory.EraseAccountAsync(member);
+
         // The profile holds nothing about anybody, and nobody can open it.
         var after = await ProfileAsync(member);
         after.Id.Should().Be(before.Id, "the money points at it");

@@ -115,6 +115,9 @@ public sealed class HousingHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
             .EnumerateArray().Single().GetProperty("listingCount").GetInt32();
 
         (await ShownAsync()).Should().Be(1);
+        (await Factory.ReadAsync(db => db.Set<NeighborhoodProfile>().AsNoTracking()
+                .Where(profile => profile.AreaId == area).Select(profile => profile.ListingCount).SingleAsync()))
+            .Should().Be(2, "nobody counts again when somebody signs in");
 
         await SignInAgainAsync(landlord);
 

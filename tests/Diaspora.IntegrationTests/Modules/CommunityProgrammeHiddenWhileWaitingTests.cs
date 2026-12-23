@@ -81,6 +81,12 @@ public sealed class CommunityProgrammeHiddenWhileWaitingTests : HiddenWhileWaiti
 
         (await directory()).Should().Be(1, "its owner is not the one who is leaving");
         (await Opens(guest, $"{Root}/{community}")()).Should().Be(1);
+
+        // Somebody else can have joined before the owner's day comes. Then the deletion has to wait for them.
+        await SignInAgainAsync(joining);
+        await Factory.DeletionDueAtAsync(founder.Id, DateTimeOffset.UtcNow.AddDays(20));
+
+        (await directory()).Should().Be(1, "it does not close while somebody else belongs to it");
     }
 
     /// <summary>It belongs to an organization that closes with the account.</summary>

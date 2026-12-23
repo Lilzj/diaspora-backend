@@ -2,10 +2,24 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Diaspora.Contracts.Community.V1;
+using Diaspora.Contracts.Location.V1;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Community.Domain.Posts;
+using Diaspora.Modules.Community.Extensibility.Content;
 using Diaspora.Modules.Community.Extensibility.Feeds;
+using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
+using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.Guides.Domain.Guides;
+using Diaspora.Modules.Housing.Domain.Listings;
+using Diaspora.Modules.Jobs.Domain.Postings;
+using Diaspora.Modules.Location.Extensibility;
+using Diaspora.Modules.Marketplace.Domain.Listings;
+using Diaspora.Modules.Providers.Domain.Providers;
 using Diaspora.Modules.Recommendations.Domain.Enums;
+using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Identity;
@@ -94,6 +108,67 @@ public sealed partial class EverythingHiddenWhileWaitingTests : HiddenWhileWaiti
     }
 
     /// <summary>
+    /// What modules ask each other about a thing, which no route has on it: how many there are in an area, and
+    /// whether it is there to be commented on, saved or shared. Every module that answers is asked.
+    /// </summary>
+    [Fact]
+    public async Task No_module_counts_or_knows_anything_of_theirs_for_another_while_they_wait()
+    {
+        Task<int> OrganizationsInTheCountryAsync() => AskAsync<IOrganizationStatistics, int>(
+            repository => repository.CountInCountryAsync(Country));
+
+        var member = await MemberAsync();
+        var organizations = await OrganizationsInTheCountryAsync();
+        var things = await OneOfEverythingAsync(member, host: await MemberAsync());
+        var area = await FileUnderAnAreaAsync(things);
+
+        var kinds = await AskAsync<IEnumerable<ICommunityContentSource>, List<CommunityContentType>>(
+            sources => Task.FromResult(sources.Select(source => source.ContentType).ToList()));
+        kinds.Except(things.ByKind.Keys).Should().BeEquivalentTo(
+            [CommunityContentType.Poll, CommunityContentType.Message, CommunityContentType.Notice],
+            "a poll is the community's, a message is also the other person's, and a notice is official");
+
+        var counted = await AskAsync<IEnumerable<ILocationResourceCounter>, List<string>>(
+            counters => Task.FromResult(counters.Select(counter => counter.ResourceType).ToList()));
+        counted.Should().HaveCount(Filed.Length, "each of them counts one of these");
+
+        var places = new Dictionary<string, Func<Task<int>>>
+        {
+            ["organizations in the area"] = () => AskAsync<IOrganizationStatistics, int>(
+                repository => repository.CountInAreaAsync(area.Value)),
+            ["organizations in the country"] = Above(organizations, OrganizationsInTheCountryAsync)
+        };
+
+        foreach (var kind in counted)
+        {
+            places[$"{kind} in the area"] = () => AskAsync<IEnumerable<ILocationResourceCounter>, int>(
+                counters => counters.Single(counter => counter.ResourceType == kind)
+                    .CountInAreaAsync(AreaId.New(), area));
+        }
+
+        Func<Task<int>> ByItself(CommunityContentType kind, Guid thing) =>
+            () => AskAsync<IEnumerable<ICommunityContentSource>, int>(
+                async sources => Exists(await sources.Single(source => source.ContentType == kind)
+                    .DescribeAsync(thing)));
+
+        foreach (var (kind, thing) in things.ByKind.Where(one => one.Key != CommunityContentType.Member))
+        {
+            places[$"{kind} by itself"] = ByItself(kind, thing);
+            places[$"{kind} among others"] = () => AskAsync<IEnumerable<ICommunityContentSource>, int>(
+                async sources => Exists((await sources.Single(source => source.ContentType == kind)
+                    .DescribeManyAsync([thing])).GetValueOrDefault(thing)));
+        }
+
+        await HiddenWhileWaitingAsync(member, places);
+
+        await AskToBeDeletedAsync(member);
+        (await ByItself(CommunityContentType.Member, member.Id)())
+            .Should().Be(1, "asking to be deleted is no way out of being reported");
+
+        static int Exists(ContentDescriptor? thing) => thing is { Exists: true } ? 1 : 0;
+    }
+
+    /// <summary>
     /// The day can pass with the account still there: the erasure waits its turn, and it is put off while money
     /// is not settled. Nothing comes back in between.
     /// </summary>
@@ -122,9 +197,28 @@ public sealed partial class EverythingHiddenWhileWaitingTests : HiddenWhileWaiti
     private static string AddressesOf(IEnumerable<Question> questions) =>
         string.Join(", ", questions.Select(question => question.Address));
 
-    /// <summary>What the member has, by the route it stands in, and what a page that shows any of it says.</summary>
+    /// <summary>
+    /// What the member has, by the route it stands in and by what other modules call it, and what a page that
+    /// shows any of it says.
+    /// </summary>
     private sealed record Things(
-        string Word, Guid Member, IReadOnlyList<(string Route, string Value)> Values, IReadOnlyList<string> Marks);
+        string Word,
+        Guid Member,
+        IReadOnlyList<(string Route, string Value)> Values,
+        IReadOnlyDictionary<CommunityContentType, Guid> ByKind,
+        IReadOnlyList<string> Marks);
+
+    /// <summary>What can stand in an area.</summary>
+    private static readonly (Type Thing, CommunityContentType Kind)[] Filed =
+    [
+        (typeof(CommunityPost), CommunityContentType.Post),
+        (typeof(CommunityEvent), CommunityContentType.Event),
+        (typeof(Guide), CommunityContentType.Guide),
+        (typeof(HousingListing), CommunityContentType.Housing),
+        (typeof(JobPosting), CommunityContentType.Job),
+        (typeof(MarketplaceListing), CommunityContentType.Marketplace),
+        (typeof(Provider), CommunityContentType.Listing)
+    ];
 
     private static async Task<List<Question>> FoundByAsync(
         IEnumerable<Question> questions, Things things, HttpClient guest, HttpClient stranger)
@@ -313,7 +407,9 @@ public sealed partial class EverythingHiddenWhileWaitingTests : HiddenWhileWaiti
 
         // What is theirs among somebody else's: a comment, a name on the bill.
         var update = await UpdateAsync(host, "What bird is this?", Street);
-        await PostAsync(member, $"{Base}community/posts/{update}/comments", new { body = $"It is a {word}." });
+        var comment = (await PostAsync(
+                member, $"{Base}community/posts/{update}/comments", new { body = $"It is a {word}." }))
+            .GetProperty("commentId").GetGuid();
         var lecture = await EventAsync(host, "Birds of the bay", Street);
         await DataAsync(await host.Client.PutAsJsonAsync($"{Base}community-life/events/{lecture}/speakers", new
         {
@@ -376,10 +472,51 @@ public sealed partial class EverythingHiddenWhileWaitingTests : HiddenWhileWaiti
                 .Select(surface => ("recommendations/surface/{surface}", surface))
         ];
 
+        var byKind = new Dictionary<CommunityContentType, Guid>
+        {
+            [CommunityContentType.Post] = post,
+            [CommunityContentType.Comment] = comment,
+            [CommunityContentType.Guide] = guide,
+            [CommunityContentType.Listing] = business,
+            [CommunityContentType.Job] = job,
+            [CommunityContentType.Housing] = home,
+            [CommunityContentType.Marketplace] = item,
+            [CommunityContentType.Event] = gathering,
+            [CommunityContentType.Organization] = organization,
+            [CommunityContentType.Member] = member.Id
+        };
+
         // A trust profile has no words of theirs. It says whose it is.
-        return new Things(word, member.Id, values, [word, name, $"\"userId\":\"{member.Id}\""]);
+        return new Things(word, member.Id, values, byKind, [word, name, $"\"userId\":\"{member.Id}\""]);
 
         Task<string> SlugOfAsync(string thing) => SlugAsync(host.Client, Base + thing);
+    }
+
+    /// <summary>
+    /// Files their things under an area of their own. What is put up today is found by its point; what was filed
+    /// under an area before that still is, and an area counts it.
+    /// </summary>
+    private async Task<HierarchyPath> FileUnderAnAreaAsync(Things things)
+    {
+        var area = HierarchyPath.TryCreate($"/{Country}/{Words("bay-")}").Value;
+
+        await Factory.ReadAsync(async db =>
+        {
+            foreach (var (type, kind) in Filed.Append((typeof(Organization), CommunityContentType.Organization)))
+            {
+                var key = db.Model.FindEntityType(type)!.FindPrimaryKey()!.Properties.Single().ClrType;
+                var thing = await db.FindAsync(type, Activator.CreateInstance(key, things.ByKind[kind]));
+                var place = db.Entry(thing!).Reference("Location").TargetEntry!;
+
+                // Two modules call it by the other name.
+                var column = place.Metadata.FindProperty("AreaPath") is null ? "HierarchyPath" : "AreaPath";
+                place.Property(column).CurrentValue = area.Value;
+            }
+
+            return await db.SaveChangesAsync();
+        });
+
+        return area;
     }
 
     /// <summary>A name nobody else has: every other member of a test is called the same.</summary>

@@ -40,6 +40,8 @@ public sealed class ProvidersHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         var business = await BusinessAsync(owner, words, Street);
         var address = await SlugAsync(reader.Client, $"{Root}/{business}");
         var guide = await GuideToAsync(reader, business);
+        var picture = await PictureAsync(owner);
+        await PostAsync(owner, $"{Root}/{business}/photos", new { mediaId = picture });
 
         await HiddenWhileWaitingAsync(owner, new Dictionary<string, Func<Task<int>>>
         {
@@ -55,6 +57,7 @@ public sealed class ProvidersHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
             ["the business"] = Opens(reader.Client, $"{Root}/{business}"),
             ["the business by its address"] = Opens(reader.Client, $"{Root}/slug/{address}"),
             ["what customers wrote"] = Opens(reader.Client, $"{Root}/{business}/reviews"),
+            ["what there is to know about its picture"] = Opens(reader.Client, $"/api/v1/media/{picture}"),
             ["a guide that sends people there"] = Says(reader.Client, $"/api/v1/guides/{guide}", words)
         });
     }
@@ -150,6 +153,8 @@ public sealed class ProvidersHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await reader.Client.PostAsJsonAsync(
                 $"/api/v1/community/content/provider/{business}/comments", new { body = "Are you open?" }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await reader.Client.PutAsJsonAsync($"{Root}/{business}/bookmark", new { }, JsonOptions))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 

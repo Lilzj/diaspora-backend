@@ -608,6 +608,9 @@ public sealed class FinancialPrivacyTests : PooledIdentityTestBase
 
         var receipt = await EraseAsync(member);
 
+        // Its last step. Until the account is closed, everything of theirs is out of sight whatever became of it.
+        await Factory.EraseAccountAsync(member.Id);
+
         receipt.Outcome("fundraisers").Should().Be((ErasureOutcome.Retained, 1));
         receipt.Result("fundraisers").Reason.Should().Be(
             "People gave to them, so they and their story stay, closed, and without your name or your pictures.");

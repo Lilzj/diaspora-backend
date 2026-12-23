@@ -1,7 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Community.Domain.Enums;
+using Diaspora.Modules.Community.Domain.Identifiers;
+using Diaspora.Modules.Community.Domain.Policies;
+using Diaspora.Modules.Community.Domain.Posts;
+using Diaspora.Modules.Community.Integration;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Modules;
@@ -93,6 +99,42 @@ public sealed class CommunityHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         await AskToBeDeletedAsync(leaving);
 
         (await Says(other.Client, thread, "The one by the harbour.")()).Should().Be(1, "somebody else wrote it");
+    }
+
+    /// <summary>What happened somewhere is counted from what members reported and others confirmed.</summary>
+    [Fact]
+    public async Task What_they_reported_does_not_count_for_the_safety_of_a_place()
+    {
+        var author = await MemberAsync();
+        var place = new TestStreet(-4.6533, 55.4811);
+        var area = $"/{Country}/{Words("cove-")}";
+
+        var report = await UpdateAsync(author, "A window was broken last night.", place, "Police");
+        await Factory.ReadAsync(async db =>
+        {
+            var post = await db.Set<CommunityPost>().SingleAsync(row => row.Id == CommunityPostId.From(report));
+            var (total, verified) = ConfirmationThresholds.For(UrgencyLevel.Normal);
+
+            for (var index = 0; index < total; index++)
+            {
+                post.RecordCorroboration(index < verified, 1);
+            }
+
+            db.Entry(post).Reference(row => row.Location).TargetEntry!.Property("HierarchyPath").CurrentValue = area;
+
+            return await db.SaveChangesAsync();
+        });
+
+        await HiddenWhileWaitingAsync(author, new Dictionary<string, Func<Task<int>>>
+        {
+            ["in the area"] = () => CountedAsync(reports =>
+                reports.CountCorroboratedAsync(area, DateTimeOffset.UtcNow, TimeSpan.FromDays(7))),
+            ["around the point"] = () => CountedAsync(reports => reports.CountCorroboratedWithinAsync(
+                place.Latitude, place.Longitude, 1, DateTimeOffset.UtcNow, TimeSpan.FromDays(7)))
+        });
+
+        Task<int> CountedAsync(Func<ICommunitySafetyReports, Task<CommunitySafetyReportCounts>> count) =>
+            AskAsync<ICommunitySafetyReports, int>(async reports => (await count(reports)).ByCategory["Police"]);
     }
 
     [Fact]

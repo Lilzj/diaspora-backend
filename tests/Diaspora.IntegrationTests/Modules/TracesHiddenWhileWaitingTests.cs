@@ -1,5 +1,7 @@
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Recommendations.Domain.Candidates;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Modules;
@@ -12,6 +14,10 @@ namespace Diaspora.IntegrationTests.Modules;
 [Collection(SignalsCollection.Name)]
 public sealed class TracesHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
 {
+    private const string Suggestions = "/api/v1/recommendations";
+    private const string ThingsForSale = $"{Suggestions}/marketplace?country={Country}&limit=50";
+    private const string Popular = $"{Suggestions}/trending?type=MarketplaceListing&country={Country}&limit=50";
+
     private static readonly TestStreet Street = new(-4.6271, 55.4616);
 
     public TracesHiddenWhileWaitingTests(CustomWebApplicationFactory factory) : base(factory) { }
@@ -58,16 +64,46 @@ public sealed class TracesHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
         var gathering = await EventAsync(member, Words("regatta"), Street);
         await Factory.DrainOutboxAsync();
 
-        const string suggestions = "/api/v1/recommendations";
+        await HiddenWhileWaitingAsync(member, SuggestedTo(reader));
 
-        await HiddenWhileWaitingAsync(member, new Dictionary<string, Func<Task<int>>>
+        await AskToBeDeletedAsync(member);
+
+        (await OtherThanAsync(SuggestedTo(await MemberAsync()), 0))
+            .Should().BeEmpty("somebody who asks for the first time gets a page that is made now");
+
+        Dictionary<string, Func<Task<int>>> SuggestedTo(WaitingTestMember somebody) => new()
         {
-            ["things for sale"] = Lists(
-                reader.Client, $"{suggestions}/marketplace?country={Country}&limit=50", item),
-            ["events"] = Lists(reader.Client, $"{suggestions}/events?country={Country}&limit=50", gathering),
-            ["what is popular"] = Lists(
-                reader.Client, $"{suggestions}/trending?type=MarketplaceListing&country={Country}&limit=50", item)
+            ["things for sale"] = Lists(somebody.Client, ThingsForSale, item),
+            ["events"] = Lists(somebody.Client, $"{Suggestions}/events?country={Country}&limit=50", gathering),
+            ["what is popular"] = Lists(somebody.Client, Popular, item)
+        };
+    }
+
+    /// <summary>A copy that does not say whose it is belongs to nobody who is leaving.</summary>
+    [Fact]
+    public async Task What_no_owner_is_known_of_is_still_suggested_while_somebody_waits()
+    {
+        var member = await MemberAsync();
+        var leaving = await MemberAsync();
+
+        var (_, item) = await ItemAsync(member, Words("dinghy"), Street);
+        await Factory.DrainOutboxAsync();
+        await Factory.ReadAsync(async db =>
+        {
+            var copy = await db.Set<RecommendationCandidate>().SingleAsync(row => row.Target.TargetId == item);
+            db.Entry(copy).Property(row => row.OwnerUserId).CurrentValue = null;
+
+            return await db.SaveChangesAsync();
         });
+
+        await AskToBeDeletedAsync(leaving);
+
+        var reader = await MemberAsync();
+        (await OtherThanAsync(new Dictionary<string, Func<Task<int>>>
+        {
+            ["things for sale"] = Lists(reader.Client, ThingsForSale, item),
+            ["what is popular"] = Lists(reader.Client, Popular, item)
+        }, 1)).Should().BeEmpty();
     }
 
     [Fact]
