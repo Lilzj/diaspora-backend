@@ -275,6 +275,12 @@ public sealed class Appeal : AggregateRoot<AppealId>, IAuditableEntity
         Explanation = "Withdrawn by the member.";
     }
 
+    /// <summary>
+    /// Forgets the files that came with the appeal, once they are deleted (23 Dec 2026). What was argued and what was
+    /// answered stay for as long as a complaint may need them.
+    /// </summary>
+    public void ForgetEvidence() => _evidenceKeys.Clear();
+
     /// <summary>Whether the appeal is still awaiting an outcome.</summary>
     public bool IsOpen =>
         Status is AppealStatus.Pending or AppealStatus.UnderReview or AppealStatus.Escalated;

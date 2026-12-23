@@ -210,6 +210,16 @@ public sealed class LandlordReview : AggregateRoot<LandlordReviewId>, IAuditable
         return Result.Success();
     }
 
+    /// <summary>
+    /// Takes the landlord's reply off, once their account is erased (22 Dec 2026). The review stays: it is the
+    /// tenant's.
+    /// </summary>
+    public void ForgetResponse()
+    {
+        Response = null;
+        RespondedAt = null;
+    }
+
     /// <summary>Taken back by its author. Stops counting; the row stays for audit.</summary>
     public void Withdraw(DateTimeOffset now)
     {

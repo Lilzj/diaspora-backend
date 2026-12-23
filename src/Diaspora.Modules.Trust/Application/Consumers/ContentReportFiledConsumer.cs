@@ -5,6 +5,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Trust.Application.Moderation;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.Logging;
@@ -19,12 +20,18 @@ namespace Diaspora.Modules.Trust.Application.Consumers;
 /// report lists it at once, anything else when a second member reports it, and many serious reports
 /// hide it pending review, with the owner told at once.
 /// </para>
+/// <para>
+/// <b>A report filed just before its author deleted their account still counts (23 Dec 2026)</b>: it is about somebody
+/// else, and may be the one that hides what it is about. It arrives without them, as the ones they filed
+/// earlier were left.
+/// </para>
 /// </summary>
 public sealed class ContentReportFiledConsumer
     : IntegrationEventHandler<ContentReportFiledIntegrationEvent>
 {
     private readonly IModerationItemRepository _cases;
     private readonly ModerationTargetRegistry _targets;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
     private readonly ILogger<ContentReportFiledConsumer> _logger;
@@ -32,12 +39,14 @@ public sealed class ContentReportFiledConsumer
     public ContentReportFiledConsumer(
         IModerationItemRepository cases,
         ModerationTargetRegistry targets,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IClock clock,
         ILogger<ContentReportFiledConsumer> logger)
     {
         _cases = cases;
         _targets = targets;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _clock = clock;
         _logger = logger;
@@ -84,14 +93,21 @@ public sealed class ContentReportFiledConsumer
             await _cases.AddAsync(item, cancellationToken);
         }
 
+        var reporter = UserId.From(integrationEvent.ReporterUserId);
+
         var added = item.AddReport(
-            UserId.From(integrationEvent.ReporterUserId),
+            reporter,
             code,
             integrationEvent.ModuleReason,
             integrationEvent.Detail,
             integrationEvent.Module,
             integrationEvent.ModuleReportId,
             integrationEvent.FiledAt);
+
+        if (added && await _erased.IsErasedAsync(reporter.Value, cancellationToken))
+        {
+            item.ForgetReporter(reporter);
+        }
 
         if (added && item.ShouldHideAutomatically())
         {

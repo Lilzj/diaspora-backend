@@ -84,7 +84,7 @@ internal static class JobsPrivacy
         "Other people still help run them, so they stay as they are until somebody else is an owner.";
 
     public const string UnderReviewReason =
-        "Closed to applicants, and under review; deleted when the review ends";
+        "Closed to applicants, and under review; deleted when the review ends.";
 
     public const string SharedJobsReason =
         "They belong to the employer and stay with it. They show you as a deleted member.";
@@ -850,7 +850,9 @@ public sealed class JobsDataExportProvider : IDataExportProvider
             Section(
                 JobsPrivacy.EmployersDataSetExported,
                 employers.Select(employer => Employer(employer, member))),
-            Section(JobsPrivacy.PostedJobsDataSet, posted.Select(posting => Posting(posting, names))),
+            Section(
+                JobsPrivacy.PostedJobsDataSet,
+                posted.Select(posting => Posting(posting, names, ownsTheEmployer: owned.Contains(posting.EmployerId)))),
             Section(JobsPrivacy.InterviewsHeldDataSet, held.Select(row => InterviewHeld(row, member, names))),
             Section(JobsPrivacy.OffersMadeDataSet, made.Select(row => Offer(row, names, received: false))),
             Section(
@@ -1133,6 +1135,10 @@ public sealed class JobsDataExportProvider : IDataExportProvider
         record["careersPage"] = employer.Contact.CareersUrl;
         record["hiringRegions"] = employer.HiringRegions.Select(region => region.CountryCode).ToList();
         record["status"] = employer.Status.ToString();
+        record["verification"] = employer.TrustMark.State.ToString();
+        record["verificationReason"] = employer.TrustMark.Reason;
+        record["verifiedAt"] = employer.TrustMark.VerifiedAt;
+        record["verificationChangedAt"] = employer.TrustMark.ChangedAt;
         record["applicationsAnswered"] = employer.Responsiveness.RespondedCount;
         record["applicationsDecided"] = employer.Responsiveness.DecidedCount;
         record["offersExtended"] = employer.Responsiveness.OffersExtended;
@@ -1163,7 +1169,7 @@ public sealed class JobsDataExportProvider : IDataExportProvider
         };
     }
 
-    private static Dictionary<string, object?> Posting(JobPosting posting, JobNames names) =>
+    private static Dictionary<string, object?> Posting(JobPosting posting, JobNames names, bool ownsTheEmployer) =>
         new(StringComparer.Ordinal)
         {
             ["jobId"] = posting.Id.Value,
@@ -1173,6 +1179,12 @@ public sealed class JobsDataExportProvider : IDataExportProvider
             ["summary"] = posting.Description.Summary,
             ["description"] = posting.Description.Body,
             ["status"] = posting.Status.ToString(),
+
+            // What became of its check is the owner's to have: the reviewer's sentence is often about them.
+            ["verification"] = ownsTheEmployer ? posting.TrustMark.State.ToString() : null,
+            ["verificationReason"] = ownsTheEmployer ? posting.TrustMark.Reason : null,
+            ["verifiedAt"] = ownsTheEmployer ? posting.TrustMark.VerifiedAt : null,
+            ["verificationChangedAt"] = ownsTheEmployer ? posting.TrustMark.ChangedAt : null,
             ["category"] = posting.CategoryKey,
             ["jobType"] = posting.JobType.ToString(),
             ["experienceLevel"] = posting.ExperienceLevel.ToString(),

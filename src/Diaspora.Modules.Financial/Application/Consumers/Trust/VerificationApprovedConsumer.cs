@@ -19,6 +19,10 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Trust;
 /// <b>A partial approval does not activate anything.</b> <c>Partial</c> means Trust approved some of
 /// what was submitted; money is the surface where "some" is not enough.
 /// </para>
+/// <para>
+/// <b>A member who has been erased is not activated, and gets no account either (22 Dec 2026, PR 6).</b> An
+/// approval can be decided, or only delivered, after the account it was about has gone.
+/// </para>
 /// </summary>
 public sealed class VerificationApprovedConsumer
     : IntegrationEventHandler<VerificationApprovedIntegrationEvent>
@@ -49,13 +53,13 @@ public sealed class VerificationApprovedConsumer
 
         var account = await _accounts.FindByOwnerAsync(
             integrationEvent.UserId, FinancialAccountType.Personal, cancellationToken)
-            ?? await _identities.GetOrCreateAsync(
+            ?? await _identities.TryGetOrCreateAsync(
                 integrationEvent.UserId,
                 FinancialAccountType.Personal,
                 countryCode: integrationEvent.TargetCountry,
                 cancellationToken: cancellationToken);
 
-        if (account.Status == FinancialAccountStatus.Active)
+        if (account is null || account.Status is FinancialAccountStatus.Active or FinancialAccountStatus.Closed)
         {
             return;
         }

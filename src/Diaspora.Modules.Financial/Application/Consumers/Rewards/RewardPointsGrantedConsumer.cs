@@ -25,7 +25,8 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Rewards;
 /// </para>
 /// <para>
 /// <b>The account is opened on the first grant.</b> A member who has never earned anything has no
-/// row, which is what makes "you have no points" a zero rather than a 404 on the read side.
+/// row, which is what makes "you have no points" a zero rather than a 404 on the read side. One who has been
+/// erased has no row either and gets none: see <see cref="RewardAccountOpener"/>.
 /// </para>
 /// <para>
 /// <b>The points are pending until they vest</b> (D-9): earned at once, spendable after the
@@ -36,6 +37,7 @@ public sealed class RewardPointsGrantedConsumer
     : IntegrationEventHandler<RewardPointsGrantedIntegrationEvent>
 {
     private readonly IRewardAccountRepository _accounts;
+    private readonly RewardAccountOpener _opener;
     private readonly RewardVesting _vesting;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -43,12 +45,14 @@ public sealed class RewardPointsGrantedConsumer
 
     public RewardPointsGrantedConsumer(
         IRewardAccountRepository accounts,
+        RewardAccountOpener opener,
         RewardVesting vesting,
         IGuidGenerator guids,
         IClock clock,
         IUnitOfWork unitOfWork)
     {
         _accounts = accounts;
+        _opener = opener;
         _vesting = vesting;
         _guids = guids;
         _clock = clock;
@@ -67,19 +71,10 @@ public sealed class RewardPointsGrantedConsumer
         }
 
         var account = await _accounts.FindByMemberAsync(
-            integrationEvent.MemberUserId, cancellationToken);
+            integrationEvent.MemberUserId, cancellationToken)
+            ?? await _opener.OpenAsync(integrationEvent.MemberUserId, cancellationToken);
 
-        if (account is null)
-        {
-            account = RewardAccount.Open(
-                RewardAccountId.From(_guids.NewSequentialGuid()),
-                integrationEvent.MemberUserId,
-                _clock.UtcNow);
-
-            _accounts.Add(account);
-        }
-
-        if (account.HasGranted(integrationEvent.GrantReference))
+        if (account is null || account.HasGranted(integrationEvent.GrantReference))
         {
             return;
         }

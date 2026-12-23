@@ -42,6 +42,12 @@ public sealed class ModerationCaseReport : Entity<ModerationCaseReportId>
 
     public DateTimeOffset FiledAt { get; private set; }
 
+    /// <summary>
+    /// Whether the member who filed it has since deleted their account (23 Dec 2026): the report then names itself in
+    /// their place, which resolves to nobody.
+    /// </summary>
+    public bool ReporterIsForgotten => ReporterId.Value == Id.Value;
+
     private ModerationCaseReport() { }
 
     internal static ModerationCaseReport File(
@@ -65,6 +71,12 @@ public sealed class ModerationCaseReport : Entity<ModerationCaseReportId>
             ModuleReportId = moduleReportId,
             FiledAt = filedAt
         };
+
+    /// <summary>
+    /// Puts the report's own identifier where the reporter's was. Not an empty one: a case holds one report from each
+    /// reporter, and two members who have both gone would become the same one.
+    /// </summary>
+    internal void ForgetReporter() => ReporterId = UserId.From(Id.Value);
 
     private static string? Clip(string? value, int length)
     {

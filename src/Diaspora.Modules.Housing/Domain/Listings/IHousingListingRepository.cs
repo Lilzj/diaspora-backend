@@ -40,6 +40,15 @@ public interface IHousingListingRepository
     Task<HousingListing?> GetIncludingDeletedAsync(
         HousingListingId id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// What a home is called, one its landlord deleted included, and nothing else (22 Dec 2026).
+    /// <para>
+    /// For a message about somebody's viewing or request, which has to name the home, and is written while the
+    /// listing itself is being closed. Null when it is gone.
+    /// </para>
+    /// </summary>
+    Task<string?> FindTitleAsync(HousingListingId id, CancellationToken cancellationToken = default);
+
     Task<HousingListing?> GetBySlugAsync(
         HousingSlug slug, CancellationToken cancellationToken = default);
 

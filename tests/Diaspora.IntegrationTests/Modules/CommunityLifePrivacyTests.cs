@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.Contracts.CommunityLife.V1.Events;
+using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
@@ -295,6 +296,50 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// What a reviewer wrote was for whoever ran the organisation, and is often about them. It goes with the contact
+    /// details, and an answer from Trust that arrives afterwards finds nothing to put a mark back on.
+    /// </summary>
+    [Fact]
+    public async Task What_a_reviewer_wrote_about_a_closed_organisation_goes_and_a_late_answer_changes_nothing()
+    {
+        var member = await PersonAsync();
+        var body = await OrganisationAsync(member);
+        var verification = Guid.NewGuid();
+
+        await WithContextAsync(async db =>
+        {
+            var organization = await db.Set<Organization>().SingleAsync(row => row.Id == body);
+            var asked = DateTimeOffset.UtcNow.AddHours(-2);
+            organization.SubmitForVerification(verification, UserId.From(member.Id), asked).IsSuccess.Should().BeTrue();
+            organization.ApplyVerificationOutcome(
+                OrganizationVerificationState.Rejected, verification, badge: null, "The certificate has been altered.",
+                asked.AddHours(1));
+        });
+        await Factory.DrainOutboxAsync();
+        (await OrganisationAsync(body)).TrustMark.Reason.Should().NotBeNull();
+        (await Factory.ExportModuleAsync(Module, member.Id)).AllValues()
+            .Should().Contain("The certificate has been altered.", "whoever it is about can take along what goes");
+
+        var preview = await Factory.PreviewModuleAsync(Module, member.Id);
+        preview.Outcome("contact details of organisations only you ran").Should().Be((ErasureOutcome.Anonymized, 1));
+        preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member.Id));
+
+        (await OrganisationAsync(body)).TrustMark.Should().Be(CommunityLifeTrustMark.Unverified);
+
+        await Factory.PublishFactsAsync(new VerificationApprovedIntegrationEvent
+        {
+            VerificationId = verification,
+            UserId = member.Id,
+            VerificationType = "Organization",
+            Partial = false,
+            ApprovedAt = DateTimeOffset.UtcNow
+        });
+        await Factory.DrainOutboxAsync();
+
+        (await OrganisationAsync(body)).TrustMark.Should().Be(CommunityLifeTrustMark.Unverified);
+    }
+
+    /// <summary>
     /// The account's deletion is refused while the member alone owns an organisation others belong to, so
     /// this is only what the provider answers if it is asked all the same: it leaves the organisation as it
     /// is, owner included, and says why. A second owner carries one on, and lets the first go.
@@ -362,7 +407,7 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         var preview = await Factory.PreviewModuleAsync(Module, member.Id);
         preview.Result("events under review").Should().Match<ErasureResult>(result =>
             result.Outcome == ErasureOutcome.Retained && result.RecordsAffected == 1
-            && result.Reason == "Under review; deleted when the review ends");
+            && result.Reason == "Under review; deleted when the review ends.");
         preview.Outcome("organisations under review").Should().Be((ErasureOutcome.Retained, 1));
 
         var first = await Factory.EraseModuleAsync(Module, member.Id);

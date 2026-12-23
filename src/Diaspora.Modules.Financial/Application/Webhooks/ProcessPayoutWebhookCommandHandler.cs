@@ -9,6 +9,7 @@ using Diaspora.Modules.Financial.Domain.Webhooks;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
 using Diaspora.Modules.Financial.Extensibility.Payouts;
 using Diaspora.Modules.Financial.Observability;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
@@ -45,6 +46,7 @@ public sealed class ProcessPayoutWebhookCommandHandler
     private readonly IWithdrawalRepository _withdrawals;
     private readonly WithdrawalProcessor _payouts;
     private readonly FinancialIntegrationEventRelay _relay;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -56,6 +58,7 @@ public sealed class ProcessPayoutWebhookCommandHandler
         IWithdrawalRepository withdrawals,
         WithdrawalProcessor payouts,
         FinancialIntegrationEventRelay relay,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IGuidGenerator guids,
         IClock clock,
@@ -66,6 +69,7 @@ public sealed class ProcessPayoutWebhookCommandHandler
         _withdrawals = withdrawals;
         _payouts = payouts;
         _relay = relay;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _guids = guids;
         _clock = clock;
@@ -308,6 +312,13 @@ public sealed class ProcessPayoutWebhookCommandHandler
 
             default:
                 return false;
+        }
+
+        // A payout can come back long after it was made, and the provider's own words can quote the address it was
+        // sent to. Once the account behind it is erased, that address is not written down again (23 Dec 2026, PR 6).
+        if (await _erased.IsErasedAsync(withdrawal.RequestedByUserId, cancellationToken))
+        {
+            withdrawal.ForgetDestination(now);
         }
 
         _withdrawals.Update(withdrawal);

@@ -102,6 +102,9 @@ public sealed class ListingPrice : ValueObject
         return Build(amount.Value, currencyCode, isNegotiable, minimumOffer);
     }
 
+    /// <summary>The same price without the private floor under it, which only its seller could see (22 Dec 2026).</summary>
+    public ListingPrice WithoutFloor() => new(IsDisclosed, Amount, CurrencyCode, IsNegotiable, minimumOffer: null);
+
     /// <summary>Whether an offer of this amount clears the seller's floor.</summary>
     public bool Accepts(decimal offered) =>
         MinimumOffer is not { } floor || offered >= floor;

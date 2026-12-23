@@ -11,6 +11,7 @@ using Diaspora.Modules.Financial.Extensibility.Provisioning;
 using Diaspora.Modules.Financial.Infrastructure.Gateways;
 using Diaspora.Modules.Financial.Options;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.UnitTests.Common;
 using Diaspora.UnitTests.Financial.TestData;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
@@ -40,6 +41,7 @@ public sealed class WalletPaymentGatewayTests
             Substitute.For<IFinancialAccountRepository>(),
             _wallets,
             Substitute.For<IWalletProvisioningPolicy>(),
+            new FakeErasedMembers(),
             Substitute.For<IGuidGenerator>(),
             Substitute.For<IClock>(),
             Microsoft.Extensions.Options.Options.Create(new FinancialOptions()));

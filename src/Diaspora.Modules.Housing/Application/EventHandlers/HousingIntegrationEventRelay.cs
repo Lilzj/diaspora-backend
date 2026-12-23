@@ -81,6 +81,28 @@ public sealed class HousingIntegrationEventRelay
             cancellationToken);
     }
 
+    /// <summary>
+    /// A home put away. The one lifecycle move no other event reports (22 Dec 2026): a publication, a letting and a
+    /// deletion each have their own, and nothing outside this module heard of an archived home.
+    /// </summary>
+    public Task PublishAsync(
+        HousingListingStatusChangedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return domainEvent.CurrentStatus != HousingListingStatus.Archived
+            ? Task.CompletedTask
+            : PublishSafelyAsync(
+                new HousingArchivedIntegrationEvent
+                {
+                    ListingId = domainEvent.ListingId.Value,
+                    LandlordId = domainEvent.LandlordId.Value,
+                    ArchivedAt = domainEvent.ChangedAt
+                },
+                cancellationToken);
+    }
+
     public Task PublishAsync(
         HousingListingCreatedDomainEvent domainEvent,
         CancellationToken cancellationToken = default)
@@ -297,8 +319,13 @@ public sealed class HousingIntegrationEventRelay
     /// address is not a fact that belongs on a bus. Scheduling is, because by then both parties have
     /// agreed to it.
     /// </para>
+    /// <para>
+    /// <b>One called off says enough to tell the other side</b> (22 Dec 2026): whose home it was, what it is
+    /// called, and the time they would have kept. Read here and not when the message is written, because by then
+    /// a landlord who closed their account has left nothing to read it from.
+    /// </para>
     /// </summary>
-    public Task PublishAsync(
+    public async Task PublishAsync(
         HousingViewingStatusChangedDomainEvent domainEvent,
         CancellationToken cancellationToken = default)
     {
@@ -306,7 +333,7 @@ public sealed class HousingIntegrationEventRelay
 
         if (domainEvent.CurrentStatus == HousingViewingStatus.Scheduled)
         {
-            return PublishSafelyAsync(
+            await PublishSafelyAsync(
                 new ViewingScheduledIntegrationEvent
                 {
                     ViewingId = domainEvent.ViewingId.Value,
@@ -325,10 +352,16 @@ public sealed class HousingIntegrationEventRelay
         if (domainEvent.CurrentStatus is HousingViewingStatus.Requested
             or HousingViewingStatus.Scheduled)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return PublishSafelyAsync(
+        var calledOff = domainEvent.CurrentStatus == HousingViewingStatus.Cancelled;
+
+        var landlord = calledOff
+            ? await _landlords.GetAsync(domainEvent.LandlordId, cancellationToken)
+            : null;
+
+        await PublishSafelyAsync(
             new ViewingCompletedIntegrationEvent
             {
                 ViewingId = domainEvent.ViewingId.Value,
@@ -338,7 +371,14 @@ public sealed class HousingIntegrationEventRelay
                 Outcome = domainEvent.CurrentStatus.ToString(),
                 WasNoShow = domainEvent.CurrentStatus == HousingViewingStatus.NoShow,
                 LandlordFailedToAttend = null,
-                CompletedAt = domainEvent.ChangedAt
+                CompletedAt = domainEvent.ChangedAt,
+                LandlordUserId = landlord?.OwnerUserId.Value,
+                CancelledBy = calledOff ? domainEvent.ChangedBy?.Value : null,
+                ListingTitle = calledOff
+                    ? await _listings.FindTitleAsync(domainEvent.ListingId, cancellationToken)
+                    : null,
+                ScheduledFor = calledOff ? domainEvent.ScheduledFor : null,
+                LandlordClosed = domainEvent.LandlordClosed
             },
             cancellationToken);
     }
@@ -374,6 +414,11 @@ public sealed class HousingIntegrationEventRelay
     /// every transition; the cancellation contract carries the three that return units, and occupation
     /// is deliberately not among them — the listing's own occupied event reports it, and publishing
     /// both would count one letting twice in every consumer's metrics.
+    /// </para>
+    /// <para>
+    /// <b>The ending says enough to tell the other side</b> (22 Dec 2026): whose home it was, what it is called,
+    /// and whether the landlord left. Read here and not when the message is written, because by then a landlord
+    /// who closed their account has left nothing to read it from.
     /// </para>
     /// </summary>
     public async Task PublishAsync(
@@ -418,6 +463,7 @@ public sealed class HousingIntegrationEventRelay
         }
 
         var listing = await _listings.GetAsync(domainEvent.ListingId, cancellationToken);
+        var landlord = await _landlords.GetAsync(domainEvent.LandlordId, cancellationToken);
 
         await PublishSafelyAsync(
             new ReservationCancelledIntegrationEvent
@@ -431,7 +477,10 @@ public sealed class HousingIntegrationEventRelay
                 Outcome = domainEvent.CurrentStatus.ToString(),
                 CancelledBy = domainEvent.ChangedBy?.Value,
                 Reason = domainEvent.Reason,
-                CancelledAt = domainEvent.ChangedAt
+                CancelledAt = domainEvent.ChangedAt,
+                LandlordUserId = landlord?.OwnerUserId.Value,
+                ListingTitle = await _listings.FindTitleAsync(domainEvent.ListingId, cancellationToken),
+                LandlordClosed = domainEvent.LandlordClosed
             },
             cancellationToken);
     }

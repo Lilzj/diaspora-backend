@@ -133,4 +133,24 @@ public static class OutboxTestDriver
             .GetRequiredService<IOutboxQueries>()
             .ListDeadLettersAsync(new OutboxQuery(EventType: eventType, Limit: limit));
     }
+
+    /// <summary>
+    /// What was published about any of these and has not been taken in: not delivered yet, waiting to be tried again,
+    /// or refused for good (23 Dec 2026). Found by identifier rather than counted, because a suite that shares one
+    /// database leaves messages of its own behind.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> UndeliveredAboutAsync(
+        this WebApplicationFactory<Api.Program> factory, params Guid[] ids)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var refused = await factory.DeadLettersAsync(limit: 1_000);
+        var waiting = await factory.PendingOutboxAsync(limit: 1_000);
+
+        return refused.Select(letter => letter.Payload)
+            .Concat(waiting.Select(message => message.Payload))
+            .Where(payload => ids.Any(id => payload.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
 }

@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Options;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.Options;
@@ -28,6 +29,7 @@ public sealed class MemberRiskAssessor
     private readonly IRiskSignalRepository _signals;
     private readonly ITrustProfileRepository _profiles;
     private readonly TrustProfileProvisioner _provisioner;
+    private readonly IErasedMemberCheck _erased;
     private readonly IOptions<TrustOptions> _options;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
@@ -36,6 +38,7 @@ public sealed class MemberRiskAssessor
         IRiskSignalRepository signals,
         ITrustProfileRepository profiles,
         TrustProfileProvisioner provisioner,
+        IErasedMemberCheck erased,
         IOptions<TrustOptions> options,
         IClock clock,
         IUnitOfWork unitOfWork)
@@ -43,6 +46,7 @@ public sealed class MemberRiskAssessor
         _signals = signals;
         _profiles = profiles;
         _provisioner = provisioner;
+        _erased = erased;
         _options = options;
         _clock = clock;
         _unitOfWork = unitOfWork;
@@ -54,6 +58,10 @@ public sealed class MemberRiskAssessor
     /// Evidence already on record is not stored again, and the member is reassessed all the same, so a
     /// redelivery after a failed save still lands the assessment. Evidence older than every window
     /// would count toward nothing and is not kept.
+    /// </para>
+    /// <para>
+    /// Nor is evidence about a member who has deleted their account (23 Dec 2026): there is nothing left for them to
+    /// do that it could warn about. What was on record when they left ages out with the rest.
     /// </para>
     /// </summary>
     public async Task RecordAsync(RiskSignal signal, CancellationToken cancellationToken)
@@ -68,7 +76,8 @@ public sealed class MemberRiskAssessor
         var now = _clock.UtcNow;
         var since = now - RiskPolicy.LongestWindow;
 
-        if (signal.OccurredAt <= since)
+        if (signal.OccurredAt <= since
+            || await _erased.IsErasedAsync(signal.UserId.Value, cancellationToken))
         {
             return;
         }

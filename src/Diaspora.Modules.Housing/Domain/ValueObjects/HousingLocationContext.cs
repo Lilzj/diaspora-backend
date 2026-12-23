@@ -138,6 +138,12 @@ public sealed class HousingLocationContext : ValueObject
             areaId is { } id && id != Guid.Empty ? id : null,
             Clamp(areaPath, HousingLimits.MaxAreaPath));
 
+    /// <summary>
+    /// The same country and nothing narrower, for a home whose landlord has gone (22 Dec 2026). The country stays
+    /// because a home cannot be without one.
+    /// </summary>
+    public HousingLocationContext CountryOnly() => new(CountryCode, null, null, null, null, null);
+
     /// <summary>The card's one-line place, as specific as B4 could make it.</summary>
     public string DisplayName =>
         string.Join(", ", new[] { NeighborhoodName, CityName, RegionName, CountryCode }

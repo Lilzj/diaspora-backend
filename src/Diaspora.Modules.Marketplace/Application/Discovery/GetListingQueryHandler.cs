@@ -4,6 +4,7 @@ using Diaspora.Modules.Marketplace.Application.Mapping;
 using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Contracts.V1.Responses;
 using Diaspora.Modules.Marketplace.Domain.Analytics;
+using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Offers;
@@ -101,7 +102,8 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
         }
 
         // Not-found rather than forbidden. A 403 on a hidden listing confirms it exists.
-        if (!await _authorization.CanSeeAsync(listing, cancellationToken))
+        if (!await _authorization.CanSeeAsync(listing, cancellationToken)
+            && !await IsOnABuyersRecordAsync(listing, cancellationToken))
         {
             return Result.Failure<ListingResponse>(MarketplaceErrors.ListingNotFound);
         }
@@ -140,6 +142,33 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
             definitions,
             providers,
             guides));
+    }
+
+    /// <summary>
+    /// Whether the caller made an offer on this listing or reserved it, and it has since been archived
+    /// (22 Dec 2026).
+    /// <para>
+    /// Archiving takes a listing off every surface but this one: their own list of offers and reservations still
+    /// opens it, and until now it opened on "not found", for a seller who has left as for one who only tidied up.
+    /// Reading it is all this allows; an offer, a reservation, a message and a report ask <c>CanSeeAsync</c>,
+    /// which still says no. One a moderator has taken down stays down for everybody but its seller.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsOnABuyersRecordAsync(
+        MarketplaceListing listing, CancellationToken cancellationToken)
+    {
+        if (listing.IsDeleted
+            || listing.Status != ListingStatus.Archived
+            || listing.ModerationState is not (ListingModerationState.Clear or ListingModerationState.Flagged)
+            || _authorization.CallerId is not { } caller)
+        {
+            return false;
+        }
+
+        return await _offers.CountAsync(
+                new OfferQueryFilter { ListingId = listing.Id, BuyerUserId = caller }, cancellationToken) > 0
+            || await _reservations.CountAsync(
+                new ReservationQueryFilter { ListingId = listing.Id, BuyerUserId = caller }, cancellationToken) > 0;
     }
 
     private async Task<MarketplaceListing?> ResolveAsync(
