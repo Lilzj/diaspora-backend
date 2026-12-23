@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Identity.V1;
 using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Modules.Recommendations.Application.Consumers.Identity;
 using Diaspora.Modules.Recommendations.Application.Projection;
@@ -30,27 +31,37 @@ public sealed class AccountErasureSignalTests
         recorded.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Any_other_move_still_records_whether_onboarding_is_finished()
+    /// <summary>What Identity answers, whatever the new state is called (23 Dec 2026).</summary>
+    [Theory]
+    [InlineData(true, "complete")]
+    [InlineData(false, "incomplete")]
+    public async Task Any_other_move_still_records_whether_onboarding_is_finished(bool hasCompleted, string key)
     {
-        var recorded = await ConsumeAsync("AccountDisabled", "Disabled");
+        var recorded = await ConsumeAsync("AccountDisabled", "Disabled", hasCompleted);
 
-        recorded.Should().ContainSingle().Which.Kind.Should().Be(SignalKind.Onboarding);
+        var signal = recorded.Should().ContainSingle().Subject;
+        signal.Kind.Should().Be(SignalKind.Onboarding);
+        signal.Key.Should().Be(key);
     }
 
-    private static async Task<List<SignalDraft>> ConsumeAsync(string reason, string toState)
+    private static async Task<List<SignalDraft>> ConsumeAsync(
+        string reason, string toState, bool hasCompleted = true)
     {
         var recorded = new List<SignalDraft>();
 
         var signals = Substitute.For<ISignalStore>();
         signals.RecordAsync(Arg.Do<SignalDraft>(recorded.Add), Arg.Any<CancellationToken>()).Returns(true);
 
+        var onboarding = Substitute.For<IMemberOnboarding>();
+        onboarding.HasCompletedAsync(Member, Arg.Any<CancellationToken>()).Returns(hasCompleted);
+
         var consumer = new UserAccessStateChangedConsumer(
             new CandidateProjector(
                 Substitute.For<IRecommendationCandidateRepository>(),
                 Substitute.For<IGuidGenerator>(),
                 Substitute.For<IErasedMemberCheck>()),
-            signals);
+            signals,
+            onboarding);
 
         await consumer.Handle(
             new IntegrationEventNotification<UserAccessStateChangedIntegrationEvent>(new()

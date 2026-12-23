@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Identity.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Recommendations.Application.Mapping;
 using Diaspora.Modules.Recommendations.Application.Services;
@@ -26,6 +27,7 @@ public sealed class RebuildProfileCommandHandler
 {
     private readonly IPersonalizationProfileBuilder _builder;
     private readonly IPersonalizationProfileRepository _profiles;
+    private readonly IMemberOnboarding _onboarding;
     private readonly RecommendationAuthorizationService _authorization;
     private readonly IOptions<RecommendationOptions> _options;
     private readonly IClock _clock;
@@ -34,6 +36,7 @@ public sealed class RebuildProfileCommandHandler
     public RebuildProfileCommandHandler(
         IPersonalizationProfileBuilder builder,
         IPersonalizationProfileRepository profiles,
+        IMemberOnboarding onboarding,
         RecommendationAuthorizationService authorization,
         IOptions<RecommendationOptions> options,
         IClock clock,
@@ -41,6 +44,7 @@ public sealed class RebuildProfileCommandHandler
     {
         _builder = builder;
         _profiles = profiles;
+        _onboarding = onboarding;
         _authorization = authorization;
         _options = options;
         _clock = clock;
@@ -79,6 +83,7 @@ public sealed class RebuildProfileCommandHandler
         // A rebuild empties and repopulates. A partial one is worse than none.
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(RecommendationMapper.ToResponse(profile));
+        return Result.Success(RecommendationMapper.ToResponse(
+            profile, await _onboarding.HasCompletedAsync(caller.Value.Value, cancellationToken)));
     }
 }

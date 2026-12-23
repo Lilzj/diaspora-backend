@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Identity.V1;
 using Diaspora.Modules.Recommendations.Application.Mapping;
 using Diaspora.Modules.Recommendations.Application.Services;
 using Diaspora.Modules.Recommendations.Contracts.V1.Responses;
@@ -19,13 +20,16 @@ public sealed class GetPersonalizationProfileQueryHandler
     : IQueryHandler<GetPersonalizationProfileQuery, PersonalizationProfileResponse>
 {
     private readonly IPersonalizationProfileRepository _profiles;
+    private readonly IMemberOnboarding _onboarding;
     private readonly RecommendationAuthorizationService _authorization;
 
     public GetPersonalizationProfileQueryHandler(
         IPersonalizationProfileRepository profiles,
+        IMemberOnboarding onboarding,
         RecommendationAuthorizationService authorization)
     {
         _profiles = profiles;
+        _onboarding = onboarding;
         _authorization = authorization;
     }
 
@@ -42,6 +46,7 @@ public sealed class GetPersonalizationProfileQueryHandler
         }
 
         var profile = await _profiles.FindAsync(caller.Value, cancellationToken);
+        var hasCompletedOnboarding = await _onboarding.HasCompletedAsync(caller.Value.Value, cancellationToken);
 
         // Nothing yet is an answer, not an error. See the class summary.
         if (profile is null)
@@ -52,13 +57,13 @@ public sealed class GetPersonalizationProfileQueryHandler
                 IsColdStart = true,
                 SignalCount = 0,
                 IsVerified = false,
-                HasCompletedOnboarding = false,
+                HasCompletedOnboarding = hasCompletedOnboarding,
                 Interests = [],
                 Locations = [],
                 Activity = []
             });
         }
 
-        return Result.Success(RecommendationMapper.ToResponse(profile));
+        return Result.Success(RecommendationMapper.ToResponse(profile, hasCompletedOnboarding));
     }
 }

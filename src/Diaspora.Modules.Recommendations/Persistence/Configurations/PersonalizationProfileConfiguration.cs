@@ -61,6 +61,10 @@ public sealed class PersonalizationProfileConfiguration : IEntityTypeConfigurati
         builder.Property(profile => profile.PrimaryNeighborhoodName)
             .HasMaxLength(RecommendationPersistenceConstants.PlaceLength);
 
+        // Nothing reads or sets this since 23 Dec 2026: Identity is asked instead. The column takes no
+        // nulls, so it stays mapped until a migration drops it, or no new profile could be stored.
+        builder.Property<bool>("HasCompletedOnboarding");
+
         builder.OwnsMany(profile => profile.Interests, interest =>
         {
             interest.ToTable(
