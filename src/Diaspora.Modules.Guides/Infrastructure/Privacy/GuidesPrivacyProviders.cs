@@ -28,6 +28,7 @@ internal static class GuidesPrivacy
 
     public const string GuidesDataSet = "guides";
     public const string GuidesBuiltOnDataSet = "guides other members contributed to";
+    public const string UngrantedChecksDataSet = "checks without a badge on guides that stay";
     public const string GuidesUnderReviewDataSet = "guides under review";
     public const string VersionsDataSet = "guide versions";
     public const string DraftsDataSet = "guide drafts";
@@ -71,6 +72,11 @@ internal static class GuidesPrivacy
 /// <b>A guide another member built on stays</b> — one with a suggestion of theirs accepted — under the
 /// member's identifier, which shows as "Deleted member". A guide hidden pending review is held until the
 /// review ends (Q13, applied here as Community applies it: by the module's own moderation state).
+/// </para>
+/// <para>
+/// <b>What a reviewer wrote about a guide that stays goes (23 Dec 2026)</b>, with the check it was about: the
+/// sentence was for the author, and is often about them. A badge the guide was granted stays with it
+/// (<see cref="Guide.ForgetUngrantedCheck"/>).
 /// </para>
 /// <para>
 /// <b>Their suggestions on other guides stay</b>, word for word (Q12); a pending one is withdrawn
@@ -194,6 +200,8 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
                     suggestion.Withdraw(member, now);
                 }
 
+                plan.WithUngrantedCheck.ForEach(guide => guide.ForgetUngrantedCheck());
+
                 _dbContext.Set<GuideVote>().RemoveRange(plan.Votes.Concat(plan.VotesOnPurged));
                 _dbContext.Set<GuideSuggestion>().RemoveRange(plan.SuggestionsOnPurged);
                 _dbContext.Set<GuideDraftSnapshot>().RemoveRange(plan.Drafts);
@@ -290,6 +298,7 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
             Purged = purged,
             PurgedIds = purgedIds,
             BuiltOn = kept.Count,
+            WithUngrantedCheck = kept.Where(guide => guide.HoldsAnUngrantedCheck).ToList(),
             UnderReview = underReview.Count,
             Versions = versions,
             AnalyticsOfPurged = analytics,
@@ -316,6 +325,7 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
     [
         Deleted(GuidesPrivacy.GuidesDataSet, plan.Purged.Count),
         Kept(GuidesPrivacy.GuidesBuiltOnDataSet, plan.BuiltOn, ErasureOutcome.Retained, GuidesPrivacy.GuidesBuiltOnReason),
+        Deleted(GuidesPrivacy.UngrantedChecksDataSet, plan.WithUngrantedCheck.Count),
         Kept(GuidesPrivacy.GuidesUnderReviewDataSet, plan.UnderReview, ErasureOutcome.Retained, GuidesPrivacy.UnderReviewReason),
         Deleted(GuidesPrivacy.VersionsDataSet, plan.Versions.Count),
         Deleted(GuidesPrivacy.DraftsDataSet, plan.Drafts.Count),
@@ -347,6 +357,9 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
 
         public required int BuiltOn { get; init; }
 
+        /// <summary>Those another member built on that carry a check which gave them no badge.</summary>
+        public required List<Guide> WithUngrantedCheck { get; init; }
+
         public required int UnderReview { get; init; }
 
         public required List<GuideVersion> Versions { get; init; }
@@ -369,7 +382,8 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
 
         public bool HasWork =>
             Purged.Count + Versions.Count + AnalyticsOfPurged.Count + Drafts.Count
-            + SuggestionsOnPurged.Count + Votes.Count + VotesOnPurged.Count + Standings.Count > 0
+            + SuggestionsOnPurged.Count + Votes.Count + VotesOnPurged.Count + Standings.Count
+            + WithUngrantedCheck.Count > 0
             || SuggestionsKept.Exists(suggestion => suggestion.Status == GuideSuggestionStatus.Open);
     }
 }
@@ -377,10 +391,10 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
 /// <summary>
 /// Gives a member back the guides they wrote and what they did to others' — 21 Dec 2026, PR 4a.
 /// <para>
-/// Each guide with its sections and blocks, tags, status, language, dates and engagement counts; every
-/// published version with its full snapshot; the drafts they saved; the suggestions they made, with the
-/// author's decision; their helpful votes; their author standing and badges. Guides they deleted are
-/// included and say so.
+/// Each guide with its sections and blocks, tags, status, language, dates, engagement counts and what became
+/// of its check, with what the reviewer wrote to them; every published version with its full snapshot; the
+/// drafts they saved; the suggestions they made, with the author's decision; their helpful votes; their author
+/// standing and badges. Guides they deleted are included and say so.
 /// </para>
 /// <para>
 /// <b>Withheld, with the reason, every time</b> (owner's decision 7): the moderators' notes on their
@@ -468,6 +482,11 @@ public sealed class GuidesDataExportProvider : IDataExportProvider
             ["archivedAt"] = guide.ArchivedAt,
             ["deletedAt"] = guide.DeletedAt,
             ["currentVersion"] = guide.CurrentVersion,
+            ["verification"] = guide.TrustMark.State.ToString(),
+            ["verificationBadge"] = guide.TrustMark.Badge,
+            ["verificationReason"] = guide.TrustMark.Reason,
+            ["verifiedAt"] = guide.TrustMark.VerifiedAt,
+            ["verificationChangedAt"] = guide.TrustMark.ChangedAt,
             ["tags"] = guide.Tags.OrderBy(tag => tag.Order).Select(tag => tag.Slug).ToList(),
             ["sections"] = guide.Sections
                 .OrderBy(section => section.Order)

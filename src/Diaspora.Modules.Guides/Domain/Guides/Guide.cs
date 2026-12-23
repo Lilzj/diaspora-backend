@@ -1261,6 +1261,35 @@ public sealed class Guide
     public void RecordShare() => Engagement = Engagement.WithShare();
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (23 Dec 2026)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>Whether it carries a check that gave it no badge: refused, unfinished, lapsed or withdrawn.</summary>
+    public bool HoldsAnUngrantedCheck =>
+        TrustMark.State != GuideVerificationState.Verified && TrustMark != GuideTrustMark.None;
+
+    /// <summary>
+    /// Takes off such a check, with the sentence a reviewer wrote about it, once the author's account is erased and
+    /// the guide stays because other members built on it. Without an event: a reader never saw any of it.
+    /// <para>
+    /// <b>A badge it was granted stays.</b> The guide is still open to readers, a granted mark holds no sentence,
+    /// and Trust finds the guide by that mark when it has to take the badge back.
+    /// </para>
+    /// </summary>
+    public void ForgetUngrantedCheck()
+    {
+        if (!HoldsAnUngrantedCheck)
+        {
+            return;
+        }
+
+        TrustMark = GuideTrustMark.None;
+
+        // An answer about that check, read before this and saved after it, would put it back.
+        Touch();
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 
