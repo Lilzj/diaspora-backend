@@ -2,7 +2,6 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Marketplace.Application.Mapping;
 using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Contracts.V1.Responses;
-using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Identifiers;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
@@ -47,19 +46,12 @@ public sealed class GetStorefrontQueryHandler
 
         var seller = await ResolveAsync(query, cancellationToken);
 
-        if (seller is null)
+        if (seller is null || !await _authorization.CanOpenAsync(seller, cancellationToken))
         {
             return Result.Failure<SellerProfileResponse>(MarketplaceErrors.SellerNotFound);
         }
 
         var isOwner = _authorization.CallerId == seller.OwnerUserId;
-
-        // One whose owner is waiting for their account to be deleted answers like one that has gone.
-        if ((seller.Status == SellerStatus.Closed && !isOwner && !_authorization.IsStaff)
-            || await _authorization.IsHiddenByLeavingAsync(seller, cancellationToken))
-        {
-            return Result.Failure<SellerProfileResponse>(MarketplaceErrors.SellerNotFound);
-        }
 
         Modules.Providers.Integration.ProviderSummary? provider = null;
 

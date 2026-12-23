@@ -1,3 +1,4 @@
+using Diaspora.Modules.Jobs.Domain.Applications;
 using Diaspora.Modules.Jobs.Domain.Candidates;
 using Diaspora.Modules.Jobs.Domain.Employers;
 using Diaspora.Modules.Jobs.Domain.Enums;
@@ -47,15 +48,18 @@ public sealed class JobAuthorizationService
     private readonly ICurrentUser _currentUser;
     private readonly IEmployerProfileRepository _employers;
     private readonly ICandidateProfileRepository _candidates;
+    private readonly IJobApplicationFacts _applications;
 
     public JobAuthorizationService(
         ICurrentUser currentUser,
         IEmployerProfileRepository employers,
-        ICandidateProfileRepository candidates)
+        ICandidateProfileRepository candidates,
+        IJobApplicationFacts applications)
     {
         _currentUser = currentUser;
         _employers = employers;
         _candidates = candidates;
+        _applications = applications;
     }
 
     /// <summary>The caller, or null when the request is anonymous.</summary>
@@ -219,6 +223,47 @@ public sealed class JobAuthorizationService
         ArgumentNullException.ThrowIfNull(employer);
 
         return !IsStaff && await IsEmployerLeavingAsync(employer.Id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the caller may open a posting's page: whoever may see it, and somebody whose application it is
+    /// the record of. The page and its pictures ask this.
+    /// </summary>
+    public async Task<bool> CanOpenAsync(
+        JobPosting posting, CancellationToken cancellationToken = default) =>
+        await CanSeeAsync(posting, cancellationToken)
+        || await IsAnApplicantsRecordAsync(posting, cancellationToken);
+
+    /// <summary>Whether the caller may open an employer's page. The page and its pictures ask this.</summary>
+    public async Task<bool> CanOpenAsync(
+        EmployerProfile employer, CancellationToken cancellationToken = default) =>
+        !await IsHiddenByLeavingAsync(employer, cancellationToken);
+
+    /// <summary>
+    /// Whether the caller applied to a posting that has since been archived (22 Dec 2026), or whose employer is
+    /// waiting for their account to be deleted (23 Dec 2026).
+    /// <para>
+    /// Either takes a job off every surface but its own page: their own list of applications still opens it, and
+    /// until then it opened on "not found", for an employer that closed as for one that only tidied up. Reading
+    /// it is all this allows; applying, saving and reporting ask <see cref="CanSeeAsync"/>, which still says no.
+    /// A posting a moderator has hidden stays hidden from everybody but its own team.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsAnApplicantsRecordAsync(
+        JobPosting posting, CancellationToken cancellationToken)
+    {
+        if (posting.IsDeleted
+            || posting.ModerationState == JobModerationState.Hidden
+            || CallerId is not { } caller
+            || (posting.Status != JobStatus.Archived
+                && !await IsHiddenByLeavingAsync(posting, cancellationToken)))
+        {
+            return false;
+        }
+
+        var applied = await _applications.FindAppliedPostingIdsAsync(caller, [posting.Id], cancellationToken);
+
+        return applied.Contains(posting.Id.Value);
     }
 
     private static bool IsOpenByItsLink(JobPosting posting) =>

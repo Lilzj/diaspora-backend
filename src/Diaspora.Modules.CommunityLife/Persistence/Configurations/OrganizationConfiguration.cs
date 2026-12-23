@@ -447,6 +447,7 @@ public sealed class OrganizationConfiguration : IEntityTypeConfiguration<Organiz
                 .HasMaxLength(CommunityLifeLimits.MaxDisplayName);
 
             media.Ignore(value => value.IsDocument);
+            media.Ignore(value => value.IsOnThePage);
 
             media.HasIndex(value => value.MediaId)
                 .HasDatabaseName("ix_community_life_organization_media_asset");

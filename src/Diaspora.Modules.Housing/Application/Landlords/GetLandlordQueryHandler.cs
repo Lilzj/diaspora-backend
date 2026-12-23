@@ -40,7 +40,7 @@ public sealed class GetLandlordQueryHandler
         var profile = await ResolveAsync(request.IdOrSlug, cancellationToken);
 
         // One whose owner is waiting for their account to be deleted answers like one that has gone.
-        if (profile is null || await _authorization.IsHiddenByLeavingAsync(profile, cancellationToken))
+        if (profile is null || !await _authorization.CanOpenAsync(profile, cancellationToken))
         {
             return Result.Failure<LandlordProfileResponse>(HousingErrors.LandlordNotFound);
         }

@@ -39,6 +39,9 @@ public sealed class OrganizationMediaReference
             or CommunityLifeMediaRole.Brochure
             or CommunityLifeMediaRole.VerificationEvidence;
 
+    /// <summary>Whether whoever reads the page sees it. Evidence is only for those who check it.</summary>
+    public bool IsOnThePage => Role is not CommunityLifeMediaRole.VerificationEvidence;
+
     public static OrganizationMediaReference Create(
         Guid mediaId, CommunityLifeMediaRole role, int order, string? caption)
     {
