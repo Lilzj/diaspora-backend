@@ -95,6 +95,22 @@ public sealed class CampaignOrganizerAuthority : ICampaignOrganizerAuthority
     public async Task<string?> DescribeAsync(
         Guid organizationId, CancellationToken cancellationToken = default) =>
         (await _organizations.FindAsync(organizationId, cancellationToken))?.Name;
+
+    public async Task<IReadOnlySet<Guid>> FindRunByNobodyElseAsync(
+        Guid userId, CancellationToken cancellationToken = default)
+    {
+        // Read from the directory and not from the caller's capabilities: this is asked when nobody is signed in.
+        var run = (await _organizations.FindMembershipsForMemberAsync(userId, limit: 100, cancellationToken))
+            .Where(membership => OrganizationCapabilityMap.For(membership.OrganizationId, membership.Role)
+                .Grants(OrganizationCapability.ManageCampaigns))
+            .Select(membership => membership.OrganizationId)
+            .ToHashSet();
+
+        // One that somebody else is in keeps an owner, because whoever owns it alone hands it over before they go.
+        run.IntersectWith(await _organizations.FindLeftWithNobodyAsync(userId, run, cancellationToken));
+
+        return run;
+    }
 }
 
 /// <summary>

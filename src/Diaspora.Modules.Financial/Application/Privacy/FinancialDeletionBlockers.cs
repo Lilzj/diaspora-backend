@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Payments;
@@ -6,6 +7,7 @@ using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
+using Diaspora.Modules.Financial.Extensibility.Campaigns;
 using Diaspora.Platform.Operations.Privacy;
 
 namespace Diaspora.Modules.Financial.Application.Privacy;
@@ -45,19 +47,22 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
     private readonly IRefundRequestRepository _refunds;
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
+    private readonly ICampaignOrganizerAuthority _organizations;
 
     public FinancialDeletionBlockers(
         IWalletRepository wallets,
         IWithdrawalRepository withdrawals,
         IRefundRequestRepository refunds,
         ICampaignRepository campaigns,
-        IDonationCauseRepository causes)
+        IDonationCauseRepository causes,
+        ICampaignOrganizerAuthority organizations)
     {
         _wallets = wallets;
         _withdrawals = withdrawals;
         _refunds = refunds;
         _campaigns = campaigns;
         _causes = causes;
+        _organizations = organizations;
     }
 
     public string Module => FinancialModuleMetadata.Name;
@@ -148,49 +153,81 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
     }
 
     /// <summary>
-    /// Every fundraiser the member organises that is still running and holds money nobody has spent:
-    /// what its cause raised, less what the organiser recorded as spent, the figure the fundraiser's
-    /// own page shows as remaining.
+    /// Every fundraiser that is still running and holds money only this member could settle.
     /// <para>
-    /// Walked to the end rather than read a page at a time: a page of finished fundraisers says nothing
-    /// about the next one, and the money left in it is what this check exists for.
+    /// <b>Not every one they started (23 Dec 2026).</b> An organization's fundraiser is settled by whoever runs the
+    /// organization's fundraising. Somebody who has left the committee cannot do it any more, and was told to all the
+    /// same, so their account could never be deleted; somebody who had not left waited for money that those who stay
+    /// can settle just as well.
     /// </para>
     /// </summary>
     private async Task AddCampaignsAsync(
         Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+    {
+        await foreach (var campaign in WalkAsync(
+            new CampaignFilter { ViewerUserId = userId, OrganizedByViewerOnly = true }, cancellationToken))
+        {
+            if (campaign.OrganizationId is null)
+            {
+                await AddCampaignAsync(campaign, "Your fundraiser", blockers, cancellationToken);
+            }
+        }
+
+        var runByNobodyElse = await _organizations.FindRunByNobodyElseAsync(userId, cancellationToken);
+
+        foreach (var organization in runByNobodyElse)
+        {
+            await foreach (var campaign in WalkAsync(
+                new CampaignFilter { ViewerUserId = userId, OrganizationId = organization }, cancellationToken))
+            {
+                await AddCampaignAsync(campaign, "Your organisation’s fundraiser", blockers, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a fundraiser holds is what its cause raised, less what was recorded as spent: the figure its own page
+    /// shows as remaining.
+    /// </summary>
+    private async Task AddCampaignAsync(
+        Campaign campaign, string whose, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+    {
+        if (await HeldAsync(campaign, cancellationToken) is { } held)
+        {
+            blockers.Add(new AccountDeletionBlocker(
+                Module,
+                AccountDeletionBlockerKind.CampaignHoldingDonations,
+                $"{whose} “{campaign.Title}” still holds {Words(held)} in donations. Settle the money and close it first.",
+                campaign.Id.Value,
+                campaign.Title,
+                held.Amount,
+                held.Currency));
+        }
+    }
+
+    /// <summary>
+    /// Everything a search finds, to the end: a page of finished fundraisers says nothing about the next one, and
+    /// the money left in it is what this check exists for.
+    /// </summary>
+    private async IAsyncEnumerable<Campaign> WalkAsync(
+        CampaignFilter filter, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         DateTimeOffset? before = null;
         List<Guid> seenAtBoundary = [];
 
         while (true)
         {
-            var page = await _campaigns.SearchAsync(new CampaignFilter
-            {
-                ViewerUserId = userId,
-                OrganizedByViewerOnly = true,
-                Before = before,
-                ExcludeIds = seenAtBoundary,
-                Take = CampaignPage
-            }, cancellationToken);
+            var page = await _campaigns.SearchAsync(
+                filter with { Before = before, ExcludeIds = seenAtBoundary, Take = CampaignPage }, cancellationToken);
 
             foreach (var campaign in page)
             {
-                if (await HeldAsync(campaign, cancellationToken) is { } held)
-                {
-                    blockers.Add(new AccountDeletionBlocker(
-                        Module,
-                        AccountDeletionBlockerKind.CampaignHoldingDonations,
-                        $"Your fundraiser “{campaign.Title}” still holds {Words(held)} in donations. Settle the money and close it first.",
-                        campaign.Id.Value,
-                        campaign.Title,
-                        held.Amount,
-                        held.Currency));
-                }
+                yield return campaign;
             }
 
             if (page.Count < CampaignPage)
             {
-                return;
+                yield break;
             }
 
             // The next page starts at the last one's moment, inclusive, less what was already read
