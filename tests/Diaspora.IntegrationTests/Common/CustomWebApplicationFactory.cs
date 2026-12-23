@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Persistence;
 using Diaspora.Platform.Modules.Seeding;
@@ -65,7 +64,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
 
     private readonly Lock _schemaLock = new();
 
-    private DbConnection? _connection;
+    private SqliteConnection? _connection;
     private bool _schemaCreated;
 
     /// <summary>
@@ -420,8 +419,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
                     Diaspora.Platform.Operations.Privacy.IAccountErasureService, RecordingAccountErasureService>());
             }
 
-            _connection = new SqliteConnection("DataSource=:memory:");
-            _connection.Open();
+            _connection = SharedInMemoryDatabase.Open();
 
             services.AddDbContext<DiasporaDbContext>(options => options.UseSqlite(_connection));
         });
@@ -516,9 +514,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
     /// <para>
     /// <b>xUnit v2 disposes a fixture through <c>Dispose()</c>, and base stops the host from inside
     /// it.</b> Closing first therefore closed the database under a running host. Some loops have no
-    /// switch to turn them off here, and <c>SqliteConnection.Close</c> walks its commands with nothing
-    /// guarding them, so a query landing on that moment threw out of the fixture's cleanup: a failed
-    /// CI job on a run reporting <c>Failed: 0</c>.
+    /// switch to turn them off here, so their next query found the database gone.
     /// </para>
     /// </summary>
     protected override void Dispose(bool disposing)
@@ -543,7 +539,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
     /// </summary>
     protected virtual void CloseDatabase()
     {
-        _connection?.Dispose();
+        SharedInMemoryDatabase.Close(_connection);
         _connection = null;
     }
 }
