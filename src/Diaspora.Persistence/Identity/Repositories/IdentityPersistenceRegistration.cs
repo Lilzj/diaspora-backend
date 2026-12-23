@@ -13,12 +13,14 @@ public static class IdentityPersistenceRegistration
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // One repository behind three roles. The erasure sweep's question about due deletions, and the
+        // One repository behind four roles. The erasure sweep's question about due deletions, and the
         // member port's read that finds erased accounts too, are roles of their own (21 Dec 2026),
-        // because the user repository is at the ceiling for one.
+        // because the user repository is at the ceiling for one. So is the list of everybody whose
+        // deletion is scheduled (23 Dec 2026).
         services.AddScoped<UserRepository>();
         services.AddScoped<IUserRepository>(provider => provider.GetRequiredService<UserRepository>());
         services.AddScoped<IDueAccountDeletions>(provider => provider.GetRequiredService<UserRepository>());
+        services.AddScoped<ILeavingAccounts>(provider => provider.GetRequiredService<UserRepository>());
         services.AddScoped<IErasedAccounts>(provider => provider.GetRequiredService<UserRepository>());
         services.AddScoped<IUserSessionRepository, UserSessionRepository>();
         services.AddScoped<IUserDeviceRepository, UserDeviceRepository>();

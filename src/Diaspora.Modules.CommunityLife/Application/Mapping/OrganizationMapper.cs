@@ -4,6 +4,7 @@ using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Integration;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.CommunityLife.Application.Mapping;
 
@@ -18,6 +19,24 @@ namespace Diaspora.Modules.CommunityLife.Application.Mapping;
 /// </summary>
 public static class OrganizationMapper
 {
+    /// <summary>
+    /// An organization's page without the leaders who wait for their account to be deleted (23 Dec 2026).
+    /// </summary>
+    public static OrganizationResponse WithoutLeaving(
+        OrganizationResponse response, IReadOnlyList<UserId> leaving)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+
+        return response with
+        {
+            Leaders =
+            [
+                .. response.Leaders
+                    .Where(leader => !leaving.Any(member => member.Value == leader.MemberUserId))
+            ]
+        };
+    }
+
     public static OrganizationResponse ToResponse(
         Organization organization,
         OrganizationType? type = null,

@@ -47,7 +47,9 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
         var organization = await _organizations.GetAsync(
             OrganizationId.From(organizationId), cancellationToken);
 
-        return organization is null ? null : OrganizationMapper.ToPublished(organization);
+        return organization is null
+            ? null
+            : (await ToPublishedAsync([organization], cancellationToken)).Single();
     }
 
     public async Task<OrganizationSummary?> FindBySlugAsync(
@@ -59,7 +61,7 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
         // is a data feed rather than a page and answers null.
         return organization is null || organization.IsDeleted
             ? null
-            : OrganizationMapper.ToPublished(organization);
+            : (await ToPublishedAsync([organization], cancellationToken)).Single();
     }
 
     public async Task<IReadOnlyDictionary<Guid, OrganizationSummary>> FindManyAsync(
@@ -78,8 +80,8 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
                 .Select(OrganizationId.From)],
             cancellationToken);
 
-        return organizations.ToDictionary(
-            organization => organization.Id.Value, OrganizationMapper.ToPublished);
+        return (await ToPublishedAsync(organizations, cancellationToken))
+            .ToDictionary(organization => organization.OrganizationId);
     }
 
     public async Task<bool> CanActOnBehalfAsync(
@@ -187,6 +189,24 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
             cancellationToken);
 
         return left.Select(id => id.Value).ToHashSet();
+    }
+
+    /// <summary>
+    /// As another module may show them. One that closes with an account waiting to be deleted (23 Dec 2026) reads
+    /// as private, which already keeps it from everybody outside it.
+    /// </summary>
+    private async Task<IReadOnlyList<OrganizationSummary>> ToPublishedAsync(
+        IReadOnlyList<Organization> organizations, CancellationToken cancellationToken)
+    {
+        var closing = await _memberships.FindClosingAsync(
+            [.. organizations.Select(organization => organization.Id)], cancellationToken);
+
+        return
+        [
+            .. organizations.Select(organization => closing.Contains(organization.Id)
+                ? OrganizationMapper.ToPublished(organization) with { IsDiscoverable = false, IsPrivate = true }
+                : OrganizationMapper.ToPublished(organization))
+        ];
     }
 
     private static OrganizationMembershipSummary ToSummary(OrganizationMembership membership) =>

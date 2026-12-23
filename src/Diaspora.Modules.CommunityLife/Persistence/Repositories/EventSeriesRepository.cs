@@ -1,10 +1,12 @@
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Series;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -27,8 +29,13 @@ namespace Diaspora.Modules.CommunityLife.Persistence.Repositories;
 public sealed class EventSeriesRepository : IEventSeriesRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public EventSeriesRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public EventSeriesRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<EventSeries> Series => _dbContext.Set<EventSeries>();
 
@@ -71,6 +78,13 @@ public sealed class EventSeriesRepository : IEventSeriesRepository
         ArgumentNullException.ThrowIfNull(filter);
 
         var query = Apply(Series.AsNoTracking(), filter);
+
+        if (!filter.IncludeNonPublic)
+        {
+            query = query.WithoutLeaving(
+                _dbContext.Set<OrganizationMembership>(), await _leaving.ListAsync(cancellationToken));
+        }
+
         var cursor = CommunityLifeCursor.Parse(filter.Cursor);
 
         query = ApplyOrderAndCursor(query, cursor);

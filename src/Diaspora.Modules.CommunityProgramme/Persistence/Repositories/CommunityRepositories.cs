@@ -4,6 +4,7 @@ using Diaspora.Modules.CommunityProgramme.Domain.Identifiers;
 using Diaspora.Modules.CommunityProgramme.Domain.Policies;
 using Diaspora.Modules.CommunityProgramme.Domain.Repositories;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -25,8 +26,13 @@ namespace Diaspora.Modules.CommunityProgramme.Persistence.Repositories;
 public sealed class CommunityRepository : ICommunityRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CommunityRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CommunityRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CommunityAggregate> Communities => _dbContext.Set<CommunityAggregate>();
 
@@ -94,6 +100,19 @@ public sealed class CommunityRepository : ICommunityRepository
             .AnyAsync(community => community.Slug == slug, cancellationToken);
     }
 
+    public async Task<bool> IsClosingAsync(CommunityId id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return leaving.Count > 0
+            && !await Communities
+                .AsNoTracking()
+                .WithoutLeaving(_dbContext.Set<CommunityMembership>().AsNoTracking(), leaving)
+                .AnyAsync(community => community.Id == id, cancellationToken);
+    }
+
     /// <summary>
     /// The directory.
     /// <para>
@@ -133,7 +152,10 @@ public sealed class CommunityRepository : ICommunityRepository
             .Where(community =>
                 community.Visibility == CommunityVisibility.Public
                 && (community.Status == CommunityStatus.Active
-                    || community.Status == CommunityStatus.Suspended));
+                    || community.Status == CommunityStatus.Suspended))
+            .WithoutLeaving(
+                _dbContext.Set<CommunityMembership>().AsNoTracking(),
+                await _leaving.ListAsync(cancellationToken));
 
         if (!string.IsNullOrWhiteSpace(filter.Query))
         {
@@ -232,8 +254,13 @@ public sealed class CommunityRepository : ICommunityRepository
 public sealed class CommunityMembershipRepository : ICommunityMembershipRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CommunityMembershipRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CommunityMembershipRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CommunityMembership> Memberships => _dbContext.Set<CommunityMembership>();
 
@@ -301,6 +328,7 @@ public sealed class CommunityMembershipRepository : ICommunityMembershipReposito
         // States spelled out: `IsCurrentMember` is a computed property and does not translate.
         var query = Memberships
             .AsNoTracking()
+            .WithoutLeaving(await _leaving.ListAsync(cancellationToken))
             .Where(membership =>
                 membership.CommunityId == communityId
                 && (membership.State == CommunityMembershipState.Member

@@ -10,6 +10,8 @@ using Diaspora.Modules.Housing.Domain.Policies;
 using Diaspora.Modules.Housing.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Querying;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Diaspora.SharedKernel.Search;
 using Microsoft.EntityFrameworkCore;
@@ -33,14 +35,20 @@ namespace Diaspora.Modules.Housing.Persistence.Repositories;
 /// <para>
 /// <b>Visibility is applied here, from the filter's audience fields, and nowhere else.</b> Drafts
 /// and private listings appear only to their own landlord and to staff; hidden ones only to staff.
+/// So do those of a landlord who is waiting for their account to be deleted (23 Dec 2026).
 /// Soft-deleted rows never appear at all — the shared context's global filter owns that predicate.
 /// </para>
 /// </summary>
 public sealed class HousingListingRepository : IHousingListingRepository, IHousingListingSearch, IHousingListingGuards, IHousingListingStatistics
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public HousingListingRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public HousingListingRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<HousingListing> Listings => _dbContext.Set<HousingListing>();
 
@@ -115,7 +123,9 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var query = CardGraph(Apply(Listings.AsNoTracking(), filter));
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        var query = CardGraph(Apply(Listings.AsNoTracking(), filter, leaving));
 
         var landlords = _dbContext.Set<LandlordProfile>().AsNoTracking();
 
@@ -161,7 +171,9 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        return await Apply(Listings.AsNoTracking(), filter).CountAsync(cancellationToken);
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return await Apply(Listings.AsNoTracking(), filter, leaving).CountAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<HousingNearestCandidate>> QueryNearestCandidatesAsync(
@@ -169,10 +181,12 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
     {
         ArgumentNullException.ThrowIfNull(filter);
 
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
         // The same predicate as a page — audience, bounds and every filter — so a "nearest first"
         // search can only ever reorder what an ordinary search would have returned. Five columns,
         // no graph: the engine measures these and reads the cards for one page afterwards.
-        return await Apply(Listings.AsNoTracking(), filter)
+        return await Apply(Listings.AsNoTracking(), filter, leaving)
             .Where(listing => listing.Address.Latitude != null && listing.Address.Longitude != null)
             .OrderBy(listing => listing.Slug.Value)
             .Take(Math.Max(1, limit))
@@ -311,7 +325,7 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
             return 0;
         }
 
-        return await PubliclyVisible(Listings.AsNoTracking())
+        return await PubliclyVisible(Listings.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .Where(listing =>
                 listing.Location.AreaPath != null
                 && listing.Location.AreaPath.StartsWith(areaPath))
@@ -332,7 +346,7 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
         // and "None" is a price nobody stated a period for; neither is a monthly rent.
         RentPeriod[] monthly = [RentPeriod.PerWeek, RentPeriod.PerMonth, RentPeriod.PerQuarter, RentPeriod.PerYear];
 
-        return await PubliclyVisible(Listings.AsNoTracking())
+        return await PubliclyVisible(Listings.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .Where(listing =>
                 listing.Location.CountryCode == country
                 && listing.Price.IsDisclosed
@@ -364,7 +378,7 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
             return 0;
         }
 
-        return await PubliclyVisible(Listings.AsNoTracking())
+        return await PubliclyVisible(Listings.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .Where(listing => listing.Location.CountryCode == country)
             .CountAsync(cancellationToken);
     }
@@ -387,14 +401,16 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
     }
 
     public async Task<int> CountInNeighborhoodAsync(
-        Guid areaId, CancellationToken cancellationToken = default)
+        Guid areaId, bool includeLeaving = false, CancellationToken cancellationToken = default)
     {
         if (areaId == Guid.Empty)
         {
             return 0;
         }
 
-        return await PubliclyVisible(Listings.AsNoTracking())
+        return await PubliclyVisible(
+                Listings.AsNoTracking(),
+                includeLeaving ? [] : await _leaving.ListAsync(cancellationToken))
             .Where(listing => listing.Location.NeighborhoodAreaId == areaId)
             .CountAsync(cancellationToken);
     }
@@ -420,7 +436,7 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
             return new Dictionary<Guid, int>();
         }
 
-        var counts = await PubliclyVisible(Listings.AsNoTracking())
+        var counts = await PubliclyVisible(Listings.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .Where(listing =>
                 listing.Location.NeighborhoodAreaId != null
                 && keys.Contains(listing.Location.NeighborhoodAreaId.Value))
@@ -465,13 +481,33 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
     /// the neighbourhood profile's count and the country page must all mean the same thing by
     /// "a property that is here".
     /// </summary>
-    private static IQueryable<HousingListing> PubliclyVisible(IQueryable<HousingListing> query) =>
-        query.Where(listing =>
+    private IQueryable<HousingListing> PubliclyVisible(
+        IQueryable<HousingListing> query, IReadOnlyList<UserId> leaving) =>
+        WithoutLeavingLandlords(query, leaving).Where(listing =>
             listing.Visibility == HousingVisibility.Public
             && listing.ModerationState == HousingModerationState.Clear
             && (listing.Status == HousingListingStatus.Available
                 || listing.Status == HousingListingStatus.Published
                 || listing.Status == HousingListingStatus.Reserved));
+
+    /// <summary>
+    /// Leaves out what is let by somebody waiting for their account to be deleted, all of which goes with the
+    /// account (23 Dec 2026). With nobody waiting the query is returned as it came.
+    /// </summary>
+    private IQueryable<HousingListing> WithoutLeavingLandlords(
+        IQueryable<HousingListing> query, IReadOnlyList<UserId> leaving)
+    {
+        if (leaving.Count == 0)
+        {
+            return query;
+        }
+
+        var theirs = _dbContext.Set<LandlordProfile>()
+            .Where(landlord => leaving.Contains(landlord.OwnerUserId))
+            .Select(landlord => landlord.Id);
+
+        return query.Where(listing => !theirs.Contains(listing.LandlordId));
+    }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Filtering
@@ -493,9 +529,9 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
             + "move the search into memory. Lowering both sides is what makes the match "
             + "case-insensitive on Postgres, where LIKE and = are not.")]
     private IQueryable<HousingListing> Apply(
-        IQueryable<HousingListing> query, HousingListingQueryFilter filter)
+        IQueryable<HousingListing> query, HousingListingQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
-        query = ApplyAudience(query, filter);
+        query = ApplyAudience(query, filter, leaving);
 
         if (filter.ListingIds is { Count: > 0 })
         {
@@ -561,13 +597,16 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
     /// The one place drafts, unlisted and hidden listings are let through. Every listing query in
     /// the module goes through it, so the rule is written once rather than remembered per caller.
     /// </summary>
-    private static IQueryable<HousingListing> ApplyAudience(
-        IQueryable<HousingListing> query, HousingListingQueryFilter filter)
+    private IQueryable<HousingListing> ApplyAudience(
+        IQueryable<HousingListing> query, HousingListingQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
         if (filter.ViewerIsStaff)
         {
             return query;
         }
+
+        // Nothing of the caller's own goes with it: signing in is what takes a deletion back.
+        query = WithoutLeavingLandlords(query, leaving);
 
         if (filter.IncludeNonPublic && filter.ViewerLandlordId is { } viewerLandlordId)
         {

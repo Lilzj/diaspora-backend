@@ -5,6 +5,7 @@ using Diaspora.Modules.Jobs.Domain.Policies;
 using Diaspora.Modules.Jobs.Domain.Postings;
 using Diaspora.Modules.Jobs.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -23,8 +24,13 @@ namespace Diaspora.Modules.Jobs.Persistence.Repositories;
 public sealed class EmployerProfileRepository : IEmployerProfileRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public EmployerProfileRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public EmployerProfileRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<EmployerProfile> Employers => _dbContext.Set<EmployerProfile>();
 
@@ -95,6 +101,28 @@ public sealed class EmployerProfileRepository : IEmployerProfileRepository
 
         return await Employers.IgnoreQueryFilters()
             .AnyAsync(employer => employer.Slug.Value == value, cancellationToken);
+    }
+
+    public async Task<IReadOnlySet<EmployerProfileId>> FindHiddenByLeavingAsync(
+        IReadOnlyCollection<EmployerProfileId> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        if (leaving.Count == 0 || ids.Count == 0)
+        {
+            return new HashSet<EmployerProfileId>();
+        }
+
+        var keys = ids.Distinct().ToList();
+
+        return (await Employers.AsNoTracking()
+                .RunOnlyBy(leaving)
+                .Where(employer => keys.Contains(employer.Id))
+                .Select(employer => employer.Id)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
     }
 
     public async Task<CursorPagedResult<EmployerProfile>> QueryAsync(

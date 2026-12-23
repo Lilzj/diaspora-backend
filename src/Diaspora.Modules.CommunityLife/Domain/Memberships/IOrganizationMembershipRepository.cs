@@ -83,6 +83,13 @@ public interface IOrganizationMembershipRepository
         MembershipRole role,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Which of these organizations close with an account that is waiting to be deleted (23 Dec 2026): somebody
+    /// who is leaving owns them, and nobody who stays belongs to them. Until then they are out of public sight.
+    /// </summary>
+    Task<IReadOnlySet<OrganizationId>> FindClosingAsync(
+        IReadOnlyCollection<OrganizationId> organizationIds, CancellationToken cancellationToken = default);
+
     /// <summary>Memberships whose renewal window has passed. The lapse sweep's work list.</summary>
     Task<IReadOnlyList<OrganizationMembership>> FindLapsedAsync(
         DateTimeOffset asOf, int batchSize, CancellationToken cancellationToken = default);

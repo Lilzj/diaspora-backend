@@ -22,6 +22,7 @@ public sealed class GetCampaignQueryHandler : IQueryHandler<GetCampaignQuery, Ca
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
     private readonly CampaignAccessService _access;
+    private readonly LeavingFundraisers _leaving;
     private readonly CurrencyCatalog _currencies;
     private readonly IClock _clock;
 
@@ -29,12 +30,14 @@ public sealed class GetCampaignQueryHandler : IQueryHandler<GetCampaignQuery, Ca
         ICampaignRepository campaigns,
         IDonationCauseRepository causes,
         CampaignAccessService access,
+        LeavingFundraisers leaving,
         CurrencyCatalog currencies,
         IClock clock)
     {
         _campaigns = campaigns;
         _causes = causes;
         _access = access;
+        _leaving = leaving;
         _currencies = currencies;
         _clock = clock;
     }
@@ -66,13 +69,15 @@ public sealed class GetCampaignQueryHandler : IQueryHandler<GetCampaignQuery, Ca
             ? await _causes.FindAsync(causeId, cancellationToken)
             : null;
 
-        return Result.Success(CampaignMapper.ToResponse(
+        var response = CampaignMapper.ToResponse(
             campaign,
             cause,
             canManage,
             _clock.UtcNow,
             await CampaignMapper.SymbolAsync(_currencies, campaign.Currency, cancellationToken),
-            _access.CanDecideReview()));
+            _access.CanDecideReview());
+
+        return Result.Success(await _leaving.ShowAsync(campaign, response, cancellationToken));
     }
 }
 
@@ -89,6 +94,7 @@ public sealed class SearchCampaignsQueryHandler
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
     private readonly CampaignAccessService _access;
+    private readonly LeavingFundraisers _leaving;
     private readonly CurrencyCatalog _currencies;
     private readonly IClock _clock;
 
@@ -96,12 +102,14 @@ public sealed class SearchCampaignsQueryHandler
         ICampaignRepository campaigns,
         IDonationCauseRepository causes,
         CampaignAccessService access,
+        LeavingFundraisers leaving,
         CurrencyCatalog currencies,
         IClock clock)
     {
         _campaigns = campaigns;
         _causes = causes;
         _access = access;
+        _leaving = leaving;
         _currencies = currencies;
         _clock = clock;
     }
@@ -159,13 +167,15 @@ public sealed class SearchCampaignsQueryHandler
                 ? found
                 : null;
 
-            items.Add(CampaignMapper.ToResponse(
+            var response = CampaignMapper.ToResponse(
                 campaign,
                 cause,
                 await _access.CanManageAsync(campaign, caller, cancellationToken),
                 now,
                 symbols.TryGetValue(campaign.Currency, out var facts) ? facts.Symbol : null,
-                _access.CanDecideReview()));
+                _access.CanDecideReview());
+
+            items.Add(await _leaving.ShowAsync(campaign, response, cancellationToken));
         }
 
         return Result.Success(new GivingPageResponse<CampaignResponse>

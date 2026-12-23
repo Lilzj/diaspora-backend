@@ -2,10 +2,12 @@ using System.Diagnostics.CodeAnalysis;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -29,8 +31,13 @@ namespace Diaspora.Modules.CommunityLife.Persistence.Repositories;
 public sealed class CommunityEventRepository : ICommunityEventRepository, ICommunityEventSearch, ICommunityEventGuards, ICommunityEventSeries, ICommunityEventStatistics
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CommunityEventRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CommunityEventRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CommunityEvent> Events => _dbContext.Set<CommunityEvent>();
 
@@ -77,6 +84,12 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
         ArgumentNullException.ThrowIfNull(filter);
 
         var query = Apply(Events.AsNoTracking(), filter);
+
+        if (!filter.IncludeNonPublic)
+        {
+            query = await WithoutLeavingAsync(query, cancellationToken);
+        }
+
         var parsed = CommunityLifeCursor.Parse(filter.Cursor);
 
         query = ApplyOrderAndCursor(query, filter, parsed);
@@ -186,8 +199,7 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
             return 0;
         }
 
-        return await Events
-            .AsNoTracking()
+        return await (await WithoutLeavingAsync(Events.AsNoTracking(), cancellationToken))
             .CountAsync(
                 communityEvent => communityEvent.Location.AreaPath != null
                     && communityEvent.Location.AreaPath.StartsWith(areaPathPrefix)
@@ -207,8 +219,7 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
             return 0;
         }
 
-        return await Events
-            .AsNoTracking()
+        return await (await WithoutLeavingAsync(Events.AsNoTracking(), cancellationToken))
             .CountAsync(
                 communityEvent => communityEvent.Location.CountryCode == normalized
                     && communityEvent.Status == EventStatus.Published
@@ -244,8 +255,7 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var query = Events
-            .AsNoTracking()
+        var query = (await WithoutLeavingAsync(Events.AsNoTracking(), cancellationToken))
             .Where(communityEvent =>
                 (communityEvent.Status == EventStatus.Published
                     || communityEvent.Status == EventStatus.InProgress)
@@ -285,8 +295,7 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
         // A bounding box rather than a haversine, and the caller refines. Location owns distance
         // arithmetic; this narrows to an indexed range so the refinement is over tens of rows
         // rather than the whole table.
-        return await Events
-            .AsNoTracking()
+        return await (await WithoutLeavingAsync(Events.AsNoTracking(), cancellationToken))
             .Where(communityEvent =>
                 communityEvent.Status == EventStatus.Published
                 && communityEvent.Visibility == EventVisibility.Public
@@ -568,6 +577,11 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
     public void Update(CommunityEvent communityEvent) => Events.Update(communityEvent);
 
     // ── Query composition ───────────────────────────────────────────────────────────────────
+
+    private async Task<IQueryable<CommunityEvent>> WithoutLeavingAsync(
+        IQueryable<CommunityEvent> query, CancellationToken cancellationToken) =>
+        query.WithoutLeaving(
+            _dbContext.Set<OrganizationMembership>(), await _leaving.ListAsync(cancellationToken));
 
     [SuppressMessage(
         "Globalization", "CA1304:Specify CultureInfo",

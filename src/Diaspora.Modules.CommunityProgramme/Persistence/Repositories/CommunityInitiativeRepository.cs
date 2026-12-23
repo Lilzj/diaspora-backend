@@ -2,6 +2,7 @@ using Diaspora.Modules.CommunityProgramme.Domain.Communities;
 using Diaspora.Modules.CommunityProgramme.Domain.Identifiers;
 using Diaspora.Modules.CommunityProgramme.Domain.Repositories;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,8 +18,13 @@ namespace Diaspora.Modules.CommunityProgramme.Persistence.Repositories;
 public sealed class CommunityInitiativeRepository : ICommunityInitiativeRepository, ICommunityInitiativeParticipants, ICommunityInitiativeUpdates
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CommunityInitiativeRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CommunityInitiativeRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CommunityInitiative> Initiatives => _dbContext.Set<CommunityInitiative>();
 
@@ -27,9 +33,11 @@ public sealed class CommunityInitiativeRepository : ICommunityInitiativeReposito
 
     private DbSet<CommunityInitiativeUpdate> Updates => _dbContext.Set<CommunityInitiativeUpdate>();
 
-    private IQueryable<CommunityMembership> CurrentMembers(CommunityId communityId) =>
+    private async Task<IQueryable<CommunityMembership>> CurrentMembersAsync(
+        CommunityId communityId, CancellationToken cancellationToken) =>
         _dbContext.Set<CommunityMembership>()
             .AsNoTracking()
+            .WithoutLeaving(await _leaving.ListAsync(cancellationToken))
             .Where(membership => membership.CommunityId == communityId
                 && (membership.State == CommunityMembershipState.Member
                     || membership.State == CommunityMembershipState.VerifiedMember));
@@ -81,7 +89,7 @@ public sealed class CommunityInitiativeRepository : ICommunityInitiativeReposito
         }
 
         var ids = initiativeIds.ToList();
-        var members = CurrentMembers(communityId);
+        var members = await CurrentMembersAsync(communityId, cancellationToken);
 
         var counts = await Participants.AsNoTracking()
             .Where(participant => ids.Contains(participant.InitiativeId)
@@ -175,12 +183,14 @@ public sealed class CommunityInitiativeRepository : ICommunityInitiativeReposito
 
         // The roll decides, as it does for role holders: Public to anybody who may read the
         // community, CommunityOnly to its current members, Private to nobody but the member.
+        var members = await CurrentMembersAsync(communityId, cancellationToken);
+
         var visible = viewer is null
-            ? CurrentMembers(communityId).Where(membership =>
+            ? members.Where(membership =>
                 membership.Visibility == CommunityMembershipVisibility.Public
                 || (includeCommunityOnly
                     && membership.Visibility == CommunityMembershipVisibility.CommunityOnly))
-            : CurrentMembers(communityId).Where(membership =>
+            : members.Where(membership =>
                 membership.Visibility == CommunityMembershipVisibility.Public
                 || (includeCommunityOnly
                     && membership.Visibility == CommunityMembershipVisibility.CommunityOnly)

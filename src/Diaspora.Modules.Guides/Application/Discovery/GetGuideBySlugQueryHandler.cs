@@ -49,7 +49,7 @@ public sealed class GetGuideBySlugQueryHandler
 
         var guide = await _guides.GetBySlugAsync(slug.Value, cancellationToken);
 
-        if (guide is null || !_authorization.CanSee(guide))
+        if (guide is null || !await _authorization.CanSeeAsync(guide, cancellationToken))
         {
             return Result.Failure<GuideResponse>(GuideErrors.NotFound);
         }

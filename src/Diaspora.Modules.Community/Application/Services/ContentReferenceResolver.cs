@@ -3,6 +3,7 @@ using Diaspora.Modules.Community.Domain.Errors;
 using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Community.Application.Services;
@@ -24,12 +25,14 @@ public sealed class ContentReferenceResolver
 {
     private readonly CommunityContentSourceRegistry _sources;
     private readonly ICommunityPostReader _posts;
+    private readonly ILeavingMembers _leaving;
 
     public ContentReferenceResolver(
-        CommunityContentSourceRegistry sources, ICommunityPostReader posts)
+        CommunityContentSourceRegistry sources, ICommunityPostReader posts, ILeavingMembers leaving)
     {
         _sources = sources;
         _posts = posts;
+        _leaving = leaving;
     }
 
     /// <summary>Parses and validates. Fails when nothing owns the type.</summary>
@@ -87,7 +90,10 @@ public sealed class ContentReferenceResolver
                 Reference = reference,
                 AuthorId = post.AuthorId.Value,
                 Title = post.Title ?? post.Body.Value,
-                Exists = !post.IsDeleted,
+
+                // Nobody can open one whose author waits for their account to be deleted (23 Dec 2026), so nobody
+                // comments on it, reacts to it, saves it or shares it.
+                Exists = !post.IsDeleted && !(await _leaving.ListAsync(cancellationToken)).Hide(post),
                 Visibility = post.Audience.Level,
                 CountryCode = post.Location.CountryCode,
                 AreaId = post.Location.AreaId,

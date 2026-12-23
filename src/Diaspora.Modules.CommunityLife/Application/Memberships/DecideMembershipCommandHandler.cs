@@ -83,6 +83,13 @@ public sealed class DecideMembershipCommandHandler
             return Result.Failure<MembershipResponse>(permitted.Error);
         }
 
+        // The answer its page gives. An invitation can still be declined.
+        if (command.Request.Approve
+            && await _authorization.IsHiddenByLeavingAsync(membership.OrganizationId, cancellationToken))
+        {
+            return Result.Failure<MembershipResponse>(CommunityLifeErrors.OrganizationNotFound);
+        }
+
         var now = _clock.UtcNow;
 
         var decided = command.Request.Approve

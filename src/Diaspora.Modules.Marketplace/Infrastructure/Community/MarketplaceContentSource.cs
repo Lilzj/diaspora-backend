@@ -4,6 +4,7 @@ using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Policies;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Marketplace.Infrastructure.Community;
@@ -33,12 +34,14 @@ public sealed class MarketplaceContentSource : ICommunityContentSource
 {
     private readonly IMarketplaceListingRepository _listings;
     private readonly ISellerProfileRepository _sellers;
+    private readonly ILeavingMembers _leaving;
 
     public MarketplaceContentSource(
-        IMarketplaceListingRepository listings, ISellerProfileRepository sellers)
+        IMarketplaceListingRepository listings, ISellerProfileRepository sellers, ILeavingMembers leaving)
     {
         _listings = listings;
         _sellers = sellers;
+        _leaving = leaving;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Marketplace;
@@ -72,10 +75,12 @@ public sealed class MarketplaceContentSource : ICommunityContentSource
         var sellers = await _sellers.GetManyAsync(
             [.. listings.Select(listing => listing.SellerId).Distinct()], cancellationToken);
 
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
         foreach (var listing in listings)
         {
             described[listing.Id.Value] =
-                Describe(listing, sellers.GetValueOrDefault(listing.SellerId));
+                Describe(listing, sellers.GetValueOrDefault(listing.SellerId), leaving);
         }
 
         return described;
@@ -90,11 +95,11 @@ public sealed class MarketplaceContentSource : ICommunityContentSource
     {
         var seller = await _sellers.GetForReadAsync(listing.SellerId, cancellationToken);
 
-        return Describe(listing, seller);
+        return Describe(listing, seller, await _leaving.ListAsync(cancellationToken));
     }
 
     private static ContentDescriptor Describe(
-        MarketplaceListing listing, SellerProfile? seller) => new()
+        MarketplaceListing listing, SellerProfile? seller, IReadOnlyList<UserId> leaving) => new()
         {
             Reference = ContentReference.Create(
                 CommunityContentType.Marketplace, listing.Id.Value),
@@ -103,7 +108,10 @@ public sealed class MarketplaceContentSource : ICommunityContentSource
             // listing belongs to the profile; the author of the content is whoever owns it.
             AuthorId = seller?.OwnerUserId.Value ?? listing.CreatedByUserId.Value,
             Title = listing.Title.Value,
-            Exists = !listing.IsDeleted,
+
+            // Nobody can open one whose seller is waiting for their account to be deleted, so nobody asks a
+            // question under it, saves it or shares it.
+            Exists = !listing.IsDeleted && (seller is null || !leaving.Contains(seller.OwnerUserId)),
             Visibility = ToCommunityVisibility(listing),
             CountryCode = listing.Location.CountryCode,
             AreaId = listing.Location.AreaId,

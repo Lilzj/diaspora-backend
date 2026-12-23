@@ -97,6 +97,13 @@ public interface IGuideReader
 
     /// <summary>The full graph, by the deep-link handle.</summary>
     Task<Guide?> GetBySlugAsync(GuideSlug slug, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Which of these guides go with an author who waits for their account to be deleted (23 Dec 2026). Out of
+    /// public sight until they sign in. One that another member built on is not among them: it stays.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> FindHiddenByLeavingAsync(
+        IReadOnlyCollection<Guid> guideIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

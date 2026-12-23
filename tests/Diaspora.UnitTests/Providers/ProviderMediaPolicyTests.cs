@@ -46,8 +46,9 @@ public sealed class ProviderMediaPolicyTests
             currentUser.UserId.Returns(caller);
             currentUser.Role.Returns(role);
 
-            return await new ProviderMediaPolicy(providers, new ProviderAuthorizationService(currentUser))
-                .CanManageOwnerAsync(provider.Id.Value);
+            var authorization = new ProviderAuthorizationService(currentUser, Substitute.For<IProviderMembership>());
+
+            return await new ProviderMediaPolicy(providers, authorization).CanManageOwnerAsync(provider.Id.Value);
         }
     }
 }

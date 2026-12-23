@@ -1,11 +1,13 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Community.Application.Mapping;
+using Diaspora.Modules.Community.Application.Services;
 using Diaspora.Modules.Community.Contracts.V1.Responses;
 using Diaspora.Modules.Community.Domain.Errors;
 using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Domain.Polls;
 using Diaspora.Modules.Community.Domain.Posts;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -24,6 +26,7 @@ public sealed class CastVoteCommandHandler : ICommandHandler<CastVoteCommand, Po
     private readonly ICommunityPostRepository _posts;
     private readonly IPollVoteRepository _votes;
     private readonly ICurrentUser _currentUser;
+    private readonly ILeavingMembers _leaving;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
@@ -31,12 +34,14 @@ public sealed class CastVoteCommandHandler : ICommandHandler<CastVoteCommand, Po
         ICommunityPostRepository posts,
         IPollVoteRepository votes,
         ICurrentUser currentUser,
+        ILeavingMembers leaving,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
         _posts = posts;
         _votes = votes;
         _currentUser = currentUser;
+        _leaving = leaving;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -55,7 +60,8 @@ public sealed class CastVoteCommandHandler : ICommandHandler<CastVoteCommand, Po
 
         var post = await _posts.GetAsync(CommunityPostId.From(request.PostId), cancellationToken);
 
-        if (post?.Poll is not { } poll)
+        // The answer to a vote says what was asked, so a poll goes out of sight with its post.
+        if (post?.Poll is not { } poll || (await _leaving.ListAsync(cancellationToken)).Hide(post))
         {
             return Result.Failure<PollResponse>(CommunityErrors.PollNotFound);
         }

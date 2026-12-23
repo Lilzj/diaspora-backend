@@ -49,6 +49,13 @@ public interface IEmployerProfileRepository
     /// <summary>Advisory uniqueness check. The unique index is what actually guarantees it.</summary>
     Task<bool> SlugExistsAsync(JobSlug slug, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Which of these employers nobody runs but members waiting for their account to be deleted (23 Dec 2026).
+    /// Out of public sight with their jobs until one of them signs in.
+    /// </summary>
+    Task<IReadOnlySet<EmployerProfileId>> FindHiddenByLeavingAsync(
+        IReadOnlyCollection<EmployerProfileId> ids, CancellationToken cancellationToken = default);
+
     /// <summary>The employer holding Trust's case identifier, tracked. How an outcome lands.</summary>
     Task<EmployerProfile?> GetByVerificationIdAsync(
         Guid verificationId, CancellationToken cancellationToken = default);

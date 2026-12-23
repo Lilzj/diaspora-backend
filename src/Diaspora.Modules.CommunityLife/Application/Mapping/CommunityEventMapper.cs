@@ -5,6 +5,7 @@ using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
 using Diaspora.Modules.CommunityLife.Integration;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.CommunityLife.Application.Mapping;
 
@@ -23,6 +24,41 @@ namespace Diaspora.Modules.CommunityLife.Application.Mapping;
 /// </summary>
 public static class CommunityEventMapper
 {
+    /// <summary>
+    /// An event without those on its bill who wait for their account to be deleted (23 Dec 2026): their entries,
+    /// and their names off the programme, which names its speakers in text. The erasure does the same for good,
+    /// in <c>CommunityEvent.ForgetMember</c>.
+    /// </summary>
+    public static EventResponse WithoutLeaving(EventResponse response, IReadOnlyList<UserId> leaving)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+
+        var going = response.Speakers
+            .Where(speaker => leaving.Any(member => member.Value == speaker.MemberUserId))
+            .ToList();
+
+        if (going.Count == 0)
+        {
+            return response;
+        }
+
+        var billed = response.Speakers.Except(going).ToList();
+        var names = going.Select(speaker => speaker.Name)
+            .Except(billed.Select(speaker => speaker.Name), StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
+
+        return response with
+        {
+            Speakers = billed,
+            Agenda =
+            [
+                .. response.Agenda.Select(item => item.SpeakerName is { } name && names.Contains(name)
+                    ? item with { SpeakerName = null }
+                    : item)
+            ]
+        };
+    }
+
     public static EventResponse ToResponse(
         CommunityEvent communityEvent,
         EventCategory? category = null,

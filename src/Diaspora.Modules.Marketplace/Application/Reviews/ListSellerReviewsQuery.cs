@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Marketplace.Application.Mapping;
+using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Contracts.V1.Responses;
 using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Identifiers;
@@ -42,13 +43,18 @@ public sealed class ListSellerReviewsQueryHandler
 {
     private readonly ISellerProfileRepository _sellers;
     private readonly ISellerReviewRepository _reviews;
+    private readonly MarketplaceAuthorizationService _authorization;
     private readonly IClock _clock;
 
     public ListSellerReviewsQueryHandler(
-        ISellerProfileRepository sellers, ISellerReviewRepository reviews, IClock clock)
+        ISellerProfileRepository sellers,
+        ISellerReviewRepository reviews,
+        MarketplaceAuthorizationService authorization,
+        IClock clock)
     {
         _sellers = sellers;
         _reviews = reviews;
+        _authorization = authorization;
         _clock = clock;
     }
 
@@ -60,7 +66,9 @@ public sealed class ListSellerReviewsQueryHandler
         var sellerId = SellerProfileId.From(request.SellerId);
         var seller = await _sellers.GetForReadAsync(sellerId, cancellationToken);
 
-        if (seller is null || seller.IsDeleted)
+        if (seller is null
+            || seller.IsDeleted
+            || await _authorization.IsHiddenByLeavingAsync(seller, cancellationToken))
         {
             return Result.Failure<SellerReviewPageResponse>(MarketplaceErrors.SellerNotFound);
         }

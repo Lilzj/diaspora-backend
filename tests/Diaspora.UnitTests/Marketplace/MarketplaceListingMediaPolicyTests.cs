@@ -5,6 +5,7 @@ using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using Diaspora.UnitTests.Marketplace.TestData;
 using FluentAssertions;
 using NSubstitute;
@@ -170,7 +171,7 @@ public sealed class MarketplaceListingMediaPolicyTests
         var sellers = Substitute.For<ISellerProfileRepository>();
         sellers.GetAsync(Arg.Any<SellerProfileId>(), Arg.Any<CancellationToken>()).Returns(seller);
 
-        return new MarketplaceAuthorizationService(currentUser, sellers);
+        return new MarketplaceAuthorizationService(currentUser, sellers, new FakeLeavingMembers());
     }
 
     private static MediaAccessRequest Request(MarketplaceListing listing) => new()

@@ -43,12 +43,16 @@ public sealed class OrganizationContentSource : ICommunityContentSource
 {
     private readonly IOrganizationRepository _organizations;
     private readonly CommunityLifeContentOwners _owners;
+    private readonly CommunityLifeAuthorizationService _authorization;
 
     public OrganizationContentSource(
-        IOrganizationRepository organizations, CommunityLifeContentOwners owners)
+        IOrganizationRepository organizations,
+        CommunityLifeContentOwners owners,
+        CommunityLifeAuthorizationService authorization)
     {
         _organizations = organizations;
         _owners = owners;
+        _authorization = authorization;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Organization;
@@ -103,7 +107,10 @@ public sealed class OrganizationContentSource : ICommunityContentSource
         // B6's model is about people, and an organization is answerable through its owner.
         AuthorId = (await _owners.OfOrganizationAsync(organization, cancellationToken)).Value,
         Title = organization.Name.Value,
-        Exists = !organization.IsDeleted,
+
+        // One left with nobody but somebody waiting for their account to be deleted closes with it.
+        Exists = !organization.IsDeleted
+            && !await _authorization.IsHiddenByLeavingAsync(organization, cancellationToken),
         Visibility = ToCommunityVisibility(organization),
         CountryCode = organization.Location.CountryCode,
 

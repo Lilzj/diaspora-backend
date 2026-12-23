@@ -54,7 +54,9 @@ public sealed class ListProviderReviewsQueryHandler
         var providerId = ProviderId.From(query.ProviderId);
         var provider = await _providers.GetForReadAsync(providerId, cancellationToken);
 
-        if (provider is null || provider.IsDeleted)
+        if (provider is null
+            || provider.IsDeleted
+            || await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken))
         {
             return Result.Failure<ProviderReviewPageResponse>(ProviderErrors.NotFound);
         }

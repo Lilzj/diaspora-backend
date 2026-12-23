@@ -26,6 +26,14 @@ public interface IListingCategoryRepository
     Task<IReadOnlyList<ListingCategory>> GetAllAsync(
         bool includeInactive, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// How many of the listings a category counts are out of sight because their seller is waiting for their
+    /// account to be deleted (23 Dec 2026), by category key. The stored count keeps them: they are back the day
+    /// the seller signs in.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, int>> CountHiddenByLeavingAsync(
+        CancellationToken cancellationToken = default);
+
     /// <summary>Everything beneath a path, inclusive. The subtree filter's source.</summary>
     Task<IReadOnlyList<ListingCategory>> GetSubtreeAsync(
         string path, CancellationToken cancellationToken = default);

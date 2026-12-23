@@ -2,6 +2,8 @@ using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Domain.Comments;
 using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Community.Infrastructure.Content;
 
@@ -17,8 +19,13 @@ namespace Diaspora.Modules.Community.Infrastructure.Content;
 public sealed class CommentContentSource : ICommunityContentSource
 {
     private readonly ICommentRepository _comments;
+    private readonly ILeavingMembers _leaving;
 
-    public CommentContentSource(ICommentRepository comments) => _comments = comments;
+    public CommentContentSource(ICommentRepository comments, ILeavingMembers leaving)
+    {
+        _comments = comments;
+        _leaving = leaving;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Comment;
 
@@ -27,7 +34,7 @@ public sealed class CommentContentSource : ICommunityContentSource
     {
         var comment = await _comments.GetAsync(CommentId.From(contentId), cancellationToken);
 
-        return comment is null ? null : Describe(comment);
+        return comment is null ? null : Describe(comment, await _leaving.ListAsync(cancellationToken));
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -36,6 +43,7 @@ public sealed class CommentContentSource : ICommunityContentSource
         ArgumentNullException.ThrowIfNull(contentIds);
 
         var described = new Dictionary<Guid, ContentDescriptor>();
+        var leaving = await _leaving.ListAsync(cancellationToken);
 
         foreach (var id in contentIds.Distinct())
         {
@@ -43,19 +51,19 @@ public sealed class CommentContentSource : ICommunityContentSource
 
             if (comment is not null)
             {
-                described[id] = Describe(comment);
+                described[id] = Describe(comment, leaving);
             }
         }
 
         return described;
     }
 
-    private static ContentDescriptor Describe(Comment comment) => new()
+    private static ContentDescriptor Describe(Comment comment, IReadOnlyList<UserId> leaving) => new()
     {
         Reference = comment.Reference,
         AuthorId = comment.AuthorId.Value,
         Title = comment.IsTombstoned ? "(removed comment)" : Summarise(comment.Body.Value),
-        Exists = !comment.IsDeleted,
+        Exists = !comment.IsDeleted && !leaving.Contains(comment.AuthorId),
         Visibility = VisibilityLevel.Public,
         AcceptsComments = false
     };

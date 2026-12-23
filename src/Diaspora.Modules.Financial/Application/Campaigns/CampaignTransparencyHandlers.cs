@@ -118,15 +118,18 @@ public sealed class GetCampaignUpdatesQueryHandler
     private readonly ICampaignRepository _campaigns;
     private readonly ICampaignUpdateRepository _updates;
     private readonly CampaignAccessService _access;
+    private readonly LeavingFundraisers _leaving;
 
     public GetCampaignUpdatesQueryHandler(
         ICampaignRepository campaigns,
         ICampaignUpdateRepository updates,
-        CampaignAccessService access)
+        CampaignAccessService access,
+        LeavingFundraisers leaving)
     {
         _campaigns = campaigns;
         _updates = updates;
         _access = access;
+        _leaving = leaving;
     }
 
     public async Task<Result<GivingPageResponse<CampaignUpdateResponse>>> Handle(
@@ -168,7 +171,8 @@ public sealed class GetCampaignUpdatesQueryHandler
 
         return Result.Success(new GivingPageResponse<CampaignUpdateResponse>
         {
-            Items = [.. page.Select(CampaignMapper.ToResponse)],
+            Items = await _leaving.ShowAsync(
+                campaign, page.ConvertAll(CampaignMapper.ToResponse), cancellationToken),
             HasMore = hasMore,
             NextCursor = hasMore && page.Count > 0
                 ? GivingCursor.Encode(
@@ -344,17 +348,20 @@ public sealed class GetCampaignSupportersQueryHandler
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationRepository _donations;
     private readonly CampaignAccessService _access;
+    private readonly LeavingFundraisers _leaving;
     private readonly CurrencyCatalog _currencies;
 
     public GetCampaignSupportersQueryHandler(
         ICampaignRepository campaigns,
         IDonationRepository donations,
         CampaignAccessService access,
+        LeavingFundraisers leaving,
         CurrencyCatalog currencies)
     {
         _campaigns = campaigns;
         _donations = donations;
         _access = access;
+        _leaving = leaving;
         _currencies = currencies;
     }
 
@@ -407,12 +414,11 @@ public sealed class GetCampaignSupportersQueryHandler
 
         return Result.Success(new GivingPageResponse<CampaignSupporterResponse>
         {
-            Items =
-            [
-                .. page.Select(donation => CampaignMapper.ToSupporter(
+            Items = await _leaving.ShowAsync(
+                page.ConvertAll(donation => CampaignMapper.ToSupporter(
                     donation,
-                    symbols.TryGetValue(donation.Currency, out var facts) ? facts.Symbol : null))
-            ],
+                    symbols.TryGetValue(donation.Currency, out var facts) ? facts.Symbol : null)),
+                cancellationToken),
             HasMore = hasMore,
 
             // Paged on CreatedAt, which is what ListSupportersAsync orders and filters by. Using

@@ -30,6 +30,7 @@ namespace Diaspora.Modules.CommunityLife.Application.Invitations;
 /// <para>
 /// <b>A link is worth what whoever made it may do now.</b> Once they stop running the organization, their
 /// links open nothing. An administrator who was removed would otherwise go on letting people in for a week.
+/// The same while the organization is closing with the account of the last person in it.
 /// </para>
 /// </summary>
 public sealed class OpenInvitationLinkCommandHandler
@@ -180,7 +181,9 @@ public sealed class OpenInvitationLinkCommandHandler
         var maker = await _memberships.FindCurrentAsync(
             link.OrganizationId, link.CreatedByUserId, cancellationToken);
 
-        if (organization is null || maker?.CanAdminister != true)
+        if (organization is null
+            || maker?.CanAdminister != true
+            || await _authorization.IsHiddenByLeavingAsync(organization, cancellationToken))
         {
             return Result.Failure<Organization>(CommunityLifeErrors.InvitationCancelled);
         }

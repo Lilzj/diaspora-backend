@@ -5,6 +5,7 @@ using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
@@ -137,12 +138,19 @@ public sealed class GetPublicTrustProfileQueryHandler
 {
     private readonly ITrustProfileRepository _profiles;
     private readonly IReputationProfileRepository _reputations;
+    private readonly ILeavingMembers _leaving;
+    private readonly ICurrentUser _currentUser;
 
     public GetPublicTrustProfileQueryHandler(
-        ITrustProfileRepository profiles, IReputationProfileRepository reputations)
+        ITrustProfileRepository profiles,
+        IReputationProfileRepository reputations,
+        ILeavingMembers leaving,
+        ICurrentUser currentUser)
     {
         _profiles = profiles;
         _reputations = reputations;
+        _leaving = leaving;
+        _currentUser = currentUser;
     }
 
     public async Task<Result<PublicTrustProfileResponse>> Handle(
@@ -151,6 +159,13 @@ public sealed class GetPublicTrustProfileQueryHandler
         ArgumentNullException.ThrowIfNull(request);
 
         var userId = UserId.From(request.UserId);
+
+        // Gone from the day its member asks for their account to be deleted (23 Dec 2026), but not for staff.
+        if (!_currentUser.Permissions.Contains(TrustPermissions.ReviewVerification)
+            && await _leaving.IncludesAsync(userId, cancellationToken))
+        {
+            return Result.Failure<PublicTrustProfileResponse>(TrustErrors.ProfileNotFound);
+        }
 
         var profile = await _profiles.GetByUserReadOnlyAsync(userId, cancellationToken);
         if (profile is null)

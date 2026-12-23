@@ -5,6 +5,7 @@ using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Paging;
 using Diaspora.Persistence.Querying;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -29,9 +30,13 @@ public sealed class OrganizationMembershipRepository
     : IOrganizationMembershipRepository, IOrganizationMembershipAudience
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public OrganizationMembershipRepository(DiasporaDbContext dbContext) =>
+    public OrganizationMembershipRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
         _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<OrganizationMembership> Memberships =>
         _dbContext.Set<OrganizationMembership>();
@@ -127,6 +132,11 @@ public sealed class OrganizationMembershipRepository
             // Volunteers and shut out Administrators. See StoredEnum.
             var admitted = StoredEnum.AtLeast(role);
             query = query.Where(membership => admitted.Contains(membership.Role));
+        }
+
+        if (filter.Without is { Count: > 0 } without)
+        {
+            query = query.Where(membership => !without.Contains(membership.MemberUserId));
         }
 
         var parsed = CommunityLifeCursor.Parse(filter.Cursor);
@@ -282,6 +292,28 @@ public sealed class OrganizationMembershipRepository
             .ThenBy(membership => membership.Id)
             .Select(membership => membership.MemberUserId.Value)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlySet<OrganizationId>> FindClosingAsync(
+        IReadOnlyCollection<OrganizationId> organizationIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organizationIds);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        if (leaving.Count == 0 || organizationIds.Count == 0)
+        {
+            return new HashSet<OrganizationId>();
+        }
+
+        var ids = organizationIds.Distinct().ToList();
+
+        return (await Memberships
+                .AsNoTracking()
+                .ClosingWith(leaving)
+                .Where(closing => ids.Contains(closing))
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
     }
 
     public async Task<IReadOnlyList<OrganizationMembership>> FindLapsedAsync(

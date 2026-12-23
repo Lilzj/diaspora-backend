@@ -37,8 +37,13 @@ namespace Diaspora.Modules.Providers.Infrastructure.Community;
 public sealed class ProviderContentSource : ICommunityContentSource
 {
     private readonly IProviderRepository _providers;
+    private readonly IProviderMembership _membership;
 
-    public ProviderContentSource(IProviderRepository providers) => _providers = providers;
+    public ProviderContentSource(IProviderRepository providers, IProviderMembership membership)
+    {
+        _providers = providers;
+        _membership = membership;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Listing;
 
@@ -48,7 +53,9 @@ public sealed class ProviderContentSource : ICommunityContentSource
         var provider = await _providers.GetForReadAsync(
             ProviderId.From(contentId), cancellationToken);
 
-        return provider is null ? null : Describe(provider);
+        return provider is null
+            ? null
+            : Describe(provider, await _membership.FindHiddenByLeavingAsync([contentId], cancellationToken));
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -64,15 +71,22 @@ public sealed class ProviderContentSource : ICommunityContentSource
         var providers = await _providers.GetManyAsync(
             contentIds.Select(ProviderId.From).ToList(), cancellationToken);
 
-        return providers.ToDictionary(provider => provider.Id.Value, Describe);
+        var hidden = await _membership.FindHiddenByLeavingAsync(contentIds, cancellationToken);
+
+        return providers.ToDictionary(provider => provider.Id.Value, provider => Describe(provider, hidden));
     }
 
-    private static ContentDescriptor Describe(Provider provider) => new()
+    private static ContentDescriptor Describe(Provider provider, IReadOnlySet<Guid> hidden) => new()
     {
         Reference = ContentReference.Create(CommunityContentType.Listing, provider.Id.Value),
         AuthorId = provider.PrimaryOwnerId.Value,
         Title = provider.Name.Value,
-        Exists = !provider.IsDeleted && provider.Status != ProviderStatus.Archived,
+
+        // Nobody can open one whose people are waiting for their account to be deleted, so nobody asks a
+        // question under it, saves it or shares it.
+        Exists = !provider.IsDeleted
+            && provider.Status != ProviderStatus.Archived
+            && !hidden.Contains(provider.Id.Value),
         Visibility = ToCommunityVisibility(provider),
         CountryCode = provider.Location.CountryCode,
         AreaId = provider.Location.AreaId,

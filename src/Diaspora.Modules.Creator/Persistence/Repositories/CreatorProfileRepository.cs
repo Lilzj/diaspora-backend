@@ -4,6 +4,8 @@ using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Paging;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Diaspora.Modules.Creator.Persistence.Repositories;
@@ -21,8 +23,13 @@ namespace Diaspora.Modules.Creator.Persistence.Repositories;
 public sealed class CreatorProfileRepository : ICreatorProfileRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public CreatorProfileRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public CreatorProfileRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<CreatorProfile> Creators => _dbContext.Set<CreatorProfile>();
 
@@ -92,7 +99,7 @@ public sealed class CreatorProfileRepository : ICreatorProfileRepository
         ArgumentNullException.ThrowIfNull(filter);
 
         var take = CreatorLimits.PageSize(filter.Take);
-        var query = Filtered(filter);
+        var query = Filtered(filter, await _leaving.ListAsync(cancellationToken));
 
         var cursor = CreatorCursor.Parse(filter.Cursor);
         var boundaryScore = cursor?.AsScore();
@@ -154,14 +161,15 @@ public sealed class CreatorProfileRepository : ICreatorProfileRepository
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var baseQuery = Filtered(filter);
+        var leaving = await _leaving.ListAsync(cancellationToken);
+        var baseQuery = Filtered(filter, leaving);
 
         var total = await baseQuery.CountAsync(cancellationToken);
 
         var verified = await baseQuery
             .CountAsync(creator => creator.IsVerifiedCreator, cancellationToken);
 
-        var countries = await Filtered(filter with { CountryCode = null })
+        var countries = await Filtered(filter with { CountryCode = null }, leaving)
             .Where(creator => creator.CountryCode != null)
             .GroupBy(creator => creator.CountryCode!)
             .Select(group => new FacetCount(group.Key, group.Count()))
@@ -188,7 +196,7 @@ public sealed class CreatorProfileRepository : ICreatorProfileRepository
     private async Task<IReadOnlyList<FacetCount>> TagFacetAsync(
         CreatorDirectoryFilter filter, CreatorTagKind kind, CancellationToken cancellationToken)
     {
-        var rows = await Filtered(filter)
+        var rows = await Filtered(filter, await _leaving.ListAsync(cancellationToken))
             .SelectMany(creator => creator.Tags)
             .Where(tag => tag.Kind == kind)
             .GroupBy(tag => tag.NormalisedValue)
@@ -198,9 +206,9 @@ public sealed class CreatorProfileRepository : ICreatorProfileRepository
         return rows.OrderByDescending(facet => facet.Count).ThenBy(facet => facet.Value).ToList();
     }
 
-    private IQueryable<CreatorProfile> Filtered(CreatorDirectoryFilter filter)
+    private IQueryable<CreatorProfile> Filtered(CreatorDirectoryFilter filter, IReadOnlyList<UserId> leaving)
     {
-        var query = VisibleTo(Creators.AsNoTracking());
+        var query = VisibleTo(Creators.AsNoTracking(), leaving);
 
         if (!string.IsNullOrWhiteSpace(filter.Query))
         {
@@ -249,11 +257,12 @@ public sealed class CreatorProfileRepository : ICreatorProfileRepository
     /// A creator appears publicly only when they have asked to and the platform has not said
     /// otherwise. Suspended and restricted creators are absent rather than returned-and-hidden, and
     /// so is anybody who has never done anything the programme recognises — a directory of empty
-    /// profiles is a directory nobody uses.
+    /// profiles is a directory nobody uses. One waiting for their account to be deleted is absent too.
     /// </para>
     /// </summary>
-    private static IQueryable<CreatorProfile> VisibleTo(IQueryable<CreatorProfile> query) =>
-        query.Where(creator =>
+    private static IQueryable<CreatorProfile> VisibleTo(
+        IQueryable<CreatorProfile> query, IReadOnlyList<UserId> leaving) =>
+        query.WithoutLeaving(leaving).Where(creator =>
             creator.IsDiscoverable
             && !creator.IsSuspended
             && !creator.IsRestricted

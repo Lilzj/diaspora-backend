@@ -47,7 +47,9 @@ public sealed class ProviderDirectoryService : IProviderDirectory
     {
         var provider = await _providers.GetForReadAsync(ProviderId.From(providerId), cancellationToken);
 
-        return provider is null ? null : await ToSummaryAsync(provider, cancellationToken);
+        return provider is null || await IsHiddenByLeavingAsync(provider, cancellationToken)
+            ? null
+            : await ToSummaryAsync(provider, cancellationToken);
     }
 
     public async Task<ProviderSummary?> FindBySlugAsync(
@@ -62,7 +64,9 @@ public sealed class ProviderDirectoryService : IProviderDirectory
 
         var provider = await _providers.GetBySlugAsync(parsed.Value, cancellationToken);
 
-        return provider is null ? null : await ToSummaryAsync(provider, cancellationToken);
+        return provider is null || await IsHiddenByLeavingAsync(provider, cancellationToken)
+            ? null
+            : await ToSummaryAsync(provider, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, ProviderSummary>> FindManyAsync(
@@ -78,6 +82,12 @@ public sealed class ProviderDirectoryService : IProviderDirectory
         var providers = await _providers.GetManyAsync(
             [.. providerIds.Select(ProviderId.From)], cancellationToken);
 
+        // A listing or an event that names a business is a page about that business too: one whose people are
+        // waiting for their account to be deleted is left off it, like one that has gone.
+        var hidden = await _membership.FindHiddenByLeavingAsync(providerIds, cancellationToken);
+
+        providers = [.. providers.Where(provider => !hidden.Contains(provider.Id.Value))];
+
         // One category lookup for the whole batch, not one per provider. The resolver caches for
         // the request, so a consuming vertical rendering fifty listings costs one extra query.
         var categories = await _categories.LookupAsync(
@@ -87,6 +97,10 @@ public sealed class ProviderDirectoryService : IProviderDirectory
             provider => provider.Id.Value,
             provider => ToSummary(provider, categories));
     }
+
+    private async Task<bool> IsHiddenByLeavingAsync(Provider provider, CancellationToken cancellationToken) =>
+        (await _membership.FindHiddenByLeavingAsync([provider.Id.Value], cancellationToken))
+            .Contains(provider.Id.Value);
 
     public async Task<bool> HasRoleAsync(
         UserId userId,

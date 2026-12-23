@@ -36,8 +36,13 @@ public sealed class ProviderAuthorizationService
         new(StringComparer.OrdinalIgnoreCase) { "Moderator", "Admin", "SuperAdmin" };
 
     private readonly ICurrentUser _currentUser;
+    private readonly IProviderMembership _membership;
 
-    public ProviderAuthorizationService(ICurrentUser currentUser) => _currentUser = currentUser;
+    public ProviderAuthorizationService(ICurrentUser currentUser, IProviderMembership membership)
+    {
+        _currentUser = currentUser;
+        _membership = membership;
+    }
 
     /// <summary>The caller, or null when the request is anonymous.</summary>
     public UserId? CallerId => _currentUser.UserId;
@@ -83,6 +88,20 @@ public sealed class ProviderAuthorizationService
         ArgumentNullException.ThrowIfNull(provider);
 
         return IsStaff || provider.HasAtLeast(_currentUser.UserId, ProviderRole.Contributor);
+    }
+
+    /// <summary>
+    /// Whether a provider is out of the caller's sight because nobody runs it but members waiting for their
+    /// account to be deleted (23 Dec 2026). It answers like one that has gone.
+    /// </summary>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        Provider provider, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+
+        return !CanSeeUnpublished(provider)
+            && (await _membership.FindHiddenByLeavingAsync([provider.Id.Value], cancellationToken))
+                .Contains(provider.Id.Value);
     }
 
     /// <summary>

@@ -4,7 +4,9 @@ using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.CommunityLife.Domain.Rsvps;
 using Diaspora.Modules.CommunityLife.Domain.Series;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -55,12 +57,19 @@ public sealed class CommunityLifeAuthorizationService
 
     private readonly ICurrentUser _currentUser;
     private readonly IOrganizationMembershipRepository _memberships;
+    private readonly IEventRsvpRepository _rsvps;
+    private readonly ILeavingMembers _leaving;
 
     public CommunityLifeAuthorizationService(
-        ICurrentUser currentUser, IOrganizationMembershipRepository memberships)
+        ICurrentUser currentUser,
+        IOrganizationMembershipRepository memberships,
+        IEventRsvpRepository rsvps,
+        ILeavingMembers leaving)
     {
         _currentUser = currentUser;
         _memberships = memberships;
+        _rsvps = rsvps;
+        _leaving = leaving;
     }
 
     /// <summary>The caller, or null when the request is anonymous.</summary>
@@ -79,6 +88,49 @@ public sealed class CommunityLifeAuthorizationService
         _currentUser.UserId is { } userId
             ? Result.Success(userId)
             : Result.Failure<UserId>(CommunityLifeErrors.NotAuthenticated);
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // What goes with an account that is waiting to be deleted (23 Dec 2026)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Whether nobody is left in an organization but somebody who is leaving. Nobody joins such a one either:
+    /// they would bring its page back for everybody, and the account could not be deleted while they belong.
+    /// </summary>
+    public Task<bool> IsHiddenByLeavingAsync(
+        Organization organization, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return IsHiddenByLeavingAsync(organization.Id, cancellationToken);
+    }
+
+    /// <inheritdoc cref="IsHiddenByLeavingAsync(Organization, CancellationToken)"/>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        OrganizationId organizationId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organizationId);
+
+        return (await _memberships.FindClosingAsync([organizationId], cancellationToken)).Count > 0;
+    }
+
+    /// <summary>
+    /// Whether an event is run by somebody who is leaving, for nobody else. What they run for an organization
+    /// that others belong to stays, because the organization does.
+    /// </summary>
+    public Task<bool> IsHiddenByLeavingAsync(
+        CommunityEvent communityEvent, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(communityEvent);
+
+        return IsHiddenByLeavingAsync(
+            communityEvent.OrganizerUserId, communityEvent.OrganizationId, cancellationToken);
+    }
+
+    private async Task<bool> IsHiddenByLeavingAsync(
+        UserId organizer, OrganizationId? organization, CancellationToken cancellationToken) =>
+        await _leaving.IncludesAsync(organizer, cancellationToken)
+        && (organization is null || await IsHiddenByLeavingAsync(organization, cancellationToken));
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Organization scope
@@ -353,6 +405,10 @@ public sealed class CommunityLifeAuthorizationService
     /// place in the module that is not a not-found, because the event's existence is not the secret
     /// and a member told it does not exist would never learn that joining is how they get in.
     /// </para>
+    /// <para>
+    /// One whose organizer is waiting for their account to be deleted resolves only for somebody who answered
+    /// it: it is on their own list, and that is where they take their answer back.
+    /// </para>
     /// </summary>
     public async Task<Result> RequireEventReadAsync(
         CommunityEvent communityEvent, CancellationToken cancellationToken = default)
@@ -362,6 +418,13 @@ public sealed class CommunityLifeAuthorizationService
         if (IsStaff)
         {
             return Result.Success();
+        }
+
+        if (await IsHiddenByLeavingAsync(communityEvent, cancellationToken)
+            && !(CallerId is { } caller
+                && await _rsvps.FindAsync(communityEvent.Id, caller, cancellationToken) is not null))
+        {
+            return Result.Failure(CommunityLifeErrors.EventNotFound);
         }
 
         if (communityEvent.ModerationState is CommunityLifeModerationState.Hidden
@@ -498,6 +561,11 @@ public sealed class CommunityLifeAuthorizationService
         if (IsStaff)
         {
             return Result.Success();
+        }
+
+        if (await IsHiddenByLeavingAsync(series.OrganizerUserId, series.OrganizationId, cancellationToken))
+        {
+            return Result.Failure(CommunityLifeErrors.EventSeriesNotFound);
         }
 
         switch (series.Visibility)

@@ -129,7 +129,7 @@ public sealed class SearchGuidesQueryHandler
         {
             var guide = await _guides.GetForReadAsync(GuideId.From(hit.GuideId), cancellationToken);
 
-            if (guide is not null && _authorization.CanSee(guide))
+            if (guide is not null && await _authorization.CanSeeAsync(guide, cancellationToken))
             {
                 guides.Add(guide);
             }

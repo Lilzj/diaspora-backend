@@ -55,6 +55,13 @@ public interface ICampaignRepository
         CampaignFilter filter, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The causes of the campaigns these members run as themselves (23 Dec 2026). A cause does not say who runs
+    /// it.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ListCausesRunByAsync(
+        IReadOnlyCollection<Guid> organizerUserIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Published campaigns whose deadline has passed and which nothing has moved on yet. The sweep's
     /// input.
     /// </summary>

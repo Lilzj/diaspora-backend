@@ -27,8 +27,9 @@ public sealed class ListCategoriesQueryHandler
         ArgumentNullException.ThrowIfNull(query);
 
         var categories = await _categories.GetAllAsync(query.IncludeInactive, cancellationToken);
+        var hidden = await _categories.CountHiddenByLeavingAsync(cancellationToken);
 
         return Result.Success<IReadOnlyList<ListingCategoryResponse>>(
-            [.. categories.Select(CatalogMapper.ToResponse)]);
+            [.. categories.Select(category => CatalogMapper.ToResponse(category, hidden))]);
     }
 }

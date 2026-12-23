@@ -228,7 +228,9 @@ public sealed class CommunityLifeErasureTests : IDisposable
 
         await using var context = NewContext();
         var service = new EventCancellationService(
-            new CommunityEventRepository(context), new EventRsvpRepository(context), Guids());
+            new CommunityEventRepository(context, new FakeLeavingMembers()),
+            new EventRsvpRepository(context),
+            Guids());
         var released = 0;
 
         for (var pages = 0; pages < 5; pages++)
@@ -353,7 +355,8 @@ public sealed class CommunityLifeErasureTests : IDisposable
     {
         await using var context = NewContext();
 
-        return await new OrganizationRepository(context).FindLeftWithNobodyAsync(_member, among);
+        return await new OrganizationRepository(context, new FakeLeavingMembers())
+            .FindLeftWithNobodyAsync(_member, among);
     }
 
     private DiasporaDbContext NewContext() =>

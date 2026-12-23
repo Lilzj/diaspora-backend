@@ -203,7 +203,7 @@ public sealed class OccurrencePagingTests : IDisposable
         await SeedAsync(count: 4);
 
         await using var context = NewContext();
-        var repository = new CommunityEventRepository(context);
+        var repository = new CommunityEventRepository(context, new FakeLeavingMembers());
 
         var sequences = await repository.FindOccurrenceSequencesAsync(_seriesId);
 
@@ -226,7 +226,7 @@ public sealed class OccurrencePagingTests : IDisposable
         }
 
         await using var context = NewContext();
-        var repository = new CommunityEventRepository(context);
+        var repository = new CommunityEventRepository(context, new FakeLeavingMembers());
 
         var next = await repository.FindNextOccurrenceAsync(_seriesId, Now);
 
@@ -259,7 +259,7 @@ public sealed class OccurrencePagingTests : IDisposable
         }
 
         await using var context = NewContext();
-        var repository = new CommunityEventRepository(context);
+        var repository = new CommunityEventRepository(context, new FakeLeavingMembers());
 
         var next = await repository.FindNextOccurrencesAsync([_seriesId, second], Now);
 
@@ -273,7 +273,7 @@ public sealed class OccurrencePagingTests : IDisposable
     public async Task The_batched_next_read_answers_empty_for_no_series()
     {
         await using var context = NewContext();
-        var repository = new CommunityEventRepository(context);
+        var repository = new CommunityEventRepository(context, new FakeLeavingMembers());
 
         (await repository.FindNextOccurrencesAsync([], Now)).Should().BeEmpty();
     }
@@ -302,7 +302,7 @@ public sealed class OccurrencePagingTests : IDisposable
         bool includeNonPublic = true)
     {
         await using var context = NewContext();
-        var repository = new CommunityEventRepository(context);
+        var repository = new CommunityEventRepository(context, new FakeLeavingMembers());
 
         return await repository.FindOccurrencesAsync(
             _seriesId, from, to, includeNonPublic, cursor, limit);

@@ -257,6 +257,9 @@ public sealed class MarketplacePrivacyTests : PooledIdentityTestBase
 
         preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member.Id));
 
+        // Its last step. Until the account is closed, everything of theirs is out of sight whatever became of it.
+        await Factory.EraseAccountAsync(member.Id);
+
         // What nobody dealt with is gone, with everything that hung off it.
         (await Factory.ReadAsync(db => db.Set<MarketplaceListing>().IgnoreQueryFilters().AsNoTracking()
                 .Where(row => row.SellerId == SellerProfileId.From(seller))

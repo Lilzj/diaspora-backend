@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Diaspora.Persistence.Identity.Repositories;
 
 /// <summary>
-/// EF Core implementation of <see cref="IUserRepository" />, and of <see cref="IDueAccountDeletions"/> and
-/// <see cref="IErasedAccounts"/>.
+/// EF Core implementation of <see cref="IUserRepository" />, and of <see cref="IDueAccountDeletions"/>,
+/// <see cref="ILeavingAccounts"/> and <see cref="IErasedAccounts"/>.
 /// <para>
 /// Value-object properties are compared against value objects, not against their underlying
 /// strings. The properties carry value converters, and EF applies the converter to the
@@ -19,7 +19,7 @@ namespace Diaspora.Persistence.Identity.Repositories;
 /// index serves it.
 /// </para>
 /// </summary>
-public sealed class UserRepository : IUserRepository, IDueAccountDeletions, IErasedAccounts
+public sealed class UserRepository : IUserRepository, IDueAccountDeletions, ILeavingAccounts, IErasedAccounts
 {
     private readonly DiasporaDbContext _dbContext;
 
@@ -155,6 +155,13 @@ public sealed class UserRepository : IUserRepository, IDueAccountDeletions, IEra
             .Where(user => user.DeletionScheduledFor != null && user.DeletionScheduledFor <= now)
             .OrderBy(user => user.DeletionScheduledFor)
             .Take(limit)
+            .Select(user => user.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<UserId>> ListLeavingAsync(CancellationToken cancellationToken = default) =>
+        await Users
+            .AsNoTracking()
+            .Where(user => user.DeletionScheduledFor != null)
             .Select(user => user.Id)
             .ToListAsync(cancellationToken);
 
