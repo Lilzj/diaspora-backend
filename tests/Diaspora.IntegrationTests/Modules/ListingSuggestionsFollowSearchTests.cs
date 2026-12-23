@@ -120,27 +120,37 @@ public sealed class ListingSuggestionsFollowSearchTests : IdentityTestBase<Listi
             new { thing.Title, Summary, CategoryKey = category });
     }
 
-    /// <summary>
-    /// The fraud check runs in the request that publishes a listing. The same message tells people whose
-    /// saved search matches, and for them it is news on the day staff clear it.
-    /// </summary>
+    /// <summary>The fraud check runs in the request that publishes a listing.</summary>
     [Fact]
-    public async Task A_listing_that_is_held_is_neither_suggested_nor_sent_until_staff_clear_it()
+    public async Task A_listing_that_is_held_is_not_suggested_until_staff_clear_it()
     {
         var scene = await SceneAsync(Listings);
-        await WatchAsync(scene.Stranger);
-
-        Factory.HoldsListings = true;
-        var held = await PublishedAsync(scene);
-        Factory.HoldsListings = false;
-        var other = await PublishedAsync(scene);
+        var held = await HeldAsync(scene);
 
         await ShouldBeFoundAndSuggestedAsync(scene, held, false);
-        (await AlertsAsync(scene.Stranger)).Should().Equal(other.Title);
 
         await DecideAsync(held, ModerationOutcome.Restore);
 
         await ShouldBeFoundAndSuggestedAsync(scene, held, true);
+    }
+
+    /// <summary>To people whose saved search matches, it is news on the day staff clear it.</summary>
+    [Fact]
+    public async Task A_listing_that_is_held_is_sent_to_a_saved_search_once_staff_clear_it()
+    {
+        var scene = await SceneAsync(Listings);
+
+        // The listing beside it was there before anybody watched, so its message has to arrive before that too.
+        await Factory.DrainOutboxAsync();
+        await WatchAsync(scene.Stranger);
+
+        var held = await HeldAsync(scene);
+        var other = await PublishedAsync(scene);
+
+        (await AlertsAsync(scene.Stranger)).Should().Equal(other.Title);
+
+        await DecideAsync(held, ModerationOutcome.Restore);
+
         (await AlertsAsync(scene.Stranger)).Should().BeEquivalentTo(other.Title, held.Title);
     }
 
@@ -264,6 +274,21 @@ public sealed class ListingSuggestionsFollowSearchTests : IdentityTestBase<Listi
         await SendAsync(scene.Owner.PostAsJsonAsync($"{Page(thing)}/publish", new { visibility }, JsonOptions));
 
         return thing;
+    }
+
+    /// <summary>A listing that the fraud check holds as it is published, so that staff have to look at it.</summary>
+    private async Task<Thing> HeldAsync(Scene scene)
+    {
+        Factory.HoldsListings = true;
+
+        try
+        {
+            return await PublishedAsync(scene);
+        }
+        finally
+        {
+            Factory.HoldsListings = false;
+        }
     }
 
     /// <summary>What its owner sends to create it, and to edit it. Each route leaves what it does not know.</summary>
@@ -463,8 +488,10 @@ public sealed class ListingSuggestionsFollowSearchTests : IdentityTestBase<Listi
             JsonOptions));
 
     /// <summary>The listings that their saved search told them of.</summary>
-    private static async Task<List<string?>> AlertsAsync(HttpClient person)
+    private async Task<List<string?>> AlertsAsync(HttpClient person)
     {
+        await Factory.DrainOutboxAsync();
+
         var page = await SendAsync(person.GetAsync("/api/v1/notifications?limit=50"));
 
         return
