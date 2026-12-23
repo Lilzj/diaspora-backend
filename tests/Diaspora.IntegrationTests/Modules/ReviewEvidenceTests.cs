@@ -116,6 +116,22 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
             .And.OnlyContain(link => (link != null) == there);
     }
 
+    /// <summary>The sweep comes by once an hour, so a file can be there for a while after its time is over.</summary>
+    [Fact]
+    public async Task When_the_thirty_days_are_over_there_is_no_link_even_before_the_sweep_comes_by()
+    {
+        var sent = await SendAsync(await NewcomerAsync());
+        await DecideAsync(sent.Check, Approve);
+        var reviewer = await StaffAsync();
+
+        await MoveBackAsync(sent.Check, 29);
+        (await LinksAsync(reviewer, sent.Check)).Should().HaveCount(2).And.NotContainNulls();
+
+        await MoveBackAsync(sent.Check, 31);
+        (await LinksAsync(reviewer, sent.Check)).Should().HaveCount(2).And.OnlyContain(link => link == null);
+        (await Factory.KeptAsync(sent.Files)).Should().Equal(sent.Files, "no sweep has come by yet");
+    }
+
     [Fact]
     public async Task A_file_two_checks_were_sent_with_stays_for_the_one_that_is_answered_last()
     {
