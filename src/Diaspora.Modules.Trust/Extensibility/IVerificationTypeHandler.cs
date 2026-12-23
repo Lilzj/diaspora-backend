@@ -23,6 +23,16 @@ public interface IVerificationTypeHandler
     VerificationType Type { get; }
 
     /// <summary>
+    /// Who may open a check of this kind. Anybody else is refused.
+    /// <para>
+    /// <c>VerificationTypeHandlerBase</c> has no answer to fall back on, so a kind added later has to say. A kind
+    /// that is approved without a reviewer is never the member's to ask for, because nobody would look at what
+    /// they sent.
+    /// </para>
+    /// </summary>
+    VerificationAsker WhoMayAsk { get; }
+
+    /// <summary>
     /// Document kinds that satisfy this type. Empty means the type needs no documents —
     /// phone and email are verified by possession, not by paperwork.
     /// </summary>
@@ -75,6 +85,19 @@ public interface IVerificationTypeHandler
     /// What being granted this type is worth in reputation. Null awards nothing.
     /// </summary>
     ReputationAward? ApprovalAward { get; }
+}
+
+/// <summary>Who opens a check.</summary>
+public enum VerificationAsker
+{
+    /// <summary>The member, or a module on their behalf. What they send is a claim, and Trust decides it.</summary>
+    Member = 1,
+
+    /// <summary>
+    /// The Identity module, about something it has just seen the member confirm. Not
+    /// <see cref="VerificationType.Identity"/>, the check on who somebody is, which the member asks for.
+    /// </summary>
+    IdentityModule = 2
 }
 
 /// <summary>

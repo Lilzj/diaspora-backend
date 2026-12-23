@@ -1,4 +1,5 @@
 ﻿using System.Net.Http.Json;
+using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Contracts.Identity.V1.Requests;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -209,6 +210,22 @@ public abstract class IdentityTestCore<TFactory> : IDisposable
 
         var refreshed = await IdentityApiClient.ReadDataAsync<AuthenticationResponse>(loginResponse);
         return (phone, refreshed);
+    }
+
+    /// <summary>Confirms an address through the real path: a signed link, then the confirm route.</summary>
+    protected async Task ConfirmEmailAsync(Guid userId, string address)
+    {
+        string token;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            token = scope.ServiceProvider.GetRequiredService<IEmailVerificationLinks>()
+                .Create(Diaspora.SharedKernel.Identity.UserId.From(userId), address).Token;
+        }
+
+        var response = await HttpClient.PostAsJsonAsync("/api/v1/auth/email/confirm", new { token });
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        body.Should().Contain("Verified");
     }
 
     /// <summary>

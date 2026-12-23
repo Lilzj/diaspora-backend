@@ -222,7 +222,7 @@ public sealed class TrustEndpointContributor : IEndpointContributor
             .WithSummary("Submit residency evidence for a country community.");
 
         // The generic route. A verification type added by a future IVerificationTypeHandler
-        // is submittable through this without a new endpoint.
+        // is submittable through this without a new endpoint, if its handler lets a member ask.
         group.MapPost("/verifications", async (
                 Contracts.V1.Requests.SubmitVerificationRequest request,
                 ISender sender,

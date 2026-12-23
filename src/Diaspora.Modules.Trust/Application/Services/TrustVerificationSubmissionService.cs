@@ -1,6 +1,7 @@
 using System.Globalization;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Observability;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
@@ -111,6 +112,9 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
         {
             UserId = UserId.From(request.SubmittedBy),
             Type = type,
+
+            // A module asks on the member's behalf, so it may ask only for what the member could.
+            AskedBy = VerificationAsker.Member,
             TargetCountry = request.CountryCode,
             SupportingNotes = request.SupportingNotes,
             Evidence = evidence,

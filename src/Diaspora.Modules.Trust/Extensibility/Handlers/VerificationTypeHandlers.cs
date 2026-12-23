@@ -14,6 +14,8 @@ public abstract class VerificationTypeHandlerBase : IVerificationTypeHandler
 {
     public abstract VerificationType Type { get; }
 
+    public abstract VerificationAsker WhoMayAsk { get; }
+
     public virtual IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments => [];
 
     public virtual bool RequiresDocument => true;
@@ -91,6 +93,8 @@ public sealed class DiasporaVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Diaspora;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
         VerificationDocumentType.Passport,
@@ -165,6 +169,8 @@ public sealed class IdentityVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Identity;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
         VerificationDocumentType.Passport,
@@ -197,6 +203,8 @@ public sealed class IdentityVerificationHandler : VerificationTypeHandlerBase
 public sealed class CountryVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Country;
+
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
 
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
@@ -242,6 +250,8 @@ public sealed class ResidenceVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Residence;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
         VerificationDocumentType.UtilityBill,
@@ -257,6 +267,8 @@ public sealed class ResidenceVerificationHandler : VerificationTypeHandlerBase
 public sealed class EmploymentVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Employment;
+
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
 
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
@@ -279,6 +291,8 @@ public sealed class BusinessVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Business;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
         VerificationDocumentType.BusinessRegistration,
@@ -299,6 +313,8 @@ public sealed class OrganizationVerificationHandler : VerificationTypeHandlerBas
 {
     public override VerificationType Type => VerificationType.Organization;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
         VerificationDocumentType.OrganizationDocument,
@@ -312,6 +328,8 @@ public sealed class OrganizationVerificationHandler : VerificationTypeHandlerBas
 public sealed class ProfessionalVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Professional;
+
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
 
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
@@ -334,6 +352,8 @@ public sealed class EmbassyVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Embassy;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
         VerificationDocumentType.GovernmentImmigrationDocuments,
@@ -355,6 +375,8 @@ public sealed class CommunityGuideVerificationHandler : VerificationTypeHandlerB
 {
     public override VerificationType Type => VerificationType.CommunityGuide;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
     [
         VerificationDocumentType.GuideEvidence,
@@ -371,6 +393,8 @@ public sealed class ContributorVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Contributor;
 
+    public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
+
     public override bool RequiresDocument => false;
 
     public override TimeSpan ReviewSla => TimeSpan.FromDays(3);
@@ -381,12 +405,15 @@ public sealed class ContributorVerificationHandler : VerificationTypeHandlerBase
 /// <para>
 /// Identity owns the OTP flow and the actual proof. This handler exists so the type appears
 /// in the trust centre's checklist and contributes to reputation — Trust mirrors the outcome,
-/// it does not re-verify it, which is why it needs no document and auto-approves.
+/// it does not re-verify it, which is why it needs no document and auto-approves, and why only
+/// Identity may open one.
 /// </para>
 /// </summary>
 public sealed class PhoneVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Phone;
+
+    public override VerificationAsker WhoMayAsk => VerificationAsker.IdentityModule;
 
     public override bool RequiresDocument => false;
 
@@ -408,6 +435,8 @@ public sealed class PhoneVerificationHandler : VerificationTypeHandlerBase
 public sealed class EmailVerificationHandler : VerificationTypeHandlerBase
 {
     public override VerificationType Type => VerificationType.Email;
+
+    public override VerificationAsker WhoMayAsk => VerificationAsker.IdentityModule;
 
     public override bool RequiresDocument => false;
 
