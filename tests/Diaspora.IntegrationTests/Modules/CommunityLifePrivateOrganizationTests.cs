@@ -319,6 +319,27 @@ public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBa
             .Should().Be("Invited");
     }
 
+    /// <summary>
+    /// Whoever saw what its programme offers before it closed still knows what to ask for. Applying asks what the
+    /// page of the programme asks, because whoever holds a membership in it can open that page.
+    /// </summary>
+    [Fact]
+    public async Task Nobody_applies_to_its_programme_who_cannot_open_it()
+    {
+        var owner = await PersonAsync();
+        var member = await PersonAsync();
+        var stranger = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner);
+        var tierId = await FreeTierAsync(owner, organizationId);
+
+        await JoinAsync(member, organizationId);
+        await ChangeAsync(owner, organizationId, new { visibility = "Private" });
+
+        await ShouldNotFindAsync(
+            await ApplyAsync(stranger, organizationId, tierId), "communities.membership-programme.not-found");
+        await SupportAsync(member, organizationId, tierId);
+    }
+
     /// <summary>Taking a page down closes it to its members too: that is not the same as private.</summary>
     [Fact]
     public async Task One_that_is_archived_opens_only_for_the_people_who_run_it()
@@ -481,8 +502,10 @@ public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBa
     }
 
     private static async Task SupportAsync(Person person, Guid organizationId, Guid tierId) =>
-        await DataAsync(await PostAsync(
-            person, $"{Programmes}/{organizationId}/memberships/applications", new { tierId }));
+        await DataAsync(await ApplyAsync(person, organizationId, tierId));
+
+    private static Task<HttpResponseMessage> ApplyAsync(Person person, Guid organizationId, Guid tierId) =>
+        PostAsync(person, $"{Programmes}/{organizationId}/memberships/applications", new { tierId });
 
     private static Task<HttpResponseMessage> OpenAsync(Person person, Guid organizationId) =>
         person.Client.GetAsync(Page(organizationId));
@@ -562,7 +585,8 @@ public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBa
         Text(problem.RootElement, "detail").Should().Be("Choose who can find your organization.");
     }
 
-    private static async Task ShouldNotFindAsync(HttpResponseMessage response)
+    private static async Task ShouldNotFindAsync(
+        HttpResponseMessage response, string code = "community-life.organization.not-found")
     {
         var body = await response.Content.ReadAsStringAsync();
 
@@ -570,7 +594,7 @@ public sealed class CommunityLifePrivateOrganizationTests : PooledIdentityTestBa
 
         using var problem = JsonDocument.Parse(body);
 
-        Text(problem.RootElement, "code").Should().Be("community-life.organization.not-found");
+        Text(problem.RootElement, "code").Should().Be(code);
     }
 
     /// <summary>A text member, or null whether the response left it out or sent it as null.</summary>

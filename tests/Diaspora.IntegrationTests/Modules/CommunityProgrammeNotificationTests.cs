@@ -254,6 +254,7 @@ public sealed class CommunityProgrammeNotificationTests : PooledIdentityTestBase
         return auth.Tokens.AccessToken;
     }
 
+    /// <summary>One that people can find: nobody applies to an organization that only its owner can open.</summary>
     private async Task<Guid> CreateOrganizationAsync()
     {
         var created = await ReadDataAsync<OrganizationDto>(
@@ -267,6 +268,10 @@ public sealed class CommunityProgrammeNotificationTests : PooledIdentityTestBase
                     countryCode = "GB",
                     cityName = "London"
                 }));
+
+        var published = await HttpClient.PostAsJsonAsync(
+            $"{CommunityLife}/organizations/{created.OrganizationId}/publish", new { });
+        published.IsSuccessStatusCode.Should().BeTrue(await published.Content.ReadAsStringAsync());
 
         return created.OrganizationId;
     }

@@ -1421,6 +1421,7 @@ public sealed class CommunityProgrammeTests : PooledIdentityTestBase
     /// A real B12 organization. B18 owns none of this — the organization, its membership edge and the
     /// role that makes the caller its owner are all B12's, which is the whole point of GAP-013.
     /// </summary>
+    /// <summary>One that people can find: nobody applies to an organization that only its owner can open.</summary>
     private async Task<Guid> CreateOrganizationAsync()
     {
         var created = await ReadDataAsync<OrganizationDto>(
@@ -1434,6 +1435,10 @@ public sealed class CommunityProgrammeTests : PooledIdentityTestBase
                     countryCode = "GB",
                     cityName = "London"
                 }));
+
+        var published = await HttpClient.PostAsJsonAsync(
+            $"{CommunityLife}/organizations/{created.OrganizationId}/publish", new { });
+        published.IsSuccessStatusCode.Should().BeTrue(await published.Content.ReadAsStringAsync());
 
         return created.OrganizationId;
     }
