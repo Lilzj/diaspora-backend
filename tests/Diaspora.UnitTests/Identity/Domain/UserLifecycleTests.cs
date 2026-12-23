@@ -1,6 +1,8 @@
 using Diaspora.Domain.Identity.AccessStates;
+using Diaspora.Domain.Identity.Errors;
 using Diaspora.Domain.Identity.Events;
 using Diaspora.Domain.Identity.Trust;
+using Diaspora.Domain.Identity.Users;
 using Diaspora.Domain.Identity.ValueObjects;
 using Diaspora.UnitTests.Identity.TestData;
 using FluentAssertions;
@@ -34,19 +36,43 @@ public class UserLifecycleTests
         second.Error.Code.Should().Be("Identity.User.VerificationAlreadyRequested");
     }
 
+    /// <summary>
+    /// The architectural boundary: whatever Identity does to an account, and in whatever order, it stops short
+    /// of Verified, and leaves nobody waiting to become so, until Trust has said yes.
+    /// </summary>
     [Fact]
     public void Identity_cannot_grant_verification_without_the_trust_engine()
     {
-        // The architectural boundary in one assertion: there is no path from limited
-        // access to Verified that does not pass through a trust decision.
-        var user = IdentityTestData.LimitedAccessUser();
+        Action<User>[] everythingIdentityDoes =
+        [
+            user => user.BeginPhoneVerification(IdentityTestData.Now),
+            user => user.ConfirmPhoneVerified(IdentityTestData.Now),
+            user => user.RequestVerification(IdentityTestData.Now),
+            user => user.Suspend("Reported by three members", null, IdentityTestData.Now),
+            user => user.Lock("Suspected credential theft", IdentityTestData.Now),
+            user => user.Reinstate(IdentityTestData.Now, AccessStateChangeReason.ModerationReinstatement),
+            user => user.Disable("Closed on request", IdentityTestData.Now),
+            user => user.Reactivate(IdentityTestData.Now)
+        ];
 
-        var result = user.ApplyTrustDecision(
-            TrustDecision.Create(TrustDecisionOutcome.Granted, IdentityTestData.Now),
-            IdentityTestData.Now);
+        var reached = new HashSet<(AccessState Now, AccessState? Afterwards)>();
+        var untried = new Queue<Action<User>[]>([[]]);
 
-        result.IsFailure.Should().BeTrue();
-        user.AccessState.Should().Be(AccessState.LimitedAccess);
+        while (untried.TryDequeue(out var steps))
+        {
+            var user = IdentityTestData.RegisterUser();
+            Array.ForEach(steps, step => step(user));
+
+            if (reached.Add((user.AccessState, user.PreviousAccessState)))
+            {
+                Array.ForEach(everythingIdentityDoes, next => untried.Enqueue([.. steps, next]));
+            }
+        }
+
+        reached.Select(account => account.Now).Distinct().Should().BeEquivalentTo(
+            AccessState.All.Except([AccessState.VerificationUnderReview, AccessState.Verified]),
+            "Trust alone reviews somebody and says yes to them, and Identity can do all the rest");
+        reached.Should().NotContain(account => account.Afterwards == AccessState.Verified);
     }
 
     [Fact]
@@ -166,6 +192,54 @@ public class UserLifecycleTests
 
         user.AccessState.Should().Be(AccessState.Verified,
             "the remembered state should still be the pre-restriction one");
+    }
+
+    public static TheoryData<AccessStateChangeReason> EveryReason => [.. Enum.GetValues<AccessStateChangeReason>()];
+
+    [Theory]
+    [MemberData(nameof(EveryReason))]
+    public void Only_a_decision_to_lift_it_ends_a_restriction(AccessStateChangeReason reason)
+    {
+        var user = IdentityTestData.VerifiedUser();
+        user.Suspend("Repeated marketplace violations", null, IdentityTestData.Now);
+
+        var result = user.Reinstate(IdentityTestData.Now, reason);
+
+        var lifts = reason is AccessStateChangeReason.ModerationReinstatement
+            or AccessStateChangeReason.AccountRecovery
+            or AccessStateChangeReason.AccountReactivated;
+
+        result.IsSuccess.Should().Be(lifts);
+        user.AccessState.Should().Be(lifts ? AccessState.Verified : AccessState.Suspended);
+        user.StatusReason.Should().Be(lifts ? null : "Repeated marketplace violations");
+    }
+
+    [Fact]
+    public void Confirming_a_phone_number_does_not_unlock_an_account()
+    {
+        var user = IdentityTestData.RegisterUser();
+        user.BeginPhoneVerification(IdentityTestData.Now);
+        user.Lock("Suspected credential theft", IdentityTestData.Now);
+
+        var result = user.ConfirmPhoneVerified(IdentityTestData.Now);
+
+        result.Error.Should().Be(UserErrors.AccountLocked);
+        user.AccessState.Should().Be(AccessState.Locked);
+        user.IsPhoneVerified.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Confirming_a_phone_number_does_not_reopen_an_account()
+    {
+        var user = IdentityTestData.RegisterUser();
+        user.BeginPhoneVerification(IdentityTestData.Now);
+        user.Disable("Closed on request", IdentityTestData.Now);
+
+        var result = user.ConfirmPhoneVerified(IdentityTestData.Now);
+
+        result.Error.Should().Be(UserErrors.AccountDisabled);
+        user.AccessState.Should().Be(AccessState.Disabled);
+        user.IsPhoneVerified.Should().BeFalse();
     }
 
     [Fact]

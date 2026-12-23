@@ -79,8 +79,10 @@ public sealed class AggregateSurfaceArchitectureTests
         ("OfficialNotice", 1209),
         // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule; 958
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and
-        // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason.
-        ("User", 1049),
+        // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason; 1,049
+        // until 23 Dec 2026, when what a decision does to a restricted account was written out, and several
+        // steps up the ladder became one move (ApplyTrustDecision, TransitionThrough).
+        ("User", 1061),
         ("ModerationItem", 1042),
         ("Campaign", 971),
         ("CandidateProfile", 906),

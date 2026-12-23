@@ -12,7 +12,7 @@ public sealed record ApplyTrustDecisionRequest
 {
     public required Guid UserId { get; init; }
 
-    /// <summary>One of UnderReview, Granted, Rejected, Revoked.</summary>
+    /// <summary>One of Submitted, UnderReview, Granted, Rejected, Revoked, Unchanged.</summary>
     public required string Outcome { get; init; }
 
     public string? Reason { get; init; }

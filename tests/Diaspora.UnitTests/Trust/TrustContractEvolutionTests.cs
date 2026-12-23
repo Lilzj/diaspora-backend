@@ -518,7 +518,7 @@ public sealed class TrustContractEvolutionTests
     public async Task The_rejection_publisher_carries_the_country_onto_the_published_event()
     {
         var dispatcher = new CapturingDispatcher();
-        var handler = new VerificationRejectedEventHandler(dispatcher, new NoOpDecisionPublisher());
+        var handler = new VerificationRejectedEventHandler(dispatcher, new NoOpDecisionPublisher(), NoOtherChecks());
 
         var request = QueuedCountryClaim();
         request.Reject(
@@ -585,7 +585,7 @@ public sealed class TrustContractEvolutionTests
     public async Task A_publisher_emits_null_rather_than_empty_for_a_claim_with_no_community()
     {
         var dispatcher = new CapturingDispatcher();
-        var handler = new VerificationRejectedEventHandler(dispatcher, new NoOpDecisionPublisher());
+        var handler = new VerificationRejectedEventHandler(dispatcher, new NoOpDecisionPublisher(), NoOtherChecks());
 
         var request = QueuedDiasporaClaim();
         request.Reject(

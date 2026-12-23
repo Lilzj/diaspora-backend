@@ -31,7 +31,7 @@ public static class TrustErrors
 
     public static readonly Error VerificationNotApproved = Error.Conflict(
         TrustErrorCodes.VerificationNotApproved,
-        "That verification was not approved, so there is no outcome to apply.");
+        "That verification is not approved, or its approval has run out, so there is no outcome to apply.");
 
     public static readonly Error VerificationAlreadyApplied = Error.Conflict(
         TrustErrorCodes.VerificationAlreadyApplied,

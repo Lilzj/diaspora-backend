@@ -130,11 +130,7 @@ public sealed class MemberVerificationTests
         await HandleAsync<VerificationApprovedDomainEvent>(
             new VerificationApprovedEventHandler(_outbox, _identity), request);
 
-        var refused = Queued(type);
-        refused.Reject(
-            Reviewer, "Compliance", VerificationRejectionReason.ILLEGIBLE_DOCUMENT, "Too blurred to read.", Now);
-        await HandleAsync<VerificationRejectedDomainEvent>(
-            new VerificationRejectedEventHandler(_outbox, _identity), refused);
+        await RefuseAsync(Queued(type));
 
         _identity.Told.Should().Equal(type.VerifiesTheMember()
             ?
@@ -145,6 +141,32 @@ public sealed class MemberVerificationTests
                 TrustDecisionOutcome.Rejected
             ]
             : []);
+    }
+
+    // ── A refusal ───────────────────────────────────
+
+    /// <summary>It is still sent: somebody who asked again is waiting for an answer, and this is the answer.</summary>
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task A_refusal_takes_nothing_while_another_check_verifies_the_member(VerificationType type)
+    {
+        Holds(Granted(VerificationType.Country));
+
+        await RefuseAsync(Queued(type));
+
+        _identity.Told.Should().Equal(type.VerifiesTheMember() ? [TrustDecisionOutcome.Unchanged] : []);
+        _outbox.Published.OfType<VerificationRejectedIntegrationEvent>().Should().ContainSingle(
+            "the member is told about the refusal either way");
+    }
+
+    [Fact]
+    public async Task A_refusal_counts_when_only_something_they_run_was_checked()
+    {
+        Holds(Granted(VerificationType.Business), Granted(VerificationType.Phone));
+
+        await RefuseAsync(Queued(VerificationType.Identity));
+
+        _identity.Told.Should().Equal(TrustDecisionOutcome.Rejected);
     }
 
     // ── Checks ───────────────────────────────────
@@ -177,6 +199,15 @@ public sealed class MemberVerificationTests
 
         return HandleAsync<VerificationRevokedDomainEvent>(
             new VerificationRevokedEventHandler(_outbox, _identity, _verifications), check);
+    }
+
+    private Task RefuseAsync(VerificationRequest check)
+    {
+        check.Reject(
+            Reviewer, "Compliance", VerificationRejectionReason.ILLEGIBLE_DOCUMENT, "Too blurred to read.", Now);
+
+        return HandleAsync<VerificationRejectedDomainEvent>(
+            new VerificationRejectedEventHandler(_outbox, _identity, _verifications), check);
     }
 
     private Task LapseAsync(VerificationRequest check)

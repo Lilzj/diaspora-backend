@@ -54,8 +54,8 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
     public AccessState AccessState { get; private set; } = default!;
 
     /// <summary>
-    /// The rung the member was on before a suspension or hard lock, so reinstatement
-    /// puts them back where they were instead of demoting them to limited access.
+    /// The rung the member returns to when a suspension or hard lock is lifted: the one they were on
+    /// when it landed, moved since by whatever Trust has decided about them.
     /// </summary>
     public AccessState? PreviousAccessState { get; private set; }
 
@@ -609,56 +609,49 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
     /// Applies a verdict from the Trust &amp; Verification Engine. Identity translates the
     /// outcome into a position on the access ladder and nothing more — it does not know
     /// or store why the decision went the way it did beyond the supplied reason string.
+    /// <para>
+    /// <b>A verdict never ends a restriction</b> (23 Dec 2026). It says who the member is, and nothing about
+    /// why staff stopped them. While the account is suspended or locked, it moves the rung the member will
+    /// return to and announces nothing, because what they are told about their account is still the
+    /// restriction. A closed account takes no verdict: it reopens at limited access whatever was proven before.
+    /// </para>
     /// </summary>
     public Result ApplyTrustDecision(TrustDecision decision, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(decision);
 
-        var (target, reason) = decision.Outcome switch
+        if (AccessState == AccessState.Disabled)
         {
-            TrustDecisionOutcome.Submitted =>
-                (AccessState.VerificationPending, AccessStateChangeReason.VerificationRequested),
-            TrustDecisionOutcome.UnderReview =>
-                (AccessState.VerificationUnderReview, AccessStateChangeReason.VerificationReviewStarted),
-            TrustDecisionOutcome.Granted =>
-                (AccessState.Verified, AccessStateChangeReason.TrustDecisionGranted),
-            TrustDecisionOutcome.Rejected =>
-                (AccessState.LimitedAccess, AccessStateChangeReason.TrustDecisionRejected),
-            TrustDecisionOutcome.Revoked =>
-                (AccessState.LimitedAccess, AccessStateChangeReason.TrustRevoked),
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(decision), decision.Outcome, "Unrecognised trust decision outcome.")
-        };
-
-        if (decision.Outcome == TrustDecisionOutcome.Granted)
-        {
-            // A repeat of a grant already applied is not a refusal: it is how a repair
-            // re-sends an approval without first knowing whether it arrived.
-            if (AccessState == AccessState.Verified)
-            {
-                return Result.Success();
-            }
-
-            // A reviewer may approve straight from the queue without assigning it first,
-            // so nothing ever put the member on the review rung — and Verified is
-            // reachable only from there. Every such approval was refused and logged as a
-            // warning while the reviewer was told it worked (7 Oct 2026). The approval
-            // is the review, so the member passes through that rung on the way.
-            if (AccessState == AccessState.VerificationPending)
-            {
-                var review = TransitionTo(
-                    AccessState.VerificationUnderReview,
-                    AccessStateChangeReason.VerificationReviewStarted,
-                    now);
-
-                if (review.IsFailure)
-                {
-                    return review;
-                }
-            }
+            return Result.Failure(UserErrors.AccountDisabled);
         }
 
-        return TransitionTo(target, reason, now, decision.Reason);
+        var rung = AccessState.IsRestricted ? PreviousAccessState ?? AccessState.LimitedAccess : AccessState;
+
+        // The phone number comes first: without one confirmed there is no rung for a verdict to move.
+        if (!rung.IsOnboarded)
+        {
+            return Result.Failure(UserErrors.NotEligibleForVerification);
+        }
+
+        var steps = decision.StepsFrom(rung);
+        if (steps.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        if (!AccessState.IsRestricted)
+        {
+            return TransitionThrough(steps, decision.ChangeReason, now, decision.Reason);
+        }
+
+        if (!AccessStateTransitions.AreAllowed(rung, steps))
+        {
+            return Result.Failure(UserErrors.InvalidStateTransition(rung, steps[^1]));
+        }
+
+        PreviousAccessState = steps[^1];
+
+        return Result.Success();
     }
 
     // ─── Account lifecycle ──────────────────────────────────────────────
@@ -687,8 +680,8 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
     }
 
     /// <summary>
-    /// Lifts a suspension or a hard lock, returning the member to the rung they were on
-    /// when the enforcement action landed.
+    /// Lifts a suspension or a hard lock, returning the member to the rung in
+    /// <see cref="PreviousAccessState"/>.
     /// <para>
     /// <paramref name="note"/> is what the member is told about the lifting. Until 7 Nov 2026 the
     /// notice for a reinstatement repeated the suspension's own reason, because the reason was still
@@ -803,26 +796,45 @@ public sealed class User : AggregateRoot<UserId>, IAuditableEntity, ISoftDeletab
 
     // ─── State machine ──────────────────────────────────────────────────
 
-    /// <summary>
-    /// The single choke point for access state changes. Every transition is validated
-    /// against <see cref="AccessStateTransitions"/> and announced with the same event,
-    /// so no caller can move an account sideways without the platform noticing.
-    /// </summary>
     private Result TransitionTo(
         AccessState target,
         AccessStateChangeReason reason,
         DateTimeOffset now,
         string? notes = null,
+        string? reasonCode = null) =>
+        TransitionThrough([target], reason, now, notes, reasonCode);
+
+    /// <summary>
+    /// The single choke point for access state changes. Every transition is validated
+    /// against <see cref="AccessStateTransitions"/> and announced with the same event,
+    /// so no caller can move an account sideways without the platform noticing.
+    /// <para>
+    /// Several steps taken at once are one move. The member hears once, about where they were and where they
+    /// are now, and not about each rung on the way.
+    /// </para>
+    /// </summary>
+    private Result TransitionThrough(
+        IReadOnlyList<AccessState> steps,
+        AccessStateChangeReason reason,
+        DateTimeOffset now,
+        string? notes = null,
         string? reasonCode = null)
     {
-        ArgumentNullException.ThrowIfNull(target);
+        var from = AccessState;
+        var target = steps[^1];
 
-        if (!AccessState.CanTransitionTo(target))
+        if (!AccessStateTransitions.AreAllowed(from, steps))
         {
-            return Result.Failure(UserErrors.InvalidStateTransition(AccessState, target));
+            return Result.Failure(UserErrors.InvalidStateTransition(from, target));
         }
 
-        var from = AccessState;
+        if (from.IsRestricted && !target.IsRestricted && !AccessStateTransitions.LiftsRestriction(reason))
+        {
+            return Result.Failure(
+                from == AccessState.Disabled ? UserErrors.AccountDisabled
+                : from == AccessState.Locked ? UserErrors.AccountLocked
+                : UserErrors.InvalidStateTransition(from, target));
+        }
 
         // Only remember the rung we can meaningfully return to. Chaining Suspended into
         // Locked must not overwrite the original position with "Suspended".
