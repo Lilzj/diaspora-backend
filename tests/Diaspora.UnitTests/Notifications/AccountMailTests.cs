@@ -84,10 +84,66 @@ public sealed class AccountMailTests
         email.ReasonCode.Should().Be(SuppressionReasons.CategoryMuted);
     }
 
+    /// <summary>
+    /// Each of these emails carries the link, so what somebody answers with it holds for each of them (owner,
+    /// 23 Dec 2026). Until then the link switched off a switch that the first two never asked about.
+    /// </summary>
+    [Theory]
+    [InlineData("trust.verification.approved", NotificationPriority.High)]
+    [InlineData("trust.verification.revoked", NotificationPriority.Critical)]
+    [InlineData("financial.wallet.status-changed", NotificationPriority.High)]
+    public async Task An_unsubscribe_holds_every_email_of_that_kind(string ruleKey, NotificationPriority priority)
+    {
+        var preference = WithEmailOn();
+
+        (await EmailPlanAsync(ruleKey, preference, priority)).Outcome.Should().NotBe(DeliveryStatus.Suppressed);
+
+        Unsubscribe(preference);
+
+        var email = await EmailPlanAsync(ruleKey, preference, priority);
+
+        email.Outcome.Should().Be(DeliveryStatus.Suppressed);
+        email.ReasonCode.Should().Be(SuppressionReasons.Unsubscribed);
+    }
+
+    /// <summary>Its emails carry no link. This is a member who had used one before it became such a category.</summary>
+    [Fact]
+    public async Task A_category_nobody_may_switch_off_is_emailed_all_the_same()
+    {
+        var preference = WithEmailOn();
+        Unsubscribe(preference);
+
+        var category = NotificationCategory.Create(
+            NotificationCategoryId.New(), "trust", "Verification", "Trust", NotificationPriority.High, Now,
+            isMandatory: true).Value;
+
+        var email = await EmailPlanAsync(
+            "trust.verification.revoked", preference, NotificationPriority.Critical, category);
+
+        email.Outcome.Should().NotBe(DeliveryStatus.Suppressed, email.ReasonCode);
+    }
+
+    private static NotificationPreference WithEmailOn()
+    {
+        var preference = NewMember();
+        preference.SetChannel(NotificationChannelKind.Email, true);
+        preference.SetCategory(CategoryPreference.Create("trust", email: true));
+
+        return preference;
+    }
+
+    private static void Unsubscribe(NotificationPreference preference) =>
+        preference.Unsubscribe("trust", CategoryPreference.Sources.EmailLink, Now, isMandatory: false)
+            .IsSuccess.Should().BeTrue();
+
     private static NotificationPreference NewMember() =>
         NotificationPreference.CreateDefault(NotificationPreferenceId.New(), Member, Now);
 
-    private static async Task<ChannelPlan> EmailPlanAsync(string ruleKey, NotificationPreference preference)
+    private static async Task<ChannelPlan> EmailPlanAsync(
+        string ruleKey,
+        NotificationPreference preference,
+        NotificationPriority priority = NotificationPriority.High,
+        NotificationCategory? category = null)
     {
         var channel = Substitute.For<INotificationChannel>();
         channel.Kind.Returns(NotificationChannelKind.Email);
@@ -105,7 +161,7 @@ public sealed class AccountMailTests
             "member",
             "some.template",
             "trust",
-            NotificationPriority.High,
+            priority,
             DeliveryPolicy.Immediate,
             [NotificationChannelKind.InApp, NotificationChannelKind.Email],
             "Notifications",
@@ -116,8 +172,8 @@ public sealed class AccountMailTests
         var plans = await resolver.ResolveAsync(
             NotificationRecipientContext.For(Member, preference, Options.Create(new NotificationOptions())),
             rule,
-            category: null,
-            NotificationPriority.High,
+            category,
+            priority,
             scheduledFor: null);
 
         return plans.Single(plan => plan.Channel == NotificationChannelKind.Email);

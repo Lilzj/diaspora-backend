@@ -7,8 +7,9 @@ namespace Diaspora.Api.Hosting;
 /// <summary>
 /// The host's own HTML pages, and the Content-Security-Policy each is sent with (BSEC-010).
 /// <para>
-/// Four surfaces use it: the open-route hand-off (<see cref="AppOpenPages"/>), the two Stripe
-/// Checkout return pages, and the email confirmation pages. They were three copies of one template,
+/// Five surfaces use it: the open-route hand-off (<see cref="AppOpenPages"/>), the two Stripe
+/// Checkout return pages, the email confirmation pages and the unsubscribe page
+/// (<see cref="UnsubscribePages"/>). The first four were three copies of one template,
 /// each with its own stylesheet and none with a policy. Now there is one template, and a page's
 /// policy is derived from what the page holds: its stylesheet by hash, the hand-off script by hash
 /// when the page carries it, a form post back to this host when the page has a form, and nothing
@@ -92,20 +93,29 @@ internal sealed class HostPage : IResult
             postsForm: false,
             StatusCodes.Status200OK);
 
-    /// <summary>A page whose button posts <paramref name="token"/> back to this host.</summary>
-    public static HostPage Form(string heading, string message, string action, string token, string label) =>
-        Render(
+    /// <summary>
+    /// A page whose button posts <paramref name="token"/> back to this host, or nothing where
+    /// <paramref name="action"/> says it all.
+    /// </summary>
+    public static HostPage Form(string heading, string message, string action, string? token, string label)
+    {
+        var field = token is null
+            ? string.Empty
+            : $"""<input type="hidden" name="token" value="{WebUtility.HtmlEncode(token)}">""";
+
+        return Render(
             heading,
             message,
             $"""
             <form method="post" action="{WebUtility.HtmlEncode(action)}">
-                <input type="hidden" name="token" value="{WebUtility.HtmlEncode(token)}">
+                {field}
                 <button class="button" type="submit">{WebUtility.HtmlEncode(label)}</button>
               </form>
             """,
             handOff: false,
             postsForm: true,
             StatusCodes.Status200OK);
+    }
 
     /// <summary>Sends the page with its policy, so that nothing can send the one without the other.</summary>
     public Task ExecuteAsync(HttpContext httpContext)

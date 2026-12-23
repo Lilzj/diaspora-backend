@@ -157,6 +157,12 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
                ?? CategoryPreference.Create(key);
     }
 
+    /// <summary>
+    /// Whether they stopped the emails of this kind with the link in one. It stands until they turn email on
+    /// again for it.
+    /// </summary>
+    public bool HasUnsubscribedFrom(string categoryKey) => CategoryFor(categoryKey).UnsubscribedAt is not null;
+
     /// <summary>Whether every channel the member could receive on is switched off.</summary>
     public bool IsFullyOptedOut =>
         DoNotDisturb || _channels.TrueForAll(preference => !preference.IsEnabled);
@@ -264,7 +270,10 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
         return Result.Success();
     }
 
-    /// <summary>Replaces one category's settings outright.</summary>
+    /// <summary>
+    /// Replaces one category's settings outright, except that an unsubscribe stands until email is on again
+    /// (<see cref="CategoryPreference.Replacing"/>).
+    /// </summary>
     public Result SetCategory(CategoryPreference preference)
     {
         ArgumentNullException.ThrowIfNull(preference);
@@ -274,7 +283,7 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
 
         if (index >= 0)
         {
-            _categories[index] = preference;
+            _categories[index] = preference.Replacing(_categories[index]);
         }
         else
         {

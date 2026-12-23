@@ -13,7 +13,8 @@ namespace Diaspora.Modules.Notifications.Application.Dispatch;
 /// <b>Narrow on purpose.</b> This passes only the general email switch. A member who muted the
 /// Verification category, or turned on Do Not Disturb, made a specific choice and is still
 /// respected; quiet hours still defer. Revocation is not listed because it is Critical, which
-/// already overrides every switch.
+/// already overrides every switch. Somebody who used the unsubscribe link in one of these emails gets
+/// none of them, and no Critical one of that kind either (owner, 23 Dec 2026).
 /// </para>
 /// </summary>
 public static class AccountMail
