@@ -9,6 +9,7 @@ using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Automation.Domain.Catalog;
 using Diaspora.Modules.Automation.Domain.Repositories;
+using Diaspora.Modules.Automation.Domain.Scheduling;
 using Diaspora.Modules.CommunityProgramme.Extensibility.Automation;
 using Diaspora.Platform.Messaging;
 using FluentAssertions;
@@ -290,6 +291,30 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
 
         var everything = await horizons.ListForSubjectAsync(jobId);
         everything.Should().ContainSingle("a republication must not arm a second horizon");
+    }
+
+    /// <summary>
+    /// The reminder reaches whoever watches for closing jobs, so it waits until anybody could find this one.
+    /// </summary>
+    [Fact]
+    public async Task A_closing_date_is_remembered_once_people_can_find_the_job()
+    {
+        var jobId = Guid.NewGuid();
+        var closingAt = DateTimeOffset.UtcNow.AddDays(30);
+
+        await PublishAsync(JobPublication(jobId, closingAt) with { IsListedPublicly = false });
+        await Factory.DrainOutboxAsync();
+
+        (await RememberedAsync(jobId)).Should().BeEmpty("it was published for people with the link");
+
+        await PublishAsync(JobPublication(jobId, closingAt) with
+        {
+            IsFirstPublication = false,
+            IsListedPublicly = true
+        });
+        await Factory.DrainOutboxAsync();
+
+        (await RememberedAsync(jobId)).Should().ContainSingle("it was opened to everybody");
     }
 
     /// <summary>
@@ -676,6 +701,15 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
             JsonOptions);
 
         return (await ReadAsync<OrganizationDto>(response)).OrganizationId;
+    }
+
+    private async Task<IReadOnlyList<AutomationSubjectHorizon>> RememberedAsync(Guid subjectId)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        return await scope.ServiceProvider
+            .GetRequiredService<IAutomationSubjectHorizonRepository>()
+            .ListForSubjectAsync(subjectId);
     }
 
     private static JobPublishedIntegrationEvent JobPublication(

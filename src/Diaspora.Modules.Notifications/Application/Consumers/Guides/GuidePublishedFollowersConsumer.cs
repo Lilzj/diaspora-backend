@@ -18,6 +18,10 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Guides;
 /// announcing every correction would teach followers to mute the author.
 /// </para>
 /// <para>
+/// <b>Only a guide that everybody may find (23 Dec 2026).</b> An author who keeps one unlisted hands out
+/// the link, and nobody but its author can open a private one.
+/// </para>
+/// <para>
 /// <b>The audience comes from Community through <see cref="IMemberFollowerDirectory"/></b>, the one
 /// contract in Diaspora.Contracts that answers who follows a member — this module references no
 /// business module. Muted follows are already excluded there. Paged, oldest follow first, so a
@@ -66,7 +70,9 @@ public sealed class GuidePublishedFollowersConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        if (!integrationEvent.IsFirstPublication || integrationEvent.AuthorId == Guid.Empty)
+        if (!integrationEvent.IsFirstPublication
+            || integrationEvent.IsListedPublicly is false
+            || integrationEvent.AuthorId == Guid.Empty)
         {
             return;
         }
