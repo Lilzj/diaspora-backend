@@ -173,7 +173,9 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
             }
         }
 
-        foreach (var organization in await _organizations.FindRunByNobodyElseAsync(userId, cancellationToken))
+        var runByNobodyElse = await _organizations.FindRunByNobodyElseAsync(userId, cancellationToken);
+
+        foreach (var organization in runByNobodyElse)
         {
             await foreach (var campaign in WalkAsync(
                 new CampaignFilter { ViewerUserId = userId, OrganizationId = organization }, cancellationToken))
