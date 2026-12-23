@@ -15,10 +15,8 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Trust;
 /// is what opens a part of the platform rather than merely improving its ordering.
 /// </para>
 /// <para>
-/// <b>A partial approval is still an approval as far as this module is concerned.</b> Trust knows the
-/// difference between a fully verified residency and one verified on some documents; the
-/// recommendation platform's question is only "may this member see verified-only content", and
-/// answering it with Trust's nuance would be this module re-deciding somebody else's business rule.
+/// <b>Approving part of a claim records nothing.</b> It gives the member nothing until the rest is
+/// approved, so it opens no verified-only content and says nothing about where they live.
 /// </para>
 /// <para>
 /// The target country is recorded as a location signal. Somebody who verified their residency in a
@@ -38,6 +36,11 @@ public sealed class VerificationApprovedConsumer
         VerificationApprovedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (integrationEvent.Partial)
+        {
+            return Task.CompletedTask;
+        }
 
         var userId = UserId.From(integrationEvent.UserId);
         var drafts = new List<SignalDraft>(2)

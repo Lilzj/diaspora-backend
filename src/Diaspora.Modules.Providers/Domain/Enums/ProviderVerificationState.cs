@@ -20,13 +20,16 @@ namespace Diaspora.Modules.Providers.Domain.Enums;
 /// </summary>
 public enum ProviderVerificationState
 {
-    /// <summary>Never claimed. The default for every new provider.</summary>
+    /// <summary>
+    /// Nothing granted and nothing waiting: never claimed, which is the default for every new provider, or
+    /// Trust's PartiallyApproved.
+    /// </summary>
     Unverified = 0,
 
     /// <summary>Submitted to Trust and awaiting an outcome. Trust's Submitted/Pending/UnderReview/NeedMoreInfo.</summary>
     Pending = 1,
 
-    /// <summary>Granted and current. Trust's Approved and PartiallyApproved.</summary>
+    /// <summary>Granted and current. Trust's Approved.</summary>
     Verified = 2,
 
     /// <summary>Refused. Trust's Rejected.</summary>

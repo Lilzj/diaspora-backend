@@ -19,6 +19,9 @@ namespace Diaspora.Modules.Guides.Domain.ValueObjects;
 /// </summary>
 public sealed class GuideTrustMark : ValueObject
 {
+    /// <summary>What a mark keeps of a reviewer's reason, who may write twice as much.</summary>
+    public const int MaxReasonLength = 500;
+
     private GuideTrustMark(
         GuideVerificationState state,
         Guid? verificationId,
@@ -30,7 +33,7 @@ public sealed class GuideTrustMark : ValueObject
         State = state;
         VerificationId = verificationId;
         Badge = badge;
-        Reason = reason;
+        Reason = reason is { Length: > MaxReasonLength } ? reason[..MaxReasonLength] : reason;
         VerifiedAt = verifiedAt;
         ChangedAt = changedAt;
     }
@@ -70,9 +73,13 @@ public sealed class GuideTrustMark : ValueObject
         Guid? verificationId, string? reason, DateTimeOffset revokedAt) =>
         new(GuideVerificationState.Revoked, verificationId, null, reason, null, revokedAt);
 
-    /// <summary>Trust said no, or the claim lapsed. Back to nothing, with the reason kept.</summary>
-    public static GuideTrustMark Cleared(string? reason, DateTimeOffset clearedAt) =>
-        new(GuideVerificationState.None, null, null, reason, null, clearedAt);
+    /// <summary>
+    /// Trust said no, or approved only part of it, or the claim lapsed. Back to nothing, with the reason kept.
+    /// The case is kept too, because Trust can still approve it: the rest of it, or all of it on appeal.
+    /// </summary>
+    public static GuideTrustMark Cleared(
+        Guid? verificationId, string? reason, DateTimeOffset clearedAt) =>
+        new(GuideVerificationState.None, verificationId, null, reason, null, clearedAt);
 
     /// <summary>Whether a decision made at <paramref name="decidedAt"/> is older than this mark.</summary>
     public bool IsNewerThan(DateTimeOffset decidedAt) =>

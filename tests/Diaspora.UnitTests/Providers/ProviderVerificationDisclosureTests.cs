@@ -1,4 +1,5 @@
 using Diaspora.Modules.Providers.Application.Mapping;
+using Diaspora.Modules.Providers.Contracts.V1.Responses;
 using Diaspora.Modules.Providers.Domain.Enums;
 using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
@@ -65,6 +66,42 @@ public sealed class ProviderVerificationDisclosureTests
         });
         licence.EvidenceMediaId.Should().NotBeNull();
     }
+
+    /// <summary>It is an answer, so the business stops waiting and reads what is missing. It proves nothing.</summary>
+    [Fact]
+    public void Part_of_an_approval_leaves_the_licence_as_the_business_claimed_it()
+    {
+        var provider = CheckedAs(ProviderVerificationState.Pending);
+
+        ApproveInPart(provider, Now);
+
+        var checks = ProviderMapper.ToVerification(provider, Now, canManage: true, forStaff: false);
+        checks.IsVerified.Should().BeFalse();
+        checks.Claims.Should().ContainSingle().Which.Should().Match<ProviderVerificationClaimResponse>(
+            claim => claim.State == "Unverified" && claim.Reason == StillNeeded);
+
+        provider.Certifications.Single().Status.Should().Be(CertificationStatus.Claimed);
+    }
+
+    /// <summary>Delivery is unordered: the rest may be approved, and heard of, before the part is.</summary>
+    [Fact]
+    public void A_late_partial_approval_does_not_undo_the_whole_one()
+    {
+        var provider = CheckedAs(ProviderVerificationState.Verified);
+
+        ApproveInPart(provider, Now.AddHours(-1));
+
+        provider.VerificationSummary.IsVerified.Should().BeTrue();
+        provider.Certifications.Single().Status.Should().Be(CertificationStatus.Verified);
+    }
+
+    private const string StillNeeded = "The certificate has no date.";
+
+    private static void ApproveInPart(Provider provider, DateTimeOffset decidedAt) =>
+        provider.ApplyVerificationOutcome(
+            ProviderVerificationKind.Certification, ProviderVerificationState.Unverified, decidedAt,
+            reason: StillNeeded, trustVerificationId: provider.Verifications.Single().TrustVerificationId)
+            .IsSuccess.Should().BeTrue();
 
     /// <summary>A business whose only check, on its only licence, has reached one state.</summary>
     private static Provider CheckedAs(ProviderVerificationState state)

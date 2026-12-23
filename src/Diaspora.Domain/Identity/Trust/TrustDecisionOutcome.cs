@@ -35,13 +35,14 @@ public enum TrustDecisionOutcome
     Revoked = 3,
 
     /// <summary>
-    /// A check was refused while another one still verifies the member, so the refusal gives nothing and takes
-    /// nothing. A verified member stays verified, and one who was waiting for this answer goes back to limited
-    /// access.
+    /// An answer that gives nothing and takes nothing: a check was refused while another one still verifies the
+    /// member, or only part of one was approved. A verified member stays verified, and one who was waiting for
+    /// this answer goes back to limited access.
     /// <para>
     /// <b>Neither of the other two would be true.</b> <see cref="Rejected"/> ends a verification that nothing
-    /// else stands behind, and <see cref="Granted"/> would hand one to an account that was closed and reopened,
-    /// where trust has to be earned again whatever was approved before.
+    /// else stands behind, and <see cref="Granted"/> would hand one to somebody whose check is not finished, or
+    /// to an account that was closed and reopened, where trust has to be earned again whatever was approved
+    /// before.
     /// </para>
     /// </summary>
     Unchanged = 5

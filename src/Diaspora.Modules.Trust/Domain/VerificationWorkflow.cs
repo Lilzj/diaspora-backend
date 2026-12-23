@@ -79,13 +79,12 @@ public static class VerificationWorkflow
                 VerificationStatus.ReverificationRequired
             ],
 
-            // Partially granted behaves like granted, and may be completed by a later review.
+            // Part of the claim holds, which gives nothing, so nothing can lapse. A later review approves the
+            // rest or withdraws it, or the member appeals.
             [VerificationStatus.PartiallyApproved] =
             [
                 VerificationStatus.Approved,
-                VerificationStatus.Expired,
                 VerificationStatus.Revoked,
-                VerificationStatus.ReverificationRequired,
                 VerificationStatus.Appealed
             ],
 
@@ -128,10 +127,6 @@ public static class VerificationWorkflow
         }
         .ToFrozenDictionary(pair => pair.Key, pair => pair.Value.ToFrozenSet());
 
-    /// <summary>Statuses from which no further move is possible without a new request.</summary>
-    private static readonly FrozenSet<VerificationStatus> Grants =
-        new[] { VerificationStatus.Approved, VerificationStatus.PartiallyApproved }.ToFrozenSet();
-
     private static readonly FrozenSet<VerificationStatus> Open =
     [
         VerificationStatus.Submitted,
@@ -150,8 +145,11 @@ public static class VerificationWorkflow
     public static IReadOnlyCollection<VerificationStatus> NextFrom(VerificationStatus from) =>
         Transitions.TryGetValue(from, out var allowed) ? allowed : [];
 
-    /// <summary>Whether this status means the member currently holds the verification.</summary>
-    public static bool IsGrant(VerificationStatus status) => Grants.Contains(status);
+    /// <summary>
+    /// Whether this status means the member currently holds the verification. Part of an approval does not: it
+    /// gives nothing until the rest is approved (the owner, 23 Dec 2026).
+    /// </summary>
+    public static bool IsGrant(VerificationStatus status) => status == VerificationStatus.Approved;
 
     /// <summary>Whether this status still needs someone to do something.</summary>
     public static bool IsOpen(VerificationStatus status) => Open.Contains(status);

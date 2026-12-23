@@ -55,6 +55,7 @@ public sealed class MemberVerificationTests
 
         _identity.Told.Should().Equal(type.VerifiesTheMember() ? [TrustDecisionOutcome.Revoked] : []);
         Withdrawal().EndedMemberVerification.Should().Be(type.VerifiesTheMember());
+        Withdrawal().Partial.Should().BeFalse();
     }
 
     [Theory]
@@ -143,6 +144,38 @@ public sealed class MemberVerificationTests
             : []);
     }
 
+    // ── Part of a check ───────────────────────────────────
+
+    /// <summary>
+    /// The account stops waiting and gains nothing. No narrower event goes out: each says that somebody became a
+    /// guide, a contributor or a verified organisation, and nobody did.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task Part_of_an_approval_gives_nothing(VerificationType type)
+    {
+        await HandleAsync<VerificationPartiallyApprovedDomainEvent>(
+            new VerificationPartiallyApprovedEventHandler(_outbox, _identity), ApprovedInPart(type));
+
+        _identity.Told.Should().Equal(type.VerifiesTheMember() ? [TrustDecisionOutcome.Unchanged] : []);
+
+        var told = _outbox.Published.Should().ContainSingle()
+            .Which.Should().BeOfType<VerificationApprovedIntegrationEvent>().Subject;
+        told.Partial.Should().BeTrue();
+        told.Details.Should().Be(StillNeeded);
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task Withdrawing_part_of_an_approval_ends_nothing(VerificationType type)
+    {
+        await WithdrawAsync(ApprovedInPart(type));
+
+        _identity.Told.Should().BeEmpty();
+        Withdrawal().Partial.Should().BeTrue();
+        Withdrawal().EndedMemberVerification.Should().BeFalse();
+    }
+
     // ── A refusal ───────────────────────────────────
 
     /// <summary>It is still sent: somebody who asked again is waiting for an answer, and this is the answer.</summary>
@@ -189,6 +222,16 @@ public sealed class MemberVerificationTests
         var request = Queued(type);
         request.Approve(Reviewer, "Compliance", null, Now);
         request.ClearDomainEvents();
+
+        return request;
+    }
+
+    private const string StillNeeded = "The photo of the back of the card is missing.";
+
+    private static VerificationRequest ApprovedInPart(VerificationType type)
+    {
+        var request = Queued(type);
+        request.PartiallyApprove(Reviewer, "Compliance", StillNeeded, null, Now);
 
         return request;
     }

@@ -69,7 +69,7 @@ public sealed class ReviewVerificationCommandValidator : AbstractValidator<Revie
 
         RuleFor(command => command.Details)
             .NotEmpty()
-            .When(command => command.Decision is ReviewDecision.Reject
+            .When(command => command.Decision is ReviewDecision.Reject or ReviewDecision.PartiallyApprove
                 or ReviewDecision.NeedMoreInfo or ReviewDecision.Revoke)
             .WithMessage("An explanation the member can act on is required.");
 
@@ -147,20 +147,24 @@ public sealed class ReviewVerificationCommandHandler
         var now = _clock.UtcNow;
         var reviewerName = _currentUser.Claims.TryGetValue("name", out var name) ? name : null;
         var handler = _handlers.For(verification.Type);
+        var before = verification.Status;
 
         try
         {
             switch (request.Decision)
             {
                 case ReviewDecision.Approve:
-                case ReviewDecision.PartiallyApprove:
                     verification.Approve(
                         reviewerId,
                         reviewerName,
                         request.Notes,
                         now,
-                        handler?.GrantLifetime is { } lifetime ? now.Add(lifetime) : null,
-                        partial: request.Decision == ReviewDecision.PartiallyApprove);
+                        handler?.GrantLifetime is { } lifetime ? now.Add(lifetime) : null);
+                    break;
+
+                case ReviewDecision.PartiallyApprove:
+                    verification.PartiallyApprove(
+                        reviewerId, reviewerName, request.Details!, request.Notes, now);
                     break;
 
                 case ReviewDecision.Reject:
@@ -194,7 +198,7 @@ public sealed class ReviewVerificationCommandHandler
                 Error.Conflict(TrustErrorCodes.VerificationNotPending, exception.Message));
         }
 
-        await ApplyOutcomeAsync(verification, request.Decision, now, cancellationToken);
+        await ApplyOutcomeAsync(verification, before, request.Decision, now, cancellationToken);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -211,8 +215,10 @@ public sealed class ReviewVerificationCommandHandler
     /// a revocation take the badge back without anyone having written code to do so.
     /// </para>
     /// </summary>
+    /// <param name="before">Where the request stood when the reviewer decided.</param>
     private async Task ApplyOutcomeAsync(
         VerificationRequest verification,
+        VerificationStatus before,
         ReviewDecision decision,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -225,7 +231,6 @@ public sealed class ReviewVerificationCommandHandler
         switch (decision)
         {
             case ReviewDecision.Approve:
-            case ReviewDecision.PartiallyApprove:
             {
                 // Shared with the automatic path, which used to do none of this. See
                 // VerificationGrantApplier.
@@ -233,6 +238,23 @@ public sealed class ReviewVerificationCommandHandler
                     verification,
                     "Your verification was approved by the compliance team.",
                     now,
+                    cancellationToken);
+
+                break;
+            }
+
+            case ReviewDecision.PartiallyApprove:
+            {
+                // The answer, and nothing else: the grant, the badge and the points come with the rest.
+                await _timeline.AddAsync(
+                    TrustEvent.Record(
+                        verification.UserId,
+                        TrustEventTypes.VerificationPartiallyApproved,
+                        $"{Humanize(verification.Type)} verification partly approved",
+                        now,
+                        verification.RejectionDetails,
+                        TrustEventTypes.IconFor(TrustEventTypes.VerificationPartiallyApproved),
+                        country),
                     cancellationToken);
 
                 break;
@@ -256,17 +278,21 @@ public sealed class ReviewVerificationCommandHandler
 
             case ReviewDecision.Revoke:
             {
-                // Nothing is saved yet, so the database still counts this one among the granted.
-                var granted = await _verifications.ListGrantedAsync(
-                    verification.UserId, now, cancellationToken);
+                // Approving part of it gave them nothing, so there is nothing to take back.
+                if (before != VerificationStatus.PartiallyApproved)
+                {
+                    // Nothing is saved yet, so the database still counts this one among the granted.
+                    var granted = await _verifications.ListGrantedAsync(
+                        verification.UserId, now, cancellationToken);
 
-                profile.RecordGrantLost(
-                    verification.Type,
-                    country,
-                    verification.RejectionDetails ?? "Revoked.",
-                    now,
-                    anotherStands: granted.Any(check =>
-                        check.Id != verification.Id && check.Type == verification.Type));
+                    profile.RecordGrantLost(
+                        verification.Type,
+                        country,
+                        verification.RejectionDetails ?? "Revoked.",
+                        now,
+                        anotherStands: granted.Any(check =>
+                            check.Id != verification.Id && check.Type == verification.Type));
+                }
 
                 await _timeline.AddAsync(
                     TrustEvent.Record(

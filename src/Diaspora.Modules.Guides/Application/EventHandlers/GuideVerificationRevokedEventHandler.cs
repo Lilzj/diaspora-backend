@@ -54,6 +54,12 @@ public sealed class GuideVerificationRevokedEventHandler
             reason: integrationEvent.Reason,
             cancellationToken: cancellationToken);
 
+        // Only part of it was approved, which gave the register nothing. A mark it shows came from an earlier check.
+        if (integrationEvent.Partial)
+        {
+            return;
+        }
+
         await _authorities.ApplyAsync(
             integrationEvent.VerificationType,
             integrationEvent.VerificationId,
