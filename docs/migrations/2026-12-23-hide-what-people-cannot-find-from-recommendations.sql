@@ -9,15 +9,15 @@
 -- Run it AFTER that deploy. Run before it, some of them come back. Running it again later does no
 -- harm.
 --
--- Changes only recommendations.recommendation_candidates."IsActive", and nothing is deleted. What
--- people can find keeps its place. What is hidden here comes back by itself when people can find it
--- again.
+-- Changes only "IsActive" and "ModifiedAt" in recommendations.recommendation_candidates, and deletes
+-- nothing. What people can find keeps its place. What is hidden here counts as hidden today: it comes
+-- back by itself when people can find it again, and is cleared away after 60 days if they cannot.
 -- ════════════════════════════════════════════════════════════════════════════════════════════════
 
 START TRANSACTION;
 
 UPDATE recommendations.recommendation_candidates AS candidate
-SET "IsActive" = FALSE
+SET "IsActive" = FALSE, "ModifiedAt" = now()
 FROM housing.housing_listings AS home
 WHERE candidate.target_type = 'HousingListing'
   AND candidate.target_id = home."Id"
@@ -30,7 +30,7 @@ WHERE candidate.target_type = 'HousingListing'
   );
 
 UPDATE recommendations.recommendation_candidates AS candidate
-SET "IsActive" = FALSE
+SET "IsActive" = FALSE, "ModifiedAt" = now()
 FROM marketplace.marketplace_listings AS listing
 WHERE candidate.target_type = 'MarketplaceListing'
   AND candidate.target_id = listing."Id"
@@ -43,7 +43,7 @@ WHERE candidate.target_type = 'MarketplaceListing'
   );
 
 UPDATE recommendations.recommendation_candidates AS candidate
-SET "IsActive" = FALSE
+SET "IsActive" = FALSE, "ModifiedAt" = now()
 FROM jobs.job_postings AS job
 WHERE candidate.target_type = 'Job'
   AND candidate.target_id = job."Id"
@@ -56,7 +56,7 @@ WHERE candidate.target_type = 'Job'
   );
 
 UPDATE recommendations.recommendation_candidates AS candidate
-SET "IsActive" = FALSE
+SET "IsActive" = FALSE, "ModifiedAt" = now()
 FROM guides.guides AS guide
 WHERE candidate.target_type = 'Guide'
   AND candidate.target_id = guide."Id"
@@ -69,7 +69,7 @@ WHERE candidate.target_type = 'Guide'
   );
 
 UPDATE recommendations.recommendation_candidates AS candidate
-SET "IsActive" = FALSE
+SET "IsActive" = FALSE, "ModifiedAt" = now()
 FROM providers.providers AS service
 WHERE candidate.target_type = 'Provider'
   AND candidate.target_id = service."Id"
