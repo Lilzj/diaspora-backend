@@ -61,7 +61,7 @@ public sealed class AnsweringAReviewerTests : TrustOutcomeTestBase
         held.SelfieStorageKey.Should().Be(answer.GetValueOrDefault("selfieReference") as string);
         Files(held, VerificationDocumentStatus.Pending).Should().Equal((string)answer["documentReference"]!);
         Files(held, VerificationDocumentStatus.Superseded).Should().BeEquivalentTo(
-            new[] { "documentReference", "selfieReference" }.Select(form.GetValueOrDefault).OfType<string>(),
+            new[] { "documentReference", "selfieReference" }.Select(field => form.GetValueOrDefault(field)).OfType<string>(),
             "the reviewer may want to compare, and a deletion has to find them");
 
         var answeredAt = await AnsweredAtAsync(check);
