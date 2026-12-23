@@ -90,8 +90,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
         await Requests
             .AsNoTracking()
             .Where(request => request.UserId == userId
-                && (request.Status == VerificationStatus.Approved
-                    || request.Status == VerificationStatus.PartiallyApproved)
+                && request.Status == VerificationStatus.Approved
                 && (request.ExpiresAt == null || request.ExpiresAt > asOf))
             .ToListAsync(cancellationToken);
 
@@ -186,8 +185,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
     public async Task<IReadOnlyList<VerificationRequest>> ListExpiredGrantsAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default) =>
         await Requests
-            .Where(request => (request.Status == VerificationStatus.Approved
-                    || request.Status == VerificationStatus.PartiallyApproved)
+            .Where(request => request.Status == VerificationStatus.Approved
                 && request.ExpiresAt != null
                 && request.ExpiresAt <= asOf)
             .OrderBy(request => request.ExpiresAt)

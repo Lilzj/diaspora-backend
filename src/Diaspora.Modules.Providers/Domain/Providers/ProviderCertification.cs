@@ -122,6 +122,9 @@ public sealed class ProviderCertification : Entity<ProviderCertificationId>
         VerifiedAt = verifiedAt;
     }
 
+    /// <summary>Trust approved only part of it, so it is the provider's own word again.</summary>
+    internal void MarkClaimed() => Status = CertificationStatus.Claimed;
+
     internal void MarkRejected() => Status = CertificationStatus.Rejected;
 
     internal void MarkRevoked() => Status = CertificationStatus.Revoked;

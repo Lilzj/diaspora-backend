@@ -88,6 +88,15 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
     /// </summary>
     public bool AllowsMarketing { get; private set; }
 
+    /// <summary>
+    /// When the member last said yes or no to marketing (23 Dec 2026). Null when nobody has asked them, and for a
+    /// choice made in the settings before this was kept. Without it "off" could be a no or no answer at all.
+    /// </summary>
+    public DateTimeOffset? MarketingChosenAt { get; private set; }
+
+    /// <summary>Where they said it: one of <see cref="MarketingPlaces"/>. Null when <see cref="MarketingChosenAt"/> is.</summary>
+    public string? MarketingChosenIn { get; private set; }
+
     /// <summary>Bumped on every change. The optimistic-concurrency token.</summary>
     public int Revision { get; private set; }
 
@@ -426,9 +435,32 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
         Changed("DoNotDisturb");
     }
 
-    public void SetMarketing(bool allowed)
+    /// <summary>Where a member can say whether they want marketing.</summary>
+    public static class MarketingPlaces
     {
+        /// <summary>The box on the sign-up screen, which is not ticked for them.</summary>
+        public const string SignUp = "sign-up";
+
+        /// <summary>The switch in the app's settings.</summary>
+        public const string Settings = "settings";
+    }
+
+    /// <summary>
+    /// Records a yes or a no, with when and where. The same answer again is not a new choice, so it keeps the date
+    /// of the first. What is announced is that the section changed, for a yes and a no alike.
+    /// </summary>
+    public void SetMarketing(bool allowed, string chosenIn, DateTimeOffset chosenAt)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(chosenIn);
+
+        if (MarketingChosenAt is not null && AllowsMarketing == allowed)
+        {
+            return;
+        }
+
         AllowsMarketing = allowed;
+        MarketingChosenAt = chosenAt;
+        MarketingChosenIn = chosenIn;
         Changed("Marketing");
     }
 

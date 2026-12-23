@@ -3,6 +3,7 @@ using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Domain.Identifiers;
 using Diaspora.Modules.Recommendations.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -32,13 +33,15 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
     private readonly DiasporaDbContext _dbContext;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
+    private readonly IErasurePurge _purge;
 
     public RecommendationCandidateRepository(
-        DiasporaDbContext dbContext, IGuidGenerator guids, IClock clock)
+        DiasporaDbContext dbContext, IGuidGenerator guids, IClock clock, IErasurePurge purge)
     {
         _dbContext = dbContext;
         _guids = guids;
         _clock = clock;
+        _purge = purge;
     }
 
     private DbSet<RecommendationCandidate> Candidates => _dbContext.Set<RecommendationCandidate>();
@@ -292,19 +295,25 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
         RecommendationAggregateUpdater.MarkDirty(_dbContext, candidate);
     }
 
+    public void Purge(RecommendationCandidate candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+
+        _purge.Purge(candidate);
+    }
+
     /// <summary>
-    /// Retires candidates whose source withdrew them long enough ago.
+    /// Deletes candidates whose source withdrew them long enough ago.
     /// <para>
-    /// <b>Removed through the change tracker, which for a soft-deletable aggregate means B1.0.1's
-    /// interceptor turns it into a soft delete and repairs the owned graph on the way.</b> That is
-    /// the intended outcome and worth being explicit about: a withdrawn candidate disappears from
-    /// every pool the moment its source unpublishes, and this sweep is what stops the table growing
-    /// without bound while keeping "was recommendable until Tuesday" answerable for the analytics.
+    /// <b>Purged, not removed (23 Dec 2026).</b> A candidate is soft-deletable, so a tracked remove only
+    /// hid it, and hiding was wrong twice over. The title, summary and places of something its owner had
+    /// deleted stayed in the table for ever. And the index on the target is unique over hidden rows too,
+    /// while <see cref="GetOrProjectAsync"/> cannot see them, so a job reopened or a home let for a year
+    /// and listed again was inserted a second time, refused, and never recommended again.
     /// </para>
     /// <para>
-    /// <c>IgnoreQueryFilters</c> is on the read for the reason the platform records elsewhere: the
-    /// global soft-delete filter hides the rows a retention pass exists to find, so without it the
-    /// sweep would find nothing and report success.
+    /// <c>IgnoreQueryFilters</c> stays on the read, so that the rows earlier passes only hid are deleted
+    /// as well.
     /// </para>
     /// </summary>
     public async Task<int> DeleteWithdrawnAsync(
@@ -324,7 +333,32 @@ public sealed class RecommendationCandidateRepository : IRecommendationCandidate
             return 0;
         }
 
-        Candidates.RemoveRange(doomed);
+        _purge.PurgeRange(doomed);
+
+        return doomed.Count;
+    }
+
+    /// <summary>
+    /// Erasure: every withdrawn candidate the member owns, hidden ones included, purged for the same
+    /// reason as <see cref="DeleteWithdrawnAsync"/>.
+    /// </summary>
+    public async Task<int> DeleteWithdrawnForOwnerAsync(
+        UserId ownerUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ownerUserId);
+
+        var doomed = await Candidates
+            .IgnoreQueryFilters()
+            .Include(candidate => candidate.Attributes)
+            .Where(candidate => candidate.OwnerUserId == ownerUserId && !candidate.IsActive)
+            .ToListAsync(cancellationToken);
+
+        if (doomed.Count == 0)
+        {
+            return 0;
+        }
+
+        _purge.PurgeRange(doomed);
 
         return doomed.Count;
     }

@@ -164,7 +164,10 @@ public sealed record ReviewVerificationRequest
     /// <summary>Required when rejecting. One of the <c>VerificationRejectionReason</c> values.</summary>
     public string? RejectionReason { get; init; }
 
-    /// <summary>Shown to the member. Required when rejecting or asking for more.</summary>
+    /// <summary>
+    /// Shown to the member. Required when rejecting, asking for more, withdrawing, or approving only part, where
+    /// it says what is still missing.
+    /// </summary>
     public string? Details { get; init; }
 
     /// <summary>Internal reviewer notes.</summary>

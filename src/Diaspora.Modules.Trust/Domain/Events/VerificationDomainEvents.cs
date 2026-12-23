@@ -32,13 +32,25 @@ public sealed record VerificationStatusChangedDomainEvent(
     VerificationStatus To,
     DateTimeOffset At) : DomainEvent;
 
+/// <summary>Raised when the whole of a claim is approved, by a reviewer, a rule or an appeal.</summary>
 public sealed record VerificationApprovedDomainEvent(
     VerificationRequestId RequestId,
     UserId UserId,
     VerificationType Type,
     string? TargetCountry,
-    bool Partial,
     DateTimeOffset? ExpiresAt,
+    DateTimeOffset At) : DomainEvent;
+
+/// <summary>
+/// Raised when a reviewer approves part of a claim, which gives the member nothing until the rest is approved.
+/// Its own event, so that nothing listening for an approval can take it for one.
+/// </summary>
+public sealed record VerificationPartiallyApprovedDomainEvent(
+    VerificationRequestId RequestId,
+    UserId UserId,
+    VerificationType Type,
+    string? TargetCountry,
+    string Details,
     DateTimeOffset At) : DomainEvent;
 
 /// <summary>
@@ -77,13 +89,15 @@ public sealed record VerificationExpiredDomainEvent(
     DateTimeOffset At) : DomainEvent;
 
 /// <summary>
-/// Raised when a granted verification is withdrawn for cause.
+/// Raised when an approved verification is withdrawn for cause.
 /// <para><b>B3.0.1</b> added <paramref name="TargetCountry"/>.</para>
 /// </summary>
+/// <param name="Partial">Only part of it was approved, so the member held nothing that can be taken.</param>
 public sealed record VerificationRevokedDomainEvent(
     VerificationRequestId RequestId,
     UserId UserId,
     VerificationType Type,
     string? TargetCountry,
+    bool Partial,
     string Reason,
     DateTimeOffset At) : DomainEvent;

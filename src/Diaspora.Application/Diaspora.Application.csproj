@@ -16,6 +16,14 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
 
+  <!--
+    The Terms and the Privacy Policy, one file for each version. A file that has been published is never
+    changed; LegalTextFileTests holds the hash of every one.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Identity\Legal\**\*.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Diaspora.Domain\Diaspora.Domain.csproj" />
     <ProjectReference Include="..\Diaspora.SharedKernel\Diaspora.SharedKernel.csproj" />

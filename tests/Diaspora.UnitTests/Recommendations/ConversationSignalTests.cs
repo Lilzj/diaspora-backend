@@ -5,6 +5,7 @@ using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
@@ -165,7 +166,8 @@ public sealed class ConversationSignalTests
         var consumer = new ConversationCreatedConsumer(
             new CandidateProjector(
                 Substitute.For<IRecommendationCandidateRepository>(),
-                Substitute.For<IGuidGenerator>()),
+                Substitute.For<IGuidGenerator>(),
+                Substitute.For<IErasedMemberCheck>()),
             signals);
 
         await consumer.Handle(

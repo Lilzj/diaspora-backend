@@ -115,4 +115,13 @@ public sealed record ListingPublishedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public Guid? SellerUserId { get; init; }
+
+    /// <summary>
+    /// Whether anybody could find it by searching. Appended on 23 Dec 2026.
+    /// <para>
+    /// A listing can be published for people with the link, or be held for staff to look at. Null on a message
+    /// from before this was said.
+    /// </para>
+    /// </summary>
+    public bool? IsListedPublicly { get; init; }
 }

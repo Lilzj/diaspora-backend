@@ -153,24 +153,28 @@ public sealed class JobIntegrationEventRelay
                 // this costs nothing, and without it a consumer that credits the person who posted
                 // the vacancy has an organisation identifier and no way to reach them. OwnerUserId
                 // rather than NotifiableOwnerUserId: this attributes, it does not deliver.
-                EmployerUserId = employer?.OwnerUserId.Value
+                EmployerUserId = employer?.OwnerUserId.Value,
+                IsListedPublicly = posting?.IsDiscoverable ?? false
             },
             cancellationToken);
     }
 
-    public Task PublishAsync(
+    public async Task PublishAsync(
         JobPostingUpdatedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        return PublishSafelyAsync(
+        var posting = await _postings.GetAsync(domainEvent.PostingId, cancellationToken);
+
+        await PublishSafelyAsync(
             new JobUpdatedIntegrationEvent
             {
                 JobId = domainEvent.PostingId.Value,
                 EmployerId = domainEvent.EmployerId.Value,
                 ChangedBy = domainEvent.ChangedBy?.Value,
                 ChangedFields = domainEvent.ChangedFields,
-                ChangedAt = domainEvent.OccurredAt
+                ChangedAt = domainEvent.OccurredAt,
+                IsListedPublicly = posting?.IsDiscoverable ?? false
             },
             cancellationToken);
     }

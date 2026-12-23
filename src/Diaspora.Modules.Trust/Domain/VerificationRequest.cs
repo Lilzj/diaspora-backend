@@ -384,16 +384,14 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         string? reviewerName,
         string? notes,
         DateTimeOffset occurredAt,
-        DateTimeOffset? expiresAt = null,
-        bool partial = false)
+        DateTimeOffset? expiresAt = null)
     {
         ArgumentNullException.ThrowIfNull(reviewerId);
         GuardNotSelfReview(reviewerId);
 
-        var target = partial ? VerificationStatus.PartiallyApproved : VerificationStatus.Approved;
         var from = Status;
 
-        Transition(target, occurredAt);
+        Transition(VerificationStatus.Approved, occurredAt);
 
         ExpiresAt = expiresAt;
         ReviewedAt = occurredAt;
@@ -403,10 +401,49 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         AcceptPendingDocuments(notes, occurredAt);
 
         _reviews.Add(VerificationReview.ByReviewer(
-            Id, reviewerId, reviewerName, from, target, null, notes, occurredAt));
+            Id, reviewerId, reviewerName, from, VerificationStatus.Approved, null, notes, occurredAt));
 
         RaiseDomainEvent(new VerificationApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, partial, expiresAt, occurredAt));
+            Id, UserId, Type, TargetCountry, expiresAt, occurredAt));
+    }
+
+    /// <summary>
+    /// Approves part of the claim, which gives the member nothing until the rest is approved.
+    /// </summary>
+    /// <param name="stillNeeded">
+    /// What the rest needs, in words for the member. They read it on the request until the rest is approved, and
+    /// the review keeps it after that.
+    /// </param>
+    /// <param name="notes">Internal notes. Kept in the review, where the member does not see them.</param>
+    public void PartiallyApprove(
+        UserId reviewerId,
+        string? reviewerName,
+        string stillNeeded,
+        string? notes,
+        DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(reviewerId);
+        GuardNotSelfReview(reviewerId);
+
+        var told = Truncate(
+            Guard.Against.NullOrWhiteSpace(stillNeeded, nameof(stillNeeded)), MaxRejectionDetailsLength)!;
+
+        var from = Status;
+        Transition(VerificationStatus.PartiallyApproved, occurredAt);
+
+        ExpiresAt = null;
+        ReviewedAt = occurredAt;
+        RejectionReason = VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED;
+        RejectionDetails = told;
+
+        _reviews.Add(VerificationReview.ByReviewer(
+            Id, reviewerId, reviewerName, from, VerificationStatus.PartiallyApproved,
+            VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED,
+            string.IsNullOrWhiteSpace(notes) ? told : $"{told}\n\n{notes.Trim()}",
+            occurredAt));
+
+        RaiseDomainEvent(new VerificationPartiallyApprovedDomainEvent(
+            Id, UserId, Type, TargetCountry, told, occurredAt));
     }
 
     /// <summary>Grants the verification without a human, on a named rule's authority.</summary>
@@ -425,7 +462,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationDecisionMode.AutomaticApproval, null, notes, occurredAt));
 
         RaiseDomainEvent(new VerificationApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, false, expiresAt, occurredAt));
+            Id, UserId, Type, TargetCountry, expiresAt, occurredAt));
     }
 
     /// <summary>Refuses the verification. A machine-readable reason is mandatory.</summary>
@@ -533,12 +570,19 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             Id, UserId, Type, TargetCountry, occurredAt));
     }
 
-    /// <summary>Withdraws a granted verification for cause.</summary>
+    /// <summary>Withdraws an approval for cause, whether it was for the whole claim or for part of it.</summary>
     public void Revoke(UserId revokedBy, string? revokedByName, string reason, DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(revokedBy);
 
         var from = Status;
+
+        // What a withdrawal takes depends on what was approved, and a second one would not know.
+        if (from == VerificationStatus.Revoked)
+        {
+            throw new DomainException("This verification has already been withdrawn.");
+        }
+
         Transition(VerificationStatus.Revoked, occurredAt);
 
         RejectionDetails = Truncate(
@@ -549,7 +593,8 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             Id, revokedBy, revokedByName, from, VerificationStatus.Revoked, null, reason, occurredAt));
 
         RaiseDomainEvent(new VerificationRevokedDomainEvent(
-            Id, UserId, Type, TargetCountry, RejectionDetails!, occurredAt));
+            Id, UserId, Type, TargetCountry, from == VerificationStatus.PartiallyApproved,
+            RejectionDetails!, occurredAt));
     }
 
     /// <summary>Demands fresh evidence for a still-granted verification.</summary>
@@ -579,10 +624,12 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
 
     /// <summary>
     /// Applies an appeal's outcome. Upheld appeals grant; dismissed appeals restore the
-    /// original refusal, so a failed appeal leaves no trace on the member's standing beyond
-    /// the appeal record itself.
+    /// original refusal or partial approval, so a failed appeal leaves no trace on the member's
+    /// standing beyond the appeal record itself.
     /// </summary>
-    public void ResolveAppeal(bool upheld, string? notes, DateTimeOffset occurredAt)
+    /// <param name="expiresAt">When an upheld claim lapses, if no earlier approval of it set a date.</param>
+    public void ResolveAppeal(
+        bool upheld, string? notes, DateTimeOffset occurredAt, DateTimeOffset? expiresAt = null)
     {
         if (Status != VerificationStatus.Appealed)
         {
@@ -590,19 +637,28 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
                 $"A verification in status '{Status}' has no appeal to resolve.");
         }
 
-        var target = upheld ? VerificationStatus.Approved : VerificationStatus.Rejected;
+        // Filing an appeal adds no review, so the last one is still the answer it was filed against.
+        var answer = _reviews.OrderBy(review => review.DecidedAt).LastOrDefault()?.ToStatus;
+
+        var target = (upheld, answer) switch
+        {
+            (true, _) => VerificationStatus.Approved,
+            (false, VerificationStatus.PartiallyApproved) => VerificationStatus.PartiallyApproved,
+            _ => VerificationStatus.Rejected
+        };
         Transition(target, occurredAt);
 
         ReviewedAt = occurredAt;
 
         if (upheld)
         {
+            ExpiresAt ??= expiresAt;
             RejectionReason = null;
             RejectionDetails = null;
             AcceptPendingDocuments(notes, occurredAt);
 
             RaiseDomainEvent(new VerificationApprovedDomainEvent(
-                Id, UserId, Type, TargetCountry, false, ExpiresAt, occurredAt));
+                Id, UserId, Type, TargetCountry, ExpiresAt, occurredAt));
         }
 
         _reviews.Add(VerificationReview.ByRule(

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Diaspora.Contracts.Events;
 
 namespace Diaspora.Contracts.Trust.V1.Events;
@@ -44,12 +45,16 @@ public sealed record VerificationSubmittedIntegrationEvent : IntegrationEvent
 }
 
 /// <summary>
-/// A verification was granted.
+/// A verification was approved, in whole or in part.
 /// <para>
 /// The event that ultimately reaches Identity as a <c>Granted</c> trust decision. Note it
 /// does not itself change anyone's access state — per ADR-002 that happens only through
 /// <c>POST /api/v1/trust/decisions</c>, and this event is the trigger for making that call,
 /// not a substitute for it.
+/// </para>
+/// <para>
+/// <b>Read <see cref="Partial"/> before granting anything.</b> Part of an approval gives the member nothing until
+/// the rest is approved (the owner, 23 Dec 2026).
 /// </para>
 /// </summary>
 public sealed record VerificationApprovedIntegrationEvent : IntegrationEvent
@@ -62,8 +67,19 @@ public sealed record VerificationApprovedIntegrationEvent : IntegrationEvent
 
     public string? TargetCountry { get; init; }
 
-    /// <summary>True when only part of the claim was granted.</summary>
+    /// <summary>
+    /// True when only part of the claim was approved. It answers somebody who was waiting, and marks nothing as
+    /// verified. The rest may be approved later under the same <see cref="VerificationId"/>.
+    /// </summary>
     public required bool Partial { get; init; }
+
+    /// <summary>
+    /// What is still missing, in the reviewer's words to the member. Only on a partial approval. Added on
+    /// 23 Dec 2026, additive and optional, and left out when there is nothing to say, so a whole approval is
+    /// still written exactly as it was.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Details { get; init; }
 
     /// <summary>When the grant lapses. Null means it does not.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
@@ -125,7 +141,7 @@ public sealed record VerificationExpiredIntegrationEvent : IntegrationEvent
     public required DateTimeOffset ExpiredAt { get; init; }
 }
 
-/// <summary>A granted verification was withdrawn for cause.</summary>
+/// <summary>An approved verification was withdrawn for cause.</summary>
 public sealed record VerificationRevokedIntegrationEvent : IntegrationEvent
 {
     public required Guid VerificationId { get; init; }
@@ -150,11 +166,18 @@ public sealed record VerificationRevokedIntegrationEvent : IntegrationEvent
     public required DateTimeOffset RevokedAt { get; init; }
 
     /// <summary>
+    /// True when only part of the claim had been approved, which gave the member nothing, so this takes nothing.
+    /// Added on 23 Dec 2026, additive and optional.
+    /// </summary>
+    public bool Partial { get; init; }
+
+    /// <summary>
     /// Whether this ended the member's own verification: the check verified them as a person, and no other check
     /// of theirs that does is still granted.
     /// <para>
-    /// False for a check on a business, a home or an organisation, and false while another check verifies the
-    /// member. Neither can be read off <see cref="VerificationType"/> alone, so Trust says it.
+    /// False for a check on a business, a home or an organisation, false while another check verifies the
+    /// member, and false when only part of it was approved. None of them can be read off
+    /// <see cref="VerificationType"/> alone, so Trust says it.
     /// </para>
     /// <para>
     /// Added on 22 Dec 2026, additive and optional. Null on any payload serialised before then, when every

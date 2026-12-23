@@ -25,6 +25,10 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Housing;
 /// deposit to a stranger in a country they have just arrived in, and an unverified landlord is not a
 /// slightly worse listing — it is a different kind of risk.
 /// </para>
+/// <para>
+/// <b>Published does not mean that everybody may hear of it.</b> One for people with the link is not
+/// recommended, and is withdrawn if it was.
+/// </para>
 /// </summary>
 public sealed class HousingPublishedConsumer
     : RecommendationEventConsumer<HousingPublishedIntegrationEvent>
@@ -38,6 +42,14 @@ public sealed class HousingPublishedConsumer
         HousingPublishedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            await Projector.WithdrawAsync(
+                RecommendationTargetType.HousingListing, integrationEvent.ListingId, cancellationToken);
+
+            return;
+        }
 
         var attributes = new List<(InterestKind Kind, string Key)>();
         attributes.AddRange(Attributes(InterestKind.Tag, integrationEvent.AmenityKeys));

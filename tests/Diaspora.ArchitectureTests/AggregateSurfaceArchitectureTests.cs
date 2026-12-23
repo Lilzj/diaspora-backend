@@ -56,8 +56,9 @@ public sealed class AggregateSurfaceArchitectureTests
     [
         // 2,044 until 22 Dec 2026 (PR 4b), when an erasure needed to clear what a business only one person ran
         // says about them, in states where every edit is refused, and to empty a page listed as a person
-        // (HoldsDetailsOf, NamesAPerson, ForgetOwner).
-        ("Provider", 2125),
+        // (HoldsDetailsOf, NamesAPerson, ForgetOwner). 2,125 until 23 Dec 2026, when part of an approval stopped
+        // being a badge, and a late answer about a claim stopped undoing a newer one (ApplyVerificationOutcome).
+        ("Provider", 2140),
         // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
         // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification). 1,888 until
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).
@@ -86,8 +87,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and
         // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason; 1,049
         // until 23 Dec 2026, when what a decision does to a restricted account was written out, and several
-        // steps up the ladder became one move (ApplyTrustDecision, TransitionThrough).
-        ("User", 1061),
+        // steps up the ladder became one move (ApplyTrustDecision, TransitionThrough); 1,061 until later that day,
+        // when the answer about news by email began to travel with a sign-up (Register).
+        ("User", 1063),
         ("ModerationItem", 1042),
         ("Campaign", 971),
         ("CandidateProfile", 906),

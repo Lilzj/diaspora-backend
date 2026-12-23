@@ -52,6 +52,13 @@ public sealed class VerificationRevokedProjectionHandler
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
+        // Only part of it was approved, which proved no residency, so there is none to take back. The country may
+        // have been proven since, by another check.
+        if (integrationEvent.Partial)
+        {
+            return;
+        }
+
         var country = await ApplyByCountryAsync(integrationEvent, cancellationToken)
                       ?? await ApplyByVerificationIdAsync(integrationEvent, cancellationToken);
 

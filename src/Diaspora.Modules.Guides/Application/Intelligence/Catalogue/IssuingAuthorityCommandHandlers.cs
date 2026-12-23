@@ -236,7 +236,8 @@ public sealed class UpdateIssuingAuthorityCommandHandler
 /// <para>
 /// <b>A submission with a claim already pending is refused.</b> Two open cases for one institution
 /// means two reviewers deciding the same question and two decisions arriving out of order at one
-/// projection — the second overwriting the first for no reason anybody can see.
+/// projection — the second overwriting the first for no reason anybody can see. Whether one is pending is
+/// for Trust to say: the record remembers the last case, and not whether it has been answered.
 /// </para>
 /// </summary>
 public sealed class SubmitAuthorityVerificationCommandHandler
@@ -279,12 +280,6 @@ public sealed class SubmitAuthorityVerificationCommandHandler
             return Result.Failure<IssuingAuthorityResponse>(IntelligenceErrors.AuthorityNotFound);
         }
 
-        if (authority.VerificationCaseId is not null && !authority.IsVerified)
-        {
-            return Result.Failure<IssuingAuthorityResponse>(
-                IntelligenceErrors.VerificationAlreadyPending);
-        }
-
         var submitted = await _providers.SubmitAsync(
             new AuthorityVerificationRequest
             {
@@ -311,6 +306,13 @@ public sealed class SubmitAuthorityVerificationCommandHandler
         if (submitted.IsFailure)
         {
             return Result.Failure<IssuingAuthorityResponse>(submitted.Error);
+        }
+
+        // The same case again means that it is still open.
+        if (submitted.Value.CaseId == authority.VerificationCaseId)
+        {
+            return Result.Failure<IssuingAuthorityResponse>(
+                IntelligenceErrors.VerificationAlreadyPending);
         }
 
         // The write the whole integration depends on.

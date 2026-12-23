@@ -22,22 +22,17 @@ public sealed class KnowledgeGuideUnfeaturedConsumer
 
     protected override SignalSource Source => SignalSource.Knowledge;
 
-    protected override async Task HandleAsync(
+    protected override Task HandleAsync(
         KnowledgeGuideUnfeaturedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        await Projector.ProjectAsync(
-            new CandidateProjectionRequest
-            {
-                TargetType = RecommendationTargetType.Guide,
-                TargetId = integrationEvent.GuideId,
-                SourceModule = SourceModule,
-
-                // The flag, not the candidate. See the class summary.
-                IsFeatured = false,
-                SourceUpdatedAt = integrationEvent.OccurredAt
-            },
+        // The flag, not the candidate. See the class summary.
+        return Projector.FeatureAsync(
+            RecommendationTargetType.Guide,
+            integrationEvent.GuideId,
+            isFeatured: false,
+            integrationEvent.OccurredAt,
             cancellationToken);
     }
 }

@@ -48,9 +48,9 @@ internal static class CommunityPrivacy
     public const string AudienceRulesInUseDataSet = "audience rules that posts which stay still use";
     public const string PollVotesDataSet = "poll votes";
     public const string ReportsFiledDataSet = "reports you filed";
-    public const string ProfileDataSet = "your name and country in the community";
+    public const string ProfileDataSet = "your community profile";
     public const string MentionsOfYouDataSet = "mentions of you in other members' posts and comments";
-    public const string ModerationRecordsDataSet = "moderation records about your content";
+    public const string ModerationDataSet = "moderation of your content";
 
     public const string PostRevisionsDataSet = "post revisions";
     public const string AutomatedReviewsDataSet = "automated reviews of your content";
@@ -58,7 +58,7 @@ internal static class CommunityPrivacy
     public const string ReportsAboutYouDataSet = "reports about your content";
 
     /// <summary>The owner's words for content Q13 holds (21 Dec 2026).</summary>
-    public const string UnderReviewReason = "Under review; deleted when the review ends";
+    public const string UnderReviewReason = "Under review; deleted when the review ends.";
 
     public const string OrganisationPostsReason =
         "Published for an organisation, business or community, so they stay with it; they show you as a deleted member.";
@@ -117,8 +117,11 @@ internal static class CommunityPrivacy
 /// </para>
 /// <para>
 /// <b>Kept under the member's identifier</b> (rule 6), which now resolves as "Deleted member": poll
-/// votes, so results do not move; reports they filed, word for word (Q12). Moderation records about
-/// their content — reports about it and the decisions on it — are retained for complaints. The cached
+/// votes, so results do not move; reports they filed, word for word (Q12). The decisions on their
+/// content and the reports about it are retained for complaints. <b>Only the decisions they were told of
+/// are counted</b> (23 Dec 2026, <see cref="ModerationDecision.ToldToTheAuthor"/>): a number that rose with
+/// every report would tell a member how often they were reported. That there may be more is said once for
+/// the whole platform, by Trust, in a line that reads the same for everybody. The cached
 /// name becomes "Deleted member" and the country goes; the row stays, because reports about the member
 /// resolve through it. Mentions of them in other members' posts and comments become the plain text
 /// that was typed (<c>ForgetMentionOf</c>, Q6). Follows of them, shares sent to them and the mention
@@ -644,11 +647,9 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
         var reportsFiled = await _dbContext.Set<ContentReport>().AsNoTracking()
             .CountAsync(report => report.ReporterId == member, cancellationToken);
 
-        var moderationRecords =
-            await _dbContext.Set<ContentReport>().AsNoTracking()
-                .CountAsync(report => report.ContentAuthorId == userId, cancellationToken)
-            + await _dbContext.Set<ModerationDecision>().AsNoTracking()
-                .CountAsync(decision => decision.ContentAuthorId == userId, cancellationToken);
+        var decisions = await _dbContext.Set<ModerationDecision>().AsNoTracking()
+            .CountAsync(decision => decision.ContentAuthorId == userId
+                && ModerationDecision.ToldToTheAuthor.Contains(decision.Action), cancellationToken);
 
         var profile = await Read(_dbContext.Set<CommunityMember>().Where(row => row.UserId == member), tracking)
             .FirstOrDefaultAsync(cancellationToken);
@@ -700,7 +701,7 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
             PollVotesGoing = votesOnPurged,
             PollVotesKept = keptVotes,
             ReportsFiled = reportsFiled,
-            ModerationRecords = moderationRecords,
+            DecisionsTold = decisions,
             Profile = profile is not null && NeedsForgetting(profile) ? profile : null,
             PostsMentioning = postsMentioning,
             CommentsMentioning = commentsMentioning,
@@ -773,7 +774,7 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
         Retained(CommunityPrivacy.ReportsFiledDataSet, plan.ReportsFiled, CommunityPrivacy.ReportsFiledReason),
         Changed(CommunityPrivacy.ProfileDataSet, plan.Profile is null ? 0 : 1),
         Changed(CommunityPrivacy.MentionsOfYouDataSet, plan.MentionsOfMember),
-        Retained(CommunityPrivacy.ModerationRecordsDataSet, plan.ModerationRecords, _retention.ComplaintsReason),
+        Retained(CommunityPrivacy.ModerationDataSet, plan.DecisionsTold, _retention.ComplaintsReason),
     ];
 
     private static ErasureResult Deleted(string dataSet, int count) =>
@@ -856,7 +857,8 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
 
         public required int ReportsFiled { get; init; }
 
-        public required int ModerationRecords { get; init; }
+        /// <summary>The decisions on their content that they were told of. Never how many there are in all.</summary>
+        public required int DecisionsTold { get; init; }
 
         /// <summary>The cached name and country, when they still need forgetting.</summary>
         public required CommunityMember? Profile { get; init; }
@@ -882,15 +884,17 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
 /// <para>
 /// Their posts with every revision, attachment, hashtag and poll; their comments; the reactions,
 /// shares, bookmarks and folders, follows, feed subscriptions and mentions they made; the poll votes
-/// they cast; the reports they filed; their audience rules. Posts and comments they deleted are
-/// included and say so: the platform holds them until the erasure. <b>No other member's
-/// identifier</b>: a member they followed or mentioned is named as the platform shows them, the
-/// recipient of a share is left out, and a vote names the option, not who else chose it.
+/// they cast; the reports they filed; their audience rules; what was decided about their content, with
+/// the reason they were given. Posts and comments they deleted are included and say so: the platform
+/// holds them until the erasure. <b>No other member's identifier</b>: a member they followed or mentioned
+/// is named as the platform shows them, the recipient of a share is left out, and a vote names the
+/// option, not who else chose it.
 /// </para>
 /// <para>
 /// <b>Withheld, with the reason, every time</b> (owner's decision 7): the automated reviews of their
 /// content, the moderators' notes on reports and who resolved them, and the reports about their own
-/// content and how many there were. Each is emitted whether or not such a record exists.
+/// content and how many there were. Each is emitted whether or not such a record exists. A decision they
+/// were not told of is left to the last of them: listed, it would say that there had been a report.
 /// </para>
 /// </summary>
 public sealed class CommunityDataExportProvider : IDataExportProvider
@@ -983,6 +987,12 @@ public sealed class CommunityDataExportProvider : IDataExportProvider
             .OrderBy(report => report.ReportedAt)
             .ToListAsync(cancellationToken);
 
+        var decisions = await _dbContext.Set<ModerationDecision>().AsNoTracking()
+            .Where(decision => decision.ContentAuthorId == userId
+                && ModerationDecision.ToldToTheAuthor.Contains(decision.Action))
+            .OrderBy(decision => decision.DecidedAt)
+            .ToListAsync(cancellationToken);
+
         var rules = await _dbContext.Set<VisibilityRule>().AsNoTracking()
             .Where(rule => rule.OwnerId == member || ruleIds.Contains(rule.Id))
             .ToListAsync(cancellationToken);
@@ -1015,6 +1025,7 @@ public sealed class CommunityDataExportProvider : IDataExportProvider
             Section(CommunityPrivacy.MentionsMadeDataSet, mentions.Select(mention => MentionRecord(mention, people))),
             Section(CommunityPrivacy.PollVotesDataSet, votes.Select(vote => VoteRecord(vote, pollsById))),
             Section(CommunityPrivacy.ReportsFiledDataSet, reports.Select(ReportRecord)),
+            Section(CommunityPrivacy.ModerationDataSet, decisions.Select(DecisionRecord)),
             Section(CommunityPrivacy.AudienceRulesDataSet,
                 rules.Where(rule => rule.OwnerId == member).Select(RuleRecord)),
             ExportSection.Withheld(
@@ -1244,6 +1255,17 @@ public sealed class CommunityDataExportProvider : IDataExportProvider
             ["status"] = report.Status.ToString(),
             ["reportedAt"] = report.ReportedAt,
             ["resolvedAt"] = report.ResolvedAt,
+        };
+
+    /// <summary>What the notice said. Who decided, and whether a report led to it, stay with the safety team.</summary>
+    private static Dictionary<string, object?> DecisionRecord(ModerationDecision decision) =>
+        new(StringComparer.Ordinal)
+        {
+            ["contentType"] = decision.Content.Type.ToString(),
+            ["contentId"] = decision.Content.Id,
+            ["decision"] = decision.Action.ToString(),
+            ["reason"] = decision.Reason,
+            ["decidedAt"] = decision.DecidedAt,
         };
 
     private static Dictionary<string, object?> RuleRecord(VisibilityRule rule) =>

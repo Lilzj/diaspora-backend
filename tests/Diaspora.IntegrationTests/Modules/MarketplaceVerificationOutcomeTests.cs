@@ -183,7 +183,7 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
 
         var mark = await MarkAsync(subject);
         mark.State.Should().Be(ListingVerificationState.None, "it has been decided, so it is not pending");
-        mark.Reason.Should().NotBeNullOrEmpty("the seller is told what to do next");
+        mark.Reason.Should().Be(StillNeeded, "the seller is told what to send");
         (await ReadAsync(subject.Owner, subject)).Should().Be(NothingProven);
 
         await DecideAsync(asked, Approve);
