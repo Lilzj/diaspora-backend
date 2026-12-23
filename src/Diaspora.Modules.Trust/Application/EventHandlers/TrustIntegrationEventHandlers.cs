@@ -124,7 +124,7 @@ public sealed class VerificationApprovedEventHandler
                 UserId = domainEvent.UserId.Value,
                 VerificationType = domainEvent.Type.ToString(),
                 TargetCountry = domainEvent.TargetCountry,
-                Partial = domainEvent.Partial,
+                Partial = false,
                 ExpiresAt = domainEvent.ExpiresAt,
                 ApprovedAt = domainEvent.At
             },
@@ -178,6 +178,57 @@ public sealed class VerificationApprovedEventHandler
                 domainEvent.UserId,
                 TrustDecisionOutcome.Granted,
                 $"{domainEvent.Type} verification approved.",
+                "trust-engine",
+                cancellationToken);
+        }
+    }
+}
+
+/// <summary>
+/// Publishes that part of a claim was approved, and ends the wait of a member who asked about themselves.
+/// <para>
+/// It goes out as an approval with <see cref="VerificationApprovedIntegrationEvent.Partial"/> set, which is what
+/// that field has always been for. The narrower events stay home: nobody became a guide, a contributor or a
+/// verified organisation.
+/// </para>
+/// </summary>
+public sealed class VerificationPartiallyApprovedEventHandler
+    : DomainEventHandler<VerificationPartiallyApprovedDomainEvent>
+{
+    private readonly IIntegrationEventPublisher _events;
+    private readonly ITrustDecisionPublisher _decisions;
+
+    public VerificationPartiallyApprovedEventHandler(
+        IIntegrationEventPublisher events, ITrustDecisionPublisher decisions)
+    {
+        _events = events;
+        _decisions = decisions;
+    }
+
+    protected override async Task HandleAsync(
+        VerificationPartiallyApprovedDomainEvent domainEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        await _events.PublishAsync(
+            new VerificationApprovedIntegrationEvent
+            {
+                VerificationId = domainEvent.RequestId.Value,
+                UserId = domainEvent.UserId.Value,
+                VerificationType = domainEvent.Type.ToString(),
+                TargetCountry = domainEvent.TargetCountry,
+                Partial = true,
+                Details = domainEvent.Details,
+                ApprovedAt = domainEvent.At
+            },
+            cancellationToken);
+
+        if (domainEvent.Type.VerifiesTheMember())
+        {
+            await _decisions.PublishAsync(
+                domainEvent.UserId,
+                TrustDecisionOutcome.Unchanged,
+                domainEvent.Details,
                 "trust-engine",
                 cancellationToken);
         }
@@ -316,8 +367,9 @@ public sealed class VerificationRevokedEventHandler
         ArgumentNullException.ThrowIfNull(domainEvent);
 
         // Withdrawing a check on a business, a home or an organisation says nothing about the person who asked
-        // for it, and neither does losing one of two that verify them.
-        var ended = domainEvent.Type.VerifiesTheMember()
+        // for it, and neither does losing one of two that verify them, or one that never gave them anything.
+        var ended = !domainEvent.Partial
+            && domainEvent.Type.VerifiesTheMember()
             && !await _verifications.IsVerifiedByAnotherAsync(
                 domainEvent.UserId, domainEvent.RequestId, domainEvent.At, cancellationToken);
 
@@ -332,6 +384,7 @@ public sealed class VerificationRevokedEventHandler
                 TargetCountry = domainEvent.TargetCountry,
                 Reason = domainEvent.Reason,
                 RevokedAt = domainEvent.At,
+                Partial = domainEvent.Partial,
 
                 // Carried because no consumer could work it out: they see the kind of check, and not
                 // whether another one still verifies the member.

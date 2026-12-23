@@ -1,4 +1,5 @@
 using System.Reflection;
+using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.Modules.Trust;
 using Diaspora.Modules.Trust.Api;
@@ -11,6 +12,7 @@ using Diaspora.Platform.Modules;
 using Diaspora.Platform.Modules.Contributors;
 using Diaspora.Platform.Services.Abstractions;
 using FluentAssertions;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NetArchTest.Rules;
 using Xunit;
 
@@ -124,6 +126,30 @@ public sealed class TrustArchitectureTests
         // The group is mapped once, from the metadata constant, so no endpoint can quietly
         // register itself outside the module's own namespace.
         source.Should().Contain("MapGroup(TrustModuleMetadata.RoutePrefix)");
+    }
+
+    /// <summary>
+    /// Part of an approval gives the member nothing until the rest is approved (the owner, 23 Dec 2026), and it
+    /// arrives on the same event as a whole one. Five of the nine modules that listened took it for a whole one,
+    /// because nothing made them ask.
+    /// </summary>
+    [Fact]
+    public void Everyone_who_hears_an_approval_asks_whether_it_was_only_for_part()
+    {
+        var listeners = SourceTree.ProductionFiles
+            .SelectMany(file => file.Root.DescendantNodes().OfType<ClassDeclarationSyntax>()
+                .Where(type => type.BaseList?.ToString().Contains(
+                    $"<{nameof(VerificationApprovedIntegrationEvent)}>", StringComparison.Ordinal) == true)
+                .Select(type => (File: file, Type: type)))
+            .ToList();
+
+        listeners.Should().HaveCountGreaterThanOrEqualTo(9, "nine modules listened when this was written");
+
+        listeners
+            .Where(listener => !listener.Type.DescendantTokens().Any(token =>
+                token.ValueText == nameof(VerificationApprovedIntegrationEvent.Partial)))
+            .Select(listener => listener.File.Locate(listener.Type))
+            .Should().BeEmpty("each of these would grant something for part of an approval");
     }
 
     // ── Contributor model ────────────────────────────────────────────────

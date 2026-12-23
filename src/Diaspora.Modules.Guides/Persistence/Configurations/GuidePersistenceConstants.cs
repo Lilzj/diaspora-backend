@@ -39,9 +39,6 @@ internal static class GuidePersistenceConstants
     /// <summary>Trust's level label on the author standing projection.</summary>
     public const int TrustLevelLength = 64;
 
-    /// <summary>The reason on a trust mark. Shown to the author, never to readers.</summary>
-    public const int ReasonLength = 500;
-
     /// <summary>
     /// The denormalised vote key: two 32-character N-format guids and a separator. See
     /// <c>GuideVote.VoterKey</c> for why the key exists at all.

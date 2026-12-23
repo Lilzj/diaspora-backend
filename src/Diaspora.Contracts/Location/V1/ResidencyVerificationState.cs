@@ -11,7 +11,7 @@ namespace Diaspora.Contracts.Location.V1;
 /// </summary>
 public enum ResidencyVerificationState
 {
-    /// <summary>Trust has said nothing about this country for this member.</summary>
+    /// <summary>Trust has said nothing about this country for this member, or approved only part of a claim.</summary>
     Unverified = 0,
 
     /// <summary>Trust accepted a submission and has not decided yet.</summary>

@@ -247,6 +247,42 @@ public sealed class CountryExperienceTests
         residency.IsVerifiedAt(Now).Should().BeFalse();
     }
 
+    /// <summary>Asking again, and an answer that gives nothing, take nothing from what an earlier check proved.</summary>
+    [Theory]
+    [InlineData(ResidencyVerificationState.UnderReview)]
+    [InlineData(ResidencyVerificationState.Unverified)]
+    public void A_later_check_that_proves_nothing_leaves_a_proven_country_proven(ResidencyVerificationState state)
+    {
+        var residency = VerifiedResidency.For(UserId.New(), CountryCode.Create("GB"));
+        var earlier = Guid.NewGuid();
+
+        residency.Apply(
+            ResidencyVerificationState.Verified, earlier,
+            decidedAt: Now.AddDays(-30), observedAt: Now, expiresAt: Now.AddDays(1));
+
+        residency.Apply(state, Guid.NewGuid(), decidedAt: Now, observedAt: Now).Should().BeFalse();
+        residency.IsVerifiedAt(Now).Should().BeTrue();
+        residency.VerificationId.Should().Be(earlier);
+
+        residency.Apply(state, Guid.NewGuid(), decidedAt: Now.AddDays(2), observedAt: Now.AddDays(2)).Should().BeTrue();
+        residency.State.Should().Be(state, "the earlier one has run out by then");
+    }
+
+    [Fact]
+    public void Part_of_a_check_ends_the_wait_without_proving_the_country()
+    {
+        var residency = VerifiedResidency.For(UserId.New(), CountryCode.Create("GB"));
+        var verificationId = Guid.NewGuid();
+
+        residency.Apply(
+            ResidencyVerificationState.UnderReview, verificationId,
+            decidedAt: Now.AddDays(-1), observedAt: Now);
+
+        residency.Apply(ResidencyVerificationState.Unverified, verificationId, decidedAt: Now, observedAt: Now)
+            .Should().BeTrue();
+        residency.State.Should().Be(ResidencyVerificationState.Unverified);
+    }
+
     /// <summary>A redelivery of the same event is harmless and must not be skipped.</summary>
     [Fact]
     public void A_redelivery_at_the_same_instant_is_applied()

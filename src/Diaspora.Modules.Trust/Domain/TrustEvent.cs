@@ -124,6 +124,7 @@ public static class TrustEventTypes
     public const string Joined = "Join";
     public const string VerificationSubmitted = "VerificationSubmitted";
     public const string VerificationApproved = "VerificationApproved";
+    public const string VerificationPartiallyApproved = "VerificationPartiallyApproved";
     public const string VerificationRejected = "VerificationRejected";
     public const string VerificationExpired = "VerificationExpired";
     public const string VerificationRevoked = "VerificationRevoked";
@@ -143,6 +144,7 @@ public static class TrustEventTypes
         Joined => "👋",
         VerificationSubmitted => "📤",
         VerificationApproved => "🛡️",
+        VerificationPartiallyApproved => "🧩",
         VerificationRejected => "⚠️",
         VerificationExpired => "⏳",
         VerificationRevoked => "🚫",

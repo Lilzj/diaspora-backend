@@ -75,7 +75,9 @@ public sealed class AuthController : ApiController
             CountryOfResidence = request.CountryOfResidence,
             PreferredLanguage = request.PreferredLanguage,
             PreferredTimeZone = request.PreferredTimeZone,
-            ReferralCode = request.ReferralCode
+            ReferralCode = request.ReferralCode,
+            AgreedTo = request.AgreedTo,
+            AllowsMarketing = request.AllowsMarketing
         }, cancellationToken);
 
         return HandleCreated(result);

@@ -1,6 +1,7 @@
 using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.UnitTests.Recommendations.TestData;
 using FluentAssertions;
@@ -64,6 +65,7 @@ public sealed class CandidateCorrectionTests
     }
 
     private Task CorrectAsync(Guid targetId) =>
-        new CandidateProjector(_candidates, Substitute.For<IGuidGenerator>())
+        new CandidateProjector(
+                _candidates, Substitute.For<IGuidGenerator>(), Substitute.For<IErasedMemberCheck>())
             .CorrectAsync(RecommendationTargetType.Event, targetId, "After", "after", Ends);
 }

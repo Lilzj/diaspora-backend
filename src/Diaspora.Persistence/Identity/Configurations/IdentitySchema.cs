@@ -23,4 +23,7 @@ public static class IdentitySchema
     public const string StepUpGrants = "step_up_grants";
     public const string SecurityEvents = "security_events";
     public const string AccountActionProposals = "account_action_proposals";
+
+    /// <summary>Which version of the Terms and of the Privacy Policy each member agreed to.</summary>
+    public const string Agreements = "agreements";
 }

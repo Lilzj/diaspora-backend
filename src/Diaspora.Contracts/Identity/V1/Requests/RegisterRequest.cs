@@ -50,4 +50,21 @@ public sealed record RegisterRequest
     /// </para>
     /// </summary>
     public string? ReferralCode { get; init; }
+
+    /// <summary>
+    /// The versions of the Terms and of the Privacy Policy that were on the screen when the member made the
+    /// account. Optional: an app that shows no version sends none, and its members are asked later.
+    /// <para>
+    /// Only the version that applies when the request arrives is recorded. Any other entry is left out and the
+    /// account is made all the same, so a text published while somebody fills in the form costs them one question
+    /// later and nothing now.
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<AgreedLegalDocument>? AgreedTo { get; init; }
+
+    /// <summary>
+    /// What the member answered when asked whether they want news by email. Leave it out if they were not asked:
+    /// it is off then, and nothing says that they chose it.
+    /// </summary>
+    public bool? AllowsMarketing { get; init; }
 }

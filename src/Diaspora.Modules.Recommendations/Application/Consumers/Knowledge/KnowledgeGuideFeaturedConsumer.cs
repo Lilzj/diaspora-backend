@@ -34,26 +34,16 @@ public sealed class KnowledgeGuideFeaturedConsumer
 
     protected override SignalSource Source => SignalSource.Knowledge;
 
-    protected override async Task HandleAsync(
+    protected override Task HandleAsync(
         KnowledgeGuideFeaturedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        await Projector.ProjectAsync(
-            new CandidateProjectionRequest
-            {
-                TargetType = RecommendationTargetType.Guide,
-                TargetId = integrationEvent.GuideId,
-
-                // Attributed to Knowledge rather than Guides: the fact being projected is the
-                // Directory's editorial decision, not the guide's publication.
-                SourceModule = SourceModule,
-                CountryCode = integrationEvent.CountryCode,
-
-                // A fact somebody asserted, not a measurement. See the class summary.
-                IsFeatured = true,
-                SourceUpdatedAt = integrationEvent.ChangedAt
-            },
+        return Projector.FeatureAsync(
+            RecommendationTargetType.Guide,
+            integrationEvent.GuideId,
+            isFeatured: true,
+            integrationEvent.ChangedAt,
             cancellationToken);
     }
 }

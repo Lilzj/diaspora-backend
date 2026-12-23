@@ -37,7 +37,7 @@ namespace Diaspora.ArchitectureTests;
 /// remaining aggregate size alone because "Provider minus its counters is a large but legitimate
 /// aggregate". Provider minus all twelve of its counter mutators is about 1,980 lines.
 /// <see cref="The_aggregates_over_the_ceiling_are_the_ones_recorded"/> is the achievable form: the
-/// seventeen are recorded exactly, so the set cannot grow and a shrink has to be deliberate.
+/// eighteen are recorded exactly, so the set cannot grow and a shrink has to be deliberate.
 /// </para>
 /// </summary>
 public sealed class AggregateSurfaceArchitectureTests
@@ -56,8 +56,9 @@ public sealed class AggregateSurfaceArchitectureTests
     [
         // 2,044 until 22 Dec 2026 (PR 4b), when an erasure needed to clear what a business only one person ran
         // says about them, in states where every edit is refused, and to empty a page listed as a person
-        // (HoldsDetailsOf, NamesAPerson, ForgetOwner).
-        ("Provider", 2125),
+        // (HoldsDetailsOf, NamesAPerson, ForgetOwner). 2,125 until 23 Dec 2026, when part of an approval stopped
+        // being a badge, and a late answer about a claim stopped undoing a newer one (ApplyVerificationOutcome).
+        ("Provider", 2140),
         // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
         // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification). 1,888 until
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).
@@ -90,8 +91,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and
         // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason; 1,049
         // until 23 Dec 2026, when what a decision does to a restricted account was written out, and several
-        // steps up the ladder became one move (ApplyTrustDecision, TransitionThrough).
-        ("User", 1061),
+        // steps up the ladder became one move (ApplyTrustDecision, TransitionThrough); 1,061 until later that day,
+        // when the answer about news by email began to travel with a sign-up (Register).
+        ("User", 1063),
         // 971 until 22 Dec 2026 (PR 6), when an erasure needed to take the organiser's name, contact details and
         // pictures off a fundraiser people had given to (NamesOrganizer, ForgetOrganizer).
         ("Campaign", 1028),
@@ -105,6 +107,10 @@ public sealed class AggregateSurfaceArchitectureTests
         ("CommunityPost", 873),
         // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
         ("EventSeries", 867),
+        // Under the ceiling until 23 Dec 2026, when part of an approval became a decision of its own
+        // (PartiallyApprove), and an erasure needed to take what the member sent off a check that stays
+        // (WasEverGranted, ForgetWhatWasSent, DropAppeal, ForgetReviewer).
+        ("VerificationRequest", 840),
         // 794, and so not on this list, until 22 Dec 2026 (PR 6), when an erasure needed to clear the words and the
         // picture of an ad whose cost stays on the books (HoldsAdvertisersWords, ForgetWords).
         ("AdCampaign", 833),

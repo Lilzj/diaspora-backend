@@ -51,6 +51,8 @@ How far a decision reaches (23 December 2026):
 - **A refusal takes nothing while another check verifies the member.** Trust knows whether one
   does and Identity does not, so Trust says which it is: `Rejected` or `Unchanged`. The account
   hears either way, because a member who asked again is waiting for an answer.
+- **Part of an approval gives nothing.** A reviewer who approves only part of a check says what is
+  still missing, and Trust sends `Unchanged`. `Granted` comes when the rest is approved.
 
 ## Enforcement
 

@@ -246,13 +246,15 @@ public class PublishedContractArchitectureTests
     /// nobody could enumerate.
     /// </para>
     /// <para>
-    /// Four groups, and each is deliberate: the ten credential-exchange routes under
+    /// Five groups, and each is deliberate: the ten credential-exchange routes under
     /// <c>/auth</c>, which cannot require the token they exist to issue; the three provider
     /// webhooks, which are authenticated by payload signature rather than by a bearer; published
     /// discovery — communities, events, housing, marketplace, media content and the reference
     /// catalogues — which is public because the platform's purpose is that someone can read the
-    /// answer before being asked to sign up; and the three surfaces the host maps itself, which
-    /// are the only unversioned paths in the document and are named again by
+    /// answer before being asked to sign up; the Terms and the Privacy Policy (23 Dec 2026), which
+    /// somebody has to be able to read before there is an account to agree with; and the three
+    /// surfaces the host maps itself, which are the only unversioned paths in the document and are
+    /// named again by
     /// <see cref="The_only_operations_outside_the_versioned_namespace_are_the_hosts_own_html_surfaces"/>.
     /// </para>
     /// <para>
@@ -314,6 +316,8 @@ public class PublishedContractArchitectureTests
             "GET /api/v1/housing/neighborhoods/{idOrSlug}",
             "GET /api/v1/housing/search",
             "GET /api/v1/jobs/employers/{idOrSlug}",
+            "GET /api/v1/legal/documents",
+            "GET /api/v1/legal/documents/{document}/{textVersion}",
             "GET /api/v1/marketplace",
             "GET /api/v1/marketplace/categories",
             "GET /api/v1/marketplace/categories/{key}/attributes",

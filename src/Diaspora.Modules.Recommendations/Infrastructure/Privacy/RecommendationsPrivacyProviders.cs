@@ -1,5 +1,6 @@
 using Diaspora.Modules.Recommendations.Application.Mapping;
 using Diaspora.Modules.Recommendations.Contracts.V1.Responses;
+using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Feedback;
 using Diaspora.Modules.Recommendations.Domain.Preferences;
 using Diaspora.Modules.Recommendations.Domain.Profiles;
@@ -23,6 +24,7 @@ internal static class RecommendationsPrivacy
     public const string SettingsDataSet = "your choices about suggestions";
     public const string FeedbackDataSet = "recommendation feedback";
     public const string SetsDataSet = "recommendations shown";
+    public const string WithdrawnDataSet = "copies of your pages that are no longer shown";
 }
 
 /// <summary>
@@ -41,6 +43,12 @@ internal static class RecommendationsPrivacy
 /// retires them; deleting them from this side would hide content another module still shows.
 /// </para>
 /// <para>
+/// <b>Once it has retired them, they go (23 Dec 2026).</b> A withdrawn candidate is shown to nobody and
+/// keeps its title and summary, so there is nothing left to hide and something left to delete. Those
+/// withdrawn before the erasure go here. Those the erasure itself has withdrawn arrive as events after this
+/// has run, and <c>CandidateProjector.WithdrawAsync</c> deletes them then.
+/// </para>
+/// <para>
 /// Nothing writes about the member afterwards: the signal store refuses an erased member, and with no
 /// signals left the profile sweep has nothing to rebuild a profile from.
 /// </para>
@@ -53,6 +61,7 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
     private readonly IPersonalizationPreferenceRepository _preferences;
     private readonly IRecommendationFeedbackRepository _feedback;
     private readonly IRecommendationSetRepository _sets;
+    private readonly IRecommendationCandidateRepository _candidates;
 
     public RecommendationsDataErasureProvider(
         DiasporaDbContext dbContext,
@@ -60,7 +69,8 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
         IPersonalizationProfileRepository profiles,
         IPersonalizationPreferenceRepository preferences,
         IRecommendationFeedbackRepository feedback,
-        IRecommendationSetRepository sets)
+        IRecommendationSetRepository sets,
+        IRecommendationCandidateRepository candidates)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(signals);
@@ -68,6 +78,7 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
         ArgumentNullException.ThrowIfNull(preferences);
         ArgumentNullException.ThrowIfNull(feedback);
         ArgumentNullException.ThrowIfNull(sets);
+        ArgumentNullException.ThrowIfNull(candidates);
 
         _dbContext = dbContext;
         _signals = signals;
@@ -75,6 +86,7 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
         _preferences = preferences;
         _feedback = feedback;
         _sets = sets;
+        _candidates = candidates;
     }
 
     public string Module => RecommendationsPrivacy.Module;
@@ -99,7 +111,10 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
         var sets = await _dbContext.Set<RecommendationSet>().IgnoreQueryFilters()
             .CountAsync(row => row.UserId == member, cancellationToken);
 
-        return Results(signals, profiles, settings, feedback, sets);
+        var withdrawn = await _dbContext.Set<RecommendationCandidate>().IgnoreQueryFilters()
+            .CountAsync(row => row.OwnerUserId == member && !row.IsActive, cancellationToken);
+
+        return Results(signals, profiles, settings, feedback, sets, withdrawn);
     }
 
     public async Task<IReadOnlyList<ErasureResult>> EraseAsync(
@@ -107,7 +122,7 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
     {
         var member = UserId.From(userId);
 
-        int signals = 0, feedback = 0, sets = 0;
+        int signals = 0, feedback = 0, sets = 0, withdrawn = 0;
         bool profile = false, settings = false;
 
         // One phase. Every delete below is staged on the shared context and none raises an event, so
@@ -120,19 +135,22 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
                 settings = await _preferences.DeleteForUserAsync(member, cancellationToken);
                 feedback = await _feedback.DeleteForUserAsync(member, cancellationToken);
                 sets = await _sets.DeleteForUserAsync(member, cancellationToken);
+                withdrawn = await _candidates.DeleteWithdrawnForOwnerAsync(member, cancellationToken);
             },
             cancellationToken);
 
-        return Results(signals, profile ? 1 : 0, settings ? 1 : 0, feedback, sets);
+        return Results(signals, profile ? 1 : 0, settings ? 1 : 0, feedback, sets, withdrawn);
     }
 
-    private static ErasureResult[] Results(int signals, int profiles, int settings, int feedback, int sets) =>
+    private static ErasureResult[] Results(
+        int signals, int profiles, int settings, int feedback, int sets, int withdrawn) =>
     [
         Deleted(RecommendationsPrivacy.SignalsDataSet, signals),
         Deleted(RecommendationsPrivacy.ProfileDataSet, profiles),
         Deleted(RecommendationsPrivacy.SettingsDataSet, settings),
         Deleted(RecommendationsPrivacy.FeedbackDataSet, feedback),
         Deleted(RecommendationsPrivacy.SetsDataSet, sets),
+        Deleted(RecommendationsPrivacy.WithdrawnDataSet, withdrawn),
     ];
 
     private static ErasureResult Deleted(string dataSet, int count) =>

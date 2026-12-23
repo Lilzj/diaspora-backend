@@ -523,9 +523,10 @@ public sealed class OfferCommunityOwnershipCommandHandler
                 CommunityErrors.OnlyOwnerOffersOwnership);
         }
 
-        var open = await _transfers.FindOpenAsync(community.Id, cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        var last = await _transfers.FindOpenAsync(community.Id, cancellationToken);
 
-        if (open is not null)
+        if (last is not null && !last.HasLapsed(now))
         {
             return Result.Failure<CommunityOwnershipOfferResponse>(
                 CommunityErrors.OwnershipOfferAlreadyOpen);
@@ -557,12 +558,20 @@ public sealed class OfferCommunityOwnershipCommandHandler
             caller.Value,
             target.MemberId,
             command.Request.Message,
-            DateTimeOffset.UtcNow,
+            now,
             _options.Value.CommunityOwnershipOfferDays);
 
         if (transfer.IsFailure)
         {
             return Result.Failure<CommunityOwnershipOfferResponse>(transfer.Error);
+        }
+
+        if (last is not null)
+        {
+            // It ran out, and the sweep has not come past yet. In a save of its own: the database takes one
+            // open offer for each community, and could meet the new one first.
+            last.Expire(now);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         _transfers.Add(transfer.Value);
@@ -659,7 +668,82 @@ public sealed class WithdrawCommunityOwnershipOfferCommandHandler
     }
 }
 
-/// <summary>Every community somebody has been asked to take over.</summary>
+/// <summary>
+/// The offer a community's owner has to know about: the one they are waiting on, or that the last one was
+/// turned down or ran out. Null when there is neither.
+/// </summary>
+[RequirePermission(CommunityProgrammePermissions.Read)]
+public sealed record GetLatestCommunityOwnershipOfferQuery : IQuery<CommunityOwnershipOfferResponse?>
+{
+    public required string IdOrSlug { get; init; }
+}
+
+public sealed class GetLatestCommunityOwnershipOfferQueryHandler
+    : IQueryHandler<GetLatestCommunityOwnershipOfferQuery, CommunityOwnershipOfferResponse?>
+{
+    private readonly ICommunityRepository _communities;
+    private readonly ICommunityMembershipRepository _memberships;
+    private readonly ICommunityOwnershipTransferRepository _transfers;
+    private readonly CommunityProgrammeAccessService _access;
+    private readonly IMemberProfileService _profiles;
+
+    public GetLatestCommunityOwnershipOfferQueryHandler(
+        ICommunityRepository communities,
+        ICommunityMembershipRepository memberships,
+        ICommunityOwnershipTransferRepository transfers,
+        CommunityProgrammeAccessService access,
+        IMemberProfileService profiles)
+    {
+        _communities = communities;
+        _memberships = memberships;
+        _transfers = transfers;
+        _access = access;
+        _profiles = profiles;
+    }
+
+    public async Task<Result<CommunityOwnershipOfferResponse?>> Handle(
+        GetLatestCommunityOwnershipOfferQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var caller = _access.RequireCaller();
+
+        if (caller.IsFailure)
+        {
+            return Result.Failure<CommunityOwnershipOfferResponse?>(caller.Error);
+        }
+
+        var community = await _communities.FindByIdOrSlugAsync(query.IdOrSlug, cancellationToken);
+
+        if (community is null)
+        {
+            return Result.Failure<CommunityOwnershipOfferResponse?>(CommunityErrors.NotFound);
+        }
+
+        // Nobody else, moderators and administrators included: who was asked, and what they said, is
+        // between the two of them. Whoever was asked reads theirs in the list below.
+        var membership = await _memberships.FindAsync(community.Id, caller.Value, cancellationToken);
+
+        if (!CommunityCapabilitySet.For(community, membership).CanTransferOwnership)
+        {
+            return Result.Failure<CommunityOwnershipOfferResponse?>(
+                CommunityErrors.OnlyOwnerOffersOwnership);
+        }
+
+        var latest = await _transfers.FindLatestAsync(community.Id, cancellationToken);
+
+        // Nothing came of one that was taken back. One that was accepted is how the caller came to own it.
+        return Result.Success(
+            latest?.StatusAt(DateTimeOffset.UtcNow) is CommunityOwnershipTransferStatus.Offered
+                or CommunityOwnershipTransferStatus.Declined
+                or CommunityOwnershipTransferStatus.Expired
+                ? await CommunityClosureMapper.ToResponseAsync(
+                    latest, community, _profiles, cancellationToken)
+                : null);
+    }
+}
+
+/// <summary>Every community somebody is being asked to take over, and can still answer for.</summary>
 [RequirePermission(CommunityProgrammePermissions.Participate)]
 public sealed record ListMyCommunityOwnershipOffersQuery
     : IQuery<IReadOnlyList<CommunityOwnershipOfferResponse>>;
@@ -695,7 +779,8 @@ public sealed class ListMyCommunityOwnershipOffersQueryHandler
             return Result.Failure<IReadOnlyList<CommunityOwnershipOfferResponse>>(caller.Error);
         }
 
-        var offers = await _transfers.ListOpenForMemberAsync(caller.Value, cancellationToken);
+        var offers = await _transfers.ListOpenForMemberAsync(
+            caller.Value, DateTimeOffset.UtcNow, cancellationToken);
         var items = new List<CommunityOwnershipOfferResponse>(offers.Count);
 
         foreach (var offer in offers)
@@ -904,7 +989,7 @@ internal static class CommunityClosureMapper
             CommunityId = community.Id.Value,
             CommunityName = community.Name,
             CommunitySlug = community.Slug.Value,
-            Status = transfer.Status.ToString(),
+            Status = transfer.StatusAt(DateTimeOffset.UtcNow).ToString(),
             OfferedBy = transfer.OfferedBy.Value,
             OfferedByName = Name(names, transfer.OfferedBy),
             OfferedTo = transfer.OfferedTo.Value,
@@ -912,6 +997,7 @@ internal static class CommunityClosureMapper
             Message = transfer.Message,
             OfferedAt = transfer.OfferedAt,
             ExpiresAt = transfer.ExpiresAt,
+            AnsweredAt = transfer.AnsweredAt,
             DeclineReason = transfer.DeclineReason
         };
     }

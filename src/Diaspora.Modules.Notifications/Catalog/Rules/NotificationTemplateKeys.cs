@@ -11,6 +11,9 @@ namespace Diaspora.Modules.Notifications.Catalog.Rules;
 public static class NotificationTemplateKeys
 {
     public const string VerificationApproved = "trust.verification.approved";
+
+    /// <summary>Part of a check was approved (23 Dec 2026), which gives nothing until the rest is.</summary>
+    public const string VerificationApprovedInPart = "trust.verification.approved-in-part";
     public const string VerificationRejected = "trust.verification.rejected";
 
     /// <summary>The rejection with its reason and the reviewer's words (7 Nov 2026). New key: the seeder never updates.</summary>

@@ -101,6 +101,15 @@ public sealed class VerifiedResidency : Entity<VerifiedResidencyId>
             return false;
         }
 
+        // Asking again takes nothing from what an earlier check proved, and neither does an answer that gives
+        // nothing.
+        if (state is ResidencyVerificationState.UnderReview or ResidencyVerificationState.Unverified &&
+            VerificationId != verificationId &&
+            IsVerifiedAt(decidedAt))
+        {
+            return false;
+        }
+
         var unchanged = State == state &&
                         VerificationId == verificationId &&
                         ExpiresAt == expiresAt;

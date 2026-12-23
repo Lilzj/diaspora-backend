@@ -11,4 +11,5 @@ public sealed record UserRegisteredDomainEvent(
     string Nationality,
     string CountryOfResidence,
     string PreferredLanguage,
-    string? ReferralCode = null) : DomainEvent;
+    string? ReferralCode = null,
+    bool? AllowsMarketing = null) : DomainEvent;

@@ -296,6 +296,8 @@ public sealed class NotificationsDataExportProvider : IDataExportProvider
             },
             ["doNotDisturb"] = preference.DoNotDisturb,
             ["allowsMarketing"] = preference.AllowsMarketing,
+            ["marketingChosenAt"] = preference.MarketingChosenAt,
+            ["marketingChosenIn"] = preference.MarketingChosenIn,
             ["channels"] = preference.Channels
                 .Select(channel => new Dictionary<string, object?>(StringComparer.Ordinal)
                 {

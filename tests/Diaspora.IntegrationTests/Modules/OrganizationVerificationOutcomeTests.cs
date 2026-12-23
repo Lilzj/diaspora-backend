@@ -174,6 +174,7 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
 
         (await ReadAsync(creator, organization)).VerificationState.Should().Be(
             "Unverified", "it has been decided, so it is not pending");
+        (await StoredAsync(organization, found => found.TrustMark.Reason)).Should().Be(StillNeeded);
 
         await DecideAsync(asked, Approve);
 

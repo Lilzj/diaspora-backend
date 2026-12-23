@@ -35,11 +35,13 @@ public sealed class AccountMailTests
 
     [Theory]
     [InlineData("trust.verification.approved")]
+    [InlineData("trust.verification.approved-in-part")]
     [InlineData("trust.verification.rejected")]
     [InlineData("trust.verification.expired")]
     [InlineData("moderation.case.restored")]
     [InlineData("trust.verification.more-information")]
     [InlineData("organizations.ownership.offered")]
+    [InlineData("communities.ownership.offered")]
     public async Task What_a_member_has_to_answer_or_was_waiting_for_is_emailed_with_email_switched_off(string ruleKey)
     {
         var email = await EmailPlanAsync(ruleKey, NewMember());

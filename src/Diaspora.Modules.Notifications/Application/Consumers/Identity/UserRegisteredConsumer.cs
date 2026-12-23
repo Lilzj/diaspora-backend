@@ -21,6 +21,11 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Identity;
 /// guarantees — cannot overwrite a language the member has since chosen for themselves.
 /// </para>
 /// <para>
+/// <b>What they answered about news by email is kept even then (23 Dec 2026).</b> This arrives after the
+/// account exists, and the app saves a time zone on the first sign-in, so the record can be there first. A
+/// choice they have made in the settings since is the later one and stands.
+/// </para>
+/// <para>
 /// <b>Nor for a member who has since been erased (21 Dec 2026).</b> The welcome already stops at the
 /// dispatcher, which refuses an erased member; the record did not, so a registration event delivered
 /// again after the erasure would have created a settings row for somebody the platform no longer holds
@@ -75,9 +80,21 @@ public sealed class UserRegisteredConsumer : ModuleEventConsumer<UserRegisteredI
     {
         var userId = UserId.From(integrationEvent.UserId);
 
-        if (await _erased.IsErasedAsync(integrationEvent.UserId, cancellationToken)
-            || await _preferences.FindAsync(userId, cancellationToken) is not null)
+        if (await _erased.IsErasedAsync(integrationEvent.UserId, cancellationToken))
         {
+            return;
+        }
+
+        if (await _preferences.FindAsync(userId, cancellationToken) is { } existing)
+        {
+            if (integrationEvent.AllowsMarketing is { } answer && existing.MarketingChosenAt is null)
+            {
+                existing.SetMarketing(
+                    answer, NotificationPreference.MarketingPlaces.SignUp, integrationEvent.OccurredAt);
+
+                _preferences.Update(existing);
+            }
+
             return;
         }
 
@@ -93,6 +110,12 @@ public sealed class UserRegisteredConsumer : ModuleEventConsumer<UserRegisteredI
         if (preference.SetLanguage(integrationEvent.PreferredLanguage).IsFailure)
         {
             _ = NotificationErrors.LanguageUnsupported;
+        }
+
+        if (integrationEvent.AllowsMarketing is { } marketing)
+        {
+            preference.SetMarketing(
+                marketing, NotificationPreference.MarketingPlaces.SignUp, integrationEvent.OccurredAt);
         }
 
         await _preferences.AddAsync(preference, cancellationToken);

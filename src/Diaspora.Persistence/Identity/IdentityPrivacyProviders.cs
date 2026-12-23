@@ -1,10 +1,13 @@
 using System.Globalization;
+using Diaspora.Application.Identity.Legal;
+using Diaspora.Domain.Identity.Agreements;
 using Diaspora.Domain.Identity.Devices;
 using Diaspora.Domain.Identity.Security;
 using Diaspora.Domain.Identity.Sessions;
 using Diaspora.Domain.Identity.Users;
 using Diaspora.Domain.Identity.Verification;
 using Diaspora.Domain.Identity.ValueObjects;
+using Diaspora.Persistence.Identity.Repositories;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
@@ -52,6 +55,9 @@ public static class IdentityPrivacy
     /// every page that names it say the same thing (21 Dec 2026).
     /// </summary>
     public static FullName TombstoneName() => FullName.Create(MemberProfile.ErasedDisplayName);
+
+    /// <summary>The Terms and the Privacy Policy they agreed to, in the download and in the deletion list alike.</summary>
+    public const string AgreementsDataSet = "what you agreed to";
 }
 
 /// <summary>
@@ -106,6 +112,7 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
 
         return
         [
+            .. await AgreementsAsync(typed, cancellationToken),
             new ErasureResult(Module, "account", ErasureOutcome.Anonymized, 1),
             Deleted("sessions",
                 await _dbContext.Set<UserSession>().IgnoreQueryFilters().CountAsync(x => x.UserId == typed, cancellationToken)),
@@ -129,6 +136,7 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
 
         var typed = UserId.From(userId);
         var results = new List<ErasureResult>();
+        results.AddRange(await AgreementsAsync(typed, cancellationToken));
 
         // Sessions first: whatever else happens, the member must stop being signed in. Refresh tokens
         // are an owned collection of the session, so they go with it rather than needing their own pass.
@@ -204,6 +212,22 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
     }
 
     /// <summary>
+    /// What they agreed to is kept for as long as every record that a complaint or a claim could turn on. The rows
+    /// hold a version and a date, so they name nobody once the account is anonymous. Somebody who agreed to nothing
+    /// has no line about it.
+    /// </summary>
+    private async Task<IReadOnlyList<ErasureResult>> AgreementsAsync(UserId user, CancellationToken cancellationToken)
+    {
+        var held = await _dbContext.Set<MemberAgreement>()
+            .CountAsync(agreement => agreement.UserId == user, cancellationToken);
+
+        return held == 0
+            ? []
+            : [new ErasureResult(
+                Module, IdentityPrivacy.AgreementsDataSet, ErasureOutcome.Retained, held, _retention.ComplaintsReason)];
+    }
+
+    /// <summary>
     /// <c>IgnoreQueryFilters</c> because an erasure that is retried after a partial failure has to be
     /// able to find an account it already soft-deleted. Without it the second attempt would report
     /// <see cref="ErasureOutcome.NothingHeld"/> and leave the rest of the work undone.
@@ -231,11 +255,15 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
 public sealed class IdentityDataExportProvider : IDataExportProvider
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILegalTexts _legalTexts;
 
-    public IdentityDataExportProvider(DiasporaDbContext dbContext)
+    public IdentityDataExportProvider(DiasporaDbContext dbContext, ILegalTexts legalTexts)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(legalTexts);
+
         _dbContext = dbContext;
+        _legalTexts = legalTexts;
     }
 
     public string Module => IdentityPrivacy.Module;
@@ -316,8 +344,37 @@ public sealed class IdentityDataExportProvider : IDataExportProvider
         return
         [
             new ExportSection(Module, "account", [account]),
+            new ExportSection(Module, IdentityPrivacy.AgreementsDataSet, await AgreementsAsync(typed, cancellationToken)),
             new ExportSection(Module, "devices", deviceRecords),
             new ExportSection(Module, $"{IdentityPrivacy.SecurityActivityDataSet} (most recent 500)", securityRecords),
         ];
+    }
+
+    /// <summary>
+    /// Which Terms and which Privacy Policy they agreed to, by the names those have in the app. The words are not
+    /// repeated here: each version stays readable where the texts are published.
+    /// </summary>
+    private async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> AgreementsAsync(
+        UserId user, CancellationToken cancellationToken)
+    {
+        var agreements = await MemberAgreementRepository
+            .LatestFirst(_dbContext.Set<MemberAgreement>(), user)
+            .ToListAsync(cancellationToken);
+
+        return agreements
+            .Select(agreement =>
+            {
+                var text = _legalTexts.Find(agreement.Document, agreement.Version);
+
+                return new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["document"] = text?.Title ?? agreement.Document,
+                    ["version"] = agreement.Version,
+                    ["isDraft"] = text?.IsDraft ?? false,
+                    ["agreedAt"] = agreement.AgreedAt,
+                    ["where"] = agreement.Place,
+                };
+            })
+            .ToList<IReadOnlyDictionary<string, object?>>();
     }
 }

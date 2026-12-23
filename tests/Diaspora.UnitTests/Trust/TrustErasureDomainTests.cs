@@ -31,14 +31,17 @@ public sealed class TrustErasureDomainTests
 
     /// <summary>
     /// Asked of the decisions and not only of the status. A check that lapsed, was withdrawn or is under appeal is
-    /// still the record of a badge that somebody's page carried.
+    /// still the record of a badge that somebody's page carried. One approved only in part never gave a badge.
     /// </summary>
     [Theory]
     [InlineData("waiting", false)]
     [InlineData("refused", false)]
     [InlineData("refused and appealed", false)]
     [InlineData("granted", true)]
-    [InlineData("granted in part", true)]
+    [InlineData("granted in part", false)]
+    [InlineData("granted in part and withdrawn", false)]
+    [InlineData("granted in part and appealed", false)]
+    [InlineData("granted in part, then the rest", true)]
     [InlineData("granted by a rule", true)]
     [InlineData("lapsed", true)]
     [InlineData("withdrawn", true)]
@@ -124,6 +127,7 @@ public sealed class TrustErasureDomainTests
     [Theory]
     [InlineData("withdrawn and appealed", VerificationStatus.Revoked)]
     [InlineData("refused and appealed", VerificationStatus.Rejected)]
+    [InlineData("granted in part and appealed", VerificationStatus.PartiallyApproved)]
     [InlineData("granted", VerificationStatus.Approved)]
     public void An_appeal_that_is_dropped_leaves_the_decision_it_was_made_against(
         string history, VerificationStatus after)
@@ -345,14 +349,23 @@ public sealed class TrustErasureDomainTests
                 check.AutoApprove("known-register", "On the register.", Now.AddDays(-9), Now.AddDays(300));
                 break;
 
+            case "granted in part" or "granted in part and withdrawn" or "granted in part and appealed"
+                or "granted in part, then the rest":
+                check.PartiallyApprove(
+                    Reviewer,
+                    "Nadia Karim",
+                    "The extract from the register is still missing.",
+                    notes: null,
+                    Now.AddDays(-9));
+                break;
+
             default:
                 check.Approve(
                     Reviewer,
                     "Nadia Karim",
                     "The documents check out.",
                     Now.AddDays(-9),
-                    Now.AddDays(300),
-                    partial: history == "granted in part");
+                    Now.AddDays(300));
                 break;
         }
 
@@ -362,7 +375,12 @@ public sealed class TrustErasureDomainTests
                 check.Expire(Now.AddDays(-1));
                 break;
 
-            case "withdrawn" or "withdrawn and appealed":
+            case "granted in part, then the rest":
+                check.Approve(
+                    SecondReviewer, "Tomasz Lewandowski", "The extract came.", Now.AddDays(-1), Now.AddDays(300));
+                break;
+
+            case "withdrawn" or "withdrawn and appealed" or "granted in part and withdrawn":
                 check.Revoke(SecondReviewer, "Tomasz Lewandowski", "Struck off.", Now.AddDays(-1));
                 break;
 

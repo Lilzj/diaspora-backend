@@ -53,4 +53,13 @@ public sealed record GuidePublishedIntegrationEvent : IntegrationEvent
     public required bool IsFirstPublication { get; init; }
 
     public required DateTimeOffset PublishedAt { get; init; }
+
+    /// <summary>
+    /// Whether anybody could find it by searching. Appended on 23 Dec 2026.
+    /// <para>
+    /// A guide can be published for people with the link, or for its author alone. Null on a message from
+    /// before this was said.
+    /// </para>
+    /// </summary>
+    public bool? IsListedPublicly { get; init; }
 }

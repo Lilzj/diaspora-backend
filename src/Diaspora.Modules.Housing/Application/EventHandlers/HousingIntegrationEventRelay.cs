@@ -187,7 +187,8 @@ public sealed class HousingIntegrationEventRelay
                 // The member behind the profile. Already loaded above for the name, the kind and the
                 // badge, so this costs nothing, and without it a consumer that credits the person who
                 // listed the property has a profile identifier and no way to reach them.
-                LandlordUserId = landlord?.OwnerUserId.Value
+                LandlordUserId = landlord?.OwnerUserId.Value,
+                IsListedPublicly = listing?.IsDiscoverable ?? false
             },
             cancellationToken);
     }

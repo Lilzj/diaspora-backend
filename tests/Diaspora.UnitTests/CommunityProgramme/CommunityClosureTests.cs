@@ -256,6 +256,29 @@ public sealed class CommunityClosureTests
 
         transfer.Expire(Now.AddDays(15)).IsSuccess.Should().BeTrue();
         transfer.Status.Should().Be(CommunityOwnershipTransferStatus.Expired);
+        transfer.AnsweredAt.Should().BeNull("the sweep is not an answer");
+    }
+
+    [Fact]
+    public void An_offer_is_over_from_the_moment_it_runs_out()
+    {
+        var transfer = Offered(out _);
+
+        transfer.StatusAt(Now.AddDays(14).AddSeconds(-1)).Should().Be(CommunityOwnershipTransferStatus.Offered);
+        transfer.StatusAt(Now.AddDays(14)).Should().Be(CommunityOwnershipTransferStatus.Expired);
+
+        transfer.Status.Should().Be(CommunityOwnershipTransferStatus.Offered, "nothing has written it down yet");
+    }
+
+    [Fact]
+    public void An_offer_that_was_taken_back_was_not_answered()
+    {
+        var transfer = Offered(out _);
+
+        transfer.Withdraw(Now.AddDays(1)).IsSuccess.Should().BeTrue();
+
+        transfer.StatusAt(Now.AddDays(20)).Should().Be(CommunityOwnershipTransferStatus.Withdrawn);
+        transfer.AnsweredAt.Should().BeNull();
     }
 
     [Fact]
@@ -280,6 +303,7 @@ public sealed class CommunityClosureTests
         decided.Accepted.Should().BeFalse();
         decided.DeclineReason.Should().Be("I do not have the time.");
         decided.OfferedBy.Should().Be(transfer.OfferedBy);
+        transfer.AnsweredAt.Should().Be(Now.AddDays(1));
     }
 
     // ── What accepting does to the two memberships ──────────────────────────────────────────

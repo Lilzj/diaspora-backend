@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Identity.V1.Requests;
 using Diaspora.Contracts.Identity.V1.Responses;
 
 namespace Diaspora.Application.Identity.Commands.Registration;
@@ -36,4 +37,10 @@ public sealed record RegisterUserCommand : ICommand<RegistrationResponse>
 
     /// <summary>The inviting member's referral code, when there is one. Announced, never stored.</summary>
     public string? ReferralCode { get; init; }
+
+    /// <summary>The texts the member was shown, as the app sent them. Not to be trusted to be current, or whole.</summary>
+    public IReadOnlyList<AgreedLegalDocument>? AgreedTo { get; init; }
+
+    /// <summary>Their answer about news by email, or null when they were not asked. Announced, never stored here.</summary>
+    public bool? AllowsMarketing { get; init; }
 }

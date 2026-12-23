@@ -12,6 +12,7 @@ using Diaspora.Platform.Messaging.Outbox.Serialization;
 using FluentAssertions;
 using Xunit;
 using HousingReservationCancelled = Diaspora.Contracts.Housing.V1.Events.ReservationCancelledIntegrationEvent;
+using ListingPublishedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.ListingPublishedIntegrationEvent;
 using ListingUpdatedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.ListingUpdatedIntegrationEvent;
 using MarketplaceReservationCancelled = Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent;
 using OfferRejectedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.OfferRejectedIntegrationEvent;
@@ -298,6 +299,20 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 23 Dec 2026 appended, so that whoever keeps a copy of something published, or tells people of it, hears
+    /// whether anybody could find it. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] FindabilityEnrichments =
+    [
+        (typeof(GuidePublishedIntegrationEvent), "IsListedPublicly"),
+        (typeof(GuideUpdatedIntegrationEvent), "IsListedPublicly"),
+        (typeof(HousingPublishedIntegrationEvent), "IsListedPublicly"),
+        (typeof(JobPublishedIntegrationEvent), "IsListedPublicly"),
+        (typeof(JobUpdatedIntegrationEvent), "IsListedPublicly"),
+        (typeof(ListingPublishedIntegrationEvent), "IsListedPublicly")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -309,6 +324,7 @@ public sealed class EventContractEnrichmentTests
         foreach (var group in SavedAudienceEnrichments
                      .Concat(HiringEndingEnrichments)
                      .Concat(ListingEndingEnrichments)
+                     .Concat(FindabilityEnrichments)
                      .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;
@@ -554,6 +570,7 @@ public sealed class EventContractEnrichmentTests
             .Concat(SavedAudienceEnrichments)
             .Concat(HiringEndingEnrichments)
             .Concat(ListingEndingEnrichments)
+            .Concat(FindabilityEnrichments)
             .Where(entry => entry.Contract == contract)
             .Select(entry => entry.Property)
             .ToHashSet(StringComparer.Ordinal);

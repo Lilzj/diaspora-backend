@@ -54,7 +54,8 @@ public sealed class UserRegisteredEventHandler : DomainEventHandler<UserRegister
             Nationality = domainEvent.Nationality,
             CountryOfResidence = domainEvent.CountryOfResidence,
             PreferredLanguage = domainEvent.PreferredLanguage,
-            ReferralCode = domainEvent.ReferralCode
+            ReferralCode = domainEvent.ReferralCode,
+            AllowsMarketing = domainEvent.AllowsMarketing
         }, cancellationToken);
     }
 }
