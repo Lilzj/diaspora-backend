@@ -26,9 +26,15 @@ public sealed record JobUpdatedIntegrationEvent : IntegrationEvent
     /// <summary>
     /// Which parts moved: <c>title</c>, <c>description</c>, <c>salary</c>, <c>location</c>,
     /// <c>workplace</c>, <c>skills</c>, <c>tags</c>, <c>category</c>, <c>closing-date</c>,
-    /// <c>vacancies</c>, <c>visibility</c>.
+    /// <c>vacancies</c>, <c>visibility</c>, <c>moderation</c>.
     /// </summary>
     public required IReadOnlyList<string> ChangedFields { get; init; }
 
     public required DateTimeOffset ChangedAt { get; init; }
+
+    /// <summary>
+    /// Whether anybody could find the vacancy by searching after this change. Appended on 23 Dec 2026, and
+    /// null on a message from before it.
+    /// </summary>
+    public bool? IsListedPublicly { get; init; }
 }

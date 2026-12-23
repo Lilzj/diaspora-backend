@@ -100,7 +100,8 @@ public sealed class GuideIntegrationEventRelay
 
                 // 21 Oct 2026. A draft edit, or one to a guide nobody else may read, is told to
                 // nobody else. A guide that could not be read back is the same: false.
-                IsReadableByOthers = guide?.IsReadableByOthers ?? false
+                IsReadableByOthers = guide?.IsReadableByOthers ?? false,
+                IsListedPublicly = guide?.IsDiscoverable ?? false
             },
             cancellationToken);
     }
@@ -128,7 +129,8 @@ public sealed class GuideIntegrationEventRelay
                 ChangedFields = ["content"],
                 ChangedAt = domainEvent.OccurredAt,
                 AuthorUserId = guide?.AuthorId.Value,
-                IsReadableByOthers = guide?.IsReadableByOthers ?? false
+                IsReadableByOthers = guide?.IsReadableByOthers ?? false,
+                IsListedPublicly = guide?.IsDiscoverable ?? false
             },
             cancellationToken);
     }
@@ -156,7 +158,8 @@ public sealed class GuideIntegrationEventRelay
                 AuthorId = domainEvent.AuthorId.Value,
                 Version = domainEvent.Version,
                 IsFirstPublication = domainEvent.IsFirstPublication,
-                PublishedAt = domainEvent.PublishedAt
+                PublishedAt = domainEvent.PublishedAt,
+                IsListedPublicly = guide?.IsDiscoverable ?? false
             },
             cancellationToken);
     }

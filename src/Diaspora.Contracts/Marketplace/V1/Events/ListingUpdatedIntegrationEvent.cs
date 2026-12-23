@@ -27,7 +27,8 @@ public sealed record ListingUpdatedIntegrationEvent : IntegrationEvent
 
     /// <summary>
     /// Short field names: <c>title</c>, <c>description</c>, <c>price</c>, <c>stock</c>,
-    /// <c>location</c>, <c>fulfillment</c>, <c>attributes</c>, <c>tags</c>, <c>category</c>.
+    /// <c>location</c>, <c>fulfillment</c>, <c>attributes</c>, <c>tags</c>, <c>category</c>,
+    /// <c>visibility</c>, <c>moderation</c>.
     /// </summary>
     public required IReadOnlyList<string> ChangedFields { get; init; }
 

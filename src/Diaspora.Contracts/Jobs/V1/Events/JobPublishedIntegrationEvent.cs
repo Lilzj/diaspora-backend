@@ -120,4 +120,12 @@ public sealed record JobPublishedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public Guid? EmployerUserId { get; init; }
+
+    /// <summary>
+    /// Whether anybody could find it by searching. Appended on 23 Dec 2026.
+    /// <para>
+    /// A vacancy can be published for people with the link. Null on a message from before this was said.
+    /// </para>
+    /// </summary>
+    public bool? IsListedPublicly { get; init; }
 }
