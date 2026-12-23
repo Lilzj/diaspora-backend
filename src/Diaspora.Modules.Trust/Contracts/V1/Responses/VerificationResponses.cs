@@ -58,11 +58,23 @@ public sealed record VerificationDetailResponse
 {
     public required VerificationResponse Verification { get; init; }
 
+    /// <summary>
+    /// What the person wrote when they asked. Staff only, like what they write to a reviewer who asks for more, which
+    /// is in the <see cref="Reviews"/> beside the question.
+    /// </summary>
+    public string? SupportingNotes { get; init; }
+
+    /// <summary>
+    /// The newest first. One that a later one replaced is still here, as <c>Superseded</c>, and so is a selfie.
+    /// </summary>
     public required IReadOnlyList<VerificationDocumentResponse> Documents { get; init; }
 
     /// <summary>
     /// Review history. Staff see every entry with reviewer identities; a member sees only
     /// the decisions that were communicated to them, with reviewers anonymised.
+    /// <para>
+    /// From <c>NeedMoreInfo</c> to <c>Pending</c> is the person answering (23 Dec 2026), and its notes are their words.
+    /// </para>
     /// </summary>
     public required IReadOnlyList<VerificationReviewResponse> Reviews { get; init; }
 
@@ -159,6 +171,12 @@ public sealed record VerificationQueueItemResponse
     public required string Status { get; init; }
 
     public required DateTimeOffset SubmittedAt { get; init; }
+
+    /// <summary>
+    /// When the person last answered a reviewer who asked for more (23 Dec 2026). Null for a check that has not come
+    /// back.
+    /// </summary>
+    public DateTimeOffset? AnsweredAt { get; init; }
 
     public DateTimeOffset? ReviewDueAt { get; init; }
 

@@ -1250,7 +1250,8 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         var at = DateTimeOffset.UtcNow.AddDays(-9);
         var check = VerificationRequest.Open(UserId.From(member), VerificationType.Business, at)
             .WithSubject(about, Guid.NewGuid(), requestedBy: "Marketplace", metadata: "displayName=Mensah Fabrics")
-            .WithDiasporaClaim("GH", "FR", "I am the treasurer.")
+            .WithDiasporaClaim("GH", "FR")
+            .WithNotes("I am the treasurer.")
             .WithResidencyClaim("BE", new DateOnly(2015, 6, 4), ["Tailoring"]);
         check.AttachMediaEvidence(Guid.NewGuid(), VerificationDocumentType.BusinessRegistration, at);
         check.Queue(at);
@@ -1317,12 +1318,6 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
 
             return await db.SaveChangesAsync();
         });
-
-    private Task<VerificationRequest> CheckAsync(Guid id) =>
-        Factory.ReadAsync(db => db.Set<VerificationRequest>().AsNoTracking()
-            .Include(row => row.Documents)
-            .Include(row => row.Reviews)
-            .SingleAsync(row => row.Id == VerificationRequestId.From(id)));
 
     /// <summary>What the last decision on a check gave as its reason.</summary>
     private async Task<string?> ReasonAsync(Guid check) => (await CheckAsync(check)).RejectionDetails;

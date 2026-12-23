@@ -163,6 +163,20 @@ public sealed class SubmitProviderVerificationCommandHandler
                 ProviderErrors.VerificationProviderUnavailable);
         }
 
+        var accepted = Result.Success(new ProviderVerificationClaimAccepted
+        {
+            ProviderId = provider.Id.Value,
+            Kind = kind.Value.ToString(),
+            TrustVerificationId = trustVerificationId
+        });
+
+        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
+        if (submitted.Value.IsAnswer
+            && provider.Verifications.Any(claim => claim.TrustVerificationId == trustVerificationId))
+        {
+            return accepted;
+        }
+
         var recorded = provider.SubmitVerification(
             kind.Value,
             ProviderVerificationId.From(_guids.NewGuid()),
@@ -181,12 +195,7 @@ public sealed class SubmitProviderVerificationCommandHandler
         ProviderTelemetry.VerificationsSubmitted.Add(
             1, new KeyValuePair<string, object?>("kind", kind.Value.ToString()));
 
-        return Result.Success(new ProviderVerificationClaimAccepted
-        {
-            ProviderId = provider.Id.Value,
-            Kind = kind.Value.ToString(),
-            TrustVerificationId = trustVerificationId
-        });
+        return accepted;
     }
 
     /// <summary>

@@ -14,6 +14,10 @@ namespace Diaspora.Modules.Trust.Domain.Events;
 /// which is what lets the outbound contract stay frozen while the domain keeps moving.
 /// </para>
 /// </summary>
+/// <param name="IsAnswer">
+/// Whether the check was already there, and this is the person answering its reviewer (23 Dec 2026). Their account
+/// moved when they first asked, and may have moved on since.
+/// </param>
 public sealed record VerificationSubmittedDomainEvent(
     VerificationRequestId RequestId,
     UserId UserId,
@@ -21,7 +25,8 @@ public sealed record VerificationSubmittedDomainEvent(
     string? Nationality,
     string? ResidenceCountry,
     string? TargetCountry,
-    DateTimeOffset At) : DomainEvent;
+    DateTimeOffset At,
+    bool IsAnswer = false) : DomainEvent;
 
 /// <summary>Raised on every legal status move, including ones with a richer event beside them.</summary>
 public sealed record VerificationStatusChangedDomainEvent(

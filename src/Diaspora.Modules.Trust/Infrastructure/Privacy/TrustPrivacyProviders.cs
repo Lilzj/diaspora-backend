@@ -848,6 +848,10 @@ public sealed class TrustDataExportProvider : IDataExportProvider
     /// The comment on a document is theirs when it was refused, and says why. On one that was accepted it is the
     /// reviewer's own note on the decision, which is withheld wherever else it is kept.
     /// </para>
+    /// <para>
+    /// The notes in the history are the reviewers', and withheld, except where the member answered one of them
+    /// (23 Dec 2026): those are the member's own words.
+    /// </para>
     /// </summary>
     private static Dictionary<string, object?> Check(VerificationRequest check) =>
         Record(
@@ -888,13 +892,14 @@ public sealed class TrustDataExportProvider : IDataExportProvider
             ("rejectionDetails", check.RejectionDetails),
             ("decisions", check.Reviews
                 .OrderBy(review => review.DecidedAt)
-                .Select(review => review.ToResponse(forStaff: false))
+                .Select(review => (Step: review.ToResponse(forStaff: false), Said: review.IsAnswer ? review.Notes : null))
                 .Select(review => Record(
-                    ("by", review.DecidedBy),
-                    ("from", review.FromStatus),
-                    ("to", review.ToStatus),
-                    ("reason", review.RejectionReason),
-                    ("at", review.DecidedAt)))
+                    ("by", review.Step.DecidedBy),
+                    ("from", review.Step.FromStatus),
+                    ("to", review.Step.ToStatus),
+                    ("reason", review.Step.RejectionReason),
+                    ("youWrote", review.Said),
+                    ("at", review.Step.DecidedAt)))
                 .ToList()),
             ("submittedAt", check.SubmittedAt),
             ("reviewedAt", check.ReviewedAt),

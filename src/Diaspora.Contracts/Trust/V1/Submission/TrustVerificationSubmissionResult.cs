@@ -42,6 +42,16 @@ public sealed record TrustVerificationSubmissionResult
     /// </summary>
     public required bool IsDuplicate { get; init; }
 
+    /// <summary>
+    /// True when this submission answered a reviewer who had asked for more (23 Dec 2026). What it brought is on the
+    /// case, and the case is back in the queue.
+    /// <para>
+    /// <see cref="VerificationId"/> is the case that was waiting, and <see cref="IsDuplicate"/> is false: something did
+    /// happen. A caller whose own record already holds that case has nothing left to record.
+    /// </para>
+    /// </summary>
+    public bool IsAnswer { get; init; }
+
     /// <summary>When the case was opened — or, on a duplicate, when the original was.</summary>
     public required DateTimeOffset SubmittedAt { get; init; }
 

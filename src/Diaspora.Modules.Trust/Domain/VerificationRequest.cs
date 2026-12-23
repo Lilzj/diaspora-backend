@@ -57,6 +57,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
 
     public DateOnly? ArrivalDate { get; private set; }
 
+    /// <summary>What the person wrote when they asked. What they write to a reviewer later is in the history.</summary>
     public string? SupportingNotes { get; private set; }
 
     /// <summary>
@@ -128,6 +129,13 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     /// <summary>Country-knowledge areas claimed alongside a residency verification.</summary>
     public IReadOnlyList<string> ExpertiseAreas => _expertiseAreas.AsReadOnly();
 
+    /// <summary>
+    /// When the person last answered a reviewer who asked for more (23 Dec 2026). Null when nobody asked, or they
+    /// have not answered yet. The caller has loaded the <see cref="Reviews"/>.
+    /// </summary>
+    public DateTimeOffset? AnsweredAt =>
+        _reviews.Where(review => review.IsAnswer).Max(review => (DateTimeOffset?)review.DecidedAt);
+
     public DateTimeOffset CreatedAt { get; private set; }
     public string? CreatedBy { get; private set; }
     public DateTimeOffset? ModifiedAt { get; private set; }
@@ -184,15 +192,21 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     }
 
     /// <summary>Records the nationality/residence pair a diaspora claim turns on.</summary>
-    public VerificationRequest WithDiasporaClaim(
-        string nationality,
-        string residenceCountry,
-        string? supportingNotes)
+    public VerificationRequest WithDiasporaClaim(string nationality, string residenceCountry)
     {
         Nationality = NormalizeCountry(
             Guard.Against.NullOrWhiteSpace(nationality, nameof(nationality)));
         ResidenceCountry = NormalizeCountry(
             Guard.Against.NullOrWhiteSpace(residenceCountry, nameof(residenceCountry)));
+        return this;
+    }
+
+    /// <summary>
+    /// Records what the person wrote when they asked. For every kind since 23 Dec 2026: until then only a diaspora
+    /// claim kept it, and what an author wrote about their guide was dropped.
+    /// </summary>
+    public VerificationRequest WithNotes(string? supportingNotes)
+    {
         SupportingNotes = Truncate(supportingNotes, MaxSupportingNotesLength);
         return this;
     }
@@ -225,9 +239,20 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         return this;
     }
 
+    /// <summary>
+    /// Records the selfie. One that it replaces stays with the evidence, superseded, as a document does: a reviewer
+    /// may have to compare the two faces, and a deletion has to find both files.
+    /// </summary>
     public VerificationRequest WithSelfie(string? selfieStorageKey)
     {
-        SelfieStorageKey = Truncate(VerificationDocument.KeyFor(selfieStorageKey), VerificationDocument.MaxStorageKeyLength);
+        var selfie = Truncate(VerificationDocument.KeyFor(selfieStorageKey), VerificationDocument.MaxStorageKeyLength);
+
+        if (SelfieStorageKey is { } earlier && earlier != selfie)
+        {
+            AttachDocument(VerificationDocumentType.Selfie, earlier, AnsweredAt ?? SubmittedAt).Supersede();
+        }
+
+        SelfieStorageKey = selfie;
         return this;
     }
 
@@ -330,12 +355,72 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     /// </summary>
     public void Queue(DateTimeOffset occurredAt, TimeSpan? reviewSla = null)
     {
+        SendToReview(occurredAt, reviewSla, isAnswer: false);
+    }
+
+    /// <summary>
+    /// The person has answered a reviewer who asked for more, and the check goes back to the queue (23 Dec 2026).
+    /// Called once what they sent is on it.
+    /// <para>
+    /// <b>It goes back to everybody, not to the reviewer who asked.</b> A check in the queue is nobody's, and one kept
+    /// for a reviewer who is away would wait for them as well. Who asked, and for what, is in the history.
+    /// </para>
+    /// </summary>
+    /// <param name="words">What the person wrote, if anything. The reviewer reads it in the history.</param>
+    public void Answer(string? words, DateTimeOffset occurredAt, TimeSpan? reviewSla = null)
+    {
+        if (Status != VerificationStatus.NeedMoreInfo)
+        {
+            throw new DomainException($"Nobody has asked for more about a verification in status '{Status}'.");
+        }
+
+        _reviews.Add(VerificationReview.ByRule(
+            Id, "answer-received", VerificationStatus.NeedMoreInfo, VerificationStatus.Pending,
+            VerificationDecisionMode.RoutedToReview, null, words, occurredAt));
+
+        RejectionReason = null;
+        RejectionDetails = null;
+        AssignedReviewerId = null;
+        AssignedAt = null;
+
+        SendToReview(occurredAt, reviewSla, isAnswer: true);
+    }
+
+    private void SendToReview(DateTimeOffset occurredAt, TimeSpan? reviewSla, bool isAnswer)
+    {
         Transition(VerificationStatus.Pending, occurredAt);
 
         ReviewDueAt = reviewSla is { } sla ? occurredAt.Add(sla) : null;
 
         RaiseDomainEvent(new VerificationSubmittedDomainEvent(
-            Id, UserId, Type, Nationality, ResidenceCountry, TargetCountry, occurredAt));
+            Id, UserId, Type, Nationality, ResidenceCountry, TargetCountry, occurredAt, isAnswer));
+    }
+
+    /// <summary>
+    /// Whether this file was sent with the check before, whatever became of it since (23 Dec 2026). It takes this and
+    /// <see cref="HasWords"/> to tell an answer from a form that arrives twice, so a form without a file brings nothing
+    /// that is missing here. The caller has loaded the <see cref="Documents"/>.
+    /// </summary>
+    public bool HasFile(string? storageKey)
+    {
+        var file = Truncate(VerificationDocument.KeyFor(storageKey), VerificationDocument.MaxStorageKeyLength);
+
+        return file is null
+            || SelfieStorageKey == file
+            || _documents.Exists(document => document.StorageKey == file);
+    }
+
+    /// <summary>
+    /// Whether the person wrote this before, when they asked or when they answered. The caller has loaded the
+    /// <see cref="Reviews"/>.
+    /// </summary>
+    public bool HasWords(string? words)
+    {
+        var written = Truncate(words, MaxSupportingNotesLength);
+
+        return written is null
+            || SupportingNotes == written
+            || _reviews.Exists(review => review.IsAnswer && review.Notes == written);
     }
 
     /// <summary>Takes the request onto a reviewer's desk.</summary>
@@ -664,18 +749,6 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         _reviews.Add(VerificationReview.ByRule(
             Id, "appeal-outcome", VerificationStatus.Appealed, target,
             VerificationDecisionMode.ManualReview, RejectionReason, notes, occurredAt));
-    }
-
-    /// <summary>Reopens a decided request so the member can try again.</summary>
-    public void Reopen(DateTimeOffset occurredAt)
-    {
-        Transition(VerificationStatus.Pending, occurredAt);
-
-        RejectionReason = null;
-        RejectionDetails = null;
-        ReviewedAt = null;
-        AssignedReviewerId = null;
-        AssignedAt = null;
     }
 
     /// <summary>

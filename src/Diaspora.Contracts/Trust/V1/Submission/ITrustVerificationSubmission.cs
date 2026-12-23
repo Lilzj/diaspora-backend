@@ -34,6 +34,14 @@ namespace Diaspora.Contracts.Trust.V1.Submission;
 /// distinguish a retry from a deliberate resubmission.
 /// </para>
 /// <para>
+/// <b>Answering a reviewer (23 Dec 2026).</b> A reviewer who cannot decide asks whoever opened the case for more, and
+/// the case waits for them. Submitting again for the same subject is how they answer: when it comes from the same
+/// member and brings evidence or notes that the case does not have, those are put on it, it goes back to the queue, and
+/// <see cref="TrustVerificationSubmissionResult.IsAnswer"/> is set. Anything else that meets a case is still a repeat:
+/// one with the correlation identifier of the first, one that brings nothing new, one from somebody else, and one for
+/// the member themselves, who answers on their own screen.
+/// </para>
+/// <para>
 /// <b>Registration.</b> The Trust module registers the implementation. A deployment that does not
 /// load Trust has no verification engine at all, so a consumer should treat the dependency as
 /// optional and degrade — B7's provider does exactly that, and reports the claim as undecided
@@ -43,7 +51,7 @@ namespace Diaspora.Contracts.Trust.V1.Submission;
 public interface ITrustVerificationSubmission
 {
     /// <summary>
-    /// Opens a verification case, or returns the one that already covers this claim.
+    /// Opens a verification case, answers the reviewer of one, or returns the one that already covers this claim.
     /// <para>
     /// A failed <see cref="Result{T}"/> means the submission was refused and no case exists —
     /// an unknown verification type, a caller submitting for somebody other than themselves, a

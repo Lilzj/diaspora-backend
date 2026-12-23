@@ -1,10 +1,15 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Diaspora.Contracts.Identity.V1.Events;
+using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Persistence;
+using Diaspora.Platform.Messaging.Outbox.Model;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +26,7 @@ namespace Diaspora.IntegrationTests.Common;
 /// </summary>
 public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 {
-    private const string Verifications = "/api/v1/trust/verifications";
+    protected const string Verifications = "/api/v1/trust/verifications";
 
     protected static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -46,6 +51,11 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
     };
 
     protected static readonly object Withdraw = new { decision = "Revoke", details = "The register has struck it off." };
+
+    /// <summary>What the reviewer writes for the person when they cannot decide without it.</summary>
+    protected const string Wanted = "Please send a photo of the back of the card.";
+
+    protected static readonly object AskForMore = new { decision = "NeedMoreInfo", details = Wanted };
 
     private Person? _reviewer;
 
@@ -125,17 +135,67 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 
     /// <summary>What a module sends with an ask: one document, uploaded by whoever asks.</summary>
     protected static async Task<object> EvidenceAsync(Person person) =>
-        new { evidenceMediaIds = new[] { await person.Client.UploadIdentityPhotoAsync() } };
+        Evidence(await person.Client.UploadIdentityPhotoAsync());
+
+    protected static object Evidence(Guid document) => new { evidenceMediaIds = new[] { document } };
+
+    /// <summary>The reviewer who decides everything in one test.</summary>
+    protected async Task<Person> ReviewerAsync() => _reviewer ??= await StaffAsync();
 
     /// <summary>Decides a case the way a reviewer does, and lets the decision travel to whoever asked.</summary>
     protected async Task DecideAsync(Guid verificationId, object decision)
     {
-        _reviewer ??= await StaffAsync();
+        var reviewer = await ReviewerAsync();
 
-        await SucceededAsync(await _reviewer.Client.PostAsJsonAsync(
+        await SucceededAsync(await reviewer.Client.PostAsJsonAsync(
             $"{Verifications}/{verificationId}/review", decision, JsonOptions));
 
         await Factory.DrainOutboxAsync();
+    }
+
+    /// <summary>The reviewer takes a check out of the queue, so that it is under review.</summary>
+    protected async Task TakeAsync(Guid verificationId)
+    {
+        var reviewer = await ReviewerAsync();
+
+        await SucceededAsync(await reviewer.Client.PostAsync(
+            $"{Verifications}/{verificationId}/assign", content: null));
+
+        await Factory.DrainOutboxAsync();
+    }
+
+    /// <summary>
+    /// A reviewer asks for more about something a module sent, and whoever runs it asks through the module again
+    /// (23 Dec 2026). What Trust already has answers nobody, because a message can be delivered twice.
+    /// </summary>
+    /// <param name="person">Whoever asked for the check.</param>
+    /// <param name="check">A check that was opened with one document.</param>
+    /// <param name="askAgain">Asks through the module once more, with the document it is given.</param>
+    protected async Task SendWhatWasAskedForAsync(
+        Person person, Guid check, Func<Guid, Task<HttpResponseMessage>> askAgain)
+    {
+        await DecideAsync(check, AskForMore);
+
+        var sent = (await CheckAsync(check)).Documents.Single().MediaId!.Value;
+        var missing = await person.Client.UploadIdentityPhotoAsync();
+
+        (await askAgain(sent)).StatusCode.Should().Be(HttpStatusCode.Conflict, "the reviewer has read that one");
+        await ShouldHoldAsync(VerificationStatus.NeedMoreInfo, sent);
+
+        await SucceededAsync(await askAgain(missing));
+        await Factory.DrainOutboxAsync();
+        await ShouldHoldAsync(VerificationStatus.Pending, sent, missing);
+
+        (await askAgain(missing)).StatusCode.Should().Be(HttpStatusCode.Conflict, "nobody is waiting for it any more");
+        await ShouldHoldAsync(VerificationStatus.Pending, sent, missing);
+
+        async Task ShouldHoldAsync(VerificationStatus status, params Guid[] files)
+        {
+            var held = await CheckAsync(check);
+
+            held.Status.Should().Be(status);
+            held.Documents.Select(document => document.MediaId!.Value).Should().BeEquivalentTo(files);
+        }
     }
 
     /// <summary>
@@ -189,6 +249,105 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         });
 
         await Factory.DrainOutboxAsync();
+    }
+
+    // ── Appeals ──────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The person appeals against the answer to a check.</summary>
+    /// <returns>The appeal.</returns>
+    protected static async Task<Guid> AppealAsync(Person person, Guid verificationId)
+    {
+        var filed = await person.Client.PostAsJsonAsync(
+            "/api/v1/trust/appeals",
+            new
+            {
+                type = "Verification",
+                targetId = verificationId.ToString(),
+                reason = "The register was out of date, and has been corrected since."
+            },
+            JsonOptions);
+        await SucceededAsync(filed);
+
+        using var appeal = JsonDocument.Parse(await filed.Content.ReadAsStringAsync());
+
+        return appeal.RootElement.GetProperty("data").GetProperty("appealId").GetGuid();
+    }
+
+    // ── What is said afterwards ──────────────────────────────────────────────────────────────
+
+    /// <summary>A check as it is stored, with everything it holds.</summary>
+    protected Task<VerificationRequest> CheckAsync(Guid id) =>
+        Factory.ReadAsync(db => db.Set<VerificationRequest>().AsNoTracking()
+            .Include(row => row.Documents)
+            .Include(row => row.Reviews)
+            .SingleAsync(row => row.Id == VerificationRequestId.From(id)));
+
+    /// <summary>
+    /// Every column of a check, its documents and its history, so that two readings show whether anything was written
+    /// in between.
+    /// </summary>
+    protected Task<List<string>> RecordOfAsync(Guid id) =>
+        Factory.ReadAsync(async db =>
+        {
+            await db.Set<VerificationRequest>()
+                .Include(row => row.Documents)
+                .Include(row => row.Reviews)
+                .SingleAsync(row => row.Id == VerificationRequestId.From(id));
+
+            return db.ChangeTracker.Entries()
+                .SelectMany(entry => entry.Properties.Select(property =>
+                    $"{entry.Metadata.ShortName()} {entry.Property("Id").CurrentValue} "
+                    + $"{property.Metadata.Name}: {JsonSerializer.Serialize(property.CurrentValue)}"))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        });
+
+    /// <summary>A check as somebody is allowed to read it.</summary>
+    protected static async Task<VerificationDetailResponse> ReadCheckAsync(Person reader, Guid check) =>
+        await IdentityApiClient.ReadDataAsync<VerificationDetailResponse>(
+            await reader.Client.GetAsync($"{Verifications}/{check}"));
+
+    protected static async Task<string> AccessAsync(Person person) =>
+        (await IdentityApiClient.ReadDataAsync<AccessStateResponse>(
+            await new IdentityApiClient(person.Client).GetAccessStateAsync())).State;
+
+    /// <summary>
+    /// Every change of the account that was announced. The member's notice, their open app and the audit are made
+    /// from these. Notices cannot be counted instead, because a second one within the hour is not sent.
+    /// </summary>
+    protected async Task<List<string>> AnnouncedAsync(Guid member)
+    {
+        var announced = await Factory.ReadAsync(db => db.Set<OutboxMessage>().AsNoTracking()
+            .Where(row => row.EventType.Contains(nameof(UserAccessStateChangedIntegrationEvent))
+                && row.Payload.Contains(member.ToString()))
+            .OrderBy(row => row.Sequence)
+            .Select(row => row.Payload)
+            .ToListAsync());
+
+        return
+        [
+            .. announced
+                .Select(payload => JsonSerializer.Deserialize<UserAccessStateChangedIntegrationEvent>(payload, JsonOptions)!)
+                .Select(change => $"{change.FromState} to {change.ToState}")
+        ];
+    }
+
+    protected sealed record Notice(string Title, string Body);
+
+    /// <summary>What the person finds in their inbox about one check.</summary>
+    protected static async Task<IReadOnlyList<Notice>> NoticesAsync(Person person, Guid check)
+    {
+        var answer = await person.Client.GetAsync("/api/v1/notifications?take=50");
+        await SucceededAsync(answer);
+
+        using var inbox = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+
+        return
+        [
+            .. inbox.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                .Where(item => item.TryGetProperty("entityId", out var about) && about.GetString() == check.ToString())
+                .Select(item => new Notice(item.GetProperty("title").GetString()!, item.GetProperty("body").GetString()!))
+        ];
     }
 
     protected static async Task SucceededAsync(HttpResponseMessage response) =>

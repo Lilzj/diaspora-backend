@@ -26,6 +26,10 @@ public interface IVerificationRequestRepository
     /// Member-scoped only: a claim the member raised about a provider or organisation they own
     /// is a different claim and does not answer this question.
     /// </para>
+    /// <para>
+    /// With its documents and reviews, tracked, because the form that found it may be the answer to its reviewer
+    /// (23 Dec 2026). So is the next one.
+    /// </para>
     /// </summary>
     Task<VerificationRequest?> GetOpenByTypeAsync(
         UserId userId, VerificationType type, CancellationToken cancellationToken = default);

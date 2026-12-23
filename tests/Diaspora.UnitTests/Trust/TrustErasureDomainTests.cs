@@ -325,7 +325,8 @@ public sealed class TrustErasureDomainTests
     {
         var check = VerificationRequest.Open(Member, VerificationType.Organization, Now.AddDays(-20))
             .WithSubject("Organization", Guid.NewGuid(), requestedBy: "CommunityLife", metadata: "legalName=Harbour")
-            .WithDiasporaClaim("GH", "GB", "I am the treasurer.")
+            .WithDiasporaClaim("GH", "GB")
+            .WithNotes("I am the treasurer.")
             .WithResidencyClaim("GB", new DateOnly(2019, 3, 1), ["Housing"])
             .WithSelfie("verification/selfie.jpg");
         check.AttachDocument(VerificationDocumentType.Passport, "verification/passport.jpg", Now.AddDays(-20));
