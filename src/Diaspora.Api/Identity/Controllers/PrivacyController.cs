@@ -1,6 +1,8 @@
 using Diaspora.Api.Common;
 using Diaspora.Api.RateLimiting;
 using Diaspora.Application.Identity.Commands.Privacy;
+using Diaspora.Contracts.Identity.V1.Requests;
+using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Platform.Http;
 using Diaspora.Platform.Operations.Privacy;
 using MediatR;
@@ -13,6 +15,7 @@ namespace Diaspora.Api.Identity.Controllers;
 /// <summary>
 /// The two subject rights a member can exercise on themselves: take their data out, and leave.
 /// Leaving takes a wait, during which the account is hidden and signing in keeps it (21 Dec 2026).
+/// Beside them, which Terms and which Privacy Policy the member agreed to (23 Dec 2026).
 /// <para>
 /// <b>Why these are here and not on a module.</b> Neither belongs to any one module — both fan out
 /// across all of them through <see cref="IDataExportProvider"/> and
@@ -57,6 +60,42 @@ public sealed class PrivacyController : ApiController
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> ExportAsync(CancellationToken cancellationToken) =>
         HandleResult(await _sender.Send(new ExportMyDataQuery(), cancellationToken));
+
+    /// <summary>
+    /// What the member agreed to, and the versions there are to ask them about.
+    /// <para>
+    /// To be read after signing in and when the app opens with a session. <c>waiting</c> is empty while there are
+    /// only drafts. Nothing is refused to a member who has not agreed: asking is all that follows from it.
+    /// </para>
+    /// </summary>
+    [HttpGet("agreements")]
+    [ProducesResponseType<ApiResponse<AgreementsResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> AgreementsAsync(CancellationToken cancellationToken) =>
+        HandleResult(await _sender.Send(new GetMyAgreementsQuery(), cancellationToken));
+
+    /// <summary>
+    /// Records that the member agrees to a text they were shown, and answers with what is still waiting.
+    /// <para>
+    /// Refused with 409 <c>Identity.Agreements.TextHasChanged</c> when that version is not the one that applies.
+    /// Read this address again: <c>waiting</c> names the version that does, while the public list may still come
+    /// from a cache. Agreeing twice is one record, with the date of the first.
+    /// </para>
+    /// </summary>
+    [HttpPost("agreements")]
+    [ProducesResponseType<ApiResponse<AgreementsResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> AgreeAsync(
+        [FromBody] AgreeToLegalDocumentRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return HandleResult(await _sender.Send(
+            new AgreeToLegalDocumentCommand(request.Document, request.Version), cancellationToken));
+    }
 
     /// <summary>
     /// What deleting this account would do, module by module, how long the wait before the erasure is,

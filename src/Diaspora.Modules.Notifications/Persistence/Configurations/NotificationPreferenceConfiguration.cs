@@ -50,6 +50,10 @@ public sealed class NotificationPreferenceConfiguration
             .HasMaxLength(NotificationPersistenceConstants.TimeZoneLength)
             .IsRequired();
 
+        // Null until an answer is kept. Read with the row and searched by nobody.
+        builder.Property(preference => preference.MarketingChosenIn)
+            .HasMaxLength(NotificationPersistenceConstants.EnumLength);
+
         builder.OwnsOne(preference => preference.QuietHours, quiet =>
         {
             quiet.Property(value => value.IsEnabled).HasColumnName("quiet_hours_enabled");
