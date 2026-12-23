@@ -30,16 +30,17 @@ public static class UserErrors
     /// <para>
     /// <b>Not "already registered", which would be untrue</b> and would send them to sign in to an account that is gone.
     /// It does not say which of the two it is, nor why: somebody else may have been given the number since, and has a
-    /// right to an answer that accuses them of nothing. Support can look into it.
+    /// right to an answer that accuses them of nothing.
     /// </para>
     /// <para>
-    /// Forbidden and not a conflict, because the app adds "Try signing in instead" to a conflict at sign-up.
+    /// Forbidden and not a conflict: at sign-up the app adds "Try signing in instead" to a conflict, and "Contact support
+    /// if you think this is wrong" to this.
     /// </para>
     /// </summary>
     public static readonly Error ContactDetailsNotAccepted =
         Error.Forbidden(
             "Identity.User.ContactDetailsNotAccepted",
-            "We can't open an account with these details. Contact support if you think this is a mistake.");
+            "We can't open an account with these details.");
 
     /// <summary>
     /// The same, for a member who puts such an address on the account they have. Told only once they have shown that the

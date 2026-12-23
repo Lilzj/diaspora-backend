@@ -33,7 +33,7 @@ namespace Diaspora.IntegrationTests.Identity;
 public sealed class BannedContactTests : PooledIdentityTestBase
 {
     private const string Refusal =
-        "We can't open an account with these details. Contact support if you think this is a mistake.";
+        "We can't open an account with these details.";
 
     private const string PhoneChange = "/api/v1/auth/phone/change";
 
