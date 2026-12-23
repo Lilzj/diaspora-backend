@@ -21117,12 +21117,59 @@
         ]
       }
     },
+    "/api/v1/creators/verification/review": {
+      "get": {
+        "tags": [
+          "Creator"
+        ],
+        "summary": "The applications that need a decision, the longest waiting first: submitted, under review and under appeal, or one of the three. Each says whether the reader may decide it. Reviewers only.",
+        "operationId": "ListCreatorVerificationsForReview",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfIReadOnlyListOfCreatorVerificationReviewResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/creators/verification/{applicationId}/decide": {
       "post": {
         "tags": [
           "Creator"
         ],
-        "summary": "Reviews, requests more, approves, refuses or suspends. Reviewer only.",
+        "summary": "Reviews, requests more, approves, refuses or suspends. A refusal and a suspension need a reason, and an appeal needs another reviewer. Reviewer only.",
         "operationId": "DecideCreatorVerification",
         "parameters": [
           {
@@ -61416,6 +61463,27 @@
           }
         }
       },
+      "ApiResponseOfIReadOnlyListOfCreatorVerificationReviewResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CreatorVerificationReviewResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
       "ApiResponseOfIReadOnlyListOfCreditGrantRequestResponse": {
         "required": [
           "data",
@@ -82937,6 +83005,74 @@
           }
         }
       },
+      "CreatorApplicantResponse": {
+        "required": [
+          "creatorId",
+          "userId",
+          "displayName",
+          "status",
+          "categories",
+          "expertise",
+          "joinedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "creatorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "handle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "avatarUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bio": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "countryCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expertise": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "joinedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "CreatorAudienceResponse": {
         "required": [
           "followers",
@@ -83745,6 +83881,22 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "CreatorInformationRequestResponse": {
+        "required": [
+          "text",
+          "requestedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -85399,6 +85551,103 @@
               "string"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "CreatorVerificationReviewResponse": {
+        "required": [
+          "applicationId",
+          "state",
+          "creator",
+          "requirements",
+          "evidence",
+          "informationRequests",
+          "canDecide"
+        ],
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "waitingSince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "submittedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "reviewStartedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "creator": {
+            "$ref": "#/components/schemas/CreatorApplicantResponse"
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorRequirementResponse"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorEvidenceResponse"
+            }
+          },
+          "informationRequests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorInformationRequestResponse"
+            }
+          },
+          "respondByAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refusalReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "appealReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canDecide": {
+            "type": "boolean"
+          },
+          "cannotDecideReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

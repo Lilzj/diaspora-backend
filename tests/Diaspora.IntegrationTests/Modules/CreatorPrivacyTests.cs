@@ -235,7 +235,9 @@ public sealed class CreatorPrivacyTests : PooledIdentityTestBase
             Equals(record["amountMinorUnits"], 700L) && Equals(record["grossMinorUnits"], 1000L) && Equals(record["currency"], "GBP"));
         sections.Records("grants").Should().HaveCount(6);
         sections.Records("grants").Single(record => Equals(record["state"], "Active"))["awardedMinorUnits"].Should().Be(50_000L);
-        sections.Records("creator verification").Should().ContainSingle();
+        var verification = sections.Records("creator verification").Should().ContainSingle().Subject;
+        verification["note"].Should().Be("I have written for two years.");
+        verification["appealReason"].Should().Be("I have published three more.");
         sections.Records("milestones").Should().ContainSingle();
         sections.Records("challenges you joined").Should().ContainSingle().Which["challenge"].Should().Be("Write for Leeds");
         sections.Records("course progress").Should().ContainSingle();
@@ -404,6 +406,10 @@ public sealed class CreatorPrivacyTests : PooledIdentityTestBase
             var verification = CreatorVerificationApplication.Start(
                 CreatorVerificationApplicationId.From(Guid.NewGuid()), profile.Id, member.Id, Now);
             verification.AttachEvidence(Guid.NewGuid(), "portfolio", "My column", Now).IsSuccess.Should().BeTrue();
+            verification.Submit([], [], "I have written for two years.", null, Now).IsSuccess.Should().BeTrue();
+            verification.BeginReview(reviewer, Now).IsSuccess.Should().BeTrue();
+            verification.Reject(reviewer, "Too few pieces so far.", Now).IsSuccess.Should().BeTrue();
+            verification.Appeal("I have published three more.", Now).IsSuccess.Should().BeTrue();
             db.Add(verification);
 
             db.Add(CreatorActivityEntry.Record(

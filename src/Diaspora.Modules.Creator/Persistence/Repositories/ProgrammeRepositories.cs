@@ -60,6 +60,30 @@ public sealed class CreatorVerificationRepository : ICreatorVerificationReposito
         await Loaded().FirstOrDefaultAsync(
             application => application.CreatorId == creatorId && application.IdempotencyKey == key, cancellationToken);
 
+    /// <summary>
+    /// <b>Sorted by the trail and not by <c>SubmittedAt</c>.</b> An appeal does not move that date, so
+    /// sorting by it would put somebody who appealed today ahead of everybody who handed their
+    /// application in after them. The expression is <c>WaitingSince</c>, said in a query.
+    /// </summary>
+    public async Task<IReadOnlyList<CreatorVerificationApplication>> ListForReviewAsync(
+        CreatorVerificationState? state, int take, CancellationToken cancellationToken = default) =>
+        await Loaded()
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Where(application =>
+                application.State == CreatorVerificationState.Submitted
+                || application.State == CreatorVerificationState.UnderReview
+                || application.State == CreatorVerificationState.AppealPending)
+            .Where(application => state == null || application.State == state)
+            .OrderBy(application => application.Decisions
+                .Where(record =>
+                    record.CurrentState == CreatorVerificationState.Submitted
+                    || record.CurrentState == CreatorVerificationState.AppealPending)
+                .Max(record => (DateTimeOffset?)record.OccurredAt))
+            .ThenBy(application => application.Id)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<CreatorVerificationApplication>> ListLapsedAsync(
         DateTimeOffset asOf, int take, CancellationToken cancellationToken = default) =>
         await Applications
