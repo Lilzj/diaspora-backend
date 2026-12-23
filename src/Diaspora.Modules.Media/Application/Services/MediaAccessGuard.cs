@@ -44,18 +44,23 @@ namespace Diaspora.Modules.Media.Application.Services;
 /// not a vertical's policy, not a signed link.</item>
 /// <item>Staff with <c>media:administer</c>: allowed to read a record, so a moderator can look at
 /// what was flagged. Deliberately after the quarantine check for reading <em>content</em>: staff
-/// read quarantined metadata, never quarantined bytes.</item>
+/// read quarantined metadata, never quarantined bytes. Nobody else reads either.</item>
 /// <item>Media's own rules: uploader, explicit grant, visibility, readiness.</item>
 /// <item>The owning vertical's policy, which may deny, or widen a read.</item>
 /// </list>
 /// <para>
 /// <b>Staff never pass the management check.</b> <c>media:administer</c> widens what a moderator
 /// may <em>see</em>, and nothing else: editing, deleting, attaching and arranging a member's files
-/// are the member's alone, and <see cref="CanManageAsync"/> answers a moderator exactly as it
-/// answers any other member who did not upload the file. Until 7 Nov 2026 it let anyone holding the
+/// are the member's alone, and <see cref="CanManageAsync"/> refuses a moderator exactly as it
+/// refuses any other member who did not upload the file. Until 7 Nov 2026 it let anyone holding the
 /// permission delete, edit, re-attach or reorder any member's files through the member's own
 /// routes, with no reason and no notice. Staff now take a file down only by a decision on a Trust
 /// moderation case, which requires a reason the uploader reads.
+/// </para>
+/// <para>
+/// <b>Why somebody is refused is for whoever knows of the file</b> (23 Dec 2026): its uploader and
+/// staff. Anybody else gets the answer for a file that does not exist, on every route alike, or a
+/// refusal would tell them that somebody has one there. See <see cref="Refuse"/>.
 /// </para>
 /// </summary>
 public sealed class MediaAccessGuard
@@ -91,6 +96,11 @@ public sealed class MediaAccessGuard
     /// Distinct from reading its bytes. A moderator investigating a quarantine needs to see
     /// what was uploaded, by whom and when, without the platform handing them the malware.
     /// </para>
+    /// <para>
+    /// <b>Of a quarantined file only staff read it</b> (23 Dec 2026). What it is called and what was
+    /// written under it are withheld with it, wherever it was put. Its uploader's own library, which
+    /// does not ask here, goes on listing it with its status.
+    /// </para>
     /// </summary>
     public async Task<Result> CanReadMetadataAsync(
         MediaAsset asset, CancellationToken cancellationToken = default)
@@ -99,12 +109,19 @@ public sealed class MediaAccessGuard
 
         if (asset.Status is MediaAssetStatus.Deleted)
         {
-            return Result.Failure(MediaErrors.AssetDeleted);
+            return Refuse(asset, MediaErrors.AssetDeleted);
         }
 
         if (IsAdministrator)
         {
             return Result.Success();
+        }
+
+        // Before the vertical is asked. It knows whether the thing may be seen, and not that this file was taken
+        // off it.
+        if (asset.Status is MediaAssetStatus.Quarantined)
+        {
+            return Refuse(asset, MediaErrors.AssetQuarantined);
         }
 
         return await EvaluateAsync(asset, MediaAccessLevel.Read, cancellationToken);
@@ -193,6 +210,10 @@ public sealed class MediaAccessGuard
 
     /// <summary>
     /// Whether the caller may read this asset's bytes on their own authority.
+    /// <para>
+    /// Whoever will see a file once it is cleared is told that it is not ready yet, and can wait for it. A withheld one
+    /// has nothing to wait for, so that is said to nobody but its uploader and staff.
+    /// </para>
     /// </summary>
     public async Task<Result> CanReadContentAsync(
         MediaAsset asset, CancellationToken cancellationToken = default)
@@ -201,12 +222,20 @@ public sealed class MediaAccessGuard
 
         var servable = CanServeBytes(asset, _currentUser.UserId);
 
-        if (servable.IsFailure)
+        if (asset.Status is MediaAssetStatus.Quarantined)
         {
-            return servable;
+            return Refuse(asset, servable.Error);
         }
 
-        return await EvaluateAsync(asset, MediaAccessLevel.Read, cancellationToken);
+        var readable = await EvaluateAsync(asset, MediaAccessLevel.Read, cancellationToken);
+
+        if (servable.IsSuccess)
+        {
+            return readable;
+        }
+
+        // Not servable, whoever asks: being allowed to see it decides only what they are told.
+        return readable.IsSuccess ? servable : Refuse(asset, servable.Error);
     }
 
     /// <summary>
@@ -224,7 +253,7 @@ public sealed class MediaAccessGuard
 
         if (asset.Status is MediaAssetStatus.Deleted)
         {
-            return Result.Failure(MediaErrors.AssetDeleted);
+            return Refuse(asset, MediaErrors.AssetDeleted);
         }
 
         // Ownership is checked here as well as inside `EvaluateAsync`, and deliberately so: this
@@ -232,17 +261,18 @@ public sealed class MediaAccessGuard
         // someone who does not own it. A policy can widen a read; it can never widen this.
         if (!asset.CanBeManagedBy(_currentUser.UserId, _clock.UtcNow))
         {
-            return Result.Failure(MediaErrors.OwnershipRequired);
+            return Refuse(asset, MediaErrors.OwnershipRequired);
         }
 
         return await EvaluateAsync(asset, MediaAccessLevel.Manage, cancellationToken);
     }
 
     /// <summary>
-    /// Whether the caller may change the thing that files belong to, and so arrange the collection of them.
+    /// Whether the caller may change the thing that files belong to, and so put files on it and arrange the collection
+    /// of them.
     /// <para>
     /// A member's profile is theirs and nobody else's. About anything else its module is asked, and only a yes is a
-    /// yes: nobody arranges files for a thing that has no module to answer for it. Never staff on the strength of a
+    /// yes: nobody does either for a thing that has no module to answer for it. Never staff on the strength of a
     /// staff permission, as with <see cref="CanManageAsync"/>.
     /// </para>
     /// </summary>
@@ -286,7 +316,8 @@ public sealed class MediaAccessGuard
     /// </para>
     /// <para>
     /// Widening is safe precisely because of what it cannot reach. The state floor has already
-    /// run in <see cref="CanServeBytes"/> and is not revisited here, so no policy can serve a
+    /// run, for the bytes in <see cref="CanServeBytes"/> and for the record in
+    /// <see cref="CanReadMetadataAsync"/>, and is not revisited here, so no policy can serve a
     /// quarantined or deleted file; management is gated on ownership before this is called; and a
     /// denial still wins outright. What a policy can do is answer the one question Media cannot:
     /// whether the thing this file is attached to is something the caller may look at.
@@ -307,14 +338,14 @@ public sealed class MediaAccessGuard
             // readable by everyone the floor admits.
             return mediaSaysYes
                 ? Result.Success()
-                : Result.Failure(MediaErrors.AssetAccessDenied);
+                : Refuse(asset, MediaErrors.AssetAccessDenied);
         }
 
         var decision = await AskOwningVerticalAsync(asset, caller, level, cancellationToken);
 
         if (decision.IsDenial)
         {
-            return Result.Failure(MediaErrors.AssetAccessDenied);
+            return Refuse(asset, MediaErrors.AssetAccessDenied);
         }
 
         if (mediaSaysYes)
@@ -326,7 +357,18 @@ public sealed class MediaAccessGuard
         // A vertical that positively grants overrides that for a read.
         return level is MediaAccessLevel.Read && decision.Allowed is true
             ? Result.Success()
-            : Result.Failure(MediaErrors.AssetAccessDenied);
+            : Refuse(asset, MediaErrors.AssetAccessDenied);
+    }
+
+    /// <summary>
+    /// A refusal, with its reason for whoever knows of the file anyway: its uploader, whose library lists it, and staff,
+    /// who may read any record. To anybody else there is no such file.
+    /// </summary>
+    private Result Refuse(MediaAsset asset, Error reason)
+    {
+        var knowsOfIt = IsAdministrator || asset.UploadedBy == _currentUser.UserId;
+
+        return Result.Failure(knowsOfIt ? reason : MediaErrors.AssetNotFound);
     }
 
     private Task<MediaAccessDecision> AskOwningVerticalAsync(

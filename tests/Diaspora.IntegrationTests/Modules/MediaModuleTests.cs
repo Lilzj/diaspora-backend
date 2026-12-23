@@ -104,15 +104,22 @@ public sealed class MediaModuleTests : IdentityTestBase
     /// <summary>
     /// The content route is deliberately anonymous — a public listing photograph must render
     /// for a signed-out visitor, and an <c>&lt;img src&gt;</c> cannot send a bearer token. It
-    /// answers "not found" rather than "unauthorised" for an unknown identifier, which is what
-    /// stops it being an enumeration oracle.
+    /// answers "not found" rather than "unauthorised", for somebody's private file as for an unknown
+    /// identifier, which is what stops it being an enumeration oracle.
     /// </summary>
     [Fact]
     public async Task The_content_route_is_anonymous_and_does_not_confirm_what_exists()
     {
-        var response = await HttpClient.GetAsync($"/api/v1/media/{Guid.NewGuid()}/content");
+        await AuthenticateAsync();
+        var mediaId = (await UploadOnePixelPngAsync()).GetProperty("mediaId").GetGuid();
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var anonymous = Factory.CreateClient();
+
+        foreach (var id in new[] { Guid.NewGuid(), mediaId })
+        {
+            (await anonymous.GetAsync($"/api/v1/media/{id}/content"))
+                .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
     }
 
     // ── Capabilities ─────────────────────────────────────────────────────
@@ -737,30 +744,29 @@ public sealed class MediaModuleTests : IdentityTestBase
     [Fact]
     public async Task An_asset_can_be_claimed_by_an_owning_entity()
     {
-        await AuthenticateAsync();
+        var memberId = await AuthenticateAsync();
 
         var mediaId = (await UploadOnePixelPngAsync()).GetProperty("mediaId").GetGuid();
-        var listingId = Guid.NewGuid();
 
         var attached = await ReadDataAsync(await HttpClient.PostAsJsonAsync(
             "/api/v1/media/attachments",
             new
             {
                 mediaId,
-                ownerType = "housingListing",
-                ownerId = listingId,
+                ownerType = "userProfile",
+                ownerId = memberId,
                 role = "cover"
             }));
 
         var reference = attached.GetProperty("reference");
 
-        reference.GetProperty("ownerType").GetString().Should().Be("housingListing");
-        reference.GetProperty("ownerId").GetGuid().Should().Be(listingId);
+        reference.GetProperty("ownerType").GetString().Should().Be("userProfile");
+        reference.GetProperty("ownerId").GetGuid().Should().Be(memberId);
         reference.GetProperty("role").GetString().Should().Be("cover");
     }
 
     /// <summary>
-    /// Any member being able to attach someone else's photograph to their own listing is an
+    /// Any member being able to attach someone else's photograph to something of their own is an
     /// image-theft vector that costs nothing to close here.
     /// </summary>
     [Fact]
@@ -769,20 +775,19 @@ public sealed class MediaModuleTests : IdentityTestBase
         await AuthenticateAsync();
         var mediaId = (await UploadOnePixelPngAsync()).GetProperty("mediaId").GetGuid();
 
-        await AuthenticateAsync();
+        var otherMemberId = await AuthenticateAsync();
 
         var response = await HttpClient.PostAsJsonAsync(
             "/api/v1/media/attachments",
             new
             {
                 mediaId,
-                ownerType = "housingListing",
-                ownerId = Guid.NewGuid(),
+                ownerType = "userProfile",
+                ownerId = otherMemberId,
                 role = "cover"
             });
 
-        response.StatusCode.Should().BeOneOf(
-            HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     // ── Processing diagnostics ───────────────────────────────────────────

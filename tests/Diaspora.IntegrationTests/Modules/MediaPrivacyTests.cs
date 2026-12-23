@@ -434,9 +434,17 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
             : id;
     }
 
-    private static async Task AttachAsync(Person person, Guid mediaId, string ownerType, Guid ownerId) =>
-        await DataAsync(await person.Client.PostAsJsonAsync(
-            $"{Root}/attachments", new { mediaId, ownerType, ownerId, role = "gallery" }, JsonOptions));
+    /// <summary>
+    /// Puts a file of theirs on something, as the module that holds the thing does. A client may name only what it may
+    /// change, and some of these are made up.
+    /// </summary>
+    private Task AttachAsync(Person person, Guid mediaId, string ownerType, Guid ownerId) =>
+        WithAssetAsync(mediaId, asset =>
+        {
+            asset.UploadedBy.Should().Be(UserId.From(person.Id));
+            asset.AttachTo(MediaOwner.Create(Enum.Parse<MediaOwnerType>(ownerType, ignoreCase: true), ownerId), "gallery")
+                .IsSuccess.Should().BeTrue();
+        });
 
     private static async Task SendPhotoAsync(Person from, Person to, Guid mediaId)
     {
