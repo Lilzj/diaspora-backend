@@ -294,10 +294,11 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// The reminder reaches whoever watches for closing jobs, so it waits until anybody could find this one.
+    /// The reminder reaches whoever watches for closing jobs, so it waits until anybody could find this one, and
+    /// goes when nobody can any more.
     /// </summary>
     [Fact]
-    public async Task A_closing_date_is_remembered_once_people_can_find_the_job()
+    public async Task A_closing_date_is_remembered_only_while_people_can_find_the_job()
     {
         var jobId = Guid.NewGuid();
         var closingAt = DateTimeOffset.UtcNow.AddDays(30);
@@ -315,7 +316,26 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         await Factory.DrainOutboxAsync();
 
         (await RememberedAsync(jobId)).Should().ContainSingle("it was opened to everybody");
+
+        await PublishAsync(Edited(jobId, isListedPublicly: true));
+        await Factory.DrainOutboxAsync();
+
+        (await RememberedAsync(jobId)).Should().ContainSingle("an edit leaves it where people find it");
+
+        await PublishAsync(Edited(jobId, isListedPublicly: false));
+        await Factory.DrainOutboxAsync();
+
+        (await RememberedAsync(jobId)).Should().BeEmpty("it was hidden");
     }
+
+    private static JobUpdatedIntegrationEvent Edited(Guid jobId, bool isListedPublicly) => new()
+    {
+        JobId = jobId,
+        EmployerId = Guid.NewGuid(),
+        ChangedFields = ["description"],
+        ChangedAt = DateTimeOffset.UtcNow,
+        IsListedPublicly = isListedPublicly
+    };
 
     /// <summary>
     /// A posting that closed early cancels the horizon rather than leaving it to fire.
