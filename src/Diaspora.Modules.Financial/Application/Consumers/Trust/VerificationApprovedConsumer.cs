@@ -23,6 +23,12 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Trust;
 /// <b>A member who has been erased is not activated, and gets no account either (22 Dec 2026, PR 6).</b> An
 /// approval can be decided, or only delivered, after the account it was about has gone.
 /// </para>
+/// <para>
+/// <b>Only an approval that verifies the member lifts a restriction.</b> The account was restricted because they
+/// lost that, and a confirmed email address or a check on their business does not give it back. An account that
+/// was never restricted opens on any whole approval, a confirmed phone number included, which is how a new member
+/// comes to use money.
+/// </para>
 /// </summary>
 public sealed class VerificationApprovedConsumer
     : IntegrationEventHandler<VerificationApprovedIntegrationEvent>
@@ -60,6 +66,13 @@ public sealed class VerificationApprovedConsumer
                 cancellationToken: cancellationToken);
 
         if (account is null || account.Status is FinancialAccountStatus.Active or FinancialAccountStatus.Closed)
+        {
+            return;
+        }
+
+        // True, and not merely "not false". A message written before Trust said so carries null, and with money
+        // the unknown case keeps the stricter reading.
+        if (account.Status == FinancialAccountStatus.Restricted && integrationEvent.VerifiesMember != true)
         {
             return;
         }
