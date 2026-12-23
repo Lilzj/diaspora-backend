@@ -7,6 +7,7 @@ using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
+using Diaspora.Modules.Financial.Extensibility.Campaigns;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.UnitTests.Financial.TestData;
 using FluentAssertions;
@@ -29,6 +30,7 @@ public sealed class FinancialDeletionBlockersTests
     private readonly List<RefundRequest> _refunds = [];
     private readonly List<Campaign> _campaigns = [];
     private readonly Dictionary<DonationCauseId, DonationCause> _causes = [];
+    private readonly HashSet<Guid> _runByNobodyElse = [];
 
     [Fact]
     public async Task Nothing_held_refuses_nothing()
@@ -130,6 +132,32 @@ public sealed class FinancialDeletionBlockersTests
         (await FindAsync()).Should().ContainSingle().Which.SubjectId.Should().Be(oldest.Id.Value);
     }
 
+    [Fact]
+    public async Task An_organisations_fundraiser_that_others_can_settle_refuses_nothing()
+    {
+        Fundraiser(raised: 30_000, CampaignStatus.Active, organization: Guid.NewGuid());
+
+        (await FindAsync()).Should().BeEmpty("the money is for those who stay, whoever started the fundraiser");
+    }
+
+    [Fact]
+    public async Task An_organisations_fundraiser_that_nobody_else_can_settle_refuses_whoever_started_it()
+    {
+        var organization = Guid.NewGuid();
+        _runByNobodyElse.Add(organization);
+
+        var campaign = Fundraiser(
+            raised: 30_000, CampaignStatus.Active, organization: organization, organizer: Guid.NewGuid());
+        Fundraiser(raised: 500, CampaignStatus.Active, organization: Guid.NewGuid(), organizer: Guid.NewGuid());
+
+        var blocker = (await FindAsync()).Should().ContainSingle().Subject;
+
+        blocker.Kind.Should().Be(AccountDeletionBlockerKind.CampaignHoldingDonations);
+        blocker.SubjectId.Should().Be(campaign.Id.Value);
+        blocker.Description.Should().Be(
+            "Your organisation’s fundraiser “Help Ada travel home” still holds 300.00 GBP in donations. Settle the money and close it first.");
+    }
+
     // ── The harness ──────────────────────────────────────────────────────────────────────────
 
     private Task<IReadOnlyList<AccountDeletionBlocker>> FindAsync()
@@ -151,18 +179,28 @@ public sealed class FinancialDeletionBlockersTests
         causes.FindAsync(default!, default).ReturnsForAnyArgs(call =>
             Task.FromResult(_causes.GetValueOrDefault(call.ArgAt<DonationCauseId>(0))));
 
-        return new FinancialDeletionBlockers(wallets, withdrawals, refunds, campaigns, causes).FindAsync(_member);
+        var organizations = Substitute.For<ICampaignOrganizerAuthority>();
+        organizations.FindRunByNobodyElseAsync(_member, Arg.Any<CancellationToken>()).Returns(_runByNobodyElse);
+
+        return new FinancialDeletionBlockers(wallets, withdrawals, refunds, campaigns, causes, organizations)
+            .FindAsync(_member);
     }
 
-    /// <summary>The repository's own rules: the viewer's campaigns, newest first, from a moment back, less some.</summary>
+    /// <summary>
+    /// The repository's own rules: the viewer's campaigns or an organisation's, newest first, from a moment back,
+    /// less some.
+    /// </summary>
     private Task<IReadOnlyList<Campaign>> Search(CampaignFilter filter)
     {
-        filter.OrganizedByViewerOnly.Should().BeTrue();
+        filter.OrganizedByViewerOnly.Should().Be(filter.OrganizationId is null);
         filter.ViewerUserId.Should().Be(_member);
 
         IReadOnlyList<Campaign> page =
         [
             .. _campaigns
+                .Where(campaign => filter.OrganizationId is { } organization
+                    ? campaign.OrganizationId == organization
+                    : campaign.OrganizerUserId == _member)
                 .Where(campaign => filter.Before is not { } before || campaign.CreatedAt <= before)
                 .Where(campaign => !filter.ExcludeIds.Contains(campaign.Id.Value))
                 .OrderByDescending(campaign => campaign.CreatedAt)
@@ -196,11 +234,16 @@ public sealed class FinancialDeletionBlockersTests
         return wallet;
     }
 
-    private Campaign Fundraiser(long raised, CampaignStatus status, DateTimeOffset? createdAt = null)
+    private Campaign Fundraiser(
+        long raised,
+        CampaignStatus status,
+        DateTimeOffset? createdAt = null,
+        Guid? organization = null,
+        Guid? organizer = null)
     {
         var campaign = Campaign.Open(
             CampaignId.New(),
-            _member,
+            organizer ?? _member,
             "Ada Nwosu",
             "Help Ada travel home",
             "A short summary of why.",
@@ -211,7 +254,8 @@ public sealed class FinancialDeletionBlockersTests
             "GBP",
             2,
             true,
-            createdAt ?? Now).Value;
+            createdAt ?? Now,
+            organization).Value;
 
         var cause = DonationCause.Open(
             DonationCauseId.New(), $"cause-{Guid.NewGuid():n}", "Help Ada travel home", "Why.",
