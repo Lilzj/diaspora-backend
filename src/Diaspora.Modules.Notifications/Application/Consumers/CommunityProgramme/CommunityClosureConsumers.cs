@@ -141,13 +141,15 @@ public sealed class CommunityOwnershipOfferedConsumer
         values["communityslug"] = integrationEvent.CommunitySlug;
         values["expiresat"] = integrationEvent.ExpiresAt;
 
+        // About the community, and not about this one offer. A repeat is known by its subject, so an offer
+        // that is taken back and made again would otherwise be news every time.
         yield return Trigger(
             UserId.From(integrationEvent.OfferedToUserId),
             "successor",
             integrationEvent.OccurredAt,
             values,
-            subjectType: "community-transfer",
-            subjectId: integrationEvent.TransferId.ToString(),
+            subjectType: "community",
+            subjectId: integrationEvent.CommunityId.ToString(),
             subjectMoment: integrationEvent.ExpiresAt);
     }
 }

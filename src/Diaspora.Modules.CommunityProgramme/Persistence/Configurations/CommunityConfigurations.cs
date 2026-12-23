@@ -268,6 +268,11 @@ public sealed class CommunityDeletionRequestConfiguration
 /// Indexed from both sides, because both sides ask: the community, for "is there an offer out on
 /// this one", and the person offered it, for "does anybody want me to take over theirs".
 /// </para>
+/// <para>
+/// <b>A community has one open offer at most, and the filtered index is what says so</b> (23 Dec 2026). An
+/// owner who asks two people at the same moment, from two devices, would otherwise be told both times that
+/// it worked, and could see and take back only one of the two.
+/// </para>
 /// </summary>
 public sealed class CommunityOwnershipTransferConfiguration
     : IEntityTypeConfiguration<CommunityOwnershipTransfer>
@@ -304,13 +309,23 @@ public sealed class CommunityOwnershipTransferConfiguration
         builder.Property(transfer => transfer.DeclineReason)
             .HasMaxLength(CommunityOwnershipTransfer.MessageMaximumLength);
 
+        // The concurrency token. Saying yes and taking the offer back both start from Offered, so whichever
+        // is saved second matches no row, and a community cannot change hands on an offer that was taken
+        // back.
         builder.Property(transfer => transfer.Status)
             .HasConversion<string>()
             .HasMaxLength(32)
-            .IsRequired();
+            .IsRequired()
+            .IsConcurrencyToken();
 
         builder.Property(transfer => transfer.OfferedAt).IsRequired();
         builder.Property(transfer => transfer.ExpiresAt).IsRequired();
+
+        // One open offer for each community. See the class summary.
+        builder.HasIndex(transfer => transfer.CommunityId)
+            .IsUnique()
+            .HasFilter("\"Status\" = 'Offered'")
+            .HasDatabaseName("ix_community_ownership_transfers_open");
 
         builder.HasIndex(transfer => new { transfer.CommunityId, transfer.Status })
             .HasDatabaseName("ix_community_ownership_transfers_community_status");

@@ -4567,11 +4567,17 @@ namespace Diaspora.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CommunityId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_community_ownership_transfers_open")
+                        .HasFilter("\"Status\" = 'Offered'");
 
                     b.HasIndex("CommunityId", "Status")
                         .HasDatabaseName("ix_community_ownership_transfers_community_status");
