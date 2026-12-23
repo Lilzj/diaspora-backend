@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Diaspora.Contracts.Events;
 
 namespace Diaspora.Contracts.Trust.V1.Events;
@@ -74,8 +75,10 @@ public sealed record VerificationApprovedIntegrationEvent : IntegrationEvent
 
     /// <summary>
     /// What is still missing, in the reviewer's words to the member. Only on a partial approval. Added on
-    /// 23 Dec 2026, additive and optional.
+    /// 23 Dec 2026, additive and optional, and left out when there is nothing to say, so a whole approval is
+    /// still written exactly as it was.
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Details { get; init; }
 
     /// <summary>When the grant lapses. Null means it does not.</summary>
