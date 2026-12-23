@@ -34,6 +34,11 @@ namespace Diaspora.Modules.Trust.Application.Verifications;
 /// cannot become a second way to approve something — the self-review rule stays where it is,
 /// in the aggregate, guarding the decision. This only finishes a decision somebody else made.
 /// </para>
+/// <para>
+/// <b>It is also how staff bring back a member whose account lost what the approval gave it</b> (23 Dec 2026).
+/// The account takes the approval again wherever the member stands, so an approval that has run out is refused
+/// here: nothing marks one as expired until something acts on it, and it still reads <c>Approved</c>.
+/// </para>
 /// </summary>
 [RequirePermission(TrustPermissions.ReviewVerification)]
 [Transactional]
@@ -90,7 +95,9 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
             return Result.Failure<VerificationResponse>(TrustErrors.VerificationNotFound);
         }
 
-        if (verification.Status != VerificationStatus.Approved)
+        var now = _clock.UtcNow;
+
+        if (verification.Status != VerificationStatus.Approved || !verification.IsGranted(now))
         {
             return Result.Failure<VerificationResponse>(TrustErrors.VerificationNotApproved);
         }
@@ -137,8 +144,6 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
 
             return Result.Failure<VerificationResponse>(TrustErrors.VerificationAlreadyApplied);
         }
-
-        var now = _clock.UtcNow;
 
         await _grants.ApplyApprovalAsync(
             verification,

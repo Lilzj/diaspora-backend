@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Diaspora.Application.Identity.Validation;
 using Diaspora.Modules.Trust.Contracts.V1.Requests;
 using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
@@ -284,21 +285,28 @@ public sealed class FrontendContractCompatibilityTests
 
     /// <summary>
     /// Fixed by Identity's published <c>ApplyTrustDecisionRequest</c>. A value here that Identity
-    /// cannot parse is refused at runtime, which is what this guards.
+    /// cannot parse is refused at runtime, which is what this guards: the reviewer has their answer, and the
+    /// member's account never hears.
     /// <para>
     /// <c>Submitted</c> joined both ends together. The access ladder is
     /// <c>LimitedAccess -> VerificationPending -> VerificationUnderReview -> Verified</c>, and
     /// submission used to publish <c>UnderReview</c> — the third rung, unreachable from the
     /// first — so no submission ever moved anybody. This enum is internal to the Trust-to-Identity
-    /// hop; no client parses it, which is why a fifth value is safe to add and a sixth would need
-    /// the same check.
+    /// hop; no client parses it, which is why a fifth value was safe to add, and <c>Unchanged</c> after it
+    /// (23 Dec 2026). A seventh would need the same check.
     /// </para>
     /// </summary>
     [Fact]
     public void TrustDecisionOutcome_matches_the_identity_contract_exactly()
     {
         NamesOf<TrustDecisionOutcome>().Should().BeEquivalentTo(
-            "Submitted", "UnderReview", "Granted", "Rejected", "Revoked");
+            "Submitted", "UnderReview", "Granted", "Rejected", "Revoked", "Unchanged");
+
+        foreach (var sent in NamesOf<TrustDecisionOutcome>())
+        {
+            IdentityValueParser.TryParseTrustOutcome(sent, out var heard).Should().BeTrue($"{sent} can be sent");
+            heard.ToString().Should().Be(sent);
+        }
     }
 
     // ── Response DTOs ────────────────────────────────────────────────────

@@ -61,6 +61,14 @@ public sealed class SubmitListingVerificationCommandHandler
             return Result.Failure(seller.Error);
         }
 
+        // Before Trust is asked, or a reviewer is sent a case that no page is waiting for.
+        var verifiable = listing.EnsureVerifiable();
+
+        if (verifiable.IsFailure)
+        {
+            return verifiable;
+        }
+
         var caller = _authorization.CallerId!;
 
         var submitted = await _trust.SubmitListingAsync(

@@ -1,6 +1,7 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Invitations;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Options;
@@ -13,7 +14,8 @@ using Microsoft.Extensions.Options;
 namespace Diaspora.Modules.CommunityLife.Infrastructure.Hosting;
 
 /// <summary>
-/// Lapses memberships whose renewal date has passed, and repairs the counters they move.
+/// Lapses memberships whose renewal date has passed, and repairs the counters they move. Then deletes the
+/// invitation links that ended long enough ago.
 /// <para>
 /// <b>Lapsing is not removal, and the distinction is the reason this exists.</b> A member whose
 /// annual subscription ran out has not been thrown out and has not walked away — they have simply
@@ -86,11 +88,19 @@ public sealed class CommunityLifeMembershipSweep : BackgroundService
     /// <summary>One pass. Public so a test can run it without waiting on a timer.</summary>
     public async Task SweepAsync(CancellationToken cancellationToken = default)
     {
+        // Each on its own, so that one failing says nothing about the other.
+        await StepAsync(LapseAsync, cancellationToken);
+        await StepAsync(RemoveEndedLinksAsync, cancellationToken);
+    }
+
+    private async Task StepAsync(
+        Func<IServiceProvider, CancellationToken, Task> step, CancellationToken cancellationToken)
+    {
         try
         {
             using var scope = _scopes.CreateScope();
 
-            await LapseAsync(scope.ServiceProvider, cancellationToken);
+            await step(scope.ServiceProvider, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -140,6 +150,33 @@ public sealed class CommunityLifeMembershipSweep : BackgroundService
 
         await ReconcileAsync(
             memberships, organizations, unitOfWork, affected, now, cancellationToken);
+    }
+
+    /// <summary>
+    /// A link says who invited somebody and who came, and once it has ended that is all it is for. Kept a
+    /// month, to answer a question about it, and then deleted.
+    /// </summary>
+    private async Task RemoveEndedLinksAsync(
+        IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var links = services.GetRequiredService<IOrganizationInvitationLinkRepository>();
+        var unitOfWork = services.GetRequiredService<IUnitOfWork>();
+
+        var before = _clock.UtcNow.AddDays(-Math.Max(1, _options.Value.InvitationLinkRetentionDays));
+        var batchSize = Math.Clamp(_options.Value.SweepBatchSize, 1, 1_000);
+
+        int removed;
+
+        do
+        {
+            removed = await links.RemoveEndedAsync(before, batchSize, cancellationToken);
+
+            if (removed > 0)
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+        }
+        while (removed == batchSize);
     }
 
     /// <summary>

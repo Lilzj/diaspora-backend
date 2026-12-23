@@ -43,6 +43,10 @@ public sealed class TrustPermissionContributor : IPermissionContributor
             "Submit verifications and attach supporting documents.")
         {
             MinimumTier = AccessTier.Limited,
+
+            // Who somebody is and why they were stopped are two questions, and proving the first may be what
+            // answers the second: a suspension for posing as somebody else, for one. What they prove waits for
+            // them, and never ends the restriction (User.ApplyTrustDecision).
             GrantedWhenRestricted = true
         };
 

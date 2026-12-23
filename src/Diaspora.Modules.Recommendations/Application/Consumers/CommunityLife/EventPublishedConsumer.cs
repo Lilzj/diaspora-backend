@@ -20,6 +20,11 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.CommunityLife;
 /// on the start time would remove exactly the events a member could still get to.
 /// </para>
 /// <para>
+/// <b>Published does not mean that everybody may hear of it.</b> An event for an organization's members, and
+/// one that only people with the link can open, are published too. Those are not recommended, and one that
+/// was is withdrawn.
+/// </para>
+/// <para>
 /// <b>The audience flags become tags.</b> Free, family-friendly, student-focused: these are what a
 /// member filters on, and as tags they meet the profile's interests in the shared vocabulary rather
 /// than needing four boolean columns.
@@ -37,6 +42,14 @@ public sealed class EventPublishedConsumer
         EventPublishedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (!integrationEvent.IsListedPublicly)
+        {
+            await Projector.WithdrawAsync(
+                RecommendationTargetType.Event, integrationEvent.CommunityEventId, cancellationToken);
+
+            return;
+        }
 
         var attributes = new List<(InterestKind Kind, string Key)>();
         attributes.AddRange(Attributes(InterestKind.Tag, integrationEvent.Facets));

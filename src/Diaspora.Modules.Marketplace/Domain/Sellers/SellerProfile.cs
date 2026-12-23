@@ -262,11 +262,12 @@ public sealed class SellerProfile
         {
             // Changing kind changes what Trust would be verifying, so an existing verification
             // stops applying. Keeping it would let an individual verify as a person and then
-            // trade as a "Verified Business".
-            if (Identity.Kind != identity.Kind && TrustMark.State != ListingVerificationState.None)
+            // trade as a "Verified Business". The case goes too, even one approved only in part:
+            // Trust may still approve the rest of it.
+            if (Identity.Kind != identity.Kind && TrustMark.VerificationId is not null)
             {
                 TrustMark = ListingTrustMark.Cleared(
-                    "The seller type changed, so the verification no longer applies.", now);
+                    null, "The seller type changed, so the verification no longer applies.", now);
             }
 
             Identity = identity;
@@ -488,9 +489,12 @@ public sealed class SellerProfile
     // Verification — projection of Trust
     // ════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>Records that a verification claim has gone to Trust.</summary>
+    /// <summary>
+    /// Records that a verification claim has gone to Trust. Refused only when Trust answered with the
+    /// case already on the mark, as on a listing and for the same reason.
+    /// </summary>
     public Result SubmitForVerification(
-        DateTimeOffset now, UserId requestedBy, Guid? verificationId = null)
+        DateTimeOffset now, UserId requestedBy, Guid verificationId)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
@@ -499,7 +503,7 @@ public sealed class SellerProfile
             return Result.Failure(MarketplaceErrors.SellerNotFound);
         }
 
-        if (TrustMark.State == ListingVerificationState.Pending)
+        if (TrustMark.VerificationId == verificationId)
         {
             return Result.Failure(MarketplaceErrors.VerificationAlreadyPending);
         }
@@ -546,7 +550,7 @@ public sealed class SellerProfile
                 ListingTrustMark.Rejected(verificationId, reason, decidedAt),
             ListingVerificationState.Pending =>
                 ListingTrustMark.Pending(decidedAt, verificationId),
-            _ => ListingTrustMark.Cleared(reason, decidedAt)
+            _ => ListingTrustMark.Cleared(verificationId, reason, decidedAt)
         };
 
         if (previous != TrustMark.State)

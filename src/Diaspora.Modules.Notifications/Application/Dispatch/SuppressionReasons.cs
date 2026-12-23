@@ -28,6 +28,6 @@ public static class SuppressionReasons
     public const string DigestDisabled = "DigestDisabled";
     public const string NoLongerNew = "NoLongerNew";
 
-    /// <summary>What it was going to remind them of is not happening (22 Dec 2026).</summary>
+    /// <summary>What it was going to remind them of is not happening, or not at that time (22 Dec 2026).</summary>
     public const string CalledOff = "CalledOff";
 }

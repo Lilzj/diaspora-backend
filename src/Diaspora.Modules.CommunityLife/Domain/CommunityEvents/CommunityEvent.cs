@@ -959,6 +959,12 @@ public sealed class CommunityEvent
             ? EventVisibility.Public
             : Visibility;
 
+        Announce(isFirstPublication, now);
+
+        return Result.Success();
+    }
+
+    private void Announce(bool isFirstPublication, DateTimeOffset publishedAt) =>
         RaiseDomainEvent(new CommunityEventPublishedDomainEvent
         {
             CommunityEventId = Id,
@@ -970,11 +976,8 @@ public sealed class CommunityEvent
             NeighborhoodAreaId = Location.NeighborhoodAreaId,
             StartsAt = Schedule.StartsAt,
             IsFirstPublication = isFirstPublication,
-            PublishedAt = now
+            PublishedAt = publishedAt
         });
-
-        return Result.Success();
-    }
 
     /// <summary>
     /// The general lifecycle move. Every transition goes through here so the machine is consulted
@@ -1135,7 +1138,14 @@ public sealed class CommunityEvent
         return Result.Success();
     }
 
-    /// <summary>Changes who can reach the event, independent of its lifecycle state.</summary>
+    /// <summary>
+    /// Changes who can reach the event, independent of its lifecycle state.
+    /// <para>
+    /// A live one is announced again when anybody can start to find it, with the date it was published: it is
+    /// no newer for that. When they no longer can, the update says so. A draft is announced when it is
+    /// published.
+    /// </para>
+    /// </summary>
     public Result SetVisibility(EventVisibility visibility, int? baseRevision)
     {
         var guard = EnsureEditable(baseRevision);
@@ -1157,10 +1167,17 @@ public sealed class CommunityEvent
             return Result.Success();
         }
 
+        var couldBeFound = IsListedPublicly;
+
         Visibility = visibility;
 
         Touch();
         RaiseUpdated([nameof(Visibility)], null, isMaterialChange: false);
+
+        if (IsListedPublicly && !couldBeFound && PublishedAt is { } publishedAt)
+        {
+            Announce(isFirstPublication: false, publishedAt);
+        }
 
         return Result.Success();
     }

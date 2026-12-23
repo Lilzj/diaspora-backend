@@ -37,7 +37,7 @@ namespace Diaspora.ArchitectureTests;
 /// remaining aggregate size alone because "Provider minus its counters is a large but legitimate
 /// aggregate". Provider minus all twelve of its counter mutators is about 1,980 lines.
 /// <see cref="The_aggregates_over_the_ceiling_are_the_ones_recorded"/> is the achievable form: the
-/// fifteen are recorded exactly, so the set cannot grow and a shrink has to be deliberate.
+/// sixteen are recorded exactly, so the set cannot grow and a shrink has to be deliberate.
 /// </para>
 /// </summary>
 public sealed class AggregateSurfaceArchitectureTests
@@ -58,13 +58,16 @@ public sealed class AggregateSurfaceArchitectureTests
         // says about them, in states where every edit is refused, and to empty a page listed as a person
         // (HoldsDetailsOf, NamesAPerson, ForgetOwner).
         ("Provider", 2125),
-        ("MarketplaceListing", 1876),
+        // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
+        // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification).
+        ("MarketplaceListing", 1888),
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner).
         ("JobPosting", 1792),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
-        // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember).
-        ("CommunityEvent", 1604),
+        // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
+        // when opening one to everybody began to announce it (SetVisibility, Announce).
+        ("CommunityEvent", 1621),
         // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
         // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification).
         ("HousingListing", 1518),
@@ -80,8 +83,10 @@ public sealed class AggregateSurfaceArchitectureTests
         ("ModerationItem", 1086),
         // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule; 958
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and
-        // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason.
-        ("User", 1049),
+        // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason; 1,049
+        // until 23 Dec 2026, when what a decision does to a restricted account was written out, and several
+        // steps up the ladder became one move (ApplyTrustDecision, TransitionThrough).
+        ("User", 1061),
         // 971 until 22 Dec 2026 (PR 6), when an erasure needed to take the organiser's name, contact details and
         // pictures off a fundraiser people had given to (NamesOrganizer, ForgetOrganizer).
         ("Campaign", 1028),

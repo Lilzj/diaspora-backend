@@ -32,5 +32,17 @@ public enum TrustDecisionOutcome
     Rejected = 2,
 
     /// <summary>Previously granted verification withdrawn.</summary>
-    Revoked = 3
+    Revoked = 3,
+
+    /// <summary>
+    /// A check was refused while another one still verifies the member, so the refusal gives nothing and takes
+    /// nothing. A verified member stays verified, and one who was waiting for this answer goes back to limited
+    /// access.
+    /// <para>
+    /// <b>Neither of the other two would be true.</b> <see cref="Rejected"/> ends a verification that nothing
+    /// else stands behind, and <see cref="Granted"/> would hand one to an account that was closed and reopened,
+    /// where trust has to be earned again whatever was approved before.
+    /// </para>
+    /// </summary>
+    Unchanged = 5
 }

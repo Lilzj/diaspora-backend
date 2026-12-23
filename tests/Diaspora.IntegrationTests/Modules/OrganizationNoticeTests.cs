@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -115,15 +116,18 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
         var person = await PersonAsync();
         var organization = await OrganizationAsync(owner, "InviteOnly", publish: false);
 
-        // Nobody but its owner can open a draft.
-        var membershipId = await InviteAsync(owner, organization, person, "Moderator");
+        // A draft cannot invite anybody, so nobody is told.
+        (await owner.Client.PostAsJsonAsync(
+                $"{Root}/organizations/{organization.Id}/members/invitations",
+                new { memberUserId = person.Id, role = "Moderator" },
+                JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         (await NoticesAsync(person, organization, Invitation)).Should().BeEmpty();
 
         await PublishAsync(owner, organization);
-        await AnswerAsync(person, organization, membershipId, new { approve = false });
 
-        (await InviteAsync(owner, organization, person, "Volunteer")).Should().Be(membershipId);
+        var membershipId = await InviteAsync(owner, organization, person, "Volunteer");
 
         (await NoticesAsync(person, organization, Invitation)).Should().ContainSingle()
             .Which.Should().Be(new Notice(

@@ -3,6 +3,7 @@ using Diaspora.Modules.CommunityLife.Application.Services;
 using Diaspora.Modules.CommunityLife.Domain.Analytics;
 using Diaspora.Modules.CommunityLife.Domain.Catalog;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
+using Diaspora.Modules.CommunityLife.Domain.Invitations;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Reports;
@@ -97,6 +98,7 @@ public sealed class CommunityLifeModule : IPlatformModule
         services.AddScoped<OrganizationMembershipRepository>();
         services.AddScoped<IOrganizationMembershipRepository>(services => services.GetRequiredService<OrganizationMembershipRepository>());
         services.AddScoped<IOrganizationMembershipAudience>(services => services.GetRequiredService<OrganizationMembershipRepository>());
+        services.AddScoped<IOrganizationInvitationLinkRepository, OrganizationInvitationLinkRepository>();
         services.AddScoped<IOrganizationOwnershipOfferRepository, OrganizationOwnershipOfferRepository>();
         services.AddScoped<EventRsvpRepository>();
         services.AddScoped<IEventRsvpRepository>(services => services.GetRequiredService<EventRsvpRepository>());
@@ -116,6 +118,7 @@ public sealed class CommunityLifeModule : IPlatformModule
         services.AddScoped<CommunityLifeSlugAllocator>();
         services.AddScoped<CommunityLifeSpamAssessor>();
         services.AddScoped<CommunityLifeMembershipPolicyEvaluator>();
+        services.AddScoped<OrganizationInvitationRules>();
         services.AddScoped<CommunityLifeCheckInDispatcher>();
         services.AddScoped<OrganizationReadContext>();
         services.AddScoped<OwnershipOfferReadContext>();
