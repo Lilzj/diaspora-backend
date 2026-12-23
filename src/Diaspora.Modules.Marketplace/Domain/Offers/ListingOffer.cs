@@ -384,6 +384,48 @@ public sealed class ListingOffer : AggregateRoot<ListingOfferId>, IAuditableEnti
         return Result.Success();
     }
 
+    /// <summary>What an offer that ended with a sale says about why. The platform's words, and not the seller's.</summary>
+    public const string ItemSoldReason = "The item sold.";
+
+    /// <summary>
+    /// Ends it because the item went to somebody else, and nothing is left to negotiate over.
+    /// <para>
+    /// Taken back by the seller, as it always was; but the event says why (22 Dec 2026), because a buyer whose
+    /// offer ended this way is told that the item has gone, and one a seller took back is told nothing.
+    /// </para>
+    /// </summary>
+    public Result EndWithSale(DateTimeOffset now, Guid entryId) =>
+        EndForSeller(SellerUserId, ItemSoldReason, now, entryId, itemSold: true);
+
+    /// <summary>
+    /// Ends it because the seller closed their account, and nobody is left to answer (22 Dec 2026).
+    /// <para>
+    /// The seller's side ended it and no person did, so no actor is recorded, and the buyer is told that it was
+    /// the seller who left rather than that they were turned down.
+    /// </para>
+    /// </summary>
+    public Result EndWithSeller(string reason, DateTimeOffset now, Guid entryId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        return EndForSeller(actorId: null, reason, now, entryId, sellerClosed: true);
+    }
+
+    private Result EndForSeller(
+        UserId? actorId, string reason, DateTimeOffset now, Guid entryId, bool itemSold = false, bool sellerClosed = false)
+    {
+        if (!IsOpen)
+        {
+            return Result.Failure(MarketplaceErrors.OfferAlreadyDecided);
+        }
+
+        Settle(
+            OfferStatus.Withdrawn, NegotiationAction.Withdrawn, OfferParty.Seller, actorId, reason, now, entryId,
+            itemSold, sellerClosed);
+
+        return Result.Success();
+    }
+
     /// <summary>
     /// Lapses the negotiation because its clock ran out. The sweep's entry point.
     /// <para>
@@ -405,6 +447,55 @@ public sealed class ListingOffer : AggregateRoot<ListingOfferId>, IAuditableEnti
 
         return Result.Success();
     }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // After one side has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>Whether anything here is in the words of one side. See <see cref="ForgetWordsOf"/>.</summary>
+    public bool HoldsWordsOf(OfferParty party) =>
+        (Terms.Message is not null && AuthorOfTerms == party)
+        || (SettlementReason is not null && WroteReason(party))
+        || _history.Exists(entry => entry.Message is not null && AuthorOf(entry) == party);
+
+    /// <summary>
+    /// Clears what one side wrote, once their account is erased (22 Dec 2026). The figures, the dates and the
+    /// other side's words stay: the negotiation is theirs too.
+    /// </summary>
+    public void ForgetWordsOf(OfferParty party)
+    {
+        // Read before anything is cleared: who wrote what follows from the moves, not from the words.
+        var entries = _history.Where(entry => AuthorOf(entry) == party).ToList();
+
+        if (AuthorOfTerms == party)
+        {
+            Terms = Terms.WithoutMessage();
+        }
+
+        if (WroteReason(party))
+        {
+            SettlementReason = null;
+        }
+
+        entries.ForEach(entry => entry.ForgetMessage());
+    }
+
+    /// <summary>Whoever made the last offer. Its words are the ones on the table.</summary>
+    private OfferParty AuthorOfTerms =>
+        History.LastOrDefault(entry => entry.Action is NegotiationAction.Offered or NegotiationAction.Countered)?.Party
+        ?? OfferParty.Buyer;
+
+    /// <summary>
+    /// Who said what an entry says. Accepting repeats the words it accepts, so on that one entry they are not
+    /// whoever's move it was.
+    /// </summary>
+    private OfferParty AuthorOf(NegotiationEntry entry) =>
+        entry.Action == NegotiationAction.Accepted ? AuthorOfTerms : entry.Party;
+
+    private bool WroteReason(OfferParty party) =>
+        SettledBy is not null
+        && PartyOf(SettledBy) == party
+        && !string.Equals(SettlementReason, ItemSoldReason, StringComparison.Ordinal);
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
@@ -475,7 +566,9 @@ public sealed class ListingOffer : AggregateRoot<ListingOfferId>, IAuditableEnti
         UserId? actorId,
         string? reason,
         DateTimeOffset now,
-        Guid entryId)
+        Guid entryId,
+        bool itemSold = false,
+        bool sellerClosed = false)
     {
         Status = status;
         SettledAt = now;
@@ -505,6 +598,8 @@ public sealed class ListingOffer : AggregateRoot<ListingOfferId>, IAuditableEnti
             CurrencyCode = Terms.CurrencyCode,
             Quantity = Terms.Quantity,
             Reason = SettlementReason,
+            ItemSold = itemSold,
+            SellerClosed = sellerClosed,
             Duration = now - CreatedAt,
             SettledAt = now
         });

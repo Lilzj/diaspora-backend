@@ -12,6 +12,11 @@ namespace Diaspora.Modules.Trust.Domain;
 /// of the few places on the platform where "who decided this, when, and on what evidence"
 /// has to survive the decision being reversed.
 /// </para>
+/// <para>
+/// <b>An erasure is the one exception (23 Dec 2026)</b>, and it leaves the decision as it was. The note goes with
+/// what the member sent, which it may repeat, and the name of a member of staff who has left goes with their
+/// account.
+/// </para>
 /// </summary>
 public sealed class VerificationReview : Entity<VerificationReviewId>
 {
@@ -103,6 +108,13 @@ public sealed class VerificationReview : Entity<VerificationReviewId>
             Notes = Truncate(notes, MaxNotesLength)
         };
     }
+
+    /// <summary>A note may repeat what the member sent, so it goes with it.</summary>
+    internal void ForgetNotes() => Notes = null;
+
+    /// <summary>The name goes; <see cref="ReviewerId"/> still says it was one person and not another.</summary>
+    internal void ForgetReviewer(string name) =>
+        DecidedByName = Truncate(Guard.Against.NullOrWhiteSpace(name, nameof(name)), MaxReviewerNameLength);
 
     private static string? Truncate(string? value, int maxLength)
     {

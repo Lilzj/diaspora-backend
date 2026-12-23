@@ -279,7 +279,8 @@ public sealed class ModerationItem : AggregateRoot<ModerationItemId>, IAuditable
     // ── Reports ──────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Adds a member's report. Returns false when the same member already reported it.
+    /// Adds a member's report. Returns false when the same member already reported it, or when this report is here
+    /// already: a redelivered one whose reporter has since left no longer names them.
     /// <para>
     /// A fraud or scam report lists the case on its own; anything else needs a second report.
     /// Priority follows the count, and the case's reason becomes the most serious one given.
@@ -296,7 +297,8 @@ public sealed class ModerationItem : AggregateRoot<ModerationItemId>, IAuditable
     {
         ArgumentNullException.ThrowIfNull(reporterId);
 
-        if (_reports.Any(report => report.ReporterId == reporterId))
+        if (_reports.Any(report => report.ReporterId == reporterId
+                || (report.ReporterIsForgotten && report.ModuleReportId == moduleReportId)))
         {
             return false;
         }
@@ -323,6 +325,23 @@ public sealed class ModerationItem : AggregateRoot<ModerationItemId>, IAuditable
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Forgets who filed a report, because their account is being deleted (23 Dec 2026).
+    /// <para>
+    /// What they said stays word for word, and still counts: it is about somebody else, and it may be why the content
+    /// is hidden. Nobody can say afterwards who said it, and a decision no longer tries to tell them.
+    /// </para>
+    /// </summary>
+    public void ForgetReporter(UserId reporterId)
+    {
+        ArgumentNullException.ThrowIfNull(reporterId);
+
+        foreach (var report in _reports.Where(report => report.ReporterId == reporterId))
+        {
+            report.ForgetReporter();
+        }
     }
 
     /// <summary>
@@ -894,6 +913,26 @@ public sealed class ModerationItem : AggregateRoot<ModerationItemId>, IAuditable
         ModifiedAt = at;
     }
 
+    /// <summary>
+    /// The owner's appeal is withdrawn with their account, so the decision stands as it did before they made it
+    /// (23 Dec 2026).
+    /// <para>
+    /// Not <see cref="RefuseAppeal"/>: nobody looked at the appeal and turned it down, so the time they had to make one
+    /// is not cut short either.
+    /// </para>
+    /// </summary>
+    public void DropAppeal(DateTimeOffset at)
+    {
+        if (Status is not ModerationQueueStatus.Appealed)
+        {
+            return;
+        }
+
+        Status = ModerationQueueStatus.Rejected;
+        ResolvedAt = at;
+        ModifiedAt = at;
+    }
+
     private DateTimeOffset? LastEffectiveDecisionAt() =>
         _decisions
             .Where(decision => decision.Kind is not ModerationDecisionKind.Proposal)
@@ -968,7 +1007,12 @@ public sealed class ModerationItem : AggregateRoot<ModerationItemId>, IAuditable
             decidedBy,
             confirmedBy,
             outcome is ModerationOutcome.Remove ? AppealDeadline : null,
-            [.. _reports.Select(report => report.ReporterId.Value).Distinct()],
+            // Only the ones there is still somebody to tell. What each module resolves is its own report, so all of
+            // those are named.
+            [.. _reports
+                .Where(report => !report.ReporterIsForgotten)
+                .Select(report => report.ReporterId.Value)
+                .Distinct()],
             [.. _reports.Select(report => report.ModuleReportId).Distinct()],
             at));
     }

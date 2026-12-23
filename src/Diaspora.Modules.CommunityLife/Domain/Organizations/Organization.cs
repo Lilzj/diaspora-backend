@@ -1152,18 +1152,28 @@ public sealed class Organization
     // would put the details back.
     // ════════════════════════════════════════════════════════════════════════════════════════
 
+    /// <summary>Whether there is anything here for <see cref="ForgetContact"/> to clear.</summary>
+    public bool HoldsContact =>
+        Contact != ContactDetails.Empty
+        || SocialLinks != SocialLinks.None
+        || Latitude is not null
+        || Longitude is not null
+        || TrustMark != CommunityLifeTrustMark.Unverified;
+
     /// <summary>
     /// Clears how to reach the people behind the organization — contact details, social links and the pin
     /// on the map — because the only person running it is being erased. What the organization is, its name
     /// and its description, stays for the people who belonged to it. Says whether there was anything to
     /// clear.
+    /// <para>
+    /// What became of its check goes too, with the sentence a reviewer wrote about it: that was for whoever
+    /// ran it, and is often about them. Trust's case goes with the mark, so an answer that arrives late
+    /// finds nothing to answer.
+    /// </para>
     /// </summary>
     public bool ForgetContact()
     {
-        if (Contact == ContactDetails.Empty
-            && SocialLinks == SocialLinks.None
-            && Latitude is null
-            && Longitude is null)
+        if (!HoldsContact)
         {
             return false;
         }
@@ -1172,6 +1182,7 @@ public sealed class Organization
         SocialLinks = SocialLinks.None;
         Latitude = null;
         Longitude = null;
+        TrustMark = CommunityLifeTrustMark.Unverified;
         Touch();
 
         return true;

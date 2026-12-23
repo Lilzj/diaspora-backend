@@ -43,6 +43,9 @@ public sealed class ReservationEvent
 
     public DateTimeOffset OccurredAt { get; private set; }
 
+    /// <summary>Clears what was said with this step, and keeps the step (22 Dec 2026).</summary>
+    internal void ForgetReason() => Reason = null;
+
     public static ReservationEvent Create(
         Guid eventId,
         ReservationStatus status,

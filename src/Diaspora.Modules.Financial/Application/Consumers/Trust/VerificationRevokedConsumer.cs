@@ -49,7 +49,10 @@ public sealed class VerificationRevokedConsumer
         var account = await _accounts.FindByOwnerAsync(
             integrationEvent.UserId, FinancialAccountType.Personal, cancellationToken);
 
-        if (account is null || account.Status == FinancialAccountStatus.Restricted)
+        // A closed one belonged to somebody who has been erased: there is nothing left to restrict, and the
+        // reason would be something new written about them (22 Dec 2026, PR 6).
+        if (account is null
+            || account.Status is FinancialAccountStatus.Restricted or FinancialAccountStatus.Closed)
         {
             return;
         }

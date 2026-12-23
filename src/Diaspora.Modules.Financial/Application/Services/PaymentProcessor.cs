@@ -352,6 +352,15 @@ public sealed class PaymentProcessor
         ArgumentNullException.ThrowIfNull(intent);
         ArgumentNullException.ThrowIfNull(amount);
 
+        // Asked before the provider is told to send anything, as the capture does. A refund used to call the
+        // provider first and post second, so one the ledger then refused had already left (22 Dec 2026, PR 6).
+        var postable = await CanPostRefundAsync(intent, amount, cancellationToken);
+
+        if (postable.IsFailure)
+        {
+            return Result.Failure<PaymentIntent>(postable.Error);
+        }
+
         var gateway = _gateways.Find(intent.GatewayProvider ?? string.Empty);
 
         if (gateway is not null)
@@ -427,6 +436,55 @@ public sealed class PaymentProcessor
         }
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Whether the refund could be posted, asked before the provider is.
+    /// <para>
+    /// <b>Three things can stand in the way, and staff are told which.</b> A purchase paid from a wallet goes back
+    /// into that wallet, and once its owner has had their account deleted the wallet is closed. A deposit comes
+    /// back out of the wallet it went into, which may be closed too, or frozen, or have been spent from. The
+    /// provider would have sent the money in each case, and the books would say it never left.
+    /// </para>
+    /// <para>The ledger still refuses on its own terms, as it does behind <see cref="CanPostAsync"/>.</para>
+    /// </summary>
+    private async Task<Result> CanPostRefundAsync(
+        PaymentIntent intent, Money amount, CancellationToken cancellationToken)
+    {
+        var counterparty = await CounterpartyAsync(intent, amount.Currency, cancellationToken);
+
+        if (counterparty.IsFailure)
+        {
+            return Result.Failure(counterparty.Error);
+        }
+
+        var funding = await FundingWalletAsync(intent, amount.Currency, cancellationToken);
+
+        if (funding.IsFailure)
+        {
+            return Result.Failure(funding.Error);
+        }
+
+        var canArrive = funding.Value.CanCredit(amount);
+
+        if (canArrive && counterparty.Value.CanDebit(amount))
+        {
+            return Result.Success();
+        }
+
+        return Result.Failure((canArrive ? counterparty.Value : funding.Value).Status switch
+        {
+            WalletStatus.Active => Error.Conflict(
+                FinancialErrorCodes.InsufficientFunds,
+                "The wallet this payment went into no longer holds enough, so nothing was refunded."),
+            WalletStatus.Frozen => Error.Conflict(
+                FinancialErrorCodes.WalletFrozen,
+                "The wallet this payment went into is frozen, so nothing was refunded."),
+            _ => Error.Conflict(
+                FinancialErrorCodes.WalletClosed,
+                "The wallet behind this payment is closed, so nothing was refunded. "
+                + "A member's wallet is closed when their account is deleted.")
+        });
     }
 
     private async Task<Result> PostCaptureAsync(

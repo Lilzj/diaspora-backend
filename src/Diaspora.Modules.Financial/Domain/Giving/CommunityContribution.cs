@@ -256,6 +256,21 @@ public sealed class CommunityContribution : AggregateRoot<CommunityContributionI
         Touch(now);
     }
 
+    /// <summary>
+    /// Clears what the contributor said, once their account is erased (22 Dec 2026, PR 6). A gift of money is a
+    /// financial record and stays; a pledge of goods or time is deleted instead.
+    /// </summary>
+    public void ForgetMessage(DateTimeOffset now)
+    {
+        if (Message is null)
+        {
+            return;
+        }
+
+        Message = null;
+        Touch(now);
+    }
+
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {
         CreatedAt = timestamp;

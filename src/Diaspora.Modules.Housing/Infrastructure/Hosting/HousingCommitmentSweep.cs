@@ -1,7 +1,6 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Housing.Domain.Reservations;
 using Diaspora.Modules.Housing.Domain.Viewings;
-using Diaspora.Modules.Housing.Observability;
 using Diaspora.Modules.Housing.Options;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,9 +19,10 @@ namespace Diaspora.Modules.Housing.Infrastructure.Hosting;
 /// user-facing path that fixes this — the landlord can cancel, but only if they notice.
 /// </para>
 /// <para>
-/// <b>Every reservation it expires releases its units through the same guard a cancellation
-/// uses.</b> One settlement path, whether a person or the clock ended the hold, which is what keeps
-/// the counts reconcilable.
+/// <b>Every reservation it expires releases its units by the same path a cancellation does.</b> One
+/// settlement, whether a person or the clock ended the hold, which is what keeps the counts
+/// reconcilable. It happens in the save, from the reservation's own event: see
+/// <c>HousingUnitSettlement</c>.
 /// </para>
 /// <para>
 /// Batched and bounded: a pass takes at most the configured batch, so a backlog drains over several
@@ -116,19 +116,17 @@ public sealed class HousingCommitmentSweep : BackgroundService
     }
 
     /// <summary>
-    /// Expires lapsed reservations and returns their units.
+    /// Expires lapsed reservations, which returns their units.
     /// <para>
-    /// The release goes through <see cref="IHousingUnitReservationGuard"/> rather than touching the
-    /// listing directly, so the sweep settles units by exactly the same path a member cancelling
-    /// does. Two settlement paths would eventually disagree, and the disagreement would show up as
-    /// a property nobody can let.
+    /// The release is not written here: the reservation says that it ended and its handler settles it,
+    /// exactly as when a member cancels. Two settlement paths would eventually disagree, and the
+    /// disagreement would show up as a property nobody can let.
     /// </para>
     /// </summary>
     private async Task ExpireReservationsAsync(
         IServiceProvider services, CancellationToken cancellationToken)
     {
         var reservations = services.GetRequiredService<IHousingReservationRepository>();
-        var guard = services.GetRequiredService<IHousingUnitReservationGuard>();
         var unitOfWork = services.GetRequiredService<IUnitOfWork>();
         var guids = services.GetRequiredService<IGuidGenerator>();
         var clock = services.GetRequiredService<IClock>();
@@ -143,30 +141,14 @@ public sealed class HousingCommitmentSweep : BackgroundService
             return;
         }
 
-        var expired = 0;
-
         foreach (var reservation in lapsed)
         {
-            var units = reservation.Units;
-            var result = reservation.Expire(now, guids.NewSequentialGuid());
-
-            if (result.IsFailure)
-            {
-                continue;
-            }
-
-            await guard.ReleaseAsync(
-                reservation.ListingId, units, now, cancellationToken);
-
-            expired++;
-
-            HousingTelemetry.ReservationsAbandoned.Add(
-                1, new KeyValuePair<string, object?>("outcome", "Expired"));
+            reservation.Expire(now, guids.NewSequentialGuid());
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
-            "Expired {Count} lapsed housing reservations and returned their units.", expired);
+            "Expired {Count} lapsed housing reservations and returned their units.", lapsed.Count);
     }
 }

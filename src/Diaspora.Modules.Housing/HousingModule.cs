@@ -123,6 +123,13 @@ public sealed class HousingModule : IPlatformModule
 
         // How a Trust moderation case carries its decision out on a property (7 Nov 2026).
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IModerationTarget, Infrastructure.Moderation.HousingListingModerationTarget>();
+
+        // A member's erasure and their export (22 Dec 2026, PR 5b).
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.HousingDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.HousingDataExportProvider>();
+
         services.AddScoped<ILandlordProfileRepository, LandlordProfileRepository>();
         services.AddScoped<IHousingViewingRepository, HousingViewingRepository>();
         services.AddScoped<IHousingReservationRepository, HousingReservationRepository>();
@@ -156,6 +163,7 @@ public sealed class HousingModule : IPlatformModule
     {
         services.AddScoped<HousingAuthorizationService>();
         services.AddScoped<LandlordReviewSummaryService>();
+        services.AddScoped<HousingUnitSettlement>();
         services.AddScoped<HousingListingWriteGate>();
         services.AddScoped<HousingListingReadContext>();
         services.AddScoped<HousingCatalogResolver>();

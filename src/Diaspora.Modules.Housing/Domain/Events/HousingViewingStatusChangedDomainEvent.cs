@@ -34,5 +34,11 @@ public sealed record HousingViewingStatusChangedDomainEvent : DomainEvent
 
     public string? Reason { get; init; }
 
+    /// <summary>
+    /// Whether it ended because the landlord closed their account, rather than on a decision about this seeker
+    /// (22 Dec 2026).
+    /// </summary>
+    public bool LandlordClosed { get; init; }
+
     public required DateTimeOffset ChangedAt { get; init; }
 }

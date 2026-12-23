@@ -1684,6 +1684,58 @@ public sealed class MarketplaceListing
     public void RecordImpressions(long count) => Engagement = Engagement.WithImpressions(count);
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // After the seller has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>What a listing says once whoever sold it has closed their account (22 Dec 2026).</summary>
+    public const string ForgottenDescription = "The seller closed their account.";
+
+    /// <summary>
+    /// Whether there is anything here for <see cref="ForgetSeller"/> to clear. The address was made from the title
+    /// and the town, so a listing that still has it has not been through there.
+    /// </summary>
+    public bool HoldsSellersDetails => !string.Equals(Slug.Value, ForgottenSlug, StringComparison.Ordinal);
+
+    private string ForgottenSlug => $"closed-{Id.Value:N}";
+
+    /// <summary>
+    /// Clears a listing other people made an offer on, reserved or reviewed, once its seller's account is erased
+    /// and it is archived.
+    /// <para>
+    /// <b>The title and the price stay.</b> An offer, a reservation and a review hold no copy of the title, so
+    /// without it somebody's own list would not say what they had bought. The rest was the seller's: the words,
+    /// the pictures, the place, how to reach them, the private floor under the price, and what became of their
+    /// check, with the reviewer's own sentence about it.
+    /// </para>
+    /// <para>
+    /// In any state and without an event: it is off the market already, and nobody has to do anything about it.
+    /// </para>
+    /// </summary>
+    public void ForgetSeller()
+    {
+        Slug = ListingSlug.Create(ForgottenSlug).Value;
+        Description = ListingDescription.Create(ForgottenDescription).Value;
+        Price = Price.WithoutFloor();
+        Location = Location.CountryOnly();
+        Latitude = null;
+        Longitude = null;
+        Fulfillment = FulfillmentOptions.None;
+        Product = ProductIdentity.Unspecified;
+        ContactPreference = ContactPreference.InApp;
+        ClosureReason = ForgottenDescription;
+        TrustMark = ListingTrustMark.None;
+
+        _attributes.Clear();
+        _tags.Clear();
+        _mediaReferences.Clear();
+        _providerReferences.Clear();
+        _guideReferences.Clear();
+
+        // An edit opened before this and saved after it would put some of that back.
+        Touch();
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 

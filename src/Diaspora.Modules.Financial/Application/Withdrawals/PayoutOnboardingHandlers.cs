@@ -279,7 +279,7 @@ public sealed class PayoutOnboardingHandlers
             caller.Value,
             account.Id,
             PayoutDestinationKind.ProviderManaged,
-            Mask(route.Provider, identity),
+            DestinationLabels.For(route.Provider, identity),
             facts.Code,
             _clock.UtcNow,
             route.Provider,
@@ -312,38 +312,6 @@ public sealed class PayoutOnboardingHandlers
         "flutterwave" => "your mobile money number",
         _ => "the address your payouts should go to",
     };
-
-    /// <summary>
-    /// The label a member reads, produced here rather than accepted from a client.
-    /// <para>
-    /// <b>An email address is shown whole, and it was masked at first.</b> The reason for masking
-    /// — a payout list is read over somebody's shoulder — is real, and it is outweighed. This is
-    /// the only place a member can check that the address their money is about to be sent to is the
-    /// one they meant: <c>sb•••@business.example.com</c> confirms nothing, and
-    /// a mistyped address sends a payout to whoever owns it. Somebody reading an email over a
-    /// shoulder is a smaller harm than a member unable to catch their own typo before confirming a
-    /// withdrawal.
-    /// </para>
-    /// <para>
-    /// A phone number or an opaque provider id keeps its tail instead: those are recognised by their
-    /// last digits, and nobody proof-reads one character by character.
-    /// </para>
-    /// </summary>
-    private static string Mask(string provider, string identity)
-    {
-        var name = provider.Length == 0
-            ? "Payout"
-            : char.ToUpperInvariant(provider[0]) + provider[1..];
-
-        if (identity.Contains('@', StringComparison.Ordinal))
-        {
-            return $"{name} {identity}";
-        }
-
-        var tail = identity.Length <= 4 ? identity : identity[^4..];
-
-        return $"{name} ••••{tail}";
-    }
 
     // ── Refreshing ──────────────────────────────────────────────────────────────────────────
 

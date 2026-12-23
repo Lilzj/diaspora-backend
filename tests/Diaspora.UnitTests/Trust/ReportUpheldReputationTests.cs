@@ -160,6 +160,7 @@ public sealed class ReportUpheldReputationTests
                     Substitute.For<IRiskSignalRepository>(),
                     profiles,
                     provisioner,
+                    new FakeErasedMembers(),
                     MicrosoftOptions.Create(new TrustOptions()),
                     clock,
                     UnitOfWork));

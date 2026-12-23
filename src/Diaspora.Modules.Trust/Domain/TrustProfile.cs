@@ -459,6 +459,36 @@ public sealed class TrustProfile : AggregateRoot<TrustProfileId>, IAuditableEnti
         RederiveTier(at, reason);
     }
 
+    /// <summary>
+    /// Whether the profile records a finding against the member, which outlives their account for a time (23 Dec 2026).
+    /// <para>
+    /// A suspension, a restriction, or a review that warnings led to. Not a review that only says an appeal is open:
+    /// that is the member asking a question, and it is withdrawn when they leave.
+    /// </para>
+    /// </summary>
+    public bool RecordsAFinding =>
+        Health is AccountHealth.Suspended or AccountHealth.Restricted
+        || (Health is AccountHealth.UnderReview && (ActiveAppealCount == 0 || WarningCount >= 2));
+
+    /// <summary>
+    /// Leaves only that finding: the health, the counts behind it and what was said about it (23 Dec 2026).
+    /// <para>
+    /// Everything that spoke for the member goes: what was verified, the badges and the countries, and with them the
+    /// level they added up to. It raises nothing. No badge was taken back and nobody lost a level; the account they
+    /// belonged to is being deleted.
+    /// </para>
+    /// </summary>
+    public void KeepOnlyTheFinding()
+    {
+        _grants.Clear();
+        _badges.Clear();
+        _countries.Clear();
+
+        Tier = TrustTier.Untrusted;
+        TierChangedAt = null;
+        ActiveAppealCount = 0;
+    }
+
     private static IEnumerable<BadgeType> BadgesImpliedBy(VerificationType type) => type switch
     {
         VerificationType.Phone => [BadgeType.PhoneVerified],

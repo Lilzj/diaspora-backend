@@ -175,6 +175,25 @@ public sealed class CommunityLifeErasureTests : IDisposable
         organization.ForgetContact().Should().BeFalse();
     }
 
+    /// <summary>A check that was refused leaves a sentence about whoever ran it, on a page with nothing else to clear.</summary>
+    [Fact]
+    public void An_archived_organisation_forgets_what_a_reviewer_wrote_about_it()
+    {
+        var verification = Guid.NewGuid();
+        var organization = Organization(_member);
+        organization.ForgetContact();
+        organization.HoldsContact.Should().BeFalse();
+        organization.SubmitForVerification(verification, _member, Now).IsSuccess.Should().BeTrue();
+        organization.ApplyVerificationOutcome(
+            OrganizationVerificationState.Rejected, verification, badge: null, "The certificate has been altered.", Now);
+
+        organization.HoldsContact.Should().BeTrue();
+        organization.ForgetContact().Should().BeTrue();
+
+        organization.TrustMark.Should().Be(CommunityLifeTrustMark.Unverified, "the case goes too, so a late answer finds nothing");
+        organization.ForgetContact().Should().BeFalse("the next run has nothing left to do");
+    }
+
     // ── Giving places back ──────────────────────────────────────────────────────────────────
 
     [Fact]

@@ -145,6 +145,10 @@ public sealed class FinancialAccount : AggregateRoot<FinancialAccountId>, IAudit
     /// every transaction would stop the platform, and a caller who could ignore the answer is a
     /// caller who will.
     /// </para>
+    /// <para>
+    /// <b>A closed account stays closed (22 Dec 2026).</b> A check can be withdrawn after its member has gone,
+    /// and "restricted" would say there is still something here to restrict.
+    /// </para>
     /// </summary>
     public void Restrict(string reason, DateTimeOffset now)
     {
@@ -155,11 +159,23 @@ public sealed class FinancialAccount : AggregateRoot<FinancialAccountId>, IAudit
                 FinancialErrorCodes.AccountImmutable);
         }
 
+        if (Status == FinancialAccountStatus.Closed)
+        {
+            return;
+        }
+
         Status = FinancialAccountStatus.Restricted;
         RestrictionReason = string.IsNullOrWhiteSpace(reason) ? "Under review." : reason.Trim();
         Touch(now);
     }
 
+    /// <summary>
+    /// Ends the account for good. Nothing opens a wallet on it again, and nothing reopens it.
+    /// <para>
+    /// What an erasure does (22 Dec 2026), and until then nothing did. It is also how every later writer knows
+    /// that this owner has gone: see <c>FinancialIdentityService</c>.
+    /// </para>
+    /// </summary>
     public void Close(DateTimeOffset now)
     {
         if (IsPlatformAccount)
@@ -168,7 +184,41 @@ public sealed class FinancialAccount : AggregateRoot<FinancialAccountId>, IAudit
                 "The platform account cannot be closed.", FinancialErrorCodes.AccountImmutable);
         }
 
+        if (Status == FinancialAccountStatus.Closed)
+        {
+            return;
+        }
+
         Status = FinancialAccountStatus.Closed;
+        Touch(now);
+    }
+
+    // ── Erasure (22 Dec 2026, PR 6) ─────────────────────────────────────────────────────────
+
+    /// <summary>Whether there is anything here for <see cref="ForgetHolder"/> to clear.</summary>
+    public bool NamesHolder(string forgottenName) =>
+        !string.Equals(DisplayName, forgottenName, StringComparison.Ordinal) || RestrictionReason is not null;
+
+    /// <summary>
+    /// Takes the person out of the account once theirs is erased: the name a statement is addressed to, and why
+    /// it was restricted, which is something said about them.
+    /// <para>
+    /// <b>The owner's identifier stays.</b> Every entry on the ledger hangs off it, and those are kept for
+    /// years; it points at an account that no longer names anybody. So do the currency and the country, which
+    /// say what rules the records are read under.
+    /// </para>
+    /// </summary>
+    public void ForgetHolder(string forgottenName, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(forgottenName);
+
+        if (!NamesHolder(forgottenName))
+        {
+            return;
+        }
+
+        DisplayName = forgottenName;
+        RestrictionReason = null;
         Touch(now);
     }
 

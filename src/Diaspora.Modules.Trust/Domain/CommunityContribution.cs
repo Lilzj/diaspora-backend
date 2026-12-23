@@ -109,6 +109,12 @@ public sealed class CommunityContribution : AggregateRoot<CommunityContributionI
         };
     }
 
+    /// <summary>
+    /// Forgets what the member wrote with their confirmation, because their account is being deleted (23 Dec 2026).
+    /// The confirmation stays: somebody else's post counts it.
+    /// </summary>
+    public void ForgetNote() => Note = null;
+
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(value))

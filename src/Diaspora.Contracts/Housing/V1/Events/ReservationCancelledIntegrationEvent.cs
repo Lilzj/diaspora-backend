@@ -9,6 +9,10 @@ namespace Diaspora.Contracts.Housing.V1.Events;
 /// identically: the units are back and the property is available again. <see cref="Outcome"/>
 /// preserves which it was for anybody who does care.
 /// </para>
+/// <para>
+/// <b>The last three fields are for the message to the side that did not end it</b> (22 Dec 2026). The first two
+/// are null on one published before that.
+/// </para>
 /// </summary>
 public sealed record ReservationCancelledIntegrationEvent : IntegrationEvent
 {
@@ -34,4 +38,18 @@ public sealed record ReservationCancelledIntegrationEvent : IntegrationEvent
     public string? Reason { get; init; }
 
     public required DateTimeOffset CancelledAt { get; init; }
+
+    /// <summary>
+    /// The landlord's own account. <see cref="LandlordId"/> is their landlord profile, which is not somebody a
+    /// message can be sent to.
+    /// </summary>
+    public Guid? LandlordUserId { get; init; }
+
+    /// <summary>What the home is called.</summary>
+    public string? ListingTitle { get; init; }
+
+    /// <summary>
+    /// True when it ended because the landlord closed their account, and not on a decision about this seeker.
+    /// </summary>
+    public bool LandlordClosed { get; init; }
 }
