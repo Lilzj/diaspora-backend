@@ -105,6 +105,14 @@ public sealed class ReviewFiles
             AnsweredSince());
     }
 
+    /// <summary>Whether the files of an appeal are still there to be read.</summary>
+    public bool AreKept(Appeal appeal)
+    {
+        ArgumentNullException.ThrowIfNull(appeal);
+
+        return IsNeeded(appeal.IsOpen, appeal.ResolvedAt ?? appeal.SubmittedAt, AnsweredSince());
+    }
+
     /// <summary>Which of these uploads a check or an appeal needs now, and which one it is.</summary>
     public Task<IReadOnlyList<ReviewFile>> ListNeededAsync(
         IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default) =>

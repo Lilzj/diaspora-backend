@@ -275,6 +275,19 @@ public sealed class TrustModuleTests : IdentityTestBase
         verification.Status.Should().Be("Rejected");
         verification.RejectionReasonCode.Should().Be("NOT_DIASPORA_ELIGIBLE");
         verification.CanAppeal.Should().BeTrue("a member may always challenge a refusal");
+
+        var timeline = await ReadDataAsync<PagedDto<TimelineEventDto>>(
+            await HttpClient.GetAsync("/api/v1/trust/timeline"));
+
+        timeline.Items.Where(item => item.Label.StartsWith("Diaspora", StringComparison.Ordinal))
+            .Should().ContainSingle("it went to nobody for review, so the journey says one thing about it")
+            .Which.Should().BeEquivalentTo(new
+            {
+                Type = "VerificationRejected",
+                Label = "Diaspora verification declined",
+                Description = verification.RejectionReasonDetails
+            });
+        verification.RejectionReasonDetails.Should().NotBeNullOrWhiteSpace();
     }
 
     [Fact]
@@ -712,6 +725,7 @@ public sealed class TrustModuleTests : IdentityTestBase
         string? ResidenceCountry,
         string? TargetCountry,
         string? RejectionReasonCode,
+        string? RejectionReasonDetails,
         bool CanAppeal);
 
     private sealed record ReputationDto(
@@ -723,7 +737,7 @@ public sealed class TrustModuleTests : IdentityTestBase
         Guid AppealId, string Type, string TargetId, string Status, string? Explanation);
 
     private sealed record TimelineEventDto(
-        Guid EventId, string Type, string Label, string Icon);
+        Guid EventId, string Type, string Label, string? Description, string Icon);
 
     private sealed record EligibilityDto(
         bool Allowed, string Code, string? Reason, int? WaitTimeSec, List<string> UnmetRequirements);

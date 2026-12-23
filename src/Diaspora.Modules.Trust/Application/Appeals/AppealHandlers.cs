@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Identity.V1;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Trust.Application.Mapping;
 using Diaspora.Modules.Trust.Application.Services;
@@ -533,7 +534,8 @@ public sealed class ListMyAppealsQueryHandler
     }
 }
 
-/// <summary>One appeal with its history.</summary>
+/// <summary>One appeal with its history, and for staff the files that came with it.</summary>
+[Auditable(Action = "trust.appeal.read", OnlyForStaff = true)]
 [RequirePermission(TrustPermissions.ReadSelf)]
 public sealed record GetAppealQuery : IQuery<AppealDetailResponse>
 {
@@ -544,11 +546,19 @@ public sealed class GetAppealQueryHandler : IQueryHandler<GetAppealQuery, Appeal
 {
     private readonly IAppealRepository _appeals;
     private readonly ICurrentUser _currentUser;
+    private readonly DocumentLinkFactory _links;
+    private readonly ReviewFiles _files;
 
-    public GetAppealQueryHandler(IAppealRepository appeals, ICurrentUser currentUser)
+    public GetAppealQueryHandler(
+        IAppealRepository appeals,
+        ICurrentUser currentUser,
+        DocumentLinkFactory links,
+        ReviewFiles files)
     {
         _appeals = appeals;
         _currentUser = currentUser;
+        _links = links;
+        _files = files;
     }
 
     public async Task<Result<AppealDetailResponse>> Handle(
@@ -575,7 +585,32 @@ public sealed class GetAppealQueryHandler : IQueryHandler<GetAppealQuery, Appeal
             return Result.Failure<AppealDetailResponse>(TrustErrors.AppealNotFound);
         }
 
-        return Result.Success(appeal.ToDetailResponse(forStaff: isStaff));
+        return Result.Success(appeal.ToDetailResponse(
+            isStaff ? await LinksAsync(appeal, cancellationToken) : [], forStaff: isStaff));
+    }
+
+    /// <summary>
+    /// A link to each file, as for the documents of a check, and none once the files have had their time. An attachment
+    /// that names no upload is only text, and has none.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> LinksAsync(Appeal appeal, CancellationToken cancellationToken)
+    {
+        if (!_files.AreKept(appeal))
+        {
+            return [];
+        }
+
+        var links = new List<string>();
+
+        foreach (var upload in appeal.EvidenceKeys.Select(MediaFileReference.Read).OfType<Guid>())
+        {
+            if (await _links.TryCreateLinkAsync(MediaFileReference.To(upload), cancellationToken) is { } link)
+            {
+                links.Add(link);
+            }
+        }
+
+        return links;
     }
 }
 
