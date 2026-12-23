@@ -59,7 +59,7 @@ public sealed class FinancialPrivacyTests : PooledIdentityTestBase
     private const string Ended = "The account was deleted.";
     private const string Nobody = "Deleted member";
     private const string Email = "ama.mensah@example.com";
-    private const string Token = "acct_1Q2w3E4r5T6y";
+    private const string Token = "acct_MadeUpForThisTest";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
