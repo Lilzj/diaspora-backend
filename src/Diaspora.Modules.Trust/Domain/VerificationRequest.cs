@@ -622,6 +622,93 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         AssignedAt = null;
     }
 
+    /// <summary>
+    /// Whether this check was ever granted, whatever became of it since (23 Dec 2026).
+    /// <para>
+    /// Asked of the decisions as well as of the status: a check that lapsed, was withdrawn or is under appeal no
+    /// longer says so in its status, and is still the record of a badge that somebody's page carried. The caller
+    /// has loaded the <see cref="Reviews"/>.
+    /// </para>
+    /// </summary>
+    public bool WasEverGranted =>
+        VerificationWorkflow.IsGrant(Status)
+        || _reviews.Any(review => VerificationWorkflow.IsGrant(review.ToStatus));
+
+    /// <summary>Whether the check still holds anything the member who asked for it sent with it.</summary>
+    public bool HoldsWhatWasSent =>
+        _documents.Count > 0
+        || _expertiseAreas.Count > 0
+        || SelfieStorageKey is not null
+        || SupportingNotes is not null
+        || SubmissionMetadata is not null
+        || Nationality is not null
+        || ResidenceCountry is not null
+        || TargetCountry is not null
+        || ArrivalDate is not null
+        || RejectionDetails is not null
+        || _reviews.Any(review => review.Notes is not null);
+
+    /// <summary>
+    /// Takes away what the member who asked for this check sent with it, and what was written about it, because their
+    /// account is being deleted (23 Dec 2026).
+    /// <para>
+    /// For a check about something other people go on relying on: an organisation, a business, a home. What it is
+    /// about, its status, its dates and who decided it stay, so a check that was granted still counts, still lapses on
+    /// its day and can still be withdrawn. The caller deletes the files first; the documents' rows go here.
+    /// </para>
+    /// <para>
+    /// It raises nothing. Nobody decided anything, and the modules behind a badge act on every change of status.
+    /// </para>
+    /// </summary>
+    public void ForgetWhatWasSent()
+    {
+        _documents.Clear();
+        _expertiseAreas.Clear();
+
+        SelfieStorageKey = null;
+        SupportingNotes = null;
+        SubmissionMetadata = null;
+        Nationality = null;
+        ResidenceCountry = null;
+        TargetCountry = null;
+        ArrivalDate = null;
+        RejectionDetails = null;
+
+        _reviews.ForEach(review => review.ForgetNotes());
+    }
+
+    /// <summary>
+    /// Puts back the status an appeal found, because the appeal is withdrawn with the account of whoever made it
+    /// (23 Dec 2026). Silent, as <see cref="ForgetWhatWasSent"/> is: what was decided still stands.
+    /// </summary>
+    public void DropAppeal()
+    {
+        if (Status != VerificationStatus.Appealed)
+        {
+            return;
+        }
+
+        // An appeal adds no decision of its own until it is settled, so the last one is what it was made against.
+        Status = _reviews
+            .OrderByDescending(review => review.DecidedAt)
+            .Select(review => (VerificationStatus?)review.ToStatus)
+            .FirstOrDefault() ?? VerificationStatus.Rejected;
+    }
+
+    /// <summary>
+    /// Replaces the name of a member of staff on the decisions they made here, because their account is being deleted
+    /// (23 Dec 2026). Who decided stays with the decision, as an identifier that no longer names anybody.
+    /// </summary>
+    public void ForgetReviewer(UserId reviewerId, string name)
+    {
+        ArgumentNullException.ThrowIfNull(reviewerId);
+
+        foreach (var review in _reviews.Where(review => review.ReviewerId == reviewerId))
+        {
+            review.ForgetReviewer(name);
+        }
+    }
+
     /// <summary>Whether the member currently holds this verification.</summary>
     public bool IsGranted(DateTimeOffset asOf) =>
         VerificationWorkflow.IsGrant(Status) && (ExpiresAt is null || ExpiresAt > asOf);

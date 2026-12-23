@@ -74,12 +74,17 @@ public sealed class AggregateSurfaceArchitectureTests
         // too, as on a home; 1,360 until it could be private from its first day (Publish, Announce, SetVisibility).
         ("Organization", 1403),
         ("OfficialNotice", 1209),
+        // 1,042 until 23 Dec 2026 (PR 6), when an erasure needed to take a member's name off a report they had
+        // made and leave the report, and to put a case whose appeal they withdrew back where it stood
+        // (ForgetReporter, DropAppeal).
+        ("ModerationItem", 1086),
         // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule; 958
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and
         // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason.
         ("User", 1049),
-        ("ModerationItem", 1042),
-        ("Campaign", 971),
+        // 971 until 22 Dec 2026 (PR 6), when an erasure needed to take the organiser's name, contact details and
+        // pictures off a fundraiser people had given to (NamesOrganizer, ForgetOrganizer).
+        ("Campaign", 1028),
         ("CandidateProfile", 906),
         // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
         // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
@@ -90,6 +95,9 @@ public sealed class AggregateSurfaceArchitectureTests
         ("CommunityPost", 873),
         // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
         ("EventSeries", 867),
+        // 794, and so not on this list, until 22 Dec 2026 (PR 6), when an erasure needed to clear the words and the
+        // picture of an ad whose cost stays on the books (HoldsAdvertisersWords, ForgetWords).
+        ("AdCampaign", 833),
     ];
 
     /// <summary>

@@ -7,6 +7,7 @@ using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Observability;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using FluentValidation;
@@ -91,6 +92,7 @@ public sealed class ReviewVerificationCommandHandler
     private readonly ReputationService _reputation;
     private readonly BadgeEvaluator _badges;
     private readonly VerificationGrantApplier _grants;
+    private readonly IErasedMemberCheck _erased;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
@@ -103,6 +105,7 @@ public sealed class ReviewVerificationCommandHandler
         ReputationService reputation,
         BadgeEvaluator badges,
         VerificationGrantApplier grants,
+        IErasedMemberCheck erased,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork,
         IClock clock)
@@ -114,6 +117,7 @@ public sealed class ReviewVerificationCommandHandler
         _reputation = reputation;
         _badges = badges;
         _grants = grants;
+        _erased = erased;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _clock = clock;
@@ -210,6 +214,12 @@ public sealed class ReviewVerificationCommandHandler
     /// reconciled against the rules. Reconciling rather than awarding directly is what makes
     /// a revocation take the badge back without anyone having written code to do so.
     /// </para>
+    /// <para>
+    /// <b>Nothing for a member who has deleted their account (23 Dec 2026).</b> A check about an organisation or a
+    /// business outlives whoever asked for it, and staff can still withdraw it. The decision lands on the check, and
+    /// the module that shows the badge hears of it; there is no standing left to change and no journey to write it
+    /// on.
+    /// </para>
     /// </summary>
     private async Task ApplyOutcomeAsync(
         VerificationRequest verification,
@@ -217,6 +227,11 @@ public sealed class ReviewVerificationCommandHandler
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        if (await _erased.IsErasedAsync(verification.UserId.Value, cancellationToken))
+        {
+            return;
+        }
+
         var (profile, reputation) = await _provisioner.GetOrCreateBothAsync(
             verification.UserId, cancellationToken);
 

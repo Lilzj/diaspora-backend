@@ -1,9 +1,11 @@
+using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Domain.Accounts;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Extensibility.Provisioning;
 using Diaspora.Modules.Financial.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -26,12 +28,23 @@ namespace Diaspora.Modules.Financial.Application.Services;
 /// <b>It stages and does not save.</b> The caller owns the unit of work, because provisioning is
 /// almost always part of something larger.
 /// </para>
+/// <para>
+/// <b>And it opens nothing for somebody who has gone (22 Dec 2026, PR 6).</b> An erasure closes the account and
+/// keeps the books. Two events that open one can still be delivered afterwards, a registration and an approved
+/// check, and so can a dozen requests that name a member; each would have left an account, two wallets and, from
+/// the registration, the member's real name. The rule is here rather than in the callers, so there is no way in
+/// that forgot it.
+/// </para>
 /// </summary>
 public sealed class FinancialIdentityService
 {
+    /// <summary>What somebody is told when the account behind their request has gone.</summary>
+    public const string ClosedMessage = "That account is closed, so money can no longer move in or out of it.";
+
     private readonly IFinancialAccountRepository _accounts;
     private readonly IWalletRepository _wallets;
     private readonly IWalletProvisioningPolicy _provisioning;
+    private readonly IErasedMemberCheck _erased;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly FinancialOptions _options;
@@ -40,6 +53,7 @@ public sealed class FinancialIdentityService
         IFinancialAccountRepository accounts,
         IWalletRepository wallets,
         IWalletProvisioningPolicy provisioning,
+        IErasedMemberCheck erased,
         IGuidGenerator guids,
         IClock clock,
         IOptions<FinancialOptions> options)
@@ -49,6 +63,7 @@ public sealed class FinancialIdentityService
         _accounts = accounts;
         _wallets = wallets;
         _provisioning = provisioning;
+        _erased = erased;
         _guids = guids;
         _clock = clock;
         _options = options.Value;
@@ -66,8 +81,35 @@ public sealed class FinancialIdentityService
     /// debits, which is exactly right: money can be granted to somebody before they are verified and
     /// cannot leave until they are.
     /// </para>
+    /// <para>
+    /// <b>Refuses when the owner has gone</b>, with an answer whoever asked can read. A caller with nobody
+    /// waiting for that answer asks <see cref="TryGetOrCreateAsync"/>, and does nothing.
+    /// </para>
     /// </summary>
     public async Task<FinancialAccount> GetOrCreateAsync(
+        Guid ownerId,
+        FinancialAccountType accountType,
+        string? currency = null,
+        string? displayName = null,
+        string? countryCode = null,
+        CancellationToken cancellationToken = default) =>
+        await TryGetOrCreateAsync(
+            ownerId, accountType, currency, displayName, countryCode, cancellationToken)
+        ?? throw new DomainException(ClosedMessage, FinancialErrorCodes.AccountClosed);
+
+    /// <summary>
+    /// As <see cref="GetOrCreateAsync"/>, and null when the owner has gone.
+    /// <para>
+    /// <b>Two ways to know, and the second is only for the gap before the first.</b> The erasure leaves the
+    /// account closed, which is this module's own record and lasts. A member who never had one leaves nothing to
+    /// close, so for them the question goes to whoever keeps the accounts people sign in with.
+    /// </para>
+    /// <para>
+    /// For the callers nobody is waiting on: events, sweeps, and what another module asks to be paid. An
+    /// exception there would be an event that can never be delivered.
+    /// </para>
+    /// </summary>
+    public async Task<FinancialAccount?> TryGetOrCreateAsync(
         Guid ownerId,
         FinancialAccountType accountType,
         string? currency = null,
@@ -79,9 +121,20 @@ public sealed class FinancialIdentityService
 
         if (existing is not null)
         {
+            if (existing.Status == FinancialAccountStatus.Closed)
+            {
+                return null;
+            }
+
             await EnsureWalletsAsync(existing, currency ?? existing.PrimaryCurrency, cancellationToken);
 
             return existing;
+        }
+
+        if (accountType == FinancialAccountType.Personal
+            && await _erased.IsErasedAsync(ownerId, cancellationToken))
+        {
+            return null;
         }
 
         // ── The country of residence chooses the currency ─────────────────────
@@ -124,6 +177,10 @@ public sealed class FinancialIdentityService
     /// active immediately — otherwise adding a currency to an established member would leave them
     /// unable to spend it until somebody noticed.
     /// </para>
+    /// <para>
+    /// A closed account gets none. The ones it had are still answered with, closed, so that whatever asked is
+    /// refused by the wallet and can say so.
+    /// </para>
     /// </summary>
     public async Task<IReadOnlyList<Wallet>> EnsureWalletsAsync(
         FinancialAccount account, string currency, CancellationToken cancellationToken = default)
@@ -143,6 +200,11 @@ public sealed class FinancialIdentityService
             {
                 opened.Add(existing);
 
+                continue;
+            }
+
+            if (account.Status == FinancialAccountStatus.Closed)
+            {
                 continue;
             }
 

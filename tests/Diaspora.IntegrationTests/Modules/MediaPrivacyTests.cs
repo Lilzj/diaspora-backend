@@ -48,8 +48,7 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
     /// <summary>Data sets the erasure keeps unchanged, which report the same on every run.</summary>
     private static readonly string[] KeptDataSets =
     [
-        "files attached to what other people keep", "files under review", "identity documents and selfies",
-        "photos on marketplace and housing listings"
+        "files attached to what other people keep", "files under review", "photos on marketplace and housing listings"
     ];
 
     public MediaPrivacyTests(CustomWebApplicationFactory factory) : base(factory) { }
@@ -75,7 +74,7 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
         preview.Outcome("files attached to what other people keep").Should().Be((ErasureOutcome.Retained, 2));
         preview.Outcome("names and captions on files that are kept").Should().Be((ErasureOutcome.Anonymized, 2));
         preview.Outcome("files under review").Should().Be((ErasureOutcome.Retained, 1));
-        preview.Outcome("identity documents and selfies").Should().Be((ErasureOutcome.Retained, 1));
+        preview.Outcome("identity documents and selfies").Should().Be((ErasureOutcome.Deleted, 1));
         preview.Outcome("photos on marketplace and housing listings").Should().Be((ErasureOutcome.Retained, 2));
 
         preview.Should().OnlyContain(result => result.Outcome != ErasureOutcome.Retained
@@ -331,8 +330,10 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
         var logo = await UploadAsync(member, "logo.png");
         await AttachAsync(member, logo, "organization", organisation);
 
-        // Another module's to erase.
+        // Uploaded for an identity check that was never sent.
         var passport = await UploadAsync(member, "Passport.png", kind: "verificationDocument");
+
+        // Another module's to erase.
         var home = await UploadAsync(member, "Kitchen.png");
         await AttachAsync(member, home, "housingListing", Guid.NewGuid());
         var lamp = await UploadAsync(member, "Lamp.png");
@@ -376,8 +377,8 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
 
         return new World(
             member, other, avatar, photo, withheld, unfinished,
-            [unused, deleted, finished, avatar],
-            [photo, logo, passport, home, lamp, withheld],
+            [unused, deleted, finished, avatar, passport],
+            [photo, logo, home, lamp, withheld],
             named, shared);
     }
 

@@ -37,4 +37,10 @@ public static class MediaReferenceRoles
 
     /// <summary>An image embedded in a guide or article body.</summary>
     public const string Inline = "inline";
+
+    /// <summary>
+    /// What an organisation was asked to prove itself with. Shown to nobody, whatever it is attached to, and deleted
+    /// with the member who uploaded it (23 Dec 2026).
+    /// </summary>
+    public const string VerificationEvidence = "verificationevidence";
 }

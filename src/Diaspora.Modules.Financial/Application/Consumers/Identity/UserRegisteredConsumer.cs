@@ -18,6 +18,10 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Identity;
 /// <para>
 /// Idempotent: a redelivered registration finds the account and returns it.
 /// </para>
+/// <para>
+/// <b>And one redelivered after the member was erased opens nothing (22 Dec 2026, PR 6).</b> The event still
+/// carries their name.
+/// </para>
 /// </summary>
 public sealed class UserRegisteredConsumer : IntegrationEventHandler<UserRegisteredIntegrationEvent>
 {
@@ -35,13 +39,18 @@ public sealed class UserRegisteredConsumer : IntegrationEventHandler<UserRegiste
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        await _identities.GetOrCreateAsync(
+        var account = await _identities.TryGetOrCreateAsync(
             integrationEvent.UserId,
             FinancialAccountType.Personal,
             currency: null,
             displayName: integrationEvent.FullName,
             countryCode: integrationEvent.CountryOfResidence,
             cancellationToken: cancellationToken);
+
+        if (account is null)
+        {
+            return;
+        }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }

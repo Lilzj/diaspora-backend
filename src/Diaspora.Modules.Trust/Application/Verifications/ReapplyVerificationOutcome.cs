@@ -5,6 +5,7 @@ using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
@@ -48,6 +49,7 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
     private readonly TrustProfileProvisioner _provisioner;
     private readonly VerificationGrantApplier _grants;
     private readonly BadgeEvaluator _badges;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
     private readonly ITrustDecisionPublisher _decisions;
@@ -58,6 +60,7 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
         TrustProfileProvisioner provisioner,
         VerificationGrantApplier grants,
         BadgeEvaluator badges,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IClock clock,
         ITrustDecisionPublisher decisions,
@@ -67,6 +70,7 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
         _provisioner = provisioner;
         _grants = grants;
         _badges = badges;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _clock = clock;
         _decisions = decisions;
@@ -89,6 +93,12 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
         if (verification.Status != VerificationStatus.Approved)
         {
             return Result.Failure<VerificationResponse>(TrustErrors.VerificationNotApproved);
+        }
+
+        // What this finishes is the standing of the member who asked, and they have deleted their account.
+        if (await _erased.IsErasedAsync(verification.UserId.Value, cancellationToken))
+        {
+            return Result.Failure<VerificationResponse>(TrustErrors.ProfileNotFound);
         }
 
         var (profile, reputation) = await _provisioner.GetOrCreateBothAsync(

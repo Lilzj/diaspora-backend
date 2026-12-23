@@ -29,8 +29,10 @@ public sealed class MediaPrivacyProviderTests
         [MediaOwnerType.Unassigned] = true,
         [MediaOwnerType.UserProfile] = true,
 
-        // Trust's, Housing's and Marketplace's to erase, and said to be still held.
-        [MediaOwnerType.Verification] = false,
+        // An identity document. Trust takes the ones a check names before Media is asked.
+        [MediaOwnerType.Verification] = true,
+
+        // Housing's and Marketplace's to erase, and said to be still held.
         [MediaOwnerType.HousingListing] = false,
         [MediaOwnerType.MarketplaceListing] = false,
 
@@ -81,28 +83,31 @@ public sealed class MediaPrivacyProviderTests
 
     /// <summary>
     /// Trust names its evidence by identifier and never claims it in Media, so an identity document looks exactly
-    /// like an upload nobody used, but for its kind.
+    /// like an upload nobody used, but for its kind. What an organisation proves itself with is claimed for it, and
+    /// is told from its logo by the role. Trust has taken what a check names by the time this runs; these were
+    /// uploaded for one and never sent (23 Dec 2026).
     /// </summary>
     [Fact]
-    public async Task An_identity_document_nobody_claimed_is_left_for_trust_and_said_to_be_held()
+    public async Task An_identity_document_no_check_names_goes_and_is_counted_as_one()
     {
         using var host = new MediaErasureTestHost();
         var member = UserId.New();
+        var organisation = MediaOwner.Create(MediaOwnerType.Organization, Guid.NewGuid());
         var passport = host.Asset(uploader: member, kind: MediaKind.VerificationDocument, fileName: "Passport.png");
-        host.Seed(passport);
+        var certificate = host.Asset(uploader: member, fileName: "Certificate.png");
+        certificate.AttachTo(organisation, MediaReferenceRoles.VerificationEvidence).IsSuccess.Should().BeTrue();
+        var logo = host.Asset(organisation, uploader: member, fileName: "Logo.png");
+        host.Seed(passport, certificate, logo);
 
         var results = await EraseAsync(host, member);
 
         results.Should().ContainSingle(result => result.DataSet == "identity documents and selfies")
             .Which.Should().Be(new ErasureResult(
-                "Media",
-                "identity documents and selfies",
-                ErasureOutcome.Retained,
-                1,
-                "Still held. Deleting an account does not remove identity documents yet."));
+                "Media", "identity documents and selfies", ErasureOutcome.Deleted, 2));
 
-        host.AssetRows().Should().Be(1);
-        host.Storage.DeletedPrefixes.Should().BeEmpty();
+        host.AssetRows().Should().Be(1, "the logo is the organisation's");
+        host.Storage.DeletedPrefixes.Should().BeEquivalentTo(
+            passport.Location.Key.Prefix, certificate.Location.Key.Prefix);
     }
 
     [Fact]

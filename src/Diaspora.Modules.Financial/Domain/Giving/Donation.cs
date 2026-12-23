@@ -197,6 +197,21 @@ public sealed class Donation : AggregateRoot<DonationId>, IAuditableEntity
         Touch(now);
     }
 
+    /// <summary>
+    /// Clears what the donor said, once their account is erased (22 Dec 2026, PR 6). The gift itself is a
+    /// financial record and stays.
+    /// </summary>
+    public void ForgetMessage(DateTimeOffset now)
+    {
+        if (Message is null)
+        {
+            return;
+        }
+
+        Message = null;
+        Touch(now);
+    }
+
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {
         CreatedAt = timestamp;

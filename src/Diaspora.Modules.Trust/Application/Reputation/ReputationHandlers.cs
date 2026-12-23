@@ -6,6 +6,7 @@ using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
@@ -218,17 +219,20 @@ public sealed class RecordConfirmationCommandHandler
     : ICommandHandler<RecordConfirmationCommand, ConfirmationResponse>
 {
     private readonly ICommunityContributionRepository _contributions;
+    private readonly IErasedMemberCheck _erased;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
     public RecordConfirmationCommandHandler(
         ICommunityContributionRepository contributions,
+        IErasedMemberCheck erased,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
         _contributions = contributions;
+        _erased = erased;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _clock = clock;
@@ -258,6 +262,13 @@ public sealed class RecordConfirmationCommandHandler
         if (already)
         {
             return Result.Failure<ConfirmationResponse>(TrustErrors.ConfirmationDuplicate);
+        }
+
+        // The author is whoever the caller names, and a confirmation is a record about them. One who has deleted
+        // their account is not given a new one.
+        if (await _erased.IsErasedAsync(authorId.Value, cancellationToken))
+        {
+            return Result.Failure<ConfirmationResponse>(TrustErrors.ProfileNotFound);
         }
 
         var now = _clock.UtcNow;

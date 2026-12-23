@@ -3,6 +3,7 @@ using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Observability;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -35,6 +36,7 @@ public sealed class VerificationSubmissionCoordinator
     private readonly VerificationTypeHandlerRegistry _handlers;
     private readonly VerificationGrantApplier _grants;
     private readonly BadgeEvaluator _badges;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
@@ -45,6 +47,7 @@ public sealed class VerificationSubmissionCoordinator
         VerificationTypeHandlerRegistry handlers,
         VerificationGrantApplier grants,
         BadgeEvaluator badges,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
@@ -54,6 +57,7 @@ public sealed class VerificationSubmissionCoordinator
         _handlers = handlers;
         _grants = grants;
         _badges = badges;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -101,6 +105,11 @@ public sealed class VerificationSubmissionCoordinator
     /// it, queues it, gives the type's rule a chance to decide, records the timeline entry and
     /// saves. Transactional, and re-entrant — a module submitting from inside its own
     /// transaction joins it rather than opening a nested one.
+    /// <para>
+    /// <b>Refused for a member whose account has been deleted (23 Dec 2026).</b> A phone or an email confirmed just
+    /// before the deletion reaches Trust just after it. The check it would repeat went with the account, so nothing
+    /// else would stop it, and it would bring back the checks, the profile and the badge that were just deleted.
+    /// </para>
     /// </summary>
     public async Task<Result<VerificationRequest>> SubmitAsync(
         VerificationSubmissionInput input, CancellationToken cancellationToken = default)
@@ -112,6 +121,11 @@ public sealed class VerificationSubmissionCoordinator
         if (handler is null)
         {
             return Result.Failure<VerificationRequest>(TrustErrors.VerificationTypeUnsupported);
+        }
+
+        if (await _erased.IsErasedAsync(input.UserId.Value, cancellationToken))
+        {
+            return Result.Failure<VerificationRequest>(TrustErrors.ProfileNotFound);
         }
 
         return await _unitOfWork.ExecuteTransactionalAsync(

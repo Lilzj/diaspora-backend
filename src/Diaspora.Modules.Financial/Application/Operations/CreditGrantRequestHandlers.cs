@@ -7,6 +7,7 @@ using Diaspora.Modules.Financial.Domain.Credits;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -22,6 +23,7 @@ public sealed class RequestCreditGrantCommandHandler
     private readonly ICreditGrantRequestRepository _requests;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
+    private readonly IErasedMemberCheck _erased;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
@@ -30,6 +32,7 @@ public sealed class RequestCreditGrantCommandHandler
         ICreditGrantRequestRepository requests,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
+        IErasedMemberCheck erased,
         IGuidGenerator guids,
         IClock clock,
         IUnitOfWork unitOfWork)
@@ -37,6 +40,7 @@ public sealed class RequestCreditGrantCommandHandler
         _requests = requests;
         _authorization = authorization;
         _currencies = currencies;
+        _erased = erased;
         _guids = guids;
         _clock = clock;
         _unitOfWork = unitOfWork;
@@ -90,6 +94,14 @@ public sealed class RequestCreditGrantCommandHandler
         {
             return Result.Failure<CreditGrantRequestResponse>(Error.Validation(
                 FinancialErrorCodes.AmountInvalid, "A grant must be for more than nothing."));
+        }
+
+        // The request is itself a row about the member, with a reason in it, so it is refused here and not
+        // only when somebody approves it (22 Dec 2026, PR 6).
+        if (await _erased.IsErasedAsync(command.UserId, cancellationToken))
+        {
+            return Result.Failure<CreditGrantRequestResponse>(Error.Conflict(
+                FinancialErrorCodes.AccountClosed, FinancialIdentityService.ClosedMessage));
         }
 
         var request = CreditGrantRequest.Raise(

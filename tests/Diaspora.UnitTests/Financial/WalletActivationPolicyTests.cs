@@ -9,6 +9,7 @@ using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Extensibility.Provisioning;
 using Diaspora.Modules.Financial.Options;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -140,6 +141,7 @@ public sealed class WalletActivationPolicyTests
             _accounts,
             _wallets,
             provisioning,
+            new FakeErasedMembers(),
             guids,
             clock,
             Microsoft.Extensions.Options.Options.Create(new FinancialOptions()));
