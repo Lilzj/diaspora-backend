@@ -33,8 +33,12 @@ public sealed record CreatorStatusChangedDomainEvent(
 /// <summary>
 /// A creator-programme application reached a decided state.
 /// <para>
-/// Raised on approval, refusal and suspension, and on an appeal's outcome. Not raised when the
-/// member saves a draft or a reviewer picks the application up — the member is watching those.
+/// Raised on approval, refusal and suspension, on an appeal's outcome, and when an approval ends. Not
+/// raised when the member saves a draft or a reviewer picks the application up — the member is
+/// watching those.
+/// </para>
+/// <para>
+/// <c>ApprovalEndsAt</c> is the day an approval ends, or ended: the application forgets it when it does.
 /// </para>
 /// </summary>
 public sealed record CreatorVerificationDecidedDomainEvent(
@@ -44,7 +48,18 @@ public sealed record CreatorVerificationDecidedDomainEvent(
     CreatorVerificationState PreviousState,
     CreatorVerificationState CurrentState,
     string? Reason,
-    DateTimeOffset DecidedAt) : DomainEvent;
+    DateTimeOffset DecidedAt,
+    bool CanAppeal,
+    DateTimeOffset? ApprovalEndsAt) : DomainEvent;
+
+/// <summary>A reviewer needs something more before deciding. Raised with what they asked for, and by when.</summary>
+public sealed record CreatorVerificationInformationRequestedDomainEvent(
+    CreatorVerificationApplicationId ApplicationId,
+    CreatorId CreatorId,
+    Guid UserId,
+    IReadOnlyList<string> Requested,
+    DateTimeOffset? RespondBy,
+    DateTimeOffset RequestedAt) : DomainEvent;
 
 /// <summary>
 /// A milestone crossed its target.

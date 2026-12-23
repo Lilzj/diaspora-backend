@@ -340,6 +340,7 @@ public sealed class CreatorVerificationApplication
         }
 
         var previous = State;
+        var approvedUntil = ExpiresAt;
 
         Record(previous, target, actorUserId, reason, now);
 
@@ -347,15 +348,36 @@ public sealed class CreatorVerificationApplication
         mutate?.Invoke(this);
         Touch(now);
 
-        // Only a decided outcome is announced. A reviewer picking the application up and the member
-        // reopening it are steps the member is already watching on screen.
-        if (target is CreatorVerificationState.Approved
+        // What the member is told of: a request they have to answer, and every outcome. A reviewer
+        // picking the application up and the member reopening it are steps they are already watching on
+        // screen.
+        if (target is CreatorVerificationState.MoreInformationRequired)
+        {
+            RaiseDomainEvent(new CreatorVerificationInformationRequestedDomainEvent(
+                Id,
+                CreatorId,
+                UserId,
+                [.. _informationRequests.Select(request => request.Text)],
+                RespondByAt,
+                now));
+        }
+        else if (target is CreatorVerificationState.Approved
             or CreatorVerificationState.Rejected
             or CreatorVerificationState.Suspended
             or CreatorVerificationState.Expired)
         {
             RaiseDomainEvent(new CreatorVerificationDecidedDomainEvent(
-                Id, CreatorId, UserId, previous, target, Trim(reason), now));
+                Id,
+                CreatorId,
+                UserId,
+                previous,
+                target,
+                Trim(reason),
+                now,
+                CanAppeal,
+
+                // An approval that ends has lost its date by now, and its creator is told which day it was.
+                target == CreatorVerificationState.Expired ? approvedUntil : ExpiresAt));
         }
 
         return Result.Success();
