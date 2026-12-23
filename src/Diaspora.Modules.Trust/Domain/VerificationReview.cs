@@ -46,6 +46,13 @@ public sealed class VerificationReview : Entity<VerificationReviewId>
 
     public DateTimeOffset DecidedAt { get; private set; }
 
+    /// <summary>
+    /// Whether this is the person answering a reviewer (23 Dec 2026). The one step here that nobody decided, and the
+    /// one whose <see cref="Notes"/> are the person's own words.
+    /// </summary>
+    public bool IsAnswer =>
+        FromStatus == VerificationStatus.NeedMoreInfo && ToStatus == VerificationStatus.Pending;
+
     private VerificationReview() { }
 
     private VerificationReview(

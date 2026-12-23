@@ -140,6 +140,10 @@ public sealed class SubmitVerificationCommandValidator : AbstractValidator<Submi
 /// means for a module retrying after a timeout. The steps in between are identical for both and
 /// now live in one place, which is the point.
 /// </para>
+/// <para>
+/// <b>The same form answers a reviewer who asked for more (23 Dec 2026).</b> The notice tells the member to send what
+/// is missing and the app opens the form again, so this is where the answer arrives.
+/// </para>
 /// </summary>
 public sealed class SubmitVerificationCommandHandler
     : ICommandHandler<SubmitVerificationCommand, VerificationResponse>
@@ -187,12 +191,14 @@ public sealed class SubmitVerificationCommandHandler
         // One open request per type. Two live submissions is two reviewers doing the same
         // work and reaching possibly different answers.
         var existing = await _submissions.FindDuplicateAsync(input, cancellationToken);
-        if (existing is not null)
+        if (existing is not null && !VerificationSubmissionCoordinator.IsAnswer(input, existing))
         {
             return Result.Failure<VerificationResponse>(TrustErrors.VerificationDuplicate);
         }
 
-        var submitted = await _submissions.SubmitAsync(input, cancellationToken);
+        var submitted = existing is null
+            ? await _submissions.SubmitAsync(input, cancellationToken)
+            : await _submissions.AnswerAsync(input, existing, cancellationToken);
 
         return submitted.IsFailure
             ? Result.Failure<VerificationResponse>(submitted.Error)

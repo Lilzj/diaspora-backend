@@ -142,6 +142,24 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(subject.Owner, subject)).State.Should().Be("Verified", "the first ask still stands");
     }
 
+    [Theory]
+    [InlineData(Landlord)]
+    [InlineData(Home)]
+    public async Task What_a_reviewer_asks_for_is_sent_by_asking_again(string kind)
+    {
+        var subject = await SubjectAsync(kind);
+        var asked = await AskAsync(subject);
+
+        await SendWhatWasAskedForAsync(subject.Owner, asked, document =>
+            subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence(document)));
+
+        (await ReadAsync(subject.Owner, subject)).State.Should().Be("Pending", "it is with the reviewer again");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), subject)).State.Should().Be("Verified");
+    }
+
     /// <summary>
     /// The repair for a page stuck at "Pending" since before Housing listened. Trust's own
     /// <c>reapply-outcome</c> cannot do it: it settles the member's standing and publishes no outcome.

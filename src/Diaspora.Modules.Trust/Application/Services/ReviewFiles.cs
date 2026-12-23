@@ -56,19 +56,29 @@ public sealed class ReviewFiles
     /// False when one of them names no upload, or one that is not theirs, or one that is gone. Nothing is kept then, and
     /// the caller refuses the check.
     /// </returns>
-    public async Task<bool> KeepAsync(VerificationRequest verification, CancellationToken cancellationToken = default)
+    public Task<bool> KeepAsync(VerificationRequest verification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(verification);
 
-        var uploads = verification.Documents
-            .Select(document => document.StorageKey)
-            .Append(verification.SelfieStorageKey)
-            .Where(reference => !string.IsNullOrWhiteSpace(reference))
-            .Select(MediaFileReference.Read)
-            .ToList();
+        return KeepAsync(verification, FilesOf(verification), cancellationToken);
+    }
 
-        return uploads.TrueForAll(upload => upload is not null)
-            && await KeepAsync(verification.Id.Value, verification.UserId, uploads, cancellationToken);
+    /// <summary>
+    /// Keeps what an answer to a reviewer adds to a check (23 Dec 2026), and asks about nothing else: an earlier file may
+    /// be gone, and that is no reason to refuse the new one.
+    /// </summary>
+    /// <param name="waiting">The check, without the answer.</param>
+    /// <param name="answered">What the check would be with it.</param>
+    /// <param name="cancellationToken">The usual.</param>
+    /// <returns>False as above, and then the answer is refused.</returns>
+    public Task<bool> KeepAsync(
+        VerificationRequest waiting, VerificationRequest answered, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(waiting);
+        ArgumentNullException.ThrowIfNull(answered);
+
+        return KeepAsync(
+            waiting, FilesOf(answered).Where(reference => !waiting.HasFile(reference)), cancellationToken);
     }
 
     /// <summary>
@@ -151,6 +161,21 @@ public sealed class ReviewFiles
         }
 
         return letGo;
+    }
+
+    private static IEnumerable<string?> FilesOf(VerificationRequest verification) =>
+        verification.Documents
+            .Select(document => document.StorageKey)
+            .Append(verification.SelfieStorageKey)
+            .Where(reference => !string.IsNullOrWhiteSpace(reference));
+
+    private async Task<bool> KeepAsync(
+        VerificationRequest verification, IEnumerable<string?> references, CancellationToken cancellationToken)
+    {
+        var uploads = references.Select(MediaFileReference.Read).ToList();
+
+        return uploads.TrueForAll(upload => upload is not null)
+            && await KeepAsync(verification.Id.Value, verification.UserId, uploads, cancellationToken);
     }
 
     private async Task<bool> KeepAsync(

@@ -16,11 +16,18 @@ namespace Diaspora.Modules.Guides.Extensibility.Intelligence;
 /// </summary>
 public sealed record AuthorityVerificationOutcome
 {
-    private AuthorityVerificationOutcome(Guid caseId) => CaseId = caseId;
+    private AuthorityVerificationOutcome(Guid caseId, bool isAnswer)
+    {
+        CaseId = caseId;
+        IsAnswer = isAnswer;
+    }
 
     /// <summary>The case a reviewer will work. Stored on the subject, correlated on inbound.</summary>
     public Guid CaseId { get; }
 
+    /// <summary>Whether the claim answered the reviewer of that case, who had asked for more (23 Dec 2026).</summary>
+    public bool IsAnswer { get; }
+
     /// <summary>A claim was raised and is with a reviewer.</summary>
-    public static AuthorityVerificationOutcome Deferred(Guid caseId) => new(caseId);
+    public static AuthorityVerificationOutcome Deferred(Guid caseId, bool isAnswer = false) => new(caseId, isAnswer);
 }

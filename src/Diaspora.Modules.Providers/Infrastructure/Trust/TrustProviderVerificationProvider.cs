@@ -98,7 +98,7 @@ public sealed class TrustProviderVerificationProvider : IProviderVerificationPro
         // out of the submission response would be a second path to a verified badge, and the
         // whole point of the projection is that there is exactly one.
         return Result.Success(
-            ProviderVerificationOutcome.Deferred(submitted.Value.VerificationId));
+            ProviderVerificationOutcome.Deferred(submitted.Value.VerificationId, submitted.Value.IsAnswer));
     }
 
     /// <summary>

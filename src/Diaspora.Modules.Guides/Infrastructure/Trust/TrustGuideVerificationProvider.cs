@@ -92,7 +92,7 @@ public sealed class TrustGuideVerificationProvider : IGuideVerificationProvider
         // of the submission response would be a second path to a verified mark, and the whole
         // point of the projection is that there is exactly one.
         return Result.Success(
-            GuideVerificationOutcome.Deferred(submitted.Value.VerificationId));
+            GuideVerificationOutcome.Deferred(submitted.Value.VerificationId, submitted.Value.IsAnswer));
     }
 
     /// <summary>

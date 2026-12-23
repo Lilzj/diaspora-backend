@@ -15,6 +15,10 @@ namespace Diaspora.Modules.Location.Application.EventHandlers;
 /// its evidence is being reviewed invites the member to submit again — which is exactly the
 /// duplicate Trust then has to reject.
 /// </para>
+/// <para>
+/// Trust publishes the same check again when the member answers its reviewer (23 Dec 2026), and the answer may name
+/// another country.
+/// </para>
 /// </summary>
 public sealed class VerificationSubmittedProjectionHandler
     : IntegrationEventHandler<VerificationSubmittedIntegrationEvent>
@@ -56,7 +60,15 @@ public sealed class VerificationSubmittedProjectionHandler
             reason: null,
             cancellationToken);
 
-        if (applied)
+        var released = await _projector.EndOtherWaitsAsync(
+            integrationEvent.UserId,
+            integrationEvent.TargetCountry,
+            integrationEvent.VerificationId,
+            integrationEvent.SubmittedAt,
+            _clock.UtcNow,
+            cancellationToken);
+
+        if (applied || released)
         {
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }

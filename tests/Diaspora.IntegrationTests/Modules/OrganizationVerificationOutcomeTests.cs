@@ -125,6 +125,46 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(creator, organization)).VerificationState.Should().Be("Verified", "the first ask still stands");
     }
 
+    [Fact]
+    public async Task What_a_reviewer_asks_for_is_sent_by_asking_again()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var administrator = await JoinAsync(creator, organization, "Administrator");
+        var asked = await AskAsync(administrator, organization);
+
+        await SendWhatWasAskedForAsync(administrator, asked, document => administrator.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", Evidence(document)));
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Pending", "it is with the reviewer again");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), organization)).VerificationState.Should().Be("Verified");
+    }
+
+    /// <summary>
+    /// The question went to whoever asked for the check. Everything on a check is one person's: it is in their
+    /// download, and it goes with their account.
+    /// </summary>
+    [Fact]
+    public async Task Somebody_else_who_runs_it_does_not_answer_the_reviewer()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var administrator = await JoinAsync(creator, organization, "Administrator");
+        var asked = await AskAsync(administrator, organization);
+        await DecideAsync(asked, AskForMore);
+        var waiting = await RecordOfAsync(asked);
+
+        var answered = await creator.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", await EvidenceAsync(creator));
+
+        answered.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await answered.Content.ReadAsStringAsync()).Should().Contain(CommunityLifeErrorCodes.VerificationAlreadyPending);
+        (await RecordOfAsync(asked)).Should().Equal(waiting);
+    }
+
     /// <summary>
     /// The repair for a page stuck at "Pending" since before this module listened. Trust's own
     /// <c>reapply-outcome</c> cannot do it: it settles the member's standing and publishes no outcome.

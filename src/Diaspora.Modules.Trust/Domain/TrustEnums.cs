@@ -151,7 +151,13 @@ public enum VerificationDocumentType
     BusinessRegistration = 15,
     OrganizationDocument = 16,
     GuideEvidence = 17,
-    Other = 18
+    Other = 18,
+
+    /// <summary>
+    /// A selfie that a later one has replaced (23 Dec 2026). Nobody sends one as a document: the selfie of a check
+    /// has a place of its own, and this is where the one before it is kept.
+    /// </summary>
+    Selfie = 19
 }
 
 /// <summary>The lifecycle of one attached document.</summary>

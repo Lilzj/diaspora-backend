@@ -61,8 +61,12 @@ public sealed class SubmitSellerVerificationCommandHandler
             return Result.Failure(submitted.Error);
         }
 
-        var recorded = seller.Value.SubmitForVerification(
-            _clock.UtcNow, caller, submitted.Value);
+        var (verificationId, isAnswer) = submitted.Value;
+
+        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
+        var recorded = isAnswer && seller.Value.TrustMark.VerificationId == verificationId
+            ? Result.Success()
+            : seller.Value.SubmitForVerification(_clock.UtcNow, caller, verificationId);
 
         if (recorded.IsFailure)
         {

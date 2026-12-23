@@ -27,10 +27,8 @@ namespace Diaspora.IntegrationTests.Modules;
 /// </para>
 /// </summary>
 [Collection(AssortedCollection.Name)]
-public sealed class ProviderTrustSubmissionTests : PooledIdentityTestBase
+public sealed class ProviderTrustSubmissionTests : TrustOutcomeTestBase
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public ProviderTrustSubmissionTests(CustomWebApplicationFactory factory) : base(factory) { }
 
     private async Task<Guid> RegisterProviderAsync(string name)
@@ -154,6 +152,31 @@ public sealed class ProviderTrustSubmissionTests : PooledIdentityTestBase
     }
 
     [Fact]
+    public async Task What_a_reviewer_asks_for_is_sent_by_claiming_again()
+    {
+        var (_, auth) = await RegisterVerifiedMemberAsync();
+        Api.Authenticate(auth.Tokens.AccessToken);
+        var owner = SignedInAs(auth.User.Id, auth.Tokens.AccessToken).Client;
+        var providerId = await RegisterProviderAsync("Kigali Home Repairs");
+        var first = await owner.UploadIdentityPhotoAsync();
+        var claim = (await SubmitAsync(providerId, auth.Tokens.AccessToken, first)).Value;
+        await DecideAsync(claim.TrustVerificationId, AskForMore);
+
+        var repeated = await SubmitAsync(providerId, auth.Tokens.AccessToken, first);
+        repeated.IsFailure.Should().BeTrue("the reviewer has read that one");
+        repeated.Error.Code.Should().Be("providers.verification.already-pending");
+
+        var missing = await owner.UploadIdentityPhotoAsync();
+        var answered = await SubmitAsync(providerId, auth.Tokens.AccessToken, missing);
+        answered.IsSuccess.Should().BeTrue(answered.IsFailure ? answered.Error.Code : null);
+        answered.Value.Should().BeEquivalentTo(claim, "it is the same claim, and the same check");
+
+        var check = await CheckAsync(claim.TrustVerificationId);
+        check.Status.Should().Be(VerificationStatus.Pending);
+        check.Documents.Select(document => document.MediaId).Should().BeEquivalentTo(new Guid?[] { first, missing });
+    }
+
+    [Fact]
     public async Task Two_providers_owned_by_one_member_are_two_separate_claims()
     {
         // The case that made subjects necessary. Under Trust's old member-scoped duplicate rule
@@ -176,7 +199,7 @@ public sealed class ProviderTrustSubmissionTests : PooledIdentityTestBase
     }
 
     private async Task<SharedKernel.Results.Result<ProviderVerificationClaimAccepted>> SubmitAsync(
-        Guid providerId, string accessToken) =>
+        Guid providerId, string accessToken, Guid? document = null) =>
         await SendAsync(
             new SubmitProviderVerificationCommand
             {
@@ -184,7 +207,7 @@ public sealed class ProviderTrustSubmissionTests : PooledIdentityTestBase
                 Request = new SubmitProviderVerificationRequest
                 {
                     Kind = "Business",
-                    EvidenceMediaIds = [await HttpClient.UploadIdentityPhotoAsync()]
+                    EvidenceMediaIds = [document ?? await HttpClient.UploadIdentityPhotoAsync()]
                 }
             },
             accessToken);

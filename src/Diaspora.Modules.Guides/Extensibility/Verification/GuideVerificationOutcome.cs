@@ -23,6 +23,12 @@ public sealed record GuideVerificationOutcome
     /// </summary>
     public Guid? VerificationId { get; init; }
 
+    /// <summary>
+    /// Whether the claim answered a reviewer who had asked for more (23 Dec 2026). <see cref="VerificationId"/> is then
+    /// the case that was waiting.
+    /// </summary>
+    public bool IsAnswer { get; init; }
+
     /// <summary>SCREAMING_SNAKE, matching the deciding system's vocabulary where one applies.</summary>
     public string? ReasonCode { get; init; }
 
@@ -42,9 +48,10 @@ public sealed record GuideVerificationOutcome
     };
 
     /// <summary>Handed to a queue. Somebody will decide later.</summary>
-    public static GuideVerificationOutcome Deferred(Guid verificationId) => new()
+    public static GuideVerificationOutcome Deferred(Guid verificationId, bool isAnswer = false) => new()
     {
         State = GuideVerificationState.Pending,
-        VerificationId = verificationId
+        VerificationId = verificationId,
+        IsAnswer = isAnswer
     };
 }

@@ -20,7 +20,7 @@ namespace Diaspora.Modules.Housing.Infrastructure.Trust;
 /// <b>What it may do is ask.</b> Approval, rejection, revocation, badge assignment and outcome
 /// publication are Trust's alone and are not reachable from here — which is why the methods return
 /// a case identifier rather than a decision, and why nothing in this file can set a
-/// <c>HousingTrustMark</c> to verified.
+/// <c>HousingTrustMark</c> to verified. Beside it they say whether the ask answered a reviewer who had wanted more.
 /// </para>
 /// <para>
 /// <b>Why a verified landlord matters more here than a verified seller does in B10.</b> A
@@ -71,7 +71,7 @@ public sealed class HousingTrustVerificationProvider
     /// have learned what a landlord is, and the next vertical would need a Trust change.
     /// </para>
     /// </summary>
-    public async Task<Result<Guid>> SubmitLandlordAsync(
+    public async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitLandlordAsync(
         LandlordProfile landlord,
         UserId requestedBy,
         IReadOnlyList<Guid> evidenceMediaIds,
@@ -130,7 +130,7 @@ public sealed class HousingTrustVerificationProvider
     /// what lets a verified landlord still have one property reviewed.
     /// </para>
     /// </summary>
-    public async Task<Result<Guid>> SubmitListingAsync(
+    public async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitListingAsync(
         HousingListing listing,
         UserId requestedBy,
         IReadOnlyList<Guid> evidenceMediaIds,
@@ -187,12 +187,12 @@ public sealed class HousingTrustVerificationProvider
     /// case for the same subject. An identifier made from the profile or the property would find a decided
     /// case as well, so whoever was refused once could never be checked again.
     /// </summary>
-    private async Task<Result<Guid>> SubmitAsync(
+    private async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitAsync(
         TrustVerificationSubmissionRequest request, CancellationToken cancellationToken)
     {
         if (_submission is null)
         {
-            return Result.Failure<Guid>(HousingErrors.VerificationUnavailable);
+            return Result.Failure<(Guid, bool)>(HousingErrors.VerificationUnavailable);
         }
 
         try
@@ -209,10 +209,10 @@ public sealed class HousingTrustVerificationProvider
 
                 // Trust's own refusal reason is passed through unchanged. Replacing it with a
                 // generic message would leave the claimant unable to fix what was wrong.
-                return Result.Failure<Guid>(result.Error);
+                return Result.Failure<(Guid, bool)>(result.Error);
             }
 
-            return Result.Success(result.Value.VerificationId);
+            return Result.Success((result.Value.VerificationId, result.Value.IsAnswer));
         }
         catch (OperationCanceledException)
         {
@@ -226,7 +226,7 @@ public sealed class HousingTrustVerificationProvider
                 "Submitting a {Type} verification to Trust failed.",
                 request.VerificationType);
 
-            return Result.Failure<Guid>(HousingErrors.VerificationUnavailable);
+            return Result.Failure<(Guid, bool)>(HousingErrors.VerificationUnavailable);
         }
 #pragma warning restore CA1031
     }

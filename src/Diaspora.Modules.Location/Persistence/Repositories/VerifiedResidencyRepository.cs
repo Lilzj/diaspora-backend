@@ -41,6 +41,18 @@ public sealed class VerifiedResidencyRepository : IVerifiedResidencyRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<VerifiedResidency>> ListWaitingAsync(
+        UserId userId, Guid verificationId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+
+        return await Residencies
+            .Where(residency => residency.UserId == userId
+                && residency.VerificationId == verificationId
+                && residency.State == ResidencyVerificationState.UnderReview)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyDictionary<UserId, IReadOnlyList<VerifiedResidency>>> ListByUsersAsync(
         IReadOnlyCollection<UserId> userIds, CancellationToken cancellationToken = default)
     {

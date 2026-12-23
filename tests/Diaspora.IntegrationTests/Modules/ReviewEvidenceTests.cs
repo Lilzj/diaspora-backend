@@ -28,7 +28,6 @@ namespace Diaspora.IntegrationTests.Modules;
 [Collection(AssortedCollection.Name)]
 public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
 {
-    private const string Verifications = "/api/v1/trust/verifications";
     private const string Appeals = "/api/v1/trust/appeals";
 
     /// <summary>One answer, whether the file is somebody else's, or gone, or never was.</summary>
@@ -71,6 +70,28 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
         await DaysPassAsync(100, sent.Check, sent.Files);
 
         (await Factory.KeptAsync(sent.Files)).Should().Equal(sent.Files);
+    }
+
+    /// <summary>
+    /// The first files of a check that was sent before checks kept them may be gone by now. The member is not asked for
+    /// those again when they send what the reviewer wants.
+    /// </summary>
+    [Fact]
+    public async Task What_a_member_sends_to_a_reviewer_who_asked_for_more_is_kept_too()
+    {
+        var sent = await SendAsync(await NewcomerAsync());
+        await DecideAsync(sent.Check, AskForMore);
+        await Factory.ForgetClaimsAsync(sent.Document);
+        await Factory.GiveUploadsToAsync((await NewcomerAsync()).Id, sent.Document);
+        await Factory.SweepAfterAsync(UploadTestDriver.PastTheGrace, sent.Document);
+        (await Factory.IsKeptAsync(sent.Document)).Should().BeFalse("the starting point");
+
+        var added = await sent.Member.Client.UploadIdentityPhotoAsync();
+        (await AskAsync(sent.Member, $"{Verifications}/identity", Naming(added, sent.Selfie))).Should().Be(sent.Check);
+        await Factory.SweepAfterAsync(UploadTestDriver.PastTheGrace, added);
+
+        (await Factory.KeptAsync(added, sent.Selfie)).Should().Equal(added, sent.Selfie);
+        (await Factory.HolderAsync(added)).Should().Be((MediaOwnerType.Verification, sent.Check));
     }
 
     [Fact]
@@ -173,18 +194,17 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
         (await Factory.HolderAsync(own)).Should().BeNull("nothing is held for a check that was not taken in");
     }
 
-    /// <summary>Whatever becomes of a form that is sent while a reviewer waits for more.</summary>
     [Fact]
     public async Task A_check_that_waits_for_more_is_given_only_the_members_own_uploads()
     {
         var theirs = await (await NewcomerAsync()).Client.UploadIdentityPhotoAsync();
         var sent = await SendAsync(await NewcomerAsync());
-        await DecideAsync(sent.Check, new { decision = "NeedMoreInfo", details = "Please send the back of the card." });
+        await DecideAsync(sent.Check, AskForMore);
 
         var answer = await sent.Member.Client.PostAsJsonAsync(
             $"{Verifications}/identity", Naming(theirs, sent.Selfie), JsonOptions);
 
-        answer.IsSuccessStatusCode.Should().BeFalse();
+        (await Refusal.ReadAsync(answer)).Should().Be(AddItAgain);
         (await OpenAsync(sent.Member, sent.Check)).Documents.Should().ContainSingle();
         (await Factory.HolderAsync(theirs)).Should().BeNull();
     }
