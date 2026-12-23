@@ -1,5 +1,6 @@
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
+using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
@@ -7,12 +8,17 @@ using Diaspora.SharedKernel.Identity;
 namespace Diaspora.Modules.Financial.Application.Campaigns;
 
 /// <summary>
-/// Shows a fundraiser without the member who runs it while they wait for their account to be deleted
-/// (23 Dec 2026).
+/// Shows a fundraiser without the member who runs it, and takes no gifts for it, while they wait for their account
+/// to be deleted (23 Dec 2026).
 /// <para>
 /// People gave to it, so the erasure keeps the story and what was raised, and takes the member's name, the numbers
 /// to reach them on and their pictures off it. It reads that way from the day they ask. One run for an
 /// organisation is the organisation's, and so is the name on it.
+/// </para>
+/// <para>
+/// <b>A gift would hold the deletion up.</b> An account whose fundraiser still holds money is not deleted, so one
+/// from a stranger would put it off by a week, and by another after that, until the member came back to settle it.
+/// Everybody else reads that the fundraiser is paused, which is what it is, and never why.
 /// </para>
 /// <para>
 /// Whoever manages fundraisers for the platform still reads all of it.
@@ -36,56 +42,55 @@ public sealed class LeavingFundraisers
     }
 
     public async Task<CampaignResponse> ShowAsync(
-        Campaign campaign, CampaignResponse response, CancellationToken cancellationToken) =>
-        await IsRunByOneAsync(campaign, cancellationToken)
-            ? response with
+        Campaign campaign, CampaignResponse response, CancellationToken cancellationToken)
+    {
+        if (!await IsRunByOneAsync(campaign, cancellationToken))
+        {
+            return response;
+        }
+
+        // Nobody can give to it, whoever reads.
+        var resting = response with { CanDonate = false };
+
+        return ReadsEverything
+            ? resting
+            : resting with
             {
+                Status = campaign.AcceptsDonations ? nameof(CampaignStatus.Paused) : response.Status,
                 OrganizerName = NoName,
                 BeneficiaryName = campaign.RaisedForItsOrganizer ? NoName : response.BeneficiaryName,
                 CoverImage = null,
                 Gallery = []
-            }
-            : response;
+            };
+    }
 
     public async Task<IReadOnlyList<CampaignUpdateResponse>> ShowAsync(
         Campaign campaign, IReadOnlyList<CampaignUpdateResponse> updates, CancellationToken cancellationToken) =>
-        await IsRunByOneAsync(campaign, cancellationToken)
+        !ReadsEverything && await IsRunByOneAsync(campaign, cancellationToken)
             ? [.. updates.Select(update => update with { AuthorName = NoName, MediaReferences = [] })]
             : updates;
 
-    /// <summary>The causes donations are made to, each of which a fundraiser opened when it was published.</summary>
-    public async Task<IReadOnlyList<DonationCauseResponse>> ShowAsync(
-        IReadOnlyList<DonationCauseResponse> causes, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether a cause takes no gifts for now. Each fundraiser opened one when it was published, and that is what
+    /// people give to.
+    /// </summary>
+    public async Task<bool> RestsAsync(DonationCause cause, CancellationToken cancellationToken) =>
+        (await ListRestingAsync(cancellationToken)).Contains(cause.Id.Value);
+
+    /// <summary>Those of these causes that somebody can give to.</summary>
+    public async Task<IReadOnlyList<DonationCause>> ListOpenAsync(
+        IReadOnlyList<DonationCause> causes, CancellationToken cancellationToken)
     {
-        var leaving = await ListLeavingAsync(cancellationToken);
+        var resting = await ListRestingAsync(cancellationToken);
 
-        if (leaving.Count == 0)
-        {
-            return causes;
-        }
-
-        var theirs = await _campaigns.ListCausesRunByAsync(
-            [.. leaving.Select(member => member.Value)], cancellationToken);
-
-        return
-        [
-            .. causes.Select(cause => theirs.Contains(cause.CauseId)
-                ? cause with
-                {
-                    OrganizerName = NoName,
-                    ContactPhone = null,
-                    ContactWhatsapp = null,
-                    MediaReference = null
-                }
-                : cause)
-        ];
+        return resting.Count == 0 ? causes : [.. causes.Where(cause => !resting.Contains(cause.Id.Value))];
     }
 
     /// <summary>What somebody wrote with a gift goes with their account. The gift is the fundraiser's record.</summary>
     public async Task<IReadOnlyList<CampaignSupporterResponse>> ShowAsync(
         IReadOnlyList<CampaignSupporterResponse> supporters, CancellationToken cancellationToken)
     {
-        var leaving = await ListLeavingAsync(cancellationToken);
+        IReadOnlyList<UserId> leaving = ReadsEverything ? [] : await _leaving.ListAsync(cancellationToken);
 
         return leaving.Count == 0
             ? supporters
@@ -97,10 +102,19 @@ public sealed class LeavingFundraisers
             ];
     }
 
+    private bool ReadsEverything => _authorization.Has(FinancialPermissions.GivingManage);
+
     private async Task<bool> IsRunByOneAsync(Campaign campaign, CancellationToken cancellationToken) =>
         campaign.OrganizationId is null
-        && (await ListLeavingAsync(cancellationToken)).Contains(UserId.From(campaign.OrganizerUserId));
+        && await _leaving.IncludesAsync(UserId.From(campaign.OrganizerUserId), cancellationToken);
 
-    private async Task<IReadOnlyList<UserId>> ListLeavingAsync(CancellationToken cancellationToken) =>
-        _authorization.Has(FinancialPermissions.GivingManage) ? [] : await _leaving.ListAsync(cancellationToken);
+    private async Task<IReadOnlySet<Guid>> ListRestingAsync(CancellationToken cancellationToken)
+    {
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return leaving.Count == 0
+            ? new HashSet<Guid>()
+            : await _campaigns.ListCausesRunByAsync(
+                [.. leaving.Select(member => member.Value)], cancellationToken);
+    }
 }

@@ -1,3 +1,4 @@
+using Diaspora.Modules.Financial.Application.Campaigns;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
@@ -9,10 +10,12 @@ namespace Diaspora.Modules.Financial.Application.Services;
 public sealed class DonationCauseDirectory : IDonationCauseDirectory
 {
     private readonly IDonationCauseRepository _causes;
+    private readonly LeavingFundraisers _leaving;
 
-    public DonationCauseDirectory(IDonationCauseRepository causes)
+    public DonationCauseDirectory(IDonationCauseRepository causes, LeavingFundraisers leaving)
     {
         _causes = causes;
+        _leaving = leaving;
     }
 
     public async Task<DonationCauseSnapshot?> FindAsync(
@@ -25,7 +28,7 @@ public sealed class DonationCauseDirectory : IDonationCauseDirectory
             : new DonationCauseSnapshot(
                 cause.Id.Value,
                 cause.Title,
-                cause.IsActive,
+                cause.IsActive && !await _leaving.RestsAsync(cause, cancellationToken),
                 cause.Accepts(ContributionKind.Goods) || cause.Accepts(ContributionKind.Supplies),
                 cause.CountryCode);
     }

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Diaspora.Contracts.Identity.V1.Requests;
 using Diaspora.Contracts.Identity.V1.Responses;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Diaspora.IntegrationTests.Common;
 
@@ -177,6 +178,17 @@ public abstract partial class HiddenWhileWaitingTestBase : PooledIdentityTestBas
 
         return $"{(int)answer.StatusCode} {said.ToJsonString()}"
             .Replace(id.ToString(), "(id)", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>What one module answers another, asked the way a request of its own would.</summary>
+    protected async Task<T> AskAsync<TService, T>(Func<TService, Task<T>> ask)
+        where TService : notnull
+    {
+        ArgumentNullException.ThrowIfNull(ask);
+
+        using var scope = Factory.Services.CreateScope();
+
+        return await ask(scope.ServiceProvider.GetRequiredService<TService>());
     }
 
     // ── Plumbing ─────────────────────────────────────────────────────────────────────────────

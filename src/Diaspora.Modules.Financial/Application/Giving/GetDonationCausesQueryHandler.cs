@@ -9,7 +9,7 @@ using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.Giving;
 
-/// <summary>Reads the active causes.</summary>
+/// <summary>Reads the causes that can be given to.</summary>
 public sealed class GetDonationCausesQueryHandler
     : IQueryHandler<GetDonationCausesQuery, IReadOnlyList<DonationCauseResponse>>
 {
@@ -30,18 +30,18 @@ public sealed class GetDonationCausesQueryHandler
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var causes = await _causes.ListActiveAsync(query.CountryCode, cancellationToken);
+        var causes = await _leaving.ListOpenAsync(
+            await _causes.ListActiveAsync(query.CountryCode, cancellationToken), cancellationToken);
         var facts = await _currencies.AllAsync(cancellationToken);
 
         var filtered = Enum.TryParse<ContributionKind>(query.SupportKind, true, out var kind)
             ? causes.Where(cause => cause.Accepts(kind)).ToList()
             : causes;
 
-        return Result.Success(await _leaving.ShowAsync(
-            [
-                .. filtered.Select(cause => FinancialMapper.ToResponse(
-                    cause, facts.TryGetValue(cause.Currency, out var currency) ? currency.Symbol : null))
-            ],
-            cancellationToken));
+        return Result.Success<IReadOnlyList<DonationCauseResponse>>(
+        [
+            .. filtered.Select(cause => FinancialMapper.ToResponse(
+                cause, facts.TryGetValue(cause.Currency, out var currency) ? currency.Symbol : null))
+        ]);
     }
 }

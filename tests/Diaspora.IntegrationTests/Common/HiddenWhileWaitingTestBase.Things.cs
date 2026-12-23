@@ -208,14 +208,20 @@ public abstract partial class HiddenWhileWaitingTestBase
         return creator;
     }
 
-    protected static async Task<Guid> UpdateAsync(WaitingTestMember author, string body, TestStreet street)
+    protected static async Task<Guid> UpdateAsync(
+        WaitingTestMember author,
+        string body,
+        TestStreet street,
+        string category = "Traffic",
+        Guid? publishAsOrganizationId = null)
     {
         ArgumentNullException.ThrowIfNull(street);
 
         return (await PostAsync(author, "/api/v1/community/posts", new
         {
             body,
-            category = "Traffic",
+            category,
+            publishAsOrganizationId,
             urgency = "Normal",
             countryCode = Country,
             cityName = City,
@@ -295,6 +301,17 @@ public abstract partial class HiddenWhileWaitingTestBase
         return id;
     }
 
+    protected static async Task JoinOrganizationAsync(
+        WaitingTestMember person, Guid organization, WaitingTestMember owner, string role)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        var members = $"/api/v1/community-life/organizations/{organization}/members";
+        var membership = (await PostAsync(person, members)).GetProperty("membershipId").GetGuid();
+
+        await DataAsync(await owner.Client.PutAsJsonAsync($"{members}/{membership}/role", new { role }, JsonOptions));
+    }
+
     protected static async Task<Guid> GuideAsync(WaitingTestMember author, string title)
     {
         ArgumentNullException.ThrowIfNull(author);
@@ -364,16 +381,25 @@ public abstract partial class HiddenWhileWaitingTestBase
         });
     }
 
-    /// <summary>A country's page of knowledge, opened by staff once in a database, with a guide at its top.</summary>
+    /// <summary>A guide at the top of a country's page of knowledge, which staff open when there is none yet.</summary>
     protected async Task OpenThePageOfTheCountryAsync(Guid guide)
     {
         const string page = $"/api/v1/knowledge/admin/countries/{Country}";
 
         var staff = await StaffAsync();
+        var isNew = (await staff.Client.GetAsync(page)).StatusCode == HttpStatusCode.NotFound;
 
-        await PostAsync(staff, page, new { displayName = "Seychelles" });
+        if (isNew)
+        {
+            await PostAsync(staff, page, new { displayName = "Seychelles" });
+        }
+
         await PostAsync(staff, $"{page}/featured", new { guideId = guide });
-        await PostAsync(staff, $"{page}/publish");
+
+        if (isNew)
+        {
+            await PostAsync(staff, $"{page}/publish");
+        }
     }
 
     /// <summary>Confirms who a member is to the money side, without which nobody raises or gives any.</summary>
@@ -396,13 +422,15 @@ public abstract partial class HiddenWhileWaitingTestBase
     }
 
     /// <summary>A published fundraiser, which stays in public when the account of whoever runs it goes.</summary>
-    protected static async Task<Guid> FundraiserAsync(WaitingTestMember organizer, string picture)
+    protected static async Task<Guid> FundraiserAsync(
+        WaitingTestMember organizer, string picture, Guid? organizationId = null)
     {
         const string root = "/api/v1/communities/campaigns";
 
         var fundraiser = (await PostAsync(organizer, root, new
         {
             title = "A new roof",
+            organizationId,
             summary = "Ours blew away.",
             story = "The whole story, at length.",
             category = "Repatriation",
