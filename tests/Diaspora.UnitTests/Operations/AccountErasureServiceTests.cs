@@ -3,6 +3,7 @@ using Diaspora.Operations.Privacy;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Identity;
 using Diaspora.Platform.Modules;
+using Diaspora.Platform.Operations.Policies;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.UnitTests.Common;
 using FluentAssertions;
@@ -82,7 +83,10 @@ public sealed class AccountErasureServiceTests
         using var context = new DiasporaDbContext(
             new DbContextOptionsBuilder<DiasporaDbContext>().UseSqlite("DataSource=:memory:").Options);
 
-        ((IDataErasureProvider)new IdentityDataErasureProvider(context)).Stage.Should().Be(ErasureStage.Identity);
+        IDataErasureProvider provider = new IdentityDataErasureProvider(
+            context, new PolicyErasureRetention(new OperationalPolicyCatalog([])));
+
+        provider.Stage.Should().Be(ErasureStage.Identity);
     }
 
     [Fact]

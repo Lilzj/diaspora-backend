@@ -41,7 +41,7 @@ internal static class MediaPrivacy
         + "Files on anything that is deleted go with it.";
 
     /// <summary>The owner's words for content Q13 holds (21 Dec 2026).</summary>
-    public const string UnderReviewReason = "Under review; deleted when the review ends";
+    public const string UnderReviewReason = "Under review; deleted when the review ends.";
 
     /// <summary>Trust's, whose erasure is the next PR but one. Said here, because the files are held here.</summary>
     public const string IdentityDocumentsReason =

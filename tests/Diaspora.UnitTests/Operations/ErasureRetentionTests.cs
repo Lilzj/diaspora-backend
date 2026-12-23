@@ -19,18 +19,43 @@ namespace Diaspora.UnitTests.Operations;
 public sealed class ErasureRetentionTests
 {
     private const string FinancialWords =
-        "Financial records are kept for 7 years, as the law requires, then deleted. They are keyed to an " +
-        "identifier that no longer names you.";
+        "Financial records are kept for 7 years, as the law requires, then deleted. They show you as a deleted member.";
 
     private const string ComplaintWords = "Kept for 12 months for complaints and legal claims, then deleted.";
 
+    private const string SecurityWords =
+        "Kept for 12 months in case your account was misused, then deleted. It includes the devices and internet " +
+        "addresses you signed in from.";
+
     [Fact]
-    public void The_two_receipt_reasons_read_as_the_owner_decided()
+    public void The_receipt_reasons_read_as_the_owner_decided()
     {
         var retention = new PolicyErasureRetention(PlatformCatalogue());
 
         retention.FinancialRecordsReason.Should().Be(FinancialWords);
         retention.ComplaintsReason.Should().Be(ComplaintWords);
+        retention.SecurityActivityReason.Should().Be(SecurityWords);
+    }
+
+    /// <summary>
+    /// One period for both, because the owner set one for safety records. A deployment that changes it
+    /// changes every sentence that names it.
+    /// </summary>
+    [Fact]
+    public void The_security_activity_is_kept_as_long_as_the_other_safety_records()
+    {
+        var twoYears = new PolicyErasureRetention(new OperationalPolicyCatalog(
+        [
+            new PlatformOperationalPolicyContributor(),
+            new Declares(new RecoveryPolicy(OperationalPolicyNames.Recovery.TrustComplaints, version: 2)
+            {
+                Description = "Two years.",
+                RetentionPeriod = TimeSpan.FromDays(365 * 2)
+            })
+        ]));
+
+        twoYears.ComplaintsReason.Should().StartWith("Kept for 24 months for complaints");
+        twoYears.SecurityActivityReason.Should().StartWith("Kept for 24 months in case your account was misused");
     }
 
     [Fact]
@@ -64,6 +89,7 @@ public sealed class ErasureRetentionTests
         retention.Complaints.Should().Be(TimeSpan.FromDays(365));
         retention.FinancialRecordsReason.Should().Be(FinancialWords);
         retention.ComplaintsReason.Should().Be(ComplaintWords);
+        retention.SecurityActivityReason.Should().Be(SecurityWords);
     }
 
     [Fact]

@@ -1,10 +1,12 @@
 using Diaspora.Modules.GeographicIntelligence.Application.Services;
 using Diaspora.Modules.GeographicIntelligence.Domain.Routing;
 using Diaspora.Modules.GeographicIntelligence.Domain.Safety;
+using Diaspora.Modules.GeographicIntelligence.Infrastructure.Privacy;
 using Diaspora.Modules.GeographicIntelligence.Infrastructure.Routing;
 using Diaspora.Modules.GeographicIntelligence.Infrastructure.Safety;
 using Diaspora.Modules.GeographicIntelligence.Options;
 using Diaspora.Platform.Modules;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Operations.Resilience;
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
@@ -65,6 +67,10 @@ public sealed class GeographicIntelligenceModule : IPlatformModule
 
         RegisterComposition(services);
         RegisterProviders(services);
+
+        // It holds nothing about anybody, and says so when a member asks for their data or leaves.
+        services.AddScoped<IDataErasureProvider, GeographicIntelligencePrivacyProvider>();
+        services.AddScoped<IDataExportProvider, GeographicIntelligencePrivacyProvider>();
     }
 
     private static void RegisterComposition(IServiceCollection services)

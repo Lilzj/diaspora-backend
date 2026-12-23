@@ -27,6 +27,12 @@ public static class IdentityPrivacy
     public const string Module = "Identity";
 
     /// <summary>
+    /// The record of sign-ins, lockouts and changes to the account, under the name of the screen that shows
+    /// a member their own.
+    /// </summary>
+    public const string SecurityActivityDataSet = "security activity";
+
+    /// <summary>
     /// The country code the tombstone numbers sit under.
     /// <para>
     /// 999 is not assigned to any country by the ITU, so a placeholder cannot collide with a real
@@ -59,20 +65,23 @@ public static class IdentityPrivacy
 /// </para>
 /// <para>
 /// <b>Security events are the deliberate exception.</b> They are the record of sign-ins, failures and
-/// lockouts — the trail that answers "was this account compromised before it was closed" — and they
-/// are keyed to a user id that is no longer attached to a person once the row above it is anonymised.
-/// Keeping them is the same judgement the ledger makes, and the receipt says so rather than quietly
-/// leaving them out.
+/// lockouts — the trail that answers "was this account compromised before it was closed". They no longer
+/// lead to a name once the row above them is anonymised, but they still hold the internet addresses and
+/// devices the member used, so the receipt says that as well, and how long they are kept (23 Dec 2026).
 /// </para>
 /// </summary>
 public sealed class IdentityDataErasureProvider : IDataErasureProvider
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly IErasureRetention _retention;
 
-    public IdentityDataErasureProvider(DiasporaDbContext dbContext)
+    public IdentityDataErasureProvider(DiasporaDbContext dbContext, IErasureRetention retention)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(retention);
+
         _dbContext = dbContext;
+        _retention = retention;
     }
 
     public string Module => IdentityPrivacy.Module;
@@ -98,16 +107,13 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
         return
         [
             new ErasureResult(Module, "account", ErasureOutcome.Anonymized, 1),
-            new ErasureResult(Module, "sessions", ErasureOutcome.Deleted,
+            Deleted("sessions",
                 await _dbContext.Set<UserSession>().IgnoreQueryFilters().CountAsync(x => x.UserId == typed, cancellationToken)),
-            new ErasureResult(Module, "devices", ErasureOutcome.Deleted,
+            Deleted("devices",
                 await _dbContext.Set<UserDevice>().IgnoreQueryFilters().CountAsync(x => x.UserId == typed, cancellationToken)),
-            new ErasureResult(Module, "one-time codes", ErasureOutcome.Deleted,
+            Deleted("one-time codes",
                 await _dbContext.Set<OtpChallenge>().IgnoreQueryFilters().CountAsync(x => x.UserId == typed, cancellationToken)),
-            new ErasureResult(Module, "security events", ErasureOutcome.Retained,
-                await _dbContext.Set<SecurityEvent>().IgnoreQueryFilters().CountAsync(x => x.UserId == typed, cancellationToken),
-                "The sign-in and lockout trail is kept for security investigation. It is keyed to an "
-                + "identifier that no longer names anybody once the account is anonymised."),
+            await SecurityActivityAsync(typed, cancellationToken),
         ];
     }
 
@@ -126,15 +132,15 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
 
         // Sessions first: whatever else happens, the member must stop being signed in. Refresh tokens
         // are an owned collection of the session, so they go with it rather than needing their own pass.
-        results.Add(new ErasureResult(Module, "sessions", ErasureOutcome.Deleted,
+        results.Add(Deleted("sessions",
             await _dbContext.Set<UserSession>().IgnoreQueryFilters()
                 .Where(x => x.UserId == typed).ExecuteDeleteAsync(cancellationToken)));
 
-        results.Add(new ErasureResult(Module, "devices", ErasureOutcome.Deleted,
+        results.Add(Deleted("devices",
             await _dbContext.Set<UserDevice>().IgnoreQueryFilters()
                 .Where(x => x.UserId == typed).ExecuteDeleteAsync(cancellationToken)));
 
-        results.Add(new ErasureResult(Module, "one-time codes", ErasureOutcome.Deleted,
+        results.Add(Deleted("one-time codes",
             await _dbContext.Set<OtpChallenge>().IgnoreQueryFilters()
                 .Where(x => x.UserId == typed).ExecuteDeleteAsync(cancellationToken)));
 
@@ -156,13 +162,23 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
 
         results.Add(new ErasureResult(Module, "account", ErasureOutcome.Anonymized, 1));
 
-        results.Add(new ErasureResult(Module, "security events", ErasureOutcome.Retained,
-            await _dbContext.Set<SecurityEvent>().IgnoreQueryFilters()
-                .CountAsync(x => x.UserId == typed, cancellationToken),
-            "The sign-in and lockout trail is kept for security investigation. It is keyed to an "
-            + "identifier that no longer names anybody once the account is anonymised."));
+        results.Add(await SecurityActivityAsync(typed, cancellationToken));
 
         return results;
+    }
+
+    private ErasureResult Deleted(string dataSet, int count) =>
+        new(Module, dataSet, count == 0 ? ErasureOutcome.NothingHeld : ErasureOutcome.Deleted, count);
+
+    private async Task<ErasureResult> SecurityActivityAsync(UserId user, CancellationToken cancellationToken)
+    {
+        var held = await _dbContext.Set<SecurityEvent>().IgnoreQueryFilters()
+            .CountAsync(x => x.UserId == user, cancellationToken);
+
+        return held == 0
+            ? new(Module, IdentityPrivacy.SecurityActivityDataSet, ErasureOutcome.NothingHeld, 0)
+            : new(Module, IdentityPrivacy.SecurityActivityDataSet, ErasureOutcome.Retained, held,
+                _retention.SecurityActivityReason);
     }
 
     /// <summary>
@@ -301,7 +317,7 @@ public sealed class IdentityDataExportProvider : IDataExportProvider
         [
             new ExportSection(Module, "account", [account]),
             new ExportSection(Module, "devices", deviceRecords),
-            new ExportSection(Module, "security events (most recent 500)", securityRecords),
+            new ExportSection(Module, $"{IdentityPrivacy.SecurityActivityDataSet} (most recent 500)", securityRecords),
         ];
     }
 }
