@@ -75,11 +75,9 @@ public sealed class TrustGuideVerificationProvider : IGuideVerificationProvider
                 RequestedBy = GuidesModuleMetadata.Name,
                 SupportingNotes = request.Notes,
 
-                // The guide id is the idempotency key, so a timed-out submission retried by the
-                // member — or a replayed message — returns the original case rather than opening
-                // a second. A guide is one subject with one live claim about its accuracy, unlike
-                // a provider that may resubmit a different kind of proof.
-                CorrelationId = request.GuideId,
+                // No correlation id. Trust finds a claim that is still open by its subject, so a retry returns
+                // the original case. It answers a correlation id with a case it has already decided too, and a
+                // guide that asked again would wait on that one for ever.
                 Metadata = DescribeClaim(request)
             },
             cancellationToken);

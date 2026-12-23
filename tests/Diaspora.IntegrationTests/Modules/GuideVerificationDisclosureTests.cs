@@ -108,6 +108,26 @@ public sealed class GuideVerificationDisclosureTests : PooledIdentityTestBase
         (await ReadAsync(reader, path)).Page.TrustMark.State.Should().Be("Verified");
     }
 
+    [Theory]
+    [InlineData("PartiallyApprove")]
+    [InlineData("Reject")]
+    public async Task An_author_can_send_what_was_missing_and_ask_again(string answer)
+    {
+        var staff = await StaffAsync("Moderator");
+        var author = await MemberAsync();
+        var guide = await PublishAsync(author);
+
+        var first = await OpenCheckAsync(author, staff, guide.GuideId);
+        await DecideAsync(staff, first, answer);
+
+        var second = await OpenCheckAsync(author, staff, guide.GuideId);
+        second.Should().NotBe(first, "nobody looks at a check again once it has its answer");
+        await DecideAsync(staff, second, "Approve");
+
+        (await ReadAsync(Factory.CreateClient(), $"{Root}/{guide.GuideId}")).Page.TrustMark.State
+            .Should().Be("Verified");
+    }
+
     /// <summary>Featuring a guide and noting it answer with the guide, and only staff can do either.</summary>
     [Fact]
     public async Task Staff_who_act_on_a_guide_are_answered_with_the_real_state()

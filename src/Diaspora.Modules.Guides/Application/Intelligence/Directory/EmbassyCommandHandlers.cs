@@ -302,12 +302,6 @@ public sealed class SubmitEmbassyVerificationCommandHandler
             return Result.Failure<EmbassyResponse>(IntelligenceErrors.EmbassyNotFound);
         }
 
-        if (embassy.VerificationCaseId is not null && !embassy.IsVerified)
-        {
-            return Result.Failure<EmbassyResponse>(
-                IntelligenceErrors.VerificationAlreadyPending);
-        }
-
         var submitted = await _providers.SubmitAsync(
             new AuthorityVerificationRequest
             {
@@ -334,6 +328,13 @@ public sealed class SubmitEmbassyVerificationCommandHandler
         if (submitted.IsFailure)
         {
             return Result.Failure<EmbassyResponse>(submitted.Error);
+        }
+
+        // The same case again means that it is still open.
+        if (submitted.Value.CaseId == embassy.VerificationCaseId)
+        {
+            return Result.Failure<EmbassyResponse>(
+                IntelligenceErrors.VerificationAlreadyPending);
         }
 
         embassy.RecordVerificationCase(submitted.Value.CaseId);

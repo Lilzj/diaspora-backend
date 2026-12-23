@@ -20,10 +20,9 @@ namespace Diaspora.Modules.Guides.Infrastructure.Trust;
 /// keeps a verified badge on an immigration department meaningful.
 /// </para>
 /// <para>
-/// <b>The subject identifier is the idempotency key.</b> An authority is one subject with one live
-/// claim about its legitimacy, so a timed-out submission retried by an editor — or a replayed message
-/// — returns the original case rather than opening a second, which would leave two reviewers deciding
-/// the same question and two decisions arriving out of order at one projection.
+/// <b>No correlation id.</b> Trust finds a claim that is still open by its subject, so an editor's retry
+/// returns the original case rather than opening a second. It answers a correlation id with a case it has
+/// already decided too, which would make its first answer about an institution the last.
 /// </para>
 /// <para>
 /// The submission contract lives in <c>Diaspora.Contracts</c>, so this module still holds no reference
@@ -82,7 +81,6 @@ public sealed class TrustAuthorityVerificationProvider : IAuthorityVerificationP
                 CountryCode = request.CountryCode,
                 RequestedBy = GuidesModuleMetadata.Name,
                 SupportingNotes = request.Notes,
-                CorrelationId = request.SubjectId,
                 Metadata = DescribeClaim(request)
             },
             cancellationToken);
