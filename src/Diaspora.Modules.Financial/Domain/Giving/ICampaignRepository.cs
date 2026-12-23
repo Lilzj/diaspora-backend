@@ -43,6 +43,9 @@ public interface ICampaignRepository
 
     Task<Campaign?> FindAsync(CampaignId campaignId, CancellationToken cancellationToken = default);
 
+    /// <summary>The same, untracked: for a question about one that nothing is about to change.</summary>
+    Task<Campaign?> GetForReadAsync(CampaignId campaignId, CancellationToken cancellationToken = default);
+
     /// <summary>The idempotency check. A retried creation replays rather than creating a second.</summary>
     Task<Campaign?> FindByIdempotencyKeyAsync(
         Guid organizerUserId, string idempotencyKey, CancellationToken cancellationToken = default);
@@ -84,6 +87,10 @@ public interface ICampaignUpdateRepository
     void Update(CampaignUpdate update);
 
     Task<CampaignUpdate?> FindAsync(
+        CampaignUpdateId updateId, CancellationToken cancellationToken = default);
+
+    /// <summary>The same, untracked: for a question about one that nothing is about to change.</summary>
+    Task<CampaignUpdate?> GetForReadAsync(
         CampaignUpdateId updateId, CancellationToken cancellationToken = default);
 
     Task<CampaignUpdate?> FindByIdempotencyKeyAsync(

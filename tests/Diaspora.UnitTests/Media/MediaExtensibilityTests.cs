@@ -4,11 +4,14 @@ using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Modules.Media.Extensibility.Processing;
 using Diaspora.Modules.Media.Extensibility.Storage;
+using Diaspora.Modules.Media.Infrastructure.Platform;
 using Diaspora.Modules.Media.Infrastructure.Processing;
 using Diaspora.Modules.Media.Options;
+using Diaspora.Platform.Services.Abstractions;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Xunit;
 
 namespace Diaspora.UnitTests.Media;
@@ -207,6 +210,51 @@ public sealed class MediaExtensibilityTests
 
         decision.IsDenial.Should().BeFalse();
         decision.IsAbstention.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A module that may not use this one says who may see its files through the platform (23 Dec 2026). That lets
+    /// somebody read a file it shows. It never refuses one, and it opens nothing but reading.
+    /// </summary>
+    [Theory]
+    [InlineData(true, MediaAccessLevel.Read, MediaReferenceRoles.Cover, true)]
+    [InlineData(false, MediaAccessLevel.Read, MediaReferenceRoles.Cover, false)]
+    [InlineData(true, MediaAccessLevel.Manage, MediaReferenceRoles.Cover, false)]
+    [InlineData(true, MediaAccessLevel.Read, null, false)]
+    public async Task What_a_module_answers_through_the_platform_opens_a_file_to_read_and_no_more(
+        bool included, MediaAccessLevel level, string? role, bool allowed)
+    {
+        var registry = new MediaAccessPolicyRegistry(
+        [
+            new FileAudiencePolicy(Audience(MediaOwnerType.Fundraiser, included))
+        ]);
+
+        var decision = await registry.EvaluateAsync(
+            Request(MediaOwnerType.Fundraiser) with { RequestedLevel = level, Role = role });
+
+        (decision.Allowed is true).Should().Be(allowed);
+        decision.IsDenial.Should().BeFalse("whoever uploaded it goes on seeing it");
+    }
+
+    [Fact]
+    public void A_policy_and_an_answer_through_the_platform_for_one_owner_type_fail_loudly_too()
+    {
+        var act = () => new MediaAccessPolicyRegistry(
+        [
+            new FakePolicy(MediaOwnerType.Fundraiser, MediaAccessDecision.Abstain()),
+            new FileAudiencePolicy(Audience(MediaOwnerType.Fundraiser, included: true))
+        ]);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*claim owner type*");
+    }
+
+    private static IFileAudience Audience(MediaOwnerType type, bool included)
+    {
+        var audience = Substitute.For<IFileAudience>();
+        audience.OwnerType.Returns(type);
+        audience.IncludesCallerAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(included);
+
+        return audience;
     }
 
     // ── Pipeline planning ────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Diaspora.Modules.Financial.Application.Campaigns;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Accounts;
 using Diaspora.Modules.Financial.Domain.Advertising;
@@ -194,7 +195,7 @@ internal static class FinancialPrivacy
 /// <para>
 /// <b>What people gave to stays readable.</b> A fundraiser that was published is closed and keeps its story and its
 /// updates, without the name or the pictures of whoever ran it. One an organisation runs is the organisation's: it is
-/// not closed, and the name on it is not the member's.
+/// not closed, the name on it is not the member's, and its pictures stay on it.
 /// </para>
 /// </summary>
 public sealed class FinancialDataErasureProvider : IDataErasureProvider
@@ -202,6 +203,7 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
     private readonly DiasporaDbContext _dbContext;
     private readonly ILedgerPostingService _ledger;
     private readonly FinancialIdentityService _identities;
+    private readonly FundraiserPictureClaimer _pictures;
     private readonly IErasureRetention _retention;
     private readonly IClock _clock;
 
@@ -209,18 +211,21 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
         DiasporaDbContext dbContext,
         ILedgerPostingService ledger,
         FinancialIdentityService identities,
+        FundraiserPictureClaimer pictures,
         IErasureRetention retention,
         IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(identities);
+        ArgumentNullException.ThrowIfNull(pictures);
         ArgumentNullException.ThrowIfNull(retention);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _ledger = ledger;
         _identities = identities;
+        _pictures = pictures;
         _retention = retention;
         _clock = clock;
     }
@@ -381,11 +386,19 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
             },
             cancellationToken);
 
-    /// <summary>The fourth phase: what says who they were, on the rows that stay.</summary>
+    /// <summary>
+    /// The fourth phase: what says who they were, on the rows that stay.
+    /// <para>
+    /// The pictures go with the references to them (23 Dec 2026). A fundraiser holds its pictures, and what something
+    /// holds is not deleted with the member who uploaded it, so each module takes the files of what it forgets.
+    /// </para>
+    /// </summary>
     private Task ForgetAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
-            () =>
+            async () =>
             {
+                await _pictures.EraseAsync(plan.FundraisersNamed, plan.UpdatesNamed, cancellationToken);
+
                 var now = _clock.UtcNow;
 
                 plan.AccountsNamed.ForEach(account => account.ForgetHolder(MemberProfile.ErasedDisplayName, now));
@@ -398,24 +411,22 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
                     fundraiser => fundraiser.ForgetOrganizer(MemberProfile.ErasedDisplayName, now));
                 plan.UpdatesNamed.ForEach(update => update.ForgetAuthor(MemberProfile.ErasedDisplayName, now));
                 plan.CausesNamed.ForEach(cause => cause.ForgetOrganizer(MemberProfile.ErasedDisplayName, now));
-
-                return Task.CompletedTask;
             },
             cancellationToken);
 
     /// <summary>The last phase: what was never money, and what nothing hangs off.</summary>
     private Task RemoveAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
-            () =>
+            async () =>
             {
+                await _pictures.EraseAsync(plan.FundraisersUnpublished, [], cancellationToken);
+
                 _dbContext.Set<PayoutDestination>().RemoveRange(plan.DestinationsUnused);
                 _dbContext.Set<RewardAccount>().RemoveRange(plan.Points);
                 _dbContext.Set<RewardGrantRequest>().RemoveRange(plan.PointRequests);
                 _dbContext.Set<CommunityContribution>().RemoveRange(plan.Pledges);
                 _dbContext.Set<Campaign>().RemoveRange(plan.FundraisersUnpublished);
                 _dbContext.Set<AdCampaign>().RemoveRange(plan.AdsUnpaid);
-
-                return Task.CompletedTask;
             },
             cancellationToken);
 

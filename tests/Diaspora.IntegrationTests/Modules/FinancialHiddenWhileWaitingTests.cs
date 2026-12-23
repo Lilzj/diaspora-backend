@@ -32,13 +32,14 @@ public sealed class FinancialHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         var organizer = await PayingMemberAsync();
         var reader = await PayingMemberAsync();
 
-        var picture = Words("picture-");
+        var picture = (await PictureAsync(organizer)).ToString();
+        var told = (await PictureAsync(organizer)).ToString();
         var fundraiser = await FundraiserAsync(organizer, picture);
         await PostAsync(organizer, $"{Fundraisers}/{fundraiser}/updates", new
         {
             title = "The first week",
             body = "Thank you all.",
-            mediaReferences = new[] { picture }
+            mediaReferences = new[] { told }
         });
 
         var page = $"{Fundraisers}/{fundraiser}";
@@ -69,7 +70,9 @@ public sealed class FinancialHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
             ["something given away for it"] = () => AskAsync<IDonationCauseDirectory, int>(
                 async directory => (await directory.FindAsync(cause))!.IsActive ? 1 : 0),
             ["the name on what they told the supporters"] = Says(reader.Client, $"{page}/updates", name),
-            ["the picture on what they told the supporters"] = Says(reader.Client, $"{page}/updates", picture)
+            ["the picture on what they told the supporters"] = Says(reader.Client, $"{page}/updates", told),
+            ["the picture itself"] = Shows(reader, picture),
+            ["the picture they told the supporters with"] = Shows(reader, told)
         });
 
         await AskToBeDeletedAsync(organizer);
@@ -149,7 +152,7 @@ public sealed class FinancialHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         var organization = await OrganizationAsync(owner, words, Street);
         await JoinOrganizationAsync(organizer, organization, owner, "Administrator");
 
-        var picture = Words("picture-");
+        var picture = (await PictureAsync(organizer)).ToString();
         var fundraiser = await FundraiserAsync(organizer, picture, organization);
         var page = $"{Fundraisers}/{fundraiser}";
         var before = await GetAsync(supporter.Client, page);
@@ -159,6 +162,7 @@ public sealed class FinancialHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         var after = await GetAsync(supporter.Client, page);
         after.GetProperty("organizerName").GetString().Should().Be(words);
         after.GetProperty("coverImage").GetString().Should().Be(picture);
+        (await Shows(supporter, picture)()).Should().Be(1);
         after.GetProperty("status").GetString().Should().Be(before.GetProperty("status").GetString());
         after.GetProperty("canDonate").GetBoolean().Should().BeTrue();
         (await OfferAsync(supporter, fundraiser)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -194,6 +198,10 @@ public sealed class FinancialHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
 
         return member;
     }
+
+    /// <summary>One when somebody can open a picture itself, whether or not a page still shows it.</summary>
+    private static Func<Task<int>> Shows(WaitingTestMember reader, string picture) => async () =>
+        (await reader.Client.GetAsync($"/api/v1/media/{picture}")).StatusCode == HttpStatusCode.OK ? 1 : 0;
 
     /// <summary>A gift that is promised and not paid yet.</summary>
     private static async Task<HttpResponseMessage> OfferAsync(

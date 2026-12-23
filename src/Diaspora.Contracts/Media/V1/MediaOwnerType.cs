@@ -70,6 +70,15 @@ public enum MediaOwnerType
     /// <summary>A creator's application for a grant: what they attached to it (23 Dec 2026).</summary>
     GrantApplication = 18,
 
+    /// <summary>A fundraiser: its cover and its gallery (23 Dec 2026).</summary>
+    Fundraiser = 19,
+
+    /// <summary>
+    /// What the organiser of a fundraiser tells the people who gave: the pictures of one update (23 Dec 2026). Not
+    /// <see cref="Fundraiser"/>, which lets go of a picture as soon as its own page no longer shows it.
+    /// </summary>
+    FundraiserUpdate = 20,
+
     /// <summary>An owner type a later module introduced before this enum caught up.</summary>
     Other = 99
 }

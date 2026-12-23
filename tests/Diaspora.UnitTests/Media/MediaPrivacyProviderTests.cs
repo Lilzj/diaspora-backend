@@ -50,6 +50,8 @@ public sealed class MediaPrivacyProviderTests
         [MediaOwnerType.Message] = false,
         [MediaOwnerType.Comment] = false,
         [MediaOwnerType.GrantApplication] = false,
+        [MediaOwnerType.Fundraiser] = false,
+        [MediaOwnerType.FundraiserUpdate] = false,
 
         // Claimed by no module, so nothing shows one to anybody.
         [MediaOwnerType.Community] = true,

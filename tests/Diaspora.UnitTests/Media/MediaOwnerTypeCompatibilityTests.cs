@@ -76,13 +76,15 @@ public class MediaOwnerTypeCompatibilityTests
     }
 
     /// <summary>
-    /// The pages and the application that hold their own files since 23 Dec 2026, appended the same way. Media's rows
-    /// hold the name, so the name is as fixed as the number.
+    /// The pages, the application and the fundraisers that hold their own files since 23 Dec 2026, appended the same
+    /// way. Media's rows hold the name, so the name is as fixed as the number.
     /// </summary>
     [Theory]
     [InlineData(MediaOwnerType.SellerProfile, 16, "sellerProfile")]
     [InlineData(MediaOwnerType.LandlordProfile, 17, "landlordProfile")]
     [InlineData(MediaOwnerType.GrantApplication, 18, "grantApplication")]
+    [InlineData(MediaOwnerType.Fundraiser, 19, "fundraiser")]
+    [InlineData(MediaOwnerType.FundraiserUpdate, 20, "fundraiserUpdate")]
     public void Every_owner_type_that_came_after_the_comment_is_appended_too(
         MediaOwnerType type, int expected, string wire)
     {

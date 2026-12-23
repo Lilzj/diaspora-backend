@@ -192,6 +192,9 @@ public sealed class FinancialModule : IPlatformModule
         services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
             Application.Privacy.FinancialDeletionBlockers>();
 
+        // 23 Dec 2026. The pictures a fundraiser shows, asked for before Media deletes what nothing holds.
+        services.AddScoped<Platform.Operations.Privacy.IFilesInUse, Persistence.FundraiserPicturesInUse>();
+
         // 22 Dec 2026, PR 6. A member's erasure and their export.
         services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
             Infrastructure.Privacy.FinancialDataErasureProvider>();
@@ -440,6 +443,15 @@ public sealed class FinancialModule : IPlatformModule
 
         services.AddScoped<Application.Campaigns.CampaignAccessService>();
         services.AddScoped<Application.Campaigns.LeavingFundraisers>();
+
+        // The pictures on fundraisers and their updates (23 Dec 2026): kept with what shows them, and opened by whoever
+        // may open that. Both through the platform, because Media is a module and this one uses none.
+        services.AddScoped<Application.Campaigns.FundraiserPictureClaimer>();
+        services.AddScoped<Application.Campaigns.FundraiserAudience>();
+        services.AddScoped<Platform.Services.Abstractions.IFileAudience>(
+            provider => provider.GetRequiredService<Application.Campaigns.FundraiserAudience>());
+        services.AddScoped<
+            Platform.Services.Abstractions.IFileAudience, Application.Campaigns.FundraiserUpdateAudience>();
 
         // The one thing on this platform that decides whether a payment bought a membership. A
         // service rather than a handler because the route that needs it belongs to another module
