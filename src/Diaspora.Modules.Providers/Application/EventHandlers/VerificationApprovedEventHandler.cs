@@ -26,13 +26,16 @@ public sealed class VerificationApprovedEventHandler
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
+        // Part of a claim earns no badge, but it is an answer, so the claim stops reading Pending and the
+        // business reads what is missing.
         return _projector.ApplyAsync(
             integrationEvent.UserId,
             integrationEvent.VerificationId,
             integrationEvent.VerificationType,
-            ProviderVerificationState.Verified,
+            integrationEvent.Partial ? ProviderVerificationState.Unverified : ProviderVerificationState.Verified,
             integrationEvent.ApprovedAt,
             integrationEvent.ExpiresAt,
+            reason: integrationEvent.Details,
             cancellationToken: cancellationToken);
     }
 }

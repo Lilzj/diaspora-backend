@@ -1096,7 +1096,7 @@ public sealed class Guide
                 GuideTrustMark.Revoked(verificationId, reason, decidedAt),
             GuideVerificationState.Pending =>
                 GuideTrustMark.Pending(decidedAt, verificationId),
-            _ => GuideTrustMark.Cleared(reason, decidedAt)
+            _ => GuideTrustMark.Cleared(verificationId, reason, decidedAt)
         };
 
         Touch();

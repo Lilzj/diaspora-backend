@@ -48,7 +48,7 @@ public sealed class ProviderVerificationDisclosureTests : PooledIdentityTestBase
         var stranger = await PersonAsync();
         var business = await RegisterAsync(owner);
 
-        await RefuseAsync(await SubmitAsync(owner, business));
+        await DecideAsync(await SubmitAsync(owner, business), "Reject");
 
         // The business is told, so the silence below is a choice and not a refusal that never arrived.
         var (page, _) = await ReadAsync(owner, $"{Root}/{business.Value}");
@@ -66,6 +66,28 @@ public sealed class ProviderVerificationDisclosureTests : PooledIdentityTestBase
         var listed = await BodyAsync(await stranger.Client.GetAsync($"{Root}?query={Uri.EscapeDataString(page.Name)}"));
         listed.Should().Contain(business.Value.ToString(), "the business is still in the directory");
         listed.Should().NotContain(Code).And.NotContain(Sentence).And.NotContain("Rejected");
+    }
+
+    /// <summary>It is an answer, so the business stops waiting and reads what is missing. It is no badge.</summary>
+    [Fact]
+    public async Task Part_of_a_check_gives_the_business_no_badge_until_the_rest_is_approved()
+    {
+        var owner = await PersonAsync();
+        var stranger = await PersonAsync();
+        var business = await RegisterAsync(owner);
+        var path = $"{Root}/{business.Value}";
+
+        var check = await SubmitAsync(owner, business);
+        await DecideAsync(check, "PartiallyApprove");
+
+        var (page, _) = await ReadAsync(owner, path);
+        page.Verification.Status.Should().Be("Unverified");
+        page.Verification.Claims.Should().ContainSingle(claim => claim.State == "Unverified" && claim.Reason == Sentence);
+        (await ReadAsync(stranger, path)).Page.Verification.Should().BeEquivalentTo(NothingProven);
+
+        await DecideAsync(check, "Approve");
+
+        (await ReadAsync(stranger, path)).Page.Verification.VerifiedKinds.Should().Equal("Business");
     }
 
     [Fact]
@@ -261,16 +283,14 @@ public sealed class ProviderVerificationDisclosureTests : PooledIdentityTestBase
         return accepted.Value.TrustVerificationId;
     }
 
-    /// <summary>Refuses it the way a reviewer does, and lets the decision travel back to the business.</summary>
-    private async Task RefuseAsync(Guid trustVerificationId)
+    /// <summary>Decides it the way a reviewer does, and lets the decision travel back to the business.</summary>
+    private async Task DecideAsync(Guid trustVerificationId, string decision)
     {
         await SignInAsRoleAsync("Moderator");
 
         await BodyAsync(await HttpClient.PostAsJsonAsync(
-            $"/api/v1/trust/verifications/{trustVerificationId}/assign", new { }));
-        await BodyAsync(await HttpClient.PostAsJsonAsync(
             $"/api/v1/trust/verifications/{trustVerificationId}/review",
-            new { decision = "Reject", rejectionReason = Code, details = Sentence }));
+            new { decision, rejectionReason = Code, details = Sentence }));
 
         await Factory.DrainOutboxAsync();
     }

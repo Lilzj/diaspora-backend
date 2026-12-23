@@ -1668,12 +1668,23 @@ public sealed class Provider
             _verifications.Add(claim);
         }
 
+        // Delivery is unordered, and a late answer must not undo a newer one: the approval of part of a claim
+        // would take back the badge that approving the rest has given.
+        if (claim.DecidedAt > decidedAt)
+        {
+            return Result.Success();
+        }
+
         var previous = claim.State;
 
         switch (outcome)
         {
             case ProviderVerificationState.Verified:
                 claim.Grant(decidedAt, expiresAt);
+                break;
+
+            case ProviderVerificationState.Unverified:
+                claim.Withhold(decidedAt, reason);
                 break;
 
             case ProviderVerificationState.Rejected:
@@ -2076,6 +2087,10 @@ public sealed class Provider
         {
             case ProviderVerificationState.Verified:
                 certification.MarkVerified(decidedAt);
+                break;
+
+            case ProviderVerificationState.Unverified:
+                certification.MarkClaimed();
                 break;
 
             case ProviderVerificationState.Rejected:

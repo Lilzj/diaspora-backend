@@ -28,7 +28,7 @@ public sealed class TrustVerificationOutcomeHandler
                 integrationEvent.VerificationId,
                 OrganizationVerificationState.Unverified,
                 badge: null,
-                "Only part of this could be confirmed. Ask again with more evidence.",
+                integrationEvent.Details,
                 integrationEvent.ApprovedAt,
                 cancellationToken);
         }

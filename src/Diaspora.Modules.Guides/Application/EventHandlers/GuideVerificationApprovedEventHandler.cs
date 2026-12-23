@@ -46,6 +46,21 @@ public sealed class GuideVerificationApprovedEventHandler
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
+        // Part of a claim earns no mark, but it is an answer, so the guide stops reading Pending and its author
+        // reads what is missing. The register shows nothing that is still open, so it has nothing to change.
+        if (integrationEvent.Partial)
+        {
+            await _projector.ApplyAsync(
+                integrationEvent.VerificationId,
+                integrationEvent.VerificationType,
+                GuideVerificationState.None,
+                integrationEvent.ApprovedAt,
+                reason: integrationEvent.Details,
+                cancellationToken: cancellationToken);
+
+            return;
+        }
+
         await _projector.ApplyAsync(
             integrationEvent.VerificationId,
             integrationEvent.VerificationType,

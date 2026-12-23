@@ -56,6 +56,20 @@ public sealed class TrustNotificationRuleContributor : INotificationRuleContribu
 
         yield return new NotificationRuleSeed
         {
+            Key = NotificationTemplateKeys.VerificationApprovedInPart,
+            EventName = typeof(VerificationApprovedIntegrationEvent).FullName!,
+            Audience = "member-in-part",
+            TemplateKey = NotificationTemplateKeys.VerificationApprovedInPart,
+            CategoryKey = NotificationCategoryKeys.Trust,
+            Priority = NotificationPriority.High,
+            Channels = Everywhere,
+
+            // Two answers inside an hour are two messages: each names something else that is missing.
+            DeduplicationWindow = TimeSpan.Zero
+        };
+
+        yield return new NotificationRuleSeed
+        {
             Key = "trust.verification.rejected",
             EventName = typeof(VerificationRejectedIntegrationEvent).FullName!,
             Audience = "member",

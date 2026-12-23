@@ -253,7 +253,7 @@ public class GuideTrustMarkTests
     }
 
     [Fact]
-    public void Clearing_a_mark_keeps_the_reason_and_drops_the_case()
+    public void Clearing_a_mark_keeps_the_reason_and_the_case()
     {
         var guide = VerifiedGuide();
 
@@ -262,10 +262,20 @@ public class GuideTrustMarkTests
             Approved.AddDays(1)).IsSuccess.Should().BeTrue();
 
         guide.TrustMark.State.Should().Be(GuideVerificationState.None);
-        guide.TrustMark.VerificationId.Should().BeNull(
-            "a cleared claim is closed; a later decision must not be attributed to it");
+        guide.TrustMark.VerificationId.Should().Be(CaseId,
+            "Trust may still approve it, the rest of it or all of it on appeal, and names only the case");
         guide.TrustMark.Reason.Should().Be("The reviewer declined.");
         guide.TrustMark.Badge.Should().BeNull();
+    }
+
+    /// <summary>A reviewer may write twice as much as the page keeps, and the answer still has to land.</summary>
+    [Fact]
+    public void A_reason_longer_than_the_mark_keeps_is_cut()
+    {
+        var written = new string('x', GuideTrustMark.MaxReasonLength * 2);
+
+        GuideTrustMark.Cleared(CaseId, written, Approved).Reason.Should().HaveLength(GuideTrustMark.MaxReasonLength);
+        GuideTrustMark.Revoked(CaseId, written, Approved).Reason.Should().HaveLength(GuideTrustMark.MaxReasonLength);
     }
 
     [Fact]

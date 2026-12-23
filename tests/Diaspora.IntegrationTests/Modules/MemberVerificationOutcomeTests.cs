@@ -7,12 +7,15 @@ using Diaspora.Domain.Identity.Users;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Financial.Domain.Accounts;
 using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Location.Domain.Residency;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
+using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Pagination;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +34,10 @@ namespace Diaspora.IntegrationTests.Modules;
 /// <para>
 /// A refusal follows the same rule since 23 Dec 2026, and an approval verifies them wherever they stand, so
 /// somebody who was dropped can be brought back by an approval that still stands.
+/// </para>
+/// <para>
+/// Approving part of a check gives nothing until the rest is approved (the owner, 23 Dec 2026). Before that
+/// every module answered for itself, so Trust called somebody verified and their money did not.
 /// </para>
 /// <para>
 /// Every test reads the four places that hold an opinion about the person, because a fix to one of them leaves
@@ -187,6 +194,170 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         (await StandingAsync(person)).Should().Be(Verified);
     }
 
+    // ── Part of a check ───────────────────────────────────
+
+    /// <summary>
+    /// The points are counted after both answers, because they are given for the check and not for each answer
+    /// about it. A check on something they run says nothing about who they are, whole or in part.
+    /// </summary>
+    [Theory]
+    [InlineData("Identity", BadgeType.GovernmentIdVerified, 1)]
+    [InlineData("Country", BadgeType.CountryVerified, 1)]
+    [InlineData("Business", BadgeType.VerifiedBusiness, 1)]
+    [InlineData("Organization", BadgeType.VerifiedOrganization, 0)]
+    public async Task Part_of_a_check_gives_nothing_until_the_rest_is_approved(string kind, BadgeType badge, int awards)
+    {
+        var person = await NewcomerAsync();
+        var before = await HeldAsync(person);
+
+        var check = await AskAboutAsync(person, kind);
+        await DecideAsync(check, ApproveInPart);
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(before);
+
+        await DecideAsync(check, Approve);
+
+        string[] countries = kind == "Country" ? ["MU"] : [];
+        var after = await HeldAsync(person);
+        after.Standing.Should().Be(kind is "Identity" or "Country" ? Verified : before.Standing);
+        after.Badges.Except(before.Badges).Should().Contain(badge);
+        after.Countries.Should().Equal(countries);
+        after.Residencies.Should().Equal(countries);
+        after.Awards.Should().HaveCount(before.Awards.Count + awards);
+    }
+
+    [Fact]
+    public async Task Part_of_a_second_check_leaves_a_verified_person_as_they_were()
+    {
+        var person = await NewcomerAsync();
+        await DecideAsync(await AskAboutThemselvesAsync(person), Approve);
+        var before = await HeldAsync(person);
+        before.Standing.Should().Be(Verified, "the starting point");
+
+        await DecideAsync(await AskAboutACountryAsync(person, "MU"), ApproveInPart);
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(before);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Withdrawing_a_partly_approved_check_takes_nothing(bool verifiedAlready)
+    {
+        var person = await NewcomerAsync();
+
+        if (verifiedAlready)
+        {
+            await DecideAsync(await AskAboutThemselvesAsync(person), Approve);
+        }
+
+        var before = await HeldAsync(person);
+
+        var check = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(check, ApproveInPart);
+        await DecideAsync(check, Withdraw);
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(before);
+    }
+
+    /// <summary>
+    /// They sent everything again as a new check, and that one was approved. The first never gave them the
+    /// country, so withdrawing it cannot take the country away.
+    /// </summary>
+    [Fact]
+    public async Task Withdrawing_a_partly_approved_check_leaves_what_a_later_one_gave()
+    {
+        var person = await NewcomerAsync();
+        var partly = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(partly, ApproveInPart);
+        await DecideAsync(await AskAboutACountryAsync(person, "MU"), Approve);
+        var before = await HeldAsync(person);
+        before.Residencies.Should().Equal(["MU"], "the starting point");
+
+        await DecideAsync(partly, Withdraw);
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task Dismissing_an_appeal_leaves_the_check_partly_approved()
+    {
+        var person = await NewcomerAsync();
+        var check = await AskAboutThemselvesAsync(person);
+        await DecideAsync(check, ApproveInPart);
+        var before = await HeldAsync(person);
+
+        await DecideAppealAsync(person, check, "Reject");
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(before);
+
+        var told = await ReadCheckAsync(person, check);
+        told.Status.Should().Be("PartiallyApproved");
+        told.RejectionReasonDetails.Should().Be(StillNeeded, "it is still what they have to send");
+    }
+
+    [Fact]
+    public async Task Upholding_an_appeal_gives_the_whole_of_a_partly_approved_check()
+    {
+        var person = await NewcomerAsync();
+        var check = await AskAboutThemselvesAsync(person);
+        await DecideAsync(check, ApproveInPart);
+        var before = await HeldAsync(person);
+
+        await DecideAppealAsync(person, check, "Approve");
+
+        var after = await HeldAsync(person);
+        after.Standing.Should().Be(Verified);
+        after.Awards.Should().HaveCount(before.Awards.Count + 1);
+    }
+
+    [Theory]
+    [InlineData(
+        "en",
+        "Part of your verification was approved",
+        "We could confirm part of your Identity verification, but not all of it, so nothing changes yet. "
+            + StillNeeded + " You can send what is missing and ask again.",
+        "Verification approved")]
+    [InlineData(
+        "fr",
+        "Une partie de votre vérification a été approuvée",
+        "Nous avons pu confirmer une partie de votre vérification, mais pas la totalité : rien ne change pour "
+            + "l'instant. " + StillNeeded + " Vous pouvez envoyer ce qui manque et refaire votre demande.",
+        "Vérification approuvée")]
+    public async Task The_person_is_told_what_is_still_missing(string language, string title, string body, string whole)
+    {
+        var person = await NewcomerAsync();
+        await SucceededAsync(await person.Client.PutAsJsonAsync(
+            "/api/v1/notifications/preferences", new { language }, JsonOptions));
+
+        var check = await AskAboutThemselvesAsync(person);
+        await DecideAsync(check, ApproveInPart);
+
+        (await NoticesAsync(person, check)).Should().Equal(new Notice(title, body));
+
+        var told = await ReadCheckAsync(person, check);
+        told.Status.Should().Be("PartiallyApproved");
+        told.RejectionReasonDetails.Should().Be(StillNeeded, "the form says it again when they come back");
+
+        await DecideAsync(check, Approve);
+
+        (await NoticesAsync(person, check)).Select(notice => notice.Title).Should().BeEquivalentTo(title, whole);
+        (await ReadCheckAsync(person, check)).RejectionReasonDetails.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_reviewer_who_approves_part_of_a_check_has_to_say_what_is_missing()
+    {
+        var check = await AskAboutThemselvesAsync(await NewcomerAsync());
+
+        var answer = await (await StaffAsync()).Client.PostAsJsonAsync(
+            $"{Verifications}/{check}/review",
+            new { decision = "PartiallyApprove", notes = "The name checks out." },
+            JsonOptions);
+
+        answer.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     // ── Bringing somebody back ───────────────────────────────────
 
     [Fact]
@@ -198,7 +369,7 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         await DecideAsync(passport, Withdraw);
         (await StandingAsync(person)).Should().Be(Dropped, "the starting point");
 
-        await UpholdAppealAsync(person, passport);
+        await DecideAppealAsync(person, passport, "Approve");
 
         (await StandingAsync(person)).Should().Be(Verified);
     }
@@ -230,7 +401,7 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         (await AccessAsync(person)).Should().Be("LimitedAccess");
     }
 
-    private async Task UpholdAppealAsync(Person person, Guid verificationId)
+    private async Task DecideAppealAsync(Person person, Guid verificationId, string decision)
     {
         var filed = await person.Client.PostAsJsonAsync(
             "/api/v1/trust/appeals",
@@ -246,10 +417,10 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         using var appeal = JsonDocument.Parse(await filed.Content.ReadAsStringAsync());
         var appealId = appeal.RootElement.GetProperty("data").GetProperty("appealId").GetGuid();
 
-        // Somebody other than the reviewer who withdrew the check, who may not decide the appeal against it.
+        // Somebody other than the reviewer who decided the check, who may not decide the appeal against it.
         await SucceededAsync(await (await StaffAsync()).Client.PostAsJsonAsync(
             $"/api/v1/trust/appeals/{appealId}/review",
-            new { decision = "Approve", explanation = "The register confirms them now." },
+            new { decision, explanation = "The register was read again." },
             JsonOptions));
 
         await Factory.DrainOutboxAsync();
@@ -336,7 +507,75 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         return [.. profile!.Countries.Where(country => country.IsVerified).Select(country => country.CountryCode)];
     }
 
+    /// <summary>
+    /// Everything a check can give somebody: their standing, their badges, the countries Trust and Location
+    /// each say they live in, and points.
+    /// </summary>
+    private sealed record Held(
+        Standing Standing,
+        IReadOnlyList<BadgeType> Badges,
+        IReadOnlyList<string> Countries,
+        IReadOnlyList<string> Residencies,
+        IReadOnlyList<string> Awards);
+
+    private async Task<Held> HeldAsync(Person person)
+    {
+        // Confirming a phone number is a check of its own, and a newcomer's has not been delivered yet.
+        await Factory.DrainOutboxAsync();
+
+        using var scope = Factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var member = UserId.From(person.Id);
+
+        var profile = await services.GetRequiredService<ITrustProfileRepository>().GetByUserReadOnlyAsync(member);
+
+        var residencies = await services.GetRequiredService<IVerifiedResidencyRepository>().ListByUserAsync(member);
+
+        var points = await services.GetRequiredService<IReputationProfileRepository>()
+            .ListEventsAsync(member, new PaginationRequest { PageSize = 50 });
+
+        return new Held(
+            await StandingAsync(person),
+            [.. profile!.Badges.Where(badge => badge.IsActive).Select(badge => badge.Badge)],
+            await VerifiedCountriesAsync(person),
+            [
+                .. residencies.Where(residency => residency.IsVerifiedAt(DateTimeOffset.UtcNow))
+                    .Select(residency => residency.CountryCode.Value)
+            ],
+            [.. points.Items.Where(entry => entry.SourceType == "verification").Select(entry => entry.ActionType)]);
+    }
+
+    /// <summary>The check as the person reads it.</summary>
+    private static async Task<VerificationResponse> ReadCheckAsync(Person person, Guid check) =>
+        (await IdentityApiClient.ReadDataAsync<VerificationDetailResponse>(
+            await person.Client.GetAsync($"{Verifications}/{check}"))).Verification;
+
+    private sealed record Notice(string Title, string Body);
+
+    /// <summary>What the person finds in their inbox about one check.</summary>
+    private static async Task<IReadOnlyList<Notice>> NoticesAsync(Person person, Guid check)
+    {
+        var answer = await person.Client.GetAsync("/api/v1/notifications?take=50");
+        await SucceededAsync(answer);
+
+        using var inbox = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+
+        return
+        [
+            .. inbox.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                .Where(item => item.TryGetProperty("entityId", out var about) && about.GetString() == check.ToString())
+                .Select(item => new Notice(item.GetProperty("title").GetString()!, item.GetProperty("body").GetString()!))
+        ];
+    }
+
     // ── Asking ───────────────────────────────────
+
+    private static Task<Guid> AskAboutAsync(Person person, string kind) => kind switch
+    {
+        "Identity" => AskAboutThemselvesAsync(person),
+        "Country" => AskAboutACountryAsync(person, "MU"),
+        _ => AskAboutSomethingTheyRunAsync(person, kind)
+    };
 
     private static Task<Guid> AskAboutSomethingTheyRunAsync(Person person, string type) =>
         AskAsync(person, Verifications, new
