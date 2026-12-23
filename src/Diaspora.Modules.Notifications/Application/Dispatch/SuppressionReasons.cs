@@ -33,4 +33,7 @@ public static class SuppressionReasons
 
     /// <summary>They stopped every email of this kind with the link in one (23 Dec 2026).</summary>
     public const string Unsubscribed = "Unsubscribed";
+
+    /// <summary>They have asked for their account to be deleted, and have not signed in since (23 Dec 2026).</summary>
+    public const string AccountLeaving = "AccountLeaving";
 }
