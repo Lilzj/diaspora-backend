@@ -200,12 +200,14 @@ public sealed class UnsubscribePagesTests
             using var response = await host.GetTestClient().SendAsync(sent);
 
             response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
-        }
 
-        var request = await trace.Request.WaitAsync(TimeSpan.FromMinutes(1));
-        request.GetTagItem("url.path").Should().Be("/unsubscribe/***");
-        request.TagObjects.Select(tag => $"{tag.Key}={tag.Value}").Append(request.DisplayName)
-            .Should().NotContain(kept => kept.Contains(Token, StringComparison.Ordinal));
+            // While the host is still there. It answers first and ends the request after that, and whoever listens
+            // to its traces goes when it does.
+            var request = await trace.Request.WaitAsync(TimeSpan.FromMinutes(1));
+            request.GetTagItem("url.path").Should().Be("/unsubscribe/***");
+            request.TagObjects.Select(tag => $"{tag.Key}={tag.Value}").Append(request.DisplayName)
+                .Should().NotContain(kept => kept.Contains(Token, StringComparison.Ordinal));
+        }
 
         // Both lines a deployment writes about such a request are there, and say which page it was.
         log.Lines.Should().Contain(line =>
