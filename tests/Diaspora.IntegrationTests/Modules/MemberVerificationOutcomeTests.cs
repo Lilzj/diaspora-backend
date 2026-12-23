@@ -311,15 +311,15 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
     [InlineData(
         "en",
         "Part of your verification was approved",
-        "We could confirm part of your Identity verification, but not all of it, so nothing changes yet. "
+        "We could confirm part of your identity verification, but not all of it, so nothing changes yet. "
             + StillNeeded + " You can send what is missing and ask again.",
-        "Verification approved")]
+        "You are verified on Diaspora")]
     [InlineData(
         "fr",
         "Une partie de votre vérification a été approuvée",
         "Nous avons pu confirmer une partie de votre vérification, mais pas la totalité : rien ne change pour "
             + "l'instant. " + StillNeeded + " Vous pouvez envoyer ce qui manque et refaire votre demande.",
-        "Vérification approuvée")]
+        "Votre compte Diaspora est vérifié")]
     public async Task The_person_is_told_what_is_still_missing(string language, string title, string body, string whole)
     {
         var person = await NewcomerAsync();

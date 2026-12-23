@@ -44,17 +44,13 @@ public sealed class TrustNotificationRuleContributor : INotificationRuleContribu
             DeduplicationWindow = TimeSpan.Zero
         };
 
-        yield return new NotificationRuleSeed
-        {
-            Key = "trust.verification.approved",
-            EventName = typeof(VerificationApprovedIntegrationEvent).FullName!,
-            Audience = "member",
-            TemplateKey = NotificationTemplateKeys.VerificationApproved,
-            CategoryKey = NotificationCategoryKeys.Trust,
-            Priority = NotificationPriority.High,
-            Channels = Everywhere,
-            DeduplicationWindow = TimeSpan.FromHours(1)
-        };
+        yield return Approved("trust.verification.approved", "member", NotificationTemplateKeys.VerificationApproved);
+        yield return Approved(
+            NotificationTemplateKeys.MemberVerified, "member-verified", NotificationTemplateKeys.MemberVerified);
+        yield return Approved(
+            NotificationTemplateKeys.PhoneConfirmed, "member-phone", NotificationTemplateKeys.PhoneConfirmed);
+        yield return Approved(
+            NotificationTemplateKeys.EmailConfirmed, "member-email", NotificationTemplateKeys.EmailConfirmed);
 
         yield return new NotificationRuleSeed
         {
@@ -132,4 +128,17 @@ public sealed class TrustNotificationRuleContributor : INotificationRuleContribu
             Channels = InAppAndPush
         };
     }
+
+    /// <summary>What an approval says depends on what was checked. How it is sent does not.</summary>
+    private static NotificationRuleSeed Approved(string key, string audience, string templateKey) => new()
+    {
+        Key = key,
+        EventName = typeof(VerificationApprovedIntegrationEvent).FullName!,
+        Audience = audience,
+        TemplateKey = templateKey,
+        CategoryKey = NotificationCategoryKeys.Trust,
+        Priority = NotificationPriority.High,
+        Channels = Everywhere,
+        DeduplicationWindow = TimeSpan.FromHours(1)
+    };
 }

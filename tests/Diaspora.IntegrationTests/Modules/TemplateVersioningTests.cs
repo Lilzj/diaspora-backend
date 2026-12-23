@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Notifications.Catalog.Rules;
 using FluentAssertions;
 using Xunit;
 
@@ -20,7 +21,7 @@ namespace Diaspora.IntegrationTests.Modules;
 [Collection(AssortedCollection.Name)]
 public sealed class TemplateVersioningTests : PooledIdentityTestBase
 {
-    private const string Key = "trust.verification.approved";
+    private const string Key = NotificationTemplateKeys.VerificationApproved;
 
     public TemplateVersioningTests(CustomWebApplicationFactory factory) : base(factory) { }
 

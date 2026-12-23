@@ -22,6 +22,10 @@ public static class AccountMail
     private static readonly HashSet<string> RuleKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "trust.verification.approved",
+        // The same answer, in the words for a check on the member, their phone number and their address (23 Dec 2026).
+        "trust.verification.member-verified",
+        "trust.verification.phone-confirmed",
+        "trust.verification.email-confirmed",
         // Part of a check was approved (23 Dec 2026). It asks for the rest, so it must be read.
         "trust.verification.approved-in-part",
         "trust.verification.rejected",
