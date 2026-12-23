@@ -404,6 +404,11 @@ public sealed class MarketplaceIntegrationEventRelay
     /// rejections. Withdrawal and expiry go out on the refusal contract with their own status, so
     /// nothing is silently dropped.
     /// </para>
+    /// <para>
+    /// <b>One that ended without a deal says enough to tell the other side</b> (22 Dec 2026): whose listing it was
+    /// and what it is called. Read here and not when the message is written, because by then a seller who closed
+    /// their account has left nothing to read it from.
+    /// </para>
     /// </summary>
     public async Task PublishAsync(
         OfferSettledDomainEvent domainEvent,
@@ -413,10 +418,10 @@ public sealed class MarketplaceIntegrationEventRelay
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
+        var listing = await _listings.GetAsync(domainEvent.ListingId, cancellationToken);
+
         if (domainEvent.Status == OfferStatus.Accepted)
         {
-            var listing = await _listings.GetAsync(domainEvent.ListingId, cancellationToken);
-
             await PublishSafelyAsync(
                 new OfferAcceptedIntegrationEvent
                 {
@@ -441,6 +446,8 @@ public sealed class MarketplaceIntegrationEventRelay
             return;
         }
 
+        var seller = await _sellers.GetAsync(domainEvent.SellerId, cancellationToken);
+
         await PublishSafelyAsync(
             new OfferRejectedIntegrationEvent
             {
@@ -453,7 +460,11 @@ public sealed class MarketplaceIntegrationEventRelay
                 CurrencyCode = domainEvent.CurrencyCode,
                 SettledBy = domainEvent.SettledBy?.Value,
                 Reason = domainEvent.Reason,
-                SettledAt = domainEvent.SettledAt
+                SettledAt = domainEvent.SettledAt,
+                SellerUserId = seller?.OwnerUserId.Value,
+                ListingTitle = listing?.Title.Value,
+                ItemSold = domainEvent.ItemSold,
+                SellerClosed = domainEvent.SellerClosed
             },
             cancellationToken);
     }
@@ -506,6 +517,7 @@ public sealed class MarketplaceIntegrationEventRelay
         }
 
         var listing = await _listings.GetAsync(domainEvent.ListingId, cancellationToken);
+        var seller = await _sellers.GetAsync(domainEvent.SellerId, cancellationToken);
 
         await PublishSafelyAsync(
             new ReservationCancelledIntegrationEvent
@@ -519,7 +531,12 @@ public sealed class MarketplaceIntegrationEventRelay
                 WasExpired = domainEvent.CurrentStatus == ReservationStatus.Expired,
                 CancelledBy = domainEvent.ChangedBy?.Value,
                 Reason = domainEvent.Reason,
-                CancelledAt = domainEvent.ChangedAt
+                CancelledAt = domainEvent.ChangedAt,
+
+                // For the message to the side that did not call it off (22 Dec 2026).
+                SellerUserId = seller?.OwnerUserId.Value,
+                ListingTitle = listing?.Title.Value,
+                SellerClosed = domainEvent.SellerClosed
             },
             cancellationToken);
     }

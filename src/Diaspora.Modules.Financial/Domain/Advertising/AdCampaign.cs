@@ -734,6 +734,45 @@ public sealed class AdCampaign : AggregateRoot<AdCampaignId>, IAuditableEntity
         return Result.Success();
     }
 
+    // ── Erasure (22 Dec 2026, PR 6) ─────────────────────────────────────────────────────────
+
+    /// <summary>What a campaign is called once the advertiser who named it has gone.</summary>
+    public const string ForgottenName = "Deleted ad campaign";
+
+    /// <summary>Whether there is anything here for <see cref="ForgetWords"/> to clear.</summary>
+    public bool HoldsAdvertisersWords =>
+        !string.Equals(Name, ForgottenName, StringComparison.Ordinal)
+        || Headline is not null
+        || Body is not null
+        || CallToActionLabel is not null
+        || AppealNote is not null
+        || CreativeMediaId is not null;
+
+    /// <summary>
+    /// Clears what the advertiser wrote and the picture they chose, once their account is erased: the name they
+    /// gave it, the advertisement itself, and what they said when they appealed.
+    /// <para>
+    /// <b>What was spent, when, and on which product stays</b>, because that is the financial record. So does the
+    /// reviewer's note, which is the platform's own decision. The picture's file is Media's to delete.
+    /// </para>
+    /// <para>In any state, and without an event: ending the campaign is a separate step, taken before this one.</para>
+    /// </summary>
+    public void ForgetWords()
+    {
+        if (!HoldsAdvertisersWords)
+        {
+            return;
+        }
+
+        Name = ForgottenName;
+        Headline = null;
+        Body = null;
+        CallToActionLabel = null;
+        AppealNote = null;
+        CreativeMediaId = null;
+        Revision++;
+    }
+
     // ── Auditing ────────────────────────────────────────────────────────────────────────────
 
     public void SetCreated(DateTimeOffset timestamp, string? userId)

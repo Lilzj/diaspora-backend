@@ -18,24 +18,36 @@ namespace Diaspora.Modules.Financial.Application.Rewards;
 /// <b>A hold already in force is left alone.</b> A second signal, a redelivery, or a hold staff placed
 /// for their own reason keeps the note it has: the platform never writes over a person.
 /// </para>
+/// <para>
+/// <b>Nothing is held for a member who has been erased</b> (22 Dec 2026, PR 6): they have no points, and never will.
+/// </para>
 /// </summary>
 public sealed class SystemRewardHolds
 {
     private readonly IRewardAccountRepository _accounts;
+    private readonly RewardAccountOpener _opener;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
 
     public SystemRewardHolds(
-        IRewardAccountRepository accounts, IGuidGenerator guids, IClock clock, IUnitOfWork unitOfWork)
+        IRewardAccountRepository accounts,
+        RewardAccountOpener opener,
+        IGuidGenerator guids,
+        IClock clock,
+        IUnitOfWork unitOfWork)
     {
         _accounts = accounts;
+        _opener = opener;
         _guids = guids;
         _clock = clock;
         _unitOfWork = unitOfWork;
     }
 
-    /// <summary>Holds the member's points with the operator's note. False when a hold was already in force.</summary>
+    /// <summary>
+    /// Holds the member's points with the operator's note. False when a hold was already in force, or there is
+    /// nobody to hold one for.
+    /// </summary>
     public async Task<bool> PlaceAsync(
         Guid memberUserId, string reason, CancellationToken cancellationToken)
     {
@@ -46,19 +58,16 @@ public sealed class SystemRewardHolds
             return false;
         }
 
-        var now = _clock.UtcNow;
-
         // A member with no points yet is held all the same, as a staff hold opens the account: the
         // first points they earn must not convert before the review.
+        account ??= await _opener.OpenAsync(memberUserId, cancellationToken);
+
         if (account is null)
         {
-            account = RewardAccount.Open(
-                RewardAccountId.From(_guids.NewSequentialGuid()), memberUserId, now);
-
-            _accounts.Add(account);
+            return false;
         }
 
-        account.BlockConversion(_guids.NewSequentialGuid(), reason, decidedByUserId: null, now);
+        account.BlockConversion(_guids.NewSequentialGuid(), reason, decidedByUserId: null, _clock.UtcNow);
         _accounts.Update(account);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);

@@ -126,6 +126,13 @@ public sealed class MarketplaceModule : IPlatformModule
 
         // How a Trust moderation case carries its decision out on a listing (7 Nov 2026).
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IModerationTarget, Infrastructure.Moderation.MarketplaceListingModerationTarget>();
+
+        // A member's erasure and their export (22 Dec 2026, PR 5b).
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.MarketplaceDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.MarketplaceDataExportProvider>();
+
         services.AddScoped<SellerReviewSummaryService>();
         services.AddScoped<ListingCategoryResolver>();
         services.AddScoped<ListingAttributeValidator>();

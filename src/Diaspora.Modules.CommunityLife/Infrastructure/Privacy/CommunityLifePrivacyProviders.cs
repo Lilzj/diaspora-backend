@@ -57,7 +57,7 @@ internal static class CommunityLifePrivacy
     public const string OrganisationClosedReason = "The only person running it deleted their account.";
 
     /// <summary>The owner's words for content Q13 holds (21 Dec 2026).</summary>
-    public const string UnderReviewReason = "Under review; deleted when the review ends";
+    public const string UnderReviewReason = "Under review; deleted when the review ends.";
 
     public const string EventsReason =
         "They stay for the people who were part of them, and show you as a deleted member. "
@@ -73,7 +73,7 @@ internal static class CommunityLifePrivacy
         "Other members still belong to them, so they stay as they are until somebody else is the owner.";
 
     public const string OrganisationsUnderReviewReason =
-        "Closed, and under review; deleted when the review ends";
+        "Closed, and under review; deleted when the review ends.";
 
     public const string ReportsReason =
         "Kept word for word, for whoever is responsible for what you reported. They show you as a deleted member.";
@@ -408,7 +408,7 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
             OrganisationsArchived = run.Closed.Concat(run.UnderReview)
                 .Where(organization => !organization.IsDeleted && organization.Status != OrganizationStatus.Archived)
                 .ToList(),
-            OrganisationsForgotten = run.Closed.Where(HasContact).ToList(),
+            OrganisationsForgotten = run.Closed.Where(organization => organization.HoldsContact).ToList(),
             EventsNamingThem = naming,
             OrganisationsNamingThem = leading,
             Appearances =
@@ -661,12 +661,6 @@ public sealed class CommunityLifeDataErasureProvider : IDataErasureProvider
     /// <summary>A moderator hid it pending review, or removed it pending a decision about its owner.</summary>
     private static bool IsUnderReview(CommunityLifeModerationState state) =>
         state is CommunityLifeModerationState.Hidden or CommunityLifeModerationState.Suspended;
-
-    private static bool HasContact(Organization organization) =>
-        organization.Contact != ContactDetails.Empty
-        || organization.SocialLinks != SocialLinks.None
-        || organization.Latitude is not null
-        || organization.Longitude is not null;
 
     private static IQueryable<T> Read<T>(IQueryable<T> query, bool tracking)
         where T : class =>
@@ -1167,6 +1161,9 @@ public sealed class CommunityLifeDataExportProvider : IDataExportProvider
             ["mission"] = organization.Mission,
             ["vision"] = organization.Vision,
             ["status"] = organization.Status.ToString(),
+            ["verification"] = organization.TrustMark.State.ToString(),
+            ["verificationReason"] = organization.TrustMark.Reason,
+            ["verificationDecidedAt"] = organization.TrustMark.DecidedAt,
             ["countryCode"] = organization.Location.CountryCode,
             ["city"] = organization.Location.CityName,
             ["contact"] = ContactRecord(organization.Contact),

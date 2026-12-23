@@ -75,6 +75,9 @@ public sealed class OfferTerms : ValueObject
         return Result.Success(new OfferTerms(amount, currency, quantity, trimmed));
     }
 
+    /// <summary>The same terms with nothing said about them (22 Dec 2026). See <c>ListingOffer.ForgetWordsOf</c>.</summary>
+    public OfferTerms WithoutMessage() => new(Amount, CurrencyCode, Quantity, message: null);
+
     protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return Amount;

@@ -1042,7 +1042,9 @@ public sealed class HousingListing
     public Result SettleUnits(
         int held, int released, int occupied, int vacated, DateTimeOffset now)
     {
-        if (IsDeleted)
+        // Nobody may take a unit of a home that is gone, but one that was held has to come back: its landlord may
+        // delete it while a request is open, and restore it later.
+        if (IsDeleted && held > 0)
         {
             return Result.Failure(HousingErrors.ListingNotFound);
         }
@@ -1366,6 +1368,60 @@ public sealed class HousingListing
     public void RecordEnquiry() => Engagement = Engagement.RecordEnquiry();
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // After the landlord has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>What a home says once whoever let it has closed their account (22 Dec 2026).</summary>
+    public const string ForgottenDescription = "The landlord closed their account.";
+
+    /// <summary>
+    /// Whether there is anything here for <see cref="ForgetLandlord"/> to clear. The address of its page was made
+    /// from the title and the town, so a home that still has it has not been through there.
+    /// </summary>
+    public bool HoldsLandlordsDetails => !string.Equals(Slug.Value, ForgottenSlug, StringComparison.Ordinal);
+
+    private string ForgottenSlug => $"closed-{Id.Value:N}";
+
+    /// <summary>
+    /// Clears a home other people asked to view, asked for, lived in or reviewed, once its landlord's account is
+    /// erased and it is archived.
+    /// <para>
+    /// <b>The title, the rent and what kind of home it was stay.</b> A viewing, a request and a review hold no copy
+    /// of the title, so without it somebody's own list would not say where they had been. The rest was the
+    /// landlord's: the words, the pictures, their rules, who they would share with, and what became of their check,
+    /// with the reviewer's own sentence about it.
+    /// </para>
+    /// <para>
+    /// <b>The exact address goes first of all</b>, with the point on the map and the neighbourhood. It may be where
+    /// the landlord lives, and it is certainly a door somebody could go and knock on.
+    /// </para>
+    /// <para>
+    /// In any state and without an event: it is off the market already, and nobody has to do anything about it.
+    /// </para>
+    /// </summary>
+    public void ForgetLandlord()
+    {
+        Slug = HousingSlug.Create(ForgottenSlug);
+
+        // Twice: a card shows the summary, and the page shows the body and nothing in its place.
+        Description = HousingDescription.Create(ForgottenDescription, ForgottenDescription).Value;
+        Address = PropertyAddress.Undisclosed;
+        Location = Location.CountryOnly();
+        RoommatePreferences = RoommatePreferences.None;
+        TrustMark = HousingTrustMark.Unverified;
+
+        // The amenities with the rest: each may carry the landlord's own note about it.
+        _amenities.Clear();
+        _houseRules.Clear();
+        _mediaReferences.Clear();
+        _providerReferences.Clear();
+        _guideReferences.Clear();
+
+        // An edit opened before this and saved after it would put some of that back.
+        Touch();
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 
@@ -1432,7 +1488,7 @@ public sealed class HousingListing
         // Nothing to synchronise on a listing that is not on the market. A draft with units held
         // is not a state the module can reach, and an archived one must not be resurrected by a
         // reservation expiring.
-        if (Status is HousingListingStatus.Draft
+        if (IsDeleted || Status is HousingListingStatus.Draft
             or HousingListingStatus.Archived
             or HousingListingStatus.Unavailable)
         {

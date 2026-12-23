@@ -73,6 +73,9 @@ public sealed class NegotiationEntry
 
     public DateTimeOffset OccurredAt { get; private set; }
 
+    /// <summary>Clears what was said with this move, and keeps the move (22 Dec 2026).</summary>
+    internal void ForgetMessage() => Message = null;
+
     public static NegotiationEntry Create(
         Guid entryId,
         int round,

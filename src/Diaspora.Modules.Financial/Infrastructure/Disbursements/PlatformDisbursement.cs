@@ -87,11 +87,19 @@ internal sealed class PlatformDisbursement : IPlatformDisbursement
 
         // Opened if they have none. A member who earned before they ever held a wallet is ordinary —
         // a donation names a beneficiary, and nothing requires them to have transacted first.
-        var account = await _identities.GetOrCreateAsync(
+        var account = await _identities.TryGetOrCreateAsync(
             request.BeneficiaryUserId,
             FinancialAccountType.Personal,
             amount.Currency,
             cancellationToken: cancellationToken);
+
+        // Nobody is left to pay. An erasure waits for what a member is owed, so this is money that fell due
+        // afterwards, and it stays in revenue rather than going to a wallet nobody can open.
+        if (account is null)
+        {
+            return Result.Failure<PlatformDisbursementReceipt>(Error.Conflict(
+                FinancialErrorCodes.AccountClosed, FinancialIdentityService.ClosedMessage));
+        }
 
         var wallet = await _identities.PrimaryWalletAsync(
             account, amount.Currency, cancellationToken);

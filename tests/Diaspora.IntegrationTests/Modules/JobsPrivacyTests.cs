@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.Contracts.Moderation.V1.Events;
 using Diaspora.Contracts.Notifications.V1;
+using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Jobs.Domain.Alerts;
@@ -349,6 +350,91 @@ public sealed class JobsPrivacyTests : PooledIdentityTestBase
 
         (await Factory.EraseModuleAsync(Module, member.Id))
             .Where(result => !KeptDataSets.Contains(result.DataSet)).ToList().ShouldHoldNothing();
+    }
+
+    /// <summary>
+    /// What a reviewer wrote was for whoever ran the employer, and is often about them. A company keeps its name and
+    /// words for the people who applied, and not that; an answer from Trust that arrives afterwards finds neither.
+    /// </summary>
+    [Fact]
+    public async Task What_a_reviewer_wrote_about_an_employer_and_its_job_goes_and_a_late_answer_changes_nothing()
+    {
+        var member = await PersonAsync();
+        var ana = await PersonAsync();
+
+        var company = await EmployerAsync(member, "Mensah Care");
+        var nurse = await JobAsync(member, company, "Night nurse");
+        await ApplyAsync(ana, nurse);
+
+        var (ofCompany, ofJob) = (Guid.NewGuid(), Guid.NewGuid());
+        var asked = DateTimeOffset.UtcNow.AddHours(-2);
+        var owner = UserId.From(member.Id);
+
+        await WithEmployerAsync(company, employer =>
+        {
+            employer.SubmitForVerification(asked, owner, ofCompany).IsSuccess.Should().BeTrue();
+            employer.ApplyVerificationDecision(
+                    JobVerificationState.Rejected, ofCompany, badge: null, "The licence is somebody else's.", asked.AddHours(1))
+                .IsSuccess.Should().BeTrue();
+        });
+        await WithPostingAsync(nurse, posting =>
+        {
+            posting.SubmitForVerification(asked, owner, ofJob).IsSuccess.Should().BeTrue();
+            posting.ApplyVerificationDecision(
+                    JobVerificationState.Rejected, ofJob, badge: null, "Nobody at that address knows of it.", asked.AddHours(1))
+                .IsSuccess.Should().BeTrue();
+        });
+        await Factory.DrainOutboxAsync();
+
+        (await Factory.ExportModuleAsync(Module, member.Id)).AllValues().Should().Contain(
+            ["The licence is somebody else's.", "Nobody at that address knows of it."], "whoever it is about can take along what goes");
+
+        (await Factory.PreviewModuleAsync(Module, member.Id))
+            .ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member.Id));
+
+        await Factory.PublishFactsAsync(
+            [.. new[] { ofCompany, ofJob }.Select(verification => new VerificationApprovedIntegrationEvent
+            {
+                VerificationId = verification,
+                UserId = member.Id,
+                VerificationType = "Employer",
+                Partial = false,
+                ApprovedAt = DateTimeOffset.UtcNow
+            })]);
+        await Factory.DrainOutboxAsync();
+
+        (await EmployerAsync(company)).TrustMark.Should().Be(JobTrustMark.None);
+        (await PostingAsync(nurse)).TrustMark.Should().Be(JobTrustMark.None);
+        (await EmployerAsync(company)).Identity.DisplayName.Should().Be("Mensah Care");
+    }
+
+    /// <summary>
+    /// What a reviewer wrote about a job is often about whoever runs the employer. Somebody who posted it for them
+    /// gets the job back, and not that.
+    /// </summary>
+    [Fact]
+    public async Task Whoever_posted_a_job_for_somebody_elses_employer_is_not_given_what_a_reviewer_wrote_about_it()
+    {
+        var owner = await PersonAsync();
+        var member = await PersonAsync();
+
+        var employer = await EmployerAsync(owner, "Kite Labs");
+        await WithEmployerAsync(employer, row =>
+            row.AddMember(UserId.From(member.Id), EmployerMemberRole.Recruiter, DateTimeOffset.UtcNow).IsSuccess.Should().BeTrue());
+        var job = await JobAsync(member, employer, "Developer");
+
+        var check = Guid.NewGuid();
+        var asked = DateTimeOffset.UtcNow.AddHours(-2);
+        await WithPostingAsync(job, posting =>
+        {
+            posting.SubmitForVerification(asked, UserId.From(owner.Id), check).IsSuccess.Should().BeTrue();
+            posting.ApplyVerificationDecision(
+                    JobVerificationState.Rejected, check, badge: null, "Nobody at that address knows of it.", asked.AddHours(1))
+                .IsSuccess.Should().BeTrue();
+        });
+
+        (await Factory.ExportModuleAsync(Module, member.Id)).AllValues()
+            .Should().Contain("Developer").And.NotContain("Nobody at that address knows of it.");
     }
 
     // ── Hiring, with others ──────────────────────────────────────────────────────────────────

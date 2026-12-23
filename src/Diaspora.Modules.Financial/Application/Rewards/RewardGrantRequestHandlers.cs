@@ -6,6 +6,7 @@ using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Rewards;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -22,6 +23,7 @@ public sealed class RequestRewardGrantCommandHandler
     private readonly IRewardAccountRepository _accounts;
     private readonly RewardGrantLimits _limits;
     private readonly FinancialAuthorizationService _authorization;
+    private readonly IErasedMemberCheck _erased;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
@@ -31,6 +33,7 @@ public sealed class RequestRewardGrantCommandHandler
         IRewardAccountRepository accounts,
         RewardGrantLimits limits,
         FinancialAuthorizationService authorization,
+        IErasedMemberCheck erased,
         IGuidGenerator guids,
         IClock clock,
         IUnitOfWork unitOfWork)
@@ -39,6 +42,7 @@ public sealed class RequestRewardGrantCommandHandler
         _accounts = accounts;
         _limits = limits;
         _authorization = authorization;
+        _erased = erased;
         _guids = guids;
         _clock = clock;
         _unitOfWork = unitOfWork;
@@ -59,6 +63,14 @@ public sealed class RequestRewardGrantCommandHandler
         if (RewardGrantLimits.RefuseSelf(asker.Value, command.UserId) is { } self)
         {
             return Result.Failure<RewardGrantRequestResponse>(self);
+        }
+
+        // The request itself is a row about the member, with a reason in it, so it is refused here and not
+        // only when somebody approves it.
+        if (await _erased.IsErasedAsync(command.UserId, cancellationToken))
+        {
+            return Result.Failure<RewardGrantRequestResponse>(Error.Conflict(
+                FinancialErrorCodes.AccountClosed, RewardAccountOpener.ErasedMessage));
         }
 
         // A retry replays the request it already made, whoever's day it is now.
@@ -116,6 +128,7 @@ public sealed class DecideRewardGrantRequestCommandHandler
 {
     private readonly IRewardGrantRequestRepository _requests;
     private readonly IRewardAccountRepository _accounts;
+    private readonly RewardAccountOpener _opener;
     private readonly RewardGrantLimits _limits;
     private readonly RewardVesting _vesting;
     private readonly FinancialAuthorizationService _authorization;
@@ -126,6 +139,7 @@ public sealed class DecideRewardGrantRequestCommandHandler
     public DecideRewardGrantRequestCommandHandler(
         IRewardGrantRequestRepository requests,
         IRewardAccountRepository accounts,
+        RewardAccountOpener opener,
         RewardGrantLimits limits,
         RewardVesting vesting,
         FinancialAuthorizationService authorization,
@@ -135,6 +149,7 @@ public sealed class DecideRewardGrantRequestCommandHandler
     {
         _requests = requests;
         _accounts = accounts;
+        _opener = opener;
         _limits = limits;
         _vesting = vesting;
         _authorization = authorization;
@@ -210,14 +225,13 @@ public sealed class DecideRewardGrantRequestCommandHandler
             return Result.Failure<RewardGrantRequestResponse>(verdict.Refusal);
         }
 
-        var account = await _accounts.FindByMemberAsync(request.MemberUserId, cancellationToken);
+        var account = await _accounts.FindByMemberAsync(request.MemberUserId, cancellationToken)
+            ?? await _opener.OpenAsync(request.MemberUserId, cancellationToken);
 
         if (account is null)
         {
-            account = RewardAccount.Open(
-                RewardAccountId.From(_guids.NewSequentialGuid()), request.MemberUserId, now);
-
-            _accounts.Add(account);
+            return Result.Failure<RewardGrantRequestResponse>(Error.Conflict(
+                FinancialErrorCodes.AccountClosed, RewardAccountOpener.ErasedMessage));
         }
 
         // Not refused, so the policy is there.

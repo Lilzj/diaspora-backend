@@ -237,6 +237,10 @@ public sealed class MediaModule : IPlatformModule
         // module's, which take the files of what they delete.
         services.AddScoped<IDataErasureProvider, MediaDataErasureProvider>();
         services.AddScoped<IDataExportProvider, MediaDataExportProvider>();
+
+        // The files of a member's identity checks (23 Dec 2026, PR 6). Trust may not ask this module, so it
+        // asks the platform.
+        services.AddScoped<IMemberFileEraser, MemberFileEraser>();
     }
 
     /// <summary>

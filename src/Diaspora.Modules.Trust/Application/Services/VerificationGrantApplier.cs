@@ -62,6 +62,11 @@ public sealed class VerificationGrantApplier
     /// that keyed the same approval some other way would still be a second payment. Two such
     /// consumers were written and removed; see the header of <c>ReputationAwardConsumers.cs</c>.
     /// </para>
+    /// <para>
+    /// <b>Never called for a member who has deleted their account (23 Dec 2026).</b> A check about an organisation or
+    /// a business can still be approved after whoever asked for it has gone. Each of the three callers asks first,
+    /// because each has something of its own to leave out as well.
+    /// </para>
     /// </summary>
     public async Task<TrustProfile> ApplyApprovalAsync(
         VerificationRequest verification,

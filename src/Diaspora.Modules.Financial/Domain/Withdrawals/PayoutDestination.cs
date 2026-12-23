@@ -25,6 +25,11 @@ namespace Diaspora.Modules.Financial.Domain.Withdrawals;
 /// destination, and a row that vanished would leave that reference dangling. The rest of this module
 /// is soft-delete-free for the same reason.
 /// </para>
+/// <para>
+/// <b>Except when its owner is erased (22 Dec 2026, PR 6).</b> Then the row goes, unless money is still on its
+/// way to it. A withdrawal carries what a record of it needs: the provider, the provider's reference and a
+/// label of its own.
+/// </para>
 /// </summary>
 public sealed class PayoutDestination : AggregateRoot<PayoutDestinationId>, IAuditableEntity
 {

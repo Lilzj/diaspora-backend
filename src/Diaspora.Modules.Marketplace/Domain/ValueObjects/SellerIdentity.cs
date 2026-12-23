@@ -88,6 +88,12 @@ public sealed class SellerIdentity : ValueObject
         return Result.Success(new SellerIdentity(name, legal, registration, kind, about));
     }
 
+    /// <summary>
+    /// The same kind of seller under a name and nothing else: no papers, and nothing they said about themselves
+    /// (22 Dec 2026). See <c>SellerProfile.ForgetOwner</c>.
+    /// </summary>
+    public SellerIdentity NameOnly(string displayName) => new(displayName, null, null, Kind, null);
+
     private static string? Clamp(string? value, int maximum)
     {
         if (string.IsNullOrWhiteSpace(value))

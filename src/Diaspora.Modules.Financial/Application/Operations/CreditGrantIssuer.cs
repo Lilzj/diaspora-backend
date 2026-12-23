@@ -64,9 +64,17 @@ public sealed class CreditGrantIssuer
         ArgumentNullException.ThrowIfNull(amount);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
-        var account = await _identities.GetOrCreateAsync(
+        var account = await _identities.TryGetOrCreateAsync(
             memberUserId, FinancialAccountType.Personal, amount.Currency,
             cancellationToken: cancellationToken);
+
+        // Their account was erased. Said rather than thrown: this answers staff today, and a sweep would have
+        // nobody to tell.
+        if (account is null)
+        {
+            return Result.Failure<CreditGrant>(Error.Conflict(
+                FinancialErrorCodes.AccountClosed, FinancialIdentityService.ClosedMessage));
+        }
 
         await _identities.EnsureWalletsAsync(account, amount.Currency, cancellationToken);
 

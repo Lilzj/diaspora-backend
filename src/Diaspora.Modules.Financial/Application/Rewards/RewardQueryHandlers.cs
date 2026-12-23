@@ -225,6 +225,7 @@ public sealed class GrantRewardPointsCommandHandler
     : ICommandHandler<GrantRewardPointsCommand, RewardBalanceResponse>
 {
     private readonly IRewardAccountRepository _accounts;
+    private readonly RewardAccountOpener _opener;
     private readonly RewardGrantLimits _limits;
     private readonly RewardVesting _vesting;
     private readonly FinancialAuthorizationService _authorization;
@@ -234,6 +235,7 @@ public sealed class GrantRewardPointsCommandHandler
 
     public GrantRewardPointsCommandHandler(
         IRewardAccountRepository accounts,
+        RewardAccountOpener opener,
         RewardGrantLimits limits,
         RewardVesting vesting,
         FinancialAuthorizationService authorization,
@@ -242,6 +244,7 @@ public sealed class GrantRewardPointsCommandHandler
         IUnitOfWork unitOfWork)
     {
         _accounts = accounts;
+        _opener = opener;
         _limits = limits;
         _vesting = vesting;
         _authorization = authorization;
@@ -296,12 +299,12 @@ public sealed class GrantRewardPointsCommandHandler
 
         var policy = verdict.Policy;
 
+        account ??= await _opener.OpenAsync(command.UserId, cancellationToken);
+
         if (account is null)
         {
-            account = RewardAccount.Open(
-                RewardAccountId.From(_guids.NewSequentialGuid()), command.UserId, _clock.UtcNow);
-
-            _accounts.Add(account);
+            return Result.Failure<RewardBalanceResponse>(Error.Conflict(
+                FinancialErrorCodes.AccountClosed, RewardAccountOpener.ErasedMessage));
         }
 
         var now = _clock.UtcNow;
@@ -378,6 +381,7 @@ public sealed class SetRewardConversionHoldCommandHandler
     : ICommandHandler<SetRewardConversionHoldCommand, RewardConversionHoldResponse>
 {
     private readonly IRewardAccountRepository _accounts;
+    private readonly RewardAccountOpener _opener;
     private readonly FinancialAuthorizationService _authorization;
     private readonly FinancialIntegrationEventRelay _relay;
     private readonly IGuidGenerator _guids;
@@ -386,6 +390,7 @@ public sealed class SetRewardConversionHoldCommandHandler
 
     public SetRewardConversionHoldCommandHandler(
         IRewardAccountRepository accounts,
+        RewardAccountOpener opener,
         FinancialAuthorizationService authorization,
         FinancialIntegrationEventRelay relay,
         IGuidGenerator guids,
@@ -393,6 +398,7 @@ public sealed class SetRewardConversionHoldCommandHandler
         IUnitOfWork unitOfWork)
     {
         _accounts = accounts;
+        _opener = opener;
         _authorization = authorization;
         _relay = relay;
         _guids = guids;
@@ -417,12 +423,12 @@ public sealed class SetRewardConversionHoldCommandHandler
 
         if (command.IsHeld)
         {
+            account ??= await _opener.OpenAsync(command.UserId, cancellationToken);
+
             if (account is null)
             {
-                account = RewardAccount.Open(
-                    RewardAccountId.From(_guids.NewSequentialGuid()), command.UserId, now);
-
-                _accounts.Add(account);
+                return Result.Failure<RewardConversionHoldResponse>(Error.Conflict(
+                    FinancialErrorCodes.AccountClosed, RewardAccountOpener.ErasedMessage));
             }
 
             account.BlockConversion(_guids.NewSequentialGuid(), command.Reason, decider.Value, now);

@@ -222,7 +222,7 @@ public sealed class MediaStorageService : IStorageService
     /// Recognises a media reference in either of the two forms callers actually hold: a bare
     /// identifier, or one carrying the explicit prefix.
     /// </summary>
-    private static MediaId? TryParseMediaId(string? key)
+    internal static MediaId? TryParseMediaId(string? key)
     {
         if (string.IsNullOrWhiteSpace(key))
         {

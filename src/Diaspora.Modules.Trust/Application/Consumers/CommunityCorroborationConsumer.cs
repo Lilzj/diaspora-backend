@@ -4,6 +4,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel;
 using Diaspora.SharedKernel.Identity;
@@ -55,6 +56,7 @@ public sealed class CommunityCorroborationConsumer
     private readonly ICommunityContributionRepository _contributions;
     private readonly ReputationService _reputation;
     private readonly TrustProfileProvisioner _provisioner;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
@@ -62,12 +64,14 @@ public sealed class CommunityCorroborationConsumer
         ICommunityContributionRepository contributions,
         ReputationService reputation,
         TrustProfileProvisioner provisioner,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
         _contributions = contributions;
         _reputation = reputation;
         _provisioner = provisioner;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -100,6 +104,14 @@ public sealed class CommunityCorroborationConsumer
         // Checked anyway: this handler pays points, and a rule that silently depends on another
         // module keeping its guard is a rule that stops holding the day that guard moves.
         if (authorId == confirmerId)
+        {
+            return;
+        }
+
+        // Nothing new is written about a member who has deleted their account, on either side of the confirmation.
+        // The author's were deleted with it, so the row that stops a second payment is not there to be found.
+        if (await _erased.IsErasedAsync(authorGuid, cancellationToken).ConfigureAwait(false)
+            || await _erased.IsErasedAsync(integrationEvent.UserId, cancellationToken).ConfigureAwait(false))
         {
             return;
         }

@@ -191,6 +191,12 @@ public sealed class FinancialModule : IPlatformModule
         // 21 Dec 2026. The money a member must settle before their account can be deleted. Reads only.
         services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
             Application.Privacy.FinancialDeletionBlockers>();
+
+        // 22 Dec 2026, PR 6. A member's erasure and their export.
+        services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
+            Infrastructure.Privacy.FinancialDataErasureProvider>();
+        services.AddScoped<Platform.Operations.Privacy.IDataExportProvider,
+            Infrastructure.Privacy.FinancialDataExportProvider>();
     }
 
     private static void RegisterServices(IServiceCollection services)
@@ -252,6 +258,9 @@ public sealed class FinancialModule : IPlatformModule
         // conversion — two code paths computing one rate is how a preview comes to disagree with a
         // charge, and the disagreement is only ever noticed by the member it shortchanged.
         services.AddScoped<Application.Rewards.RewardConversionPricer>();
+
+        // The one door to a new points account, and it is shut to a member who has been erased.
+        services.AddScoped<Application.Rewards.RewardAccountOpener>();
         services.AddScoped<Application.Rewards.RewardVesting>();
         services.AddScoped<Application.Rewards.RewardGrantLimits>();
 
