@@ -71,6 +71,11 @@ internal static class FundraisersTestDriver
     /// <summary>Tells the people who gave how it goes, with pictures. The answer may be a refusal.</summary>
     public static Task<HttpResponseMessage> PostFundraiserUpdateAsync(
         this ListingPerson organizer, Guid fundraiser, params Guid[] pictures) =>
+        organizer.PostFundraiserUpdateAsync(fundraiser, pictures.Select(picture => picture.ToString()));
+
+    /// <summary>The same, with the pictures written as the caller likes.</summary>
+    public static Task<HttpResponseMessage> PostFundraiserUpdateAsync(
+        this ListingPerson organizer, Guid fundraiser, IEnumerable<string> pictures) =>
         organizer.PostAsync($"{Fundraisers}/{fundraiser}/updates", new
         {
             title = "The beams are up",

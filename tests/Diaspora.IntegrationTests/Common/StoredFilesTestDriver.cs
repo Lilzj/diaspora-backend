@@ -36,10 +36,6 @@ internal static class StoredFilesTestDriver
         await DataAsync(await owner.EditSellerAsync("Ama's Attic", logo, banner));
         var fundraiser = await owner.FundraiserAsync(roof, [yard]);
 
-        // In capitals it names the same file.
-        await DataAsync(await owner.EditFundraiserAsync(
-            fundraiser, new { gallery = new[] { yard.ToString().ToUpperInvariant() } }));
-
         return new()
         {
             [passport] = (MediaOwnerType.Verification, check),

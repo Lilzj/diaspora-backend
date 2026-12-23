@@ -224,6 +224,30 @@ public sealed class FundraiserPicturesTests : PooledIdentityTestBase
         (await Factory.HolderAsync(found)).Should().Be((MediaOwnerType.Fundraiser, fundraiser));
     }
 
+    /// <summary>
+    /// The sweep looks for an identifier in the text of a row, and the text is kept as it was sent. Each of these is the
+    /// only picture of its row, so nothing else leads the sweep to it.
+    /// </summary>
+    [Fact]
+    public async Task A_picture_that_was_named_in_capitals_is_found_by_the_sweep_too()
+    {
+        var organizer = await PersonAsync();
+        var (first, second) = (
+            await organizer.FundraiserAsync(cover: null), await organizer.FundraiserAsync(cover: null));
+        Guid[] pictures =
+            [await organizer.PictureAsync(), await organizer.PictureAsync(), await organizer.PictureAsync()];
+        var named = pictures.Select(picture => picture.ToString().ToUpperInvariant()).ToArray();
+
+        await DataAsync(await organizer.EditFundraiserAsync(first, new { coverImage = named[0] }));
+        await DataAsync(await organizer.EditFundraiserAsync(second, new { gallery = new[] { named[1] } }));
+        await DataAsync(await organizer.PostFundraiserUpdateAsync(second, [named[2]]));
+        await Factory.ForgetClaimsAsync(pictures);
+
+        await Factory.SweepAfterAsync(UploadTestDriver.PastTheGrace, pictures);
+
+        (await Factory.KeptAsync(pictures)).Should().Equal(pictures);
+    }
+
     // ── People, and what they did ────────────────────────────────────────────────────────────
 
     private async Task<ListingPerson> PersonAsync()
