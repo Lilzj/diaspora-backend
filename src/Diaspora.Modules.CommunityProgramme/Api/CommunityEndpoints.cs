@@ -473,6 +473,22 @@ internal static class CommunityEndpoints
             .WithName("WithdrawCommunityOwnershipOffer")
             .WithSummary("Take back an offer nobody has answered yet.");
 
+        group.MapGet("/{idOrSlug}/ownership-offers/latest", async (
+                string idOrSlug,
+                ISender sender,
+                HttpContext context,
+                CancellationToken cancellationToken) =>
+                PlatformResults.Ok(
+                    context,
+                    await sender.Send(
+                        new GetLatestCommunityOwnershipOfferQuery { IdOrSlug = idOrSlug },
+                        cancellationToken)))
+            .RequireAuthorization()
+            .WithName("GetLatestCommunityOwnershipOffer")
+            .WithSummary(
+                "The offer this community's owner is waiting on, or that the last one was turned down or "
+                + "ran out. The owner's alone, and null when there is neither.");
+
         group.MapGet("/ownership-offers/mine", async (
                 ISender sender,
                 HttpContext context,

@@ -243,13 +243,20 @@ public interface ICommunityOwnershipTransferRepository
     Task<CommunityOwnershipTransfer?> GetAsync(
         CommunityOwnershipTransferId id, CancellationToken cancellationToken = default);
 
-    /// <summary>The offer still waiting for an answer on this community, if there is one.</summary>
+    /// <summary>
+    /// The offer of this community that nothing has ended yet, if there is one. It may have run out since:
+    /// ask <see cref="CommunityOwnershipTransfer.HasLapsed"/>.
+    /// </summary>
     Task<CommunityOwnershipTransfer?> FindOpenAsync(
         CommunityId communityId, CancellationToken cancellationToken = default);
 
-    /// <summary>Every open offer made to this member, newest first.</summary>
+    /// <summary>The last offer of this community, whatever came of it.</summary>
+    Task<CommunityOwnershipTransfer?> FindLatestAsync(
+        CommunityId communityId, CancellationToken cancellationToken = default);
+
+    /// <summary>Every offer made to this member that they can still answer, newest first.</summary>
     Task<IReadOnlyList<CommunityOwnershipTransfer>> ListOpenForMemberAsync(
-        UserId memberId, CancellationToken cancellationToken = default);
+        UserId memberId, DateTimeOffset now, CancellationToken cancellationToken = default);
 
     /// <summary>Offers nobody answered in time. The sweep's question.</summary>
     Task<IReadOnlyList<CommunityOwnershipTransfer>> ListLapsedAsync(

@@ -217,7 +217,13 @@ public sealed class CommunityProgrammeRuleContributor : INotificationRuleContrib
             TemplateKey = NotificationTemplateKeys.CommunityOwnershipOffered,
             CategoryKey = NotificationCategoryKeys.Community,
             Priority = NotificationPriority.High,
-            Channels = InAppAndEmail
+
+            // The email goes out whatever they chose for the rest: see AccountMail.
+            Channels = InAppAndEmail,
+
+            // An owner can take an offer back and make it again as often as they like. The first message
+            // leads to whichever stands.
+            DeduplicationWindow = TimeSpan.FromDays(1)
         };
 
         yield return new NotificationRuleSeed

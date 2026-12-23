@@ -407,7 +407,10 @@ public sealed record CommunityOwnershipOfferResponse
     /// <summary>So a notification can link to the community by handle.</summary>
     public required string CommunitySlug { get; init; }
 
-    /// <summary><c>Offered | Accepted | Declined | Withdrawn | Expired</c>.</summary>
+    /// <summary>
+    /// <c>Offered | Accepted | Declined | Withdrawn | Expired</c>. <c>Offered</c> only while it can be
+    /// answered.
+    /// </summary>
     public required string Status { get; init; }
 
     public required Guid OfferedBy { get; init; }
@@ -423,6 +426,9 @@ public sealed record CommunityOwnershipOfferResponse
     public required DateTimeOffset OfferedAt { get; init; }
 
     public required DateTimeOffset ExpiresAt { get; init; }
+
+    /// <summary>When they said yes or no. Null for an offer nobody answered.</summary>
+    public DateTimeOffset? AnsweredAt { get; init; }
 
     public string? DeclineReason { get; init; }
 }

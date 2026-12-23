@@ -14736,6 +14736,42 @@
         ]
       }
     },
+    "/api/v1/communities/{idOrSlug}/ownership-offers/latest": {
+      "get": {
+        "tags": [
+          "Community Programme"
+        ],
+        "summary": "The offer this community's owner is waiting on, or that the last one was turned down or ran out. The owner's alone, and null when there is neither.",
+        "operationId": "GetLatestCommunityOwnershipOffer",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfCommunityOwnershipOfferResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/communities/ownership-offers/mine": {
       "get": {
         "tags": [
@@ -74862,6 +74898,13 @@
           },
           "expiresAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           },
           "declineReason": {
