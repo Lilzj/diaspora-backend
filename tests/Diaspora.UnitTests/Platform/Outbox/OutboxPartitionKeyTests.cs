@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using Diaspora.Contracts.CommunityLife.V1.Events;
+using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Platform.Messaging.Outbox.Model;
@@ -127,6 +129,87 @@ public sealed class OutboxPartitionKeyTests
         });
 
         handedOn.Should().Be(published);
+    }
+
+    /// <summary>
+    /// A publication that has to be tried again must not arrive after the message that closed the event, or
+    /// whoever keeps a copy opens it again.
+    /// </summary>
+    [Fact]
+    public void What_closes_an_event_is_ordered_against_its_publications()
+    {
+        var resolver = Resolver();
+        var communityEventId = Guid.NewGuid();
+
+        string[] keys =
+        [
+            resolver.Resolve(new EventPublishedIntegrationEvent
+            {
+                CommunityEventId = communityEventId,
+                OrganizerUserId = Guid.NewGuid(),
+                IsOrganizerVerified = false,
+                Title = "A meetup",
+                Slug = "a-meetup",
+                CategoryKey = "community-meeting",
+                StartsAt = DateTimeOffset.UtcNow,
+                EndsAt = DateTimeOffset.UtcNow,
+                TimeZoneId = "Europe/London",
+                AttendanceMode = "InPerson",
+                CountryCode = "GB",
+                IsFree = true,
+                IsFamilyFriendly = false,
+                IsChildFriendly = false,
+                IsStudentFocused = false,
+                RequiresRsvp = false,
+                IsFirstPublication = true,
+                PublishedAt = DateTimeOffset.UtcNow
+            }),
+            resolver.Resolve(new EventUpdatedIntegrationEvent
+            {
+                CommunityEventId = communityEventId,
+                Title = "A meetup",
+                Slug = "a-meetup",
+                StartsAt = DateTimeOffset.UtcNow,
+                EndsAt = DateTimeOffset.UtcNow,
+                TimeZoneId = "Europe/London",
+                ChangedFields = ["Visibility"],
+                IsMaterialChange = false,
+                AffectedAttendeeCount = 0,
+                UpdatedAt = DateTimeOffset.UtcNow
+            }),
+            resolver.Resolve(new EventArchivedIntegrationEvent
+            {
+                CommunityEventId = communityEventId,
+                Slug = "a-meetup",
+                CurrentState = "Archived",
+                IsModerationAction = false,
+                ArchivedAt = DateTimeOffset.UtcNow
+            })
+        ];
+
+        keys.Should().AllBe($"CommunityEventId:{communityEventId}");
+    }
+
+    /// <summary>
+    /// <c>EventId</c> is the message's own, and no two messages share it, so a contract that took it for its
+    /// subject would be ordered against nothing.
+    /// </summary>
+    [Fact]
+    public void No_contract_takes_its_own_message_for_its_subject()
+    {
+        var strategy = new ConventionOutboxPartitionKeyStrategy();
+
+        var contracts = typeof(EventPublishedIntegrationEvent).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && type.IsAssignableTo(typeof(IIntegrationEvent)))
+            .ToList();
+
+        contracts.Should().HaveCountGreaterThan(100, "the platform's contracts are what this reads");
+
+        contracts
+            .Where(contract => strategy
+                .Resolve((IIntegrationEvent)RuntimeHelpers.GetUninitializedObject(contract))
+                ?.StartsWith("EventId:", StringComparison.Ordinal) == true)
+            .Should().BeEmpty();
     }
 
     /// <summary>

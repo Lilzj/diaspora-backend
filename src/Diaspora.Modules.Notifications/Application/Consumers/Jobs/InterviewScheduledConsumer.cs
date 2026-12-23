@@ -62,7 +62,8 @@ public sealed class InterviewScheduledConsumer
             subjectId: integrationEvent.InterviewId.ToString(),
             subjectMoment: integrationEvent.ScheduledAt);
 
-        // The reminder, whenever the rule says relative to the interview itself.
+        // The reminder, whenever the rule says relative to the interview itself. When the interview was
+        // moved, in place of the one that waits for its old time.
         yield return Trigger(
             candidate,
             "candidate-reminder",
@@ -70,6 +71,9 @@ public sealed class InterviewScheduledConsumer
             values,
             subjectType: "interview",
             subjectId: integrationEvent.InterviewId.ToString(),
-            subjectMoment: integrationEvent.ScheduledAt);
+            subjectMoment: integrationEvent.ScheduledAt) with
+        {
+            ReplacesScheduled = integrationEvent.IsReschedule
+        };
     }
 }

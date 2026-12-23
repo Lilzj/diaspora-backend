@@ -9,6 +9,7 @@ using Diaspora.Domain.Identity.Errors;
 using Diaspora.Domain.Identity.Repositories;
 using Diaspora.Domain.Identity.Security;
 using Diaspora.Domain.Identity.Trust;
+using Diaspora.Domain.Identity.Users;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -50,7 +51,8 @@ public sealed class ApplyTrustDecisionCommandHandler : ICommandHandler<ApplyTrus
         if (!IdentityValueParser.TryParseTrustOutcome(request.Outcome, out var outcome))
         {
             return Result.Failure<AccessStateResponse>(Error.Validation(
-                nameof(request.Outcome), "Outcome must be one of UnderReview, Granted, Rejected or Revoked."));
+                nameof(request.Outcome),
+                $"Outcome must be one of {string.Join(", ", Enum.GetNames<TrustDecisionOutcome>())}."));
         }
 
         var user = await _users.GetByIdAsync(UserId.From(request.UserId), cancellationToken);
@@ -62,6 +64,7 @@ public sealed class ApplyTrustDecisionCommandHandler : ICommandHandler<ApplyTrus
         var now = _clock.UtcNow;
 
         var decision = TrustDecision.Create(outcome, now, request.Reason, request.DecidedBy);
+        var before = (user.AccessState, user.PreviousAccessState);
 
         var application = user.ApplyTrustDecision(decision, now);
         if (application.IsFailure)
@@ -73,22 +76,26 @@ public sealed class ApplyTrustDecisionCommandHandler : ICommandHandler<ApplyTrus
             return Result.Failure<AccessStateResponse>(application.Error);
         }
 
-        _users.Update(user);
-
-        await _securityEvents.WriteAsync(new SecurityEventDraft
+        // An approval sent again, or a refusal that takes nothing: there is no change to keep or to put on record.
+        if ((user.AccessState, user.PreviousAccessState) != before)
         {
-            UserId = user.Id,
-            Type = SecurityEventType.TrustDecisionApplied,
-            Severity = SecurityEventSeverity.Notice,
-            Description = $"Trust decision '{outcome}' applied; access state is now {user.AccessState.Name}.",
-            Metadata = new Dictionary<string, string>
-            {
-                ["outcome"] = outcome.ToString(),
-                ["decidedBy"] = request.DecidedBy ?? "unknown"
-            }
-        }, cancellationToken);
+            _users.Update(user);
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _securityEvents.WriteAsync(new SecurityEventDraft
+            {
+                UserId = user.Id,
+                Type = SecurityEventType.TrustDecisionApplied,
+                Severity = SecurityEventSeverity.Notice,
+                Description = $"Trust decision '{outcome}' applied; {WhereItLeaves(user)}.",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["outcome"] = outcome.ToString(),
+                    ["decidedBy"] = request.DecidedBy ?? "unknown"
+                }
+            }, cancellationToken);
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         var access = _accessGateway.Resolve(user, now);
 
@@ -100,4 +107,12 @@ public sealed class ApplyTrustDecisionCommandHandler : ICommandHandler<ApplyTrus
             NextStates = user.AccessState.AllowedTransitions.Select(state => state.Name).ToArray()
         });
     }
+
+    /// <summary>
+    /// Nothing else says what a decision did to an account that is suspended or locked: the account itself has
+    /// not moved, so no notice and no audit entry was written.
+    /// </summary>
+    private static string WhereItLeaves(User user) => user.AccessState.IsRestricted
+        ? $"the account stays {user.AccessState.Name} and returns to {user.PreviousAccessState?.Name} once that is lifted"
+        : $"access state is now {user.AccessState.Name}";
 }

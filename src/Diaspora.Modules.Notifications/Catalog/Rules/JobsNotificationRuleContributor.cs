@@ -75,8 +75,8 @@ public sealed class JobsNotificationRuleContributor : INotificationRuleContribut
             Channels = Everywhere,
 
             // No window. A reschedule minutes after a booking is exactly the pair of messages
-            // somebody needs both of.
-            DeduplicationWindow = null
+            // somebody needs both of. Zero, not null: null means the platform's hour.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed
@@ -93,7 +93,10 @@ public sealed class JobsNotificationRuleContributor : INotificationRuleContribut
             Policy = DeliveryPolicy.Scheduled,
             Offset = TimeSpan.FromHours(-24),
             Channels = Everywhere,
-            DeduplicationWindow = null
+
+            // Zero for the same reason: an interview moved within the hour would keep the reminder for its
+            // old time and never get the new one.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed

@@ -443,9 +443,8 @@ public enum TrustTier
 /// <summary>
 /// The outcome vocabulary Identity accepts on <c>POST /api/v1/trust/decisions</c>.
 /// <para>
-/// Fixed by <c>ApplyTrustDecisionRequest.Outcome</c> in the published Identity contract —
-/// "One of UnderReview, Granted, Rejected, Revoked". This enum exists so the module cannot
-/// send a fifth value that Identity would refuse at runtime.
+/// Fixed by <c>ApplyTrustDecisionRequest.Outcome</c> in the published Identity contract, which names every
+/// value below. This enum exists so the module cannot send one that Identity would refuse at runtime.
 /// </para>
 /// </summary>
 public enum TrustDecisionOutcome
@@ -456,7 +455,10 @@ public enum TrustDecisionOutcome
     Revoked = 3,
 
     /// <summary>Submitted and waiting for a reviewer. See Identity's copy for why it exists.</summary>
-    Submitted = 4
+    Submitted = 4,
+
+    /// <summary>Refused while another check still verifies the member. See Identity's copy for what it does.</summary>
+    Unchanged = 5
 }
 
 /// <summary>

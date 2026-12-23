@@ -968,7 +968,7 @@ public sealed class CommunityLifeIntegrationEventRelay
 
         // Only an event that is still live comes back. One cleared after it was cancelled or its
         // date passed would be re-indexed as something members could still respond to.
-        if (communityEvent is { Status: EventStatus.Published })
+        if (communityEvent is not null && EventStatusTransitions.IsDiscoverable(communityEvent.Status))
         {
             await PublishLiveAsync(
                 communityEvent,

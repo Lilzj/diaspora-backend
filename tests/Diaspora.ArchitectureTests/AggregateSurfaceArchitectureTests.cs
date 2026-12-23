@@ -67,8 +67,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // what a reviewer wrote about it had to go as well.
         ("JobPosting", 1798),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
-        // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember).
-        ("CommunityEvent", 1604),
+        // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
+        // when opening one to everybody began to announce it (SetVisibility, Announce).
+        ("CommunityEvent", 1621),
         // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
         // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification). 1,518 until PR 5b,
         // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,
@@ -83,8 +84,10 @@ public sealed class AggregateSurfaceArchitectureTests
         ("OfficialNotice", 1209),
         // 928 until 20 Dec 2026, when ChangePhoneNumber gave the phone change its domain rule; 958
         // until 21 Dec 2026, when the wait before an erasure gave the account its deletion date and
-        // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason.
-        ("User", 1049),
+        // the three moves on it (schedule, cancel, postpone), and erasure its own closing reason; 1,049
+        // until 23 Dec 2026, when what a decision does to a restricted account was written out, and several
+        // steps up the ladder became one move (ApplyTrustDecision, TransitionThrough).
+        ("User", 1061),
         ("ModerationItem", 1042),
         ("Campaign", 971),
         ("CandidateProfile", 906),

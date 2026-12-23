@@ -29,6 +29,7 @@ public sealed partial class HostPagePolicyTests : PooledIdentityTestBase
     public static TheoryData<string, string> Pages => new()
     {
         { "GET", "/open/profile/trust-center" },       // hands off to the app
+        { "GET", "/open/community-life/invitation?code=0123456789abcdef0123456789abcdef" }, // waits for a press
         { "GET", "/open/evil.com" },                     // the 404, which hands off nowhere
         { "GET", "/payments/checkout/complete" },
         { "GET", "/payments/checkout/cancelled" },

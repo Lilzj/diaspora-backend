@@ -189,12 +189,16 @@ public sealed class VerificationRejectedEventHandler
 {
     private readonly IIntegrationEventPublisher _events;
     private readonly ITrustDecisionPublisher _decisions;
+    private readonly IVerificationRequestRepository _verifications;
 
     public VerificationRejectedEventHandler(
-        IIntegrationEventPublisher events, ITrustDecisionPublisher decisions)
+        IIntegrationEventPublisher events,
+        ITrustDecisionPublisher decisions,
+        IVerificationRequestRepository verifications)
     {
         _events = events;
         _decisions = decisions;
+        _verifications = verifications;
     }
 
     protected override async Task HandleAsync(
@@ -220,9 +224,14 @@ public sealed class VerificationRejectedEventHandler
 
         if (domainEvent.Type.VerifiesTheMember())
         {
+            // Sent even while another check verifies them, which a withdrawal and a lapse are not: somebody who
+            // asked again is waiting for this answer. It is only not a reason to take anything from them.
+            var verifiedByAnother = await _verifications.IsVerifiedByAnotherAsync(
+                domainEvent.UserId, domainEvent.RequestId, domainEvent.At, cancellationToken);
+
             await _decisions.PublishAsync(
                 domainEvent.UserId,
-                TrustDecisionOutcome.Rejected,
+                verifiedByAnother ? TrustDecisionOutcome.Unchanged : TrustDecisionOutcome.Rejected,
                 domainEvent.Details ?? $"{domainEvent.Type} verification rejected.",
                 "trust-engine",
                 cancellationToken);

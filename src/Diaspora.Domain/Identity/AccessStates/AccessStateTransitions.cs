@@ -100,6 +100,24 @@ public static class AccessStateTransitions
         return Map.TryGetValue(from.Id, out var targets) && targets.Contains(to);
     }
 
+    /// <summary>Whether every one of <paramref name="steps"/> is allowed, taken one after the other.</summary>
+    public static bool AreAllowed(AccessState from, IReadOnlyList<AccessState> steps) =>
+        steps.Zip(steps.Prepend(from), (to, before) => IsAllowed(before, to)).All(allowed => allowed);
+
+    /// <summary>
+    /// Whether a move made for this reason may take an account off a restriction.
+    /// <para>
+    /// The table says where an account goes when its restriction is lifted, and this says what lifts it:
+    /// somebody deciding to, or the member recovering a locked account. Everything else that moves a member up
+    /// the ladder, a confirmed phone number or a check that was passed, says who they are, and that is not why
+    /// they were stopped.
+    /// </para>
+    /// </summary>
+    public static bool LiftsRestriction(AccessStateChangeReason reason) =>
+        reason is AccessStateChangeReason.ModerationReinstatement
+            or AccessStateChangeReason.AccountRecovery
+            or AccessStateChangeReason.AccountReactivated;
+
     public static IReadOnlyCollection<AccessState> AllowedFrom(AccessState from)
     {
         ArgumentNullException.ThrowIfNull(from);
