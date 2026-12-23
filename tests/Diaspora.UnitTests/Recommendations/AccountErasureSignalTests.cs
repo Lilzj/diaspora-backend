@@ -5,6 +5,7 @@ using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using FluentAssertions;
 using NSubstitute;
@@ -47,7 +48,8 @@ public sealed class AccountErasureSignalTests
         var consumer = new UserAccessStateChangedConsumer(
             new CandidateProjector(
                 Substitute.For<IRecommendationCandidateRepository>(),
-                Substitute.For<IGuidGenerator>()),
+                Substitute.For<IGuidGenerator>(),
+                Substitute.For<IErasedMemberCheck>()),
             signals);
 
         await consumer.Handle(

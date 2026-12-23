@@ -21,7 +21,12 @@ namespace Diaspora.Modules.Trust.Application.Services;
 /// run, and every reputation consumer calls this before it scores. So an erased member is answered with
 /// a profile that is never stored: a caller reading it sees a member on nothing, a caller changing it
 /// changes nothing, and no profile, reputation or "Joined Diaspora" entry is made for somebody who has
-/// gone. A profile that already exists is returned as it always was.
+/// gone. A profile that already exists is returned as it always was, with one exception.
+/// </para>
+/// <para>
+/// <b>What an erasure leaves is not written to (23 Dec 2026).</b> The one profile that outlives its member records
+/// a finding against them and nothing else. A late event must not raise it, lower it or give it a badge, so a
+/// profile that records a finding is asked about too. Every other member costs no second question.
 /// </para>
 /// </summary>
 public sealed class TrustProfileProvisioner
@@ -53,7 +58,7 @@ public sealed class TrustProfileProvisioner
         ArgumentNullException.ThrowIfNull(userId);
 
         var existing = await _profiles.GetByUserAsync(userId, cancellationToken);
-        if (existing is not null)
+        if (existing is { RecordsAFinding: false })
         {
             return existing;
         }
@@ -65,6 +70,11 @@ public sealed class TrustProfileProvisioner
         if (await _erased.IsErasedAsync(userId.Value, cancellationToken))
         {
             return profile;
+        }
+
+        if (existing is not null)
+        {
+            return existing;
         }
 
         await _profiles.AddAsync(profile, cancellationToken);

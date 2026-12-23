@@ -1,9 +1,11 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Application.Identity.Abstractions;
+using Diaspora.Application.Identity.Legal;
 using Diaspora.Application.Identity.Mapping;
 using Diaspora.Application.Identity.Models;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Domain.Identity.Agreements;
 using Diaspora.Domain.Identity.Errors;
 using Diaspora.Domain.Identity.Repositories;
 using Diaspora.Domain.Identity.Users;
@@ -31,6 +33,8 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
     private readonly IPasswordHasher _passwordHasher;
     private readonly IPasswordPolicy _passwordPolicy;
     private readonly IOtpChallengeService _otpChallenges;
+    private readonly ILegalTexts _legalTexts;
+    private readonly IMemberAgreementRepository _agreements;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
     private readonly ILogger<RegisterUserCommandHandler> _logger;
@@ -40,6 +44,8 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
         IPasswordHasher passwordHasher,
         IPasswordPolicy passwordPolicy,
         IOtpChallengeService otpChallenges,
+        ILegalTexts legalTexts,
+        IMemberAgreementRepository agreements,
         IUnitOfWork unitOfWork,
         IClock clock,
         ILogger<RegisterUserCommandHandler> logger)
@@ -48,6 +54,8 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
         _passwordHasher = passwordHasher;
         _passwordPolicy = passwordPolicy;
         _otpChallenges = otpChallenges;
+        _legalTexts = legalTexts;
+        _agreements = agreements;
         _unitOfWork = unitOfWork;
         _clock = clock;
         _logger = logger;
@@ -129,7 +137,8 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
             language,
             timeZone,
             now,
-            request.ReferralCode);
+            request.ReferralCode,
+            request.AllowsMarketing);
 
         // `User.Register` predates email being a credential and does not take one.
         // Set through the domain so the profile-updated event is raised exactly as it
@@ -137,6 +146,9 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
         user.SetEmail(email, now);
 
         await _users.AddAsync(user, cancellationToken);
+
+        // Before the text message: when that fails the account is kept, and what they agreed to with it.
+        await RecordAgreementsAsync(user, request, now, cancellationToken);
 
         var challenge = await _otpChallenges.IssueAsync(
             user, OtpPurpose.PhoneVerification, cancellationToken);
@@ -172,5 +184,30 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
             AccessState = user.AccessState.Name,
             Verification = OtpChallengeResponseFactory.Create(challenge.Value, now)
         });
+    }
+
+    /// <summary>
+    /// Records the texts they were shown, saved with the account. It goes through the versions that apply and
+    /// looks for each in what the app sent, so an old version, an unknown one, one sent twice and an empty entry
+    /// are left out without a word: the account is made, and the member is asked later.
+    /// </summary>
+    private async Task RecordAgreementsAsync(
+        User user, RegisterUserCommand request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (request.AgreedTo is not { Count: > 0 } shown)
+        {
+            return;
+        }
+
+        foreach (var text in _legalTexts.Current())
+        {
+            if (shown.Any(entry => entry?.Document == text.Document && entry.Version == text.Version))
+            {
+                await _agreements.AddAsync(
+                    MemberAgreement.Record(
+                        user.Id, text.Document, text.Version, MemberAgreement.Places.SignUp, now),
+                    cancellationToken);
+            }
+        }
     }
 }

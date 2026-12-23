@@ -3,9 +3,11 @@ using Diaspora.Modules.Trust.Application.Consumers;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Infrastructure.Hosting;
+using Diaspora.Modules.Trust.Infrastructure.Privacy;
 using Diaspora.Modules.Trust.Options;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Modules;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Operations.Resilience;
 using Diaspora.Platform.Services.Abstractions;
 using FluentValidation;
@@ -104,6 +106,10 @@ public sealed class TrustModule : IPlatformModule
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IPostingStanding, StrikePostingStanding>();
         services.AddScoped<ICommunityContributionRepository, CommunityContributionRepository>();
         services.AddScoped<IRiskSignalRepository, RiskSignalRepository>();
+
+        // 23 Dec 2026, PR 6. A member's erasure and their export.
+        services.AddScoped<IDataErasureProvider, TrustDataErasureProvider>();
+        services.AddScoped<IDataExportProvider, TrustDataExportProvider>();
     }
 
     /// <summary>

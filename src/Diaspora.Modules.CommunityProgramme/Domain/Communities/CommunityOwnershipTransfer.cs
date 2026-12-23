@@ -90,8 +90,13 @@ public sealed class CommunityOwnershipTransfer
 
     public DateTimeOffset ExpiresAt { get; private set; }
 
+    /// <summary>
+    /// What was last written down. One that ran out says <c>Offered</c> here until the sweep comes past,
+    /// so ask <see cref="StatusAt"/> for what to tell somebody.
+    /// </summary>
     public CommunityOwnershipTransferStatus Status { get; private set; }
 
+    /// <summary>When it ended, whoever or whatever ended it.</summary>
     public DateTimeOffset? RespondedAt { get; private set; }
 
     /// <summary>Why they said no, if they said why. The owner reads it.</summary>
@@ -120,6 +125,16 @@ public sealed class CommunityOwnershipTransfer
     public bool IsOpen => Status == CommunityOwnershipTransferStatus.Offered;
 
     public bool HasLapsed(DateTimeOffset now) => IsOpen && now >= ExpiresAt;
+
+    /// <summary>Where it has got to. One that ran out is over from that moment.</summary>
+    public CommunityOwnershipTransferStatus StatusAt(DateTimeOffset now) =>
+        HasLapsed(now) ? CommunityOwnershipTransferStatus.Expired : Status;
+
+    /// <summary>When they said yes or no. Null for one that was taken back or ran out.</summary>
+    public DateTimeOffset? AnsweredAt =>
+        Status is CommunityOwnershipTransferStatus.Accepted or CommunityOwnershipTransferStatus.Declined
+            ? RespondedAt
+            : null;
 
     /// <summary>
     /// Makes the offer. The caller has established that <paramref name="offeredBy"/> owns the
@@ -218,7 +233,10 @@ public sealed class CommunityOwnershipTransfer
         return Result.Success();
     }
 
-    /// <summary>Nobody answered in time. The sweep's act, not a person's.</summary>
+    /// <summary>
+    /// Nobody answered in time. The sweep's act, or that of the next offer when the sweep has not come
+    /// past yet.
+    /// </summary>
     public Result Expire(DateTimeOffset now)
     {
         if (!HasLapsed(now))

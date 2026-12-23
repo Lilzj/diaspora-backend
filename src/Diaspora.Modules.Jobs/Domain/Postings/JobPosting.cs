@@ -1566,6 +1566,7 @@ public sealed class JobPosting
     /// </summary>
     public bool HoldsOwnersDetails(bool ofAPerson) =>
         Latitude is not null
+        || TrustMark != JobTrustMark.None
         || (ofAPerson
             && (!string.Equals(Description.Body, ForgottenDescription, StringComparison.Ordinal)
                 || WorkArrangement.RemotePolicy is not null
@@ -1574,7 +1575,8 @@ public sealed class JobPosting
 
     /// <summary>
     /// Clears what a job other people applied to says about whoever ran the employer, once their account is
-    /// erased and the job is closed: the exact place on the map.
+    /// erased and the job is closed: the exact place on the map, and what became of its check, with the sentence a
+    /// reviewer wrote about it.
     /// <para>
     /// <b>What a company wrote stays</b>, for the people who applied. <b>What a person wrote goes</b>, with the
     /// pictures and the address made from their name. The title stays in both: an application holds no copy
@@ -1585,6 +1587,10 @@ public sealed class JobPosting
     {
         Latitude = null;
         Longitude = null;
+        TrustMark = JobTrustMark.None;
+
+        // An edit opened before this and saved after it, or an answer about that check, would put some of it back.
+        Touch();
 
         if (!ofAPerson)
         {

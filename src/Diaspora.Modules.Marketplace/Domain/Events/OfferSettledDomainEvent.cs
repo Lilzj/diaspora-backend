@@ -40,6 +40,15 @@ public sealed record OfferSettledDomainEvent : DomainEvent
 
     public string? Reason { get; init; }
 
+    /// <summary>
+    /// Whether it was taken back because the item sold to somebody else, rather than on a decision about this
+    /// offer (22 Dec 2026).
+    /// </summary>
+    public bool ItemSold { get; init; }
+
+    /// <summary>The same, because the seller closed their account.</summary>
+    public bool SellerClosed { get; init; }
+
     /// <summary>How long the negotiation ran. Feeds the seller's response statistics.</summary>
     public required TimeSpan Duration { get; init; }
 

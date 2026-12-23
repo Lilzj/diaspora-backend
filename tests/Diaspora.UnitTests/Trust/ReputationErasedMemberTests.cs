@@ -124,6 +124,49 @@ public sealed class ReputationErasedMemberTests
         await timeline.ReceivedWithAnyArgs(stored).AddAsync(default!, default);
     }
 
+    /// <summary>
+    /// An erasure leaves one kind of profile standing: one that records a finding against its member (23 Dec 2026).
+    /// Whoever asks for it means to write to it, so once the member has gone they are given the stand-in instead.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_an_erasure_left_of_a_profile_is_not_handed_out_to_be_written_to(bool erased)
+    {
+        var kept = TrustProfile.Open(Author, Now.AddDays(-90));
+        kept.Suspend("Three strikes.", Now.AddDays(-2));
+
+        var profiles = Substitute.For<ITrustProfileRepository>();
+        profiles.GetByUserAsync(Author, Arg.Any<CancellationToken>()).Returns(kept);
+
+        var answered = await Provisioner(profiles, Members(erased)).GetOrCreateAsync(Author);
+
+        ReferenceEquals(answered, kept).Should().Be(!erased, "somebody suspended and still here has their own profile");
+        await profiles.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+    }
+
+    /// <summary>Every reward, badge and vote asks for a profile, so nobody else pays for that question.</summary>
+    [Fact]
+    public async Task A_profile_with_nothing_against_it_is_answered_without_asking_who_was_erased()
+    {
+        var members = Members(erased: false);
+        var profiles = Substitute.For<ITrustProfileRepository>();
+        profiles.GetByUserAsync(Author, Arg.Any<CancellationToken>())
+            .Returns(TrustProfile.Open(Author, Now.AddDays(-90)));
+
+        await Provisioner(profiles, members).GetOrCreateAsync(Author);
+
+        members.Asked.Should().Be(0);
+    }
+
+    private static TrustProfileProvisioner Provisioner(ITrustProfileRepository profiles, FakeErasedMembers members) =>
+        new(
+            profiles,
+            Substitute.For<IReputationProfileRepository>(),
+            Substitute.For<ITrustEventRepository>(),
+            members,
+            Clock());
+
     private static FakeErasedMembers Members(bool erased) =>
         erased ? new FakeErasedMembers(Author.Value) : new FakeErasedMembers();
 

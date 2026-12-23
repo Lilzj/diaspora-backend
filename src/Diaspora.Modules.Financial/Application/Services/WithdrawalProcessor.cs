@@ -42,6 +42,18 @@ public sealed class WithdrawalProcessor
     }
 
     /// <summary>
+    /// How the ledger names where the money went: who pays it out, and never whose it is (22 Dec 2026, PR 6).
+    /// <para>
+    /// A PayPal label carries the member's whole address, and what is written to the ledger can never be
+    /// changed: it would still be there after the member had their account deleted. The withdrawal itself shows
+    /// them the address they chose. A provider's reason for not paying is written the same way, because it can
+    /// quote the address it was sent.
+    /// </para>
+    /// </summary>
+    private static string LedgerLabel(Withdrawal withdrawal) =>
+        DestinationLabels.WithoutThePerson(withdrawal.DestinationLabel, withdrawal.SettlementProvider);
+
+    /// <summary>
     /// Takes the amount out of available and puts it into reserved.
     /// <para>
     /// Fails when the balance cannot cover it, which is the refusal a member sees as "insufficient
@@ -56,7 +68,7 @@ public sealed class WithdrawalProcessor
         return await PostAsync(
             withdrawal,
             TransactionType.Withdrawal,
-            $"Withdrawal held: {withdrawal.DestinationLabel}",
+            $"Withdrawal held: {LedgerLabel(withdrawal)}",
             $"withdrawal-hold:{withdrawal.Id.Value:N}",
             [
                 Leg(withdrawal, LedgerDirection.Debit, LedgerBucket.Available, LedgerEntryType.Hold),
@@ -74,7 +86,7 @@ public sealed class WithdrawalProcessor
         return await PostAsync(
             withdrawal,
             TransactionType.Reversal,
-            $"Withdrawal released: {reason}",
+            $"Withdrawal released: {DestinationLabels.WithoutTheAddress(reason)}",
             $"withdrawal-release:{withdrawal.Id.Value:N}",
             [
                 Leg(withdrawal, LedgerDirection.Debit, LedgerBucket.Reserved, LedgerEntryType.Release),
@@ -148,7 +160,7 @@ public sealed class WithdrawalProcessor
         return await PostAsync(
             withdrawal,
             TransactionType.Payout,
-            $"Withdrawal paid: {withdrawal.DestinationLabel}",
+            $"Withdrawal paid: {LedgerLabel(withdrawal)}",
             $"withdrawal-payout:{withdrawal.Id.Value:N}",
             legs,
             cancellationToken);
@@ -183,7 +195,7 @@ public sealed class WithdrawalProcessor
         return await PostAsync(
             withdrawal,
             TransactionType.Reversal,
-            $"Withdrawal reversed: {reason}",
+            $"Withdrawal reversed: {DestinationLabels.WithoutTheAddress(reason)}",
             $"withdrawal-reversal:{withdrawal.Id.Value:N}",
             [
                 new LedgerPostingLeg

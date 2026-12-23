@@ -178,6 +178,28 @@ public sealed class CampaignUpdate : AggregateRoot<CampaignUpdateId>, IAuditable
         Touch(now);
     }
 
+    /// <summary>Whether <see cref="ForgetAuthor"/> has a name or a picture to clear.</summary>
+    public bool NamesAuthor(string forgottenName) =>
+        !string.Equals(AuthorName, forgottenName, StringComparison.Ordinal) || MediaReferences.Length > 0;
+
+    /// <summary>
+    /// Takes the author's name and pictures off an update once their account is erased (22 Dec 2026, PR 6). What
+    /// it says stays with the campaign, which is what its supporters were told; the files go with the account.
+    /// </summary>
+    public void ForgetAuthor(string forgottenName, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(forgottenName);
+
+        if (!NamesAuthor(forgottenName))
+        {
+            return;
+        }
+
+        AuthorName = forgottenName;
+        MediaReferences = string.Empty;
+        Touch(now);
+    }
+
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {
         CreatedAt = timestamp;

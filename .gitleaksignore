@@ -38,3 +38,9 @@ a9b15f73abd6db9a1f865bb2cb32e8cf53a46ad4:tests/Diaspora.UnitTests/Maps/GoogleMap
 
 # A capability key, psr-1.2.budgeted-capability: a name, not a credential.
 7eaa36884f3444495ab631aa3aca11f87ad1992c:tests/Diaspora.UnitTests/Trust/TrustPlatformPortTests.cs:generic-api-key:213
+
+# Found after that first run, each confirmed as a test value when it was added.
+
+# A payout provider's account address, made up for FinancialPrivacyTests, which looks for it where
+# it must not be. The constant is in words since the commit that added this entry.
+21167e842698a805ef8a4d7e2bdc852d4e8f44cf:tests/Diaspora.IntegrationTests/Modules/FinancialPrivacyTests.cs:generic-api-key:62

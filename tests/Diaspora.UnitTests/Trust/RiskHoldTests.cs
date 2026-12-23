@@ -225,6 +225,23 @@ public sealed class RiskHoldTests
         harness.Profile.Risk.Factors.Should().Equal(RiskFactor.Reports_Spike);
     }
 
+    /// <summary>
+    /// A decision can be published just before its member deletes their account and arrive just after (23 Dec 2026).
+    /// There is nothing left for them to do that it could warn about.
+    /// </summary>
+    [Fact]
+    public async Task Evidence_about_a_member_who_has_deleted_their_account_is_not_kept()
+    {
+        var harness = new AssessorHarness(enabled: true);
+        harness.Erased.Erase(Member.Value);
+
+        await harness.Assessor.RecordAsync(Rejected(Now), CancellationToken.None);
+
+        await harness.Signals.DidNotReceive().AddAsync(Arg.Any<RiskSignal>(), Arg.Any<CancellationToken>());
+        await harness.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        harness.Profile.Risk.Should().Be(RiskAssessment.Baseline(Now));
+    }
+
     [Fact]
     public async Task Evidence_delivered_twice_is_stored_once()
     {
@@ -335,16 +352,19 @@ public sealed class RiskHoldTests
             UnitOfWork = Substitute.For<IUnitOfWork>();
 
             var provisioner = new TrustProfileProvisioner(
-                profiles, Substitute.For<IReputationProfileRepository>(), Substitute.For<ITrustEventRepository>(), new FakeErasedMembers(), clock);
+                profiles, Substitute.For<IReputationProfileRepository>(), Substitute.For<ITrustEventRepository>(), Erased, clock);
 
             Assessor = new MemberRiskAssessor(
                 Signals,
                 profiles,
                 provisioner,
+                Erased,
                 MicrosoftOptions.Create(new TrustOptions { EnableRiskAssessment = enabled }),
                 clock,
                 UnitOfWork);
         }
+
+        public FakeErasedMembers Erased { get; } = new();
 
         public TrustProfile Profile { get; }
 
@@ -371,7 +391,12 @@ public sealed class RiskHoldTests
             UnitOfWork = Substitute.For<IUnitOfWork>();
 
             Consumer = new MemberRiskHighRewardHoldConsumer(
-                new SystemRewardHolds(Accounts, guids, clock, UnitOfWork));
+                new SystemRewardHolds(
+                    Accounts,
+                    new RewardAccountOpener(Accounts, new FakeErasedMembers(), guids, clock),
+                    guids,
+                    clock,
+                    UnitOfWork));
         }
 
         public IRewardAccountRepository Accounts { get; }

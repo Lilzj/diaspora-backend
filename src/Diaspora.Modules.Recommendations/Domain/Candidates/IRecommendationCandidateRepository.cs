@@ -78,13 +78,23 @@ public interface IRecommendationCandidateRepository
     void Update(RecommendationCandidate candidate);
 
     /// <summary>
-    /// Retention. Retires withdrawn candidates whose window has closed.
-    /// <para>
-    /// The candidate is soft-deletable, so this removes it from every query rather than from the
-    /// table — which is what keeps "was recommendable until Tuesday" answerable for the analytics
-    /// long after the source unpublished it.
-    /// </para>
+    /// Deletes one candidate, its row and not only its place in the pool. Staged; the caller's save
+    /// commits it.
+    /// </summary>
+    void Purge(RecommendationCandidate candidate);
+
+    /// <summary>
+    /// Retention. Deletes withdrawn candidates whose window has closed, the rows and not only their
+    /// place in the pool. The same subject may be published again afterwards, and is then a new
+    /// candidate. Staged; the caller's save commits it.
     /// </summary>
     Task<int> DeleteWithdrawnAsync(
         DateTimeOffset withdrawnBefore, int batchSize, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Erasure. Deletes every withdrawn candidate a member owns, whenever it was withdrawn. Those still
+    /// recommendable are the owning module's to retire. Staged; the caller's save commits it.
+    /// </summary>
+    Task<int> DeleteWithdrawnForOwnerAsync(
+        UserId ownerUserId, CancellationToken cancellationToken = default);
 }

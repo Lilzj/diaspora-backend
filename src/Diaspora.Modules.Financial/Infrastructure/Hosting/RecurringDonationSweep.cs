@@ -186,6 +186,25 @@ public sealed class RecurringDonationSweep : FinancialSweep
 
         try
         {
+            // Asked before anything is written about the gift. A donor whose account was erased had every
+            // schedule cancelled with it; this is the one that slipped through, and it ends the same way.
+            var account = await identities.TryGetOrCreateAsync(
+                schedule.DonorUserId,
+                FinancialAccountType.Personal,
+                schedule.Currency,
+                countryCode: cause.CountryCode,
+                cancellationToken: cancellationToken);
+
+            if (account is null)
+            {
+                schedule.Cancel(now);
+                schedules.Update(schedule);
+
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+
+                return true;
+            }
+
             var donation = Donation.Pledge(
                 DonationId.From(guids.NewSequentialGuid()),
                 schedule.DonorUserId,
@@ -202,13 +221,6 @@ public sealed class RecurringDonationSweep : FinancialSweep
                 cause.CountryCode);
 
             donations.Add(donation);
-
-            var account = await identities.GetOrCreateAsync(
-                schedule.DonorUserId,
-                FinancialAccountType.Personal,
-                schedule.Currency,
-                countryCode: cause.CountryCode,
-                cancellationToken: cancellationToken);
 
             var intent = PaymentIntent.Create(
                 PaymentIntentId.From(guids.NewSequentialGuid()),

@@ -47,4 +47,10 @@ public sealed record GuideUpdatedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public bool IsReadableByOthers { get; init; }
+
+    /// <summary>
+    /// Whether anybody could find the guide by searching after this change. One that is unlisted is readable
+    /// by others and is not found. Appended on 23 Dec 2026, and null on a message from before it.
+    /// </summary>
+    public bool? IsListedPublicly { get; init; }
 }

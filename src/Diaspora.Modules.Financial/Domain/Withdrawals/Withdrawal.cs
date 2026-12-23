@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.SharedKernel.Primitives;
 
@@ -319,6 +320,45 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
         Transition(WithdrawalStatus.Completed, now);
     }
 
+    // ── Erasure (22 Dec 2026, PR 6) ─────────────────────────────────────────────────────────
+
+    private string LabelWithoutThePerson => DestinationLabels.WithoutThePerson(DestinationLabel, SettlementProvider);
+
+    /// <summary>
+    /// Kept to what the column holds. The word put in place of a short number is longer than the number, and an
+    /// erasure the database refused would be refused every time.
+    /// </summary>
+    private string? FailureWithoutTheAddress =>
+        FailureMessage is null ? null : Clipped(DestinationLabels.WithoutTheAddress(FailureMessage));
+
+    /// <summary>
+    /// Whether the label, or what a provider answered, says something about the person rather than about the payout.
+    /// </summary>
+    public bool NamesItsOwner =>
+        !string.Equals(DestinationLabel, LabelWithoutThePerson, StringComparison.Ordinal)
+        || !string.Equals(FailureMessage, FailureWithoutTheAddress, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Leaves the withdrawal saying who paid it out and not to whom, once its owner's account is erased. The
+    /// amounts, the provider, its reference and why it did not go through are the financial record, and stay.
+    /// <para>
+    /// No event: nothing happened to the money, and a <c>StatusChanged</c> whose two statuses match is a message
+    /// consumers would act on twice.
+    /// </para>
+    /// </summary>
+    public void ForgetDestination(DateTimeOffset now)
+    {
+        if (!NamesItsOwner)
+        {
+            return;
+        }
+
+        DestinationLabel = LabelWithoutThePerson;
+        FailureMessage = FailureWithoutTheAddress;
+        Revision++;
+        ModifiedAt = now;
+    }
+
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {
         CreatedAt = timestamp;
@@ -333,6 +373,9 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
 
     private static string? Trimmed(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string Clipped(string words) =>
+        words.Length <= FinancialLimits.MaxReasonLength ? words : words[..FinancialLimits.MaxReasonLength];
 
     private void Require(params WithdrawalStatus[] allowed)
     {

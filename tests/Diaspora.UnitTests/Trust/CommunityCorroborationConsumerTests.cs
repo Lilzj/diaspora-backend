@@ -150,6 +150,26 @@ public sealed class CommunityCorroborationConsumerTests
         harness.Recorded.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// A reaction published just before either of them deleted their account arrives just after (23 Dec 2026). The
+    /// confirmations an author received went with their account, so the row that stops a second payment is not there
+    /// to be found, and nothing but the question would stop a new one.
+    /// </summary>
+    [Theory]
+    [InlineData("author")]
+    [InlineData("confirmer")]
+    public async Task Nothing_is_recorded_once_either_of_them_has_deleted_their_account(string gone)
+    {
+        var harness = new Harness();
+        harness.Erased.Erase(gone == "author" ? Author.Value : Confirmer.Value);
+
+        await harness.DeliverAsync(Corroboration());
+
+        harness.Recorded.Should().BeEmpty();
+        harness.AuthorReputation.TrustScore.Should().Be(0);
+        await harness.UnitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     private static CommunityReactionAddedIntegrationEvent Corroboration() => new()
     {
         ContentType = "post",
@@ -199,11 +219,14 @@ public sealed class CommunityCorroborationConsumerTests
 
             _consumer = new CommunityCorroborationConsumer(
                 contributions,
-                new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), new FakeErasedMembers(), clock),
-                new TrustProfileProvisioner(profiles, reputations, timeline, new FakeErasedMembers(), clock),
+                new ReputationService(reputations, profiles, new ReputationRuleCatalog([]), Substitute.For<IIntegrationEventPublisher>(), Erased, clock),
+                new TrustProfileProvisioner(profiles, reputations, timeline, Erased, clock),
+                Erased,
                 UnitOfWork,
                 clock);
         }
+
+        public FakeErasedMembers Erased { get; } = new();
 
         public bool AlreadyConfirmed { get; init; }
 

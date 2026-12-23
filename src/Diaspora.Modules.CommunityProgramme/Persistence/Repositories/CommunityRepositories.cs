@@ -543,15 +543,27 @@ public sealed class CommunityOwnershipTransferRepository : ICommunityOwnershipTr
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<CommunityOwnershipTransfer?> FindLatestAsync(
+        CommunityId communityId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(communityId);
+
+        return await Transfers
+            .Where(transfer => transfer.CommunityId == communityId)
+            .OrderByDescending(transfer => transfer.OfferedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<CommunityOwnershipTransfer>> ListOpenForMemberAsync(
-        UserId memberId, CancellationToken cancellationToken = default)
+        UserId memberId, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(memberId);
 
         return await Transfers
             .Where(transfer =>
                 transfer.OfferedTo == memberId
-                && transfer.Status == CommunityOwnershipTransferStatus.Offered)
+                && transfer.Status == CommunityOwnershipTransferStatus.Offered
+                && transfer.ExpiresAt > now)
             .OrderByDescending(transfer => transfer.OfferedAt)
             .Take(CommunityProgrammeLimits.DefaultPageSize)
             .ToListAsync(cancellationToken);

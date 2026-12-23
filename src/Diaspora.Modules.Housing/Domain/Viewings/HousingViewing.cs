@@ -303,7 +303,27 @@ public sealed class HousingViewing
     /// viewing that could not be cancelled would leave somebody waiting outside a door.
     /// </para>
     /// </summary>
-    public Result Cancel(UserId? actorId, string? reason, DateTimeOffset now, Guid entryId)
+    public Result Cancel(UserId? actorId, string? reason, DateTimeOffset now, Guid entryId) =>
+        Cancel(actorId, reason, now, entryId, landlordClosed: false);
+
+    /// <summary>
+    /// Ends it because the landlord closed their account, and nobody is left to show the home or to answer
+    /// (22 Dec 2026).
+    /// <para>
+    /// Cancelled, the one ending the workflow has for a visit that will not happen; but a request nobody had
+    /// answered was not turned down, so the event says that it was the landlord who left, and the seeker is told
+    /// that.
+    /// </para>
+    /// </summary>
+    public Result EndWithLandlord(string reason, DateTimeOffset now, Guid entryId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        return Cancel(actorId: null, reason, now, entryId, landlordClosed: true);
+    }
+
+    private Result Cancel(
+        UserId? actorId, string? reason, DateTimeOffset now, Guid entryId, bool landlordClosed)
     {
         var guard = EnsureTransition(HousingViewingStatus.Cancelled);
 
@@ -325,7 +345,7 @@ public sealed class HousingViewing
         RespondedAt ??= previous == HousingViewingStatus.Requested ? now : RespondedAt;
 
         Record(entryId, Status, actorId, trimmed, now);
-        RaiseStatusChanged(previous, Status, actorId, trimmed, now);
+        RaiseStatusChanged(previous, Status, actorId, trimmed, now, landlordClosed);
 
         return Result.Success();
     }
@@ -353,6 +373,34 @@ public sealed class HousingViewing
         RaiseStatusChanged(previous, Status, null, null, now);
 
         return Result.Success();
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // After the landlord has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>Whether there is anything here for <see cref="ForgetLandlord"/> to clear.</summary>
+    public bool HoldsWordsOfLandlord(UserId landlord) =>
+        Window.Place is not null
+        || (ClosureReason is not null && ClosedBy == landlord)
+        || _history.Exists(entry => entry.Reason is not null && entry.ActorId == landlord);
+
+    /// <summary>
+    /// Clears what the landlord wrote on somebody's viewing, once their account is erased (22 Dec 2026): where to
+    /// meet, and why they called it off. When it was, what became of it and what the seeker wrote are the seeker's.
+    /// </summary>
+    public void ForgetLandlord(UserId landlord)
+    {
+        ArgumentNullException.ThrowIfNull(landlord);
+
+        Window = Window.WithoutPlace();
+
+        if (ClosedBy == landlord)
+        {
+            ClosureReason = null;
+        }
+
+        _history.Where(entry => entry.ActorId == landlord).ToList().ForEach(entry => entry.ForgetReason());
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -426,7 +474,8 @@ public sealed class HousingViewing
         HousingViewingStatus current,
         UserId? changedBy,
         string? reason,
-        DateTimeOffset now) =>
+        DateTimeOffset now,
+        bool landlordClosed = false) =>
         RaiseDomainEvent(new HousingViewingStatusChangedDomainEvent
         {
             ViewingId = Id,
@@ -438,6 +487,7 @@ public sealed class HousingViewing
             ScheduledFor = Window.ConfirmedAt,
             ChangedBy = changedBy,
             Reason = reason,
+            LandlordClosed = landlordClosed,
             ChangedAt = now
         });
 

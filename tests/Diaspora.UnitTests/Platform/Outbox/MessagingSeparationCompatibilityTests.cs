@@ -116,6 +116,22 @@ public sealed class MessagingSeparationCompatibilityTests
     }
 
     /// <summary>
+    /// What is still missing is written only on a partial approval (23 Dec 2026). The payload above, a whole
+    /// approval's, does not name it.
+    /// </summary>
+    [Fact]
+    public void A_partial_approval_carries_what_is_still_missing()
+    {
+        var serializer = Serializer();
+        var inPart = PinnedEvent() with { Partial = true, Details = "The back of the card is missing." };
+
+        var envelope = serializer.Serialize(inPart);
+
+        envelope.Payload.Should().Contain("\"Partial\":true,\"Details\":\"The back of the card is missing.\"");
+        serializer.Deserialize(envelope).Should().Be(inPart);
+    }
+
+    /// <summary>
     /// Round-tripping through the current build reproduces the same bytes, so a message enqueued
     /// today and replayed after the next release is in the same position as the one above.
     /// </summary>

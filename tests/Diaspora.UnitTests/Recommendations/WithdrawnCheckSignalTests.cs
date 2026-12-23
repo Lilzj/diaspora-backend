@@ -5,6 +5,7 @@ using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using FluentAssertions;
 using NSubstitute;
@@ -41,7 +42,9 @@ public sealed class WithdrawnCheckSignalTests
         signals.RecordAsync(Arg.Do<SignalDraft>(recorded.Add), Arg.Any<CancellationToken>()).Returns(true);
 
         var projector = new CandidateProjector(
-            Substitute.For<IRecommendationCandidateRepository>(), Substitute.For<IGuidGenerator>());
+            Substitute.For<IRecommendationCandidateRepository>(),
+            Substitute.For<IGuidGenerator>(),
+            Substitute.For<IErasedMemberCheck>());
 
         await new VerificationRevokedConsumer(projector, signals).Handle(
             new IntegrationEventNotification<VerificationRevokedIntegrationEvent>(

@@ -11,7 +11,11 @@ using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.Platform.Messaging.Outbox.Serialization;
 using FluentAssertions;
 using Xunit;
+using HousingReservationCancelled = Diaspora.Contracts.Housing.V1.Events.ReservationCancelledIntegrationEvent;
+using ListingPublishedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.ListingPublishedIntegrationEvent;
 using ListingUpdatedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.ListingUpdatedIntegrationEvent;
+using MarketplaceReservationCancelled = Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent;
+using OfferRejectedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.OfferRejectedIntegrationEvent;
 
 namespace Diaspora.UnitTests.Contracts;
 
@@ -272,6 +276,43 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// The same for what ends between a buyer and a seller, or a seeker and a landlord (22 Dec 2026, PR 5b): who
+    /// ended it, who the other side is, what the listing is called, and whether anybody was still expecting it.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] ListingEndingEnrichments =
+    [
+        (typeof(ViewingCompletedIntegrationEvent), "LandlordUserId"),
+        (typeof(ViewingCompletedIntegrationEvent), "CancelledBy"),
+        (typeof(ViewingCompletedIntegrationEvent), "ListingTitle"),
+        (typeof(ViewingCompletedIntegrationEvent), "ScheduledFor"),
+        (typeof(ViewingCompletedIntegrationEvent), "LandlordClosed"),
+        (typeof(HousingReservationCancelled), "LandlordUserId"),
+        (typeof(HousingReservationCancelled), "ListingTitle"),
+        (typeof(HousingReservationCancelled), "LandlordClosed"),
+        (typeof(OfferRejectedIntegrationEvent), "SellerUserId"),
+        (typeof(OfferRejectedIntegrationEvent), "ListingTitle"),
+        (typeof(OfferRejectedIntegrationEvent), "ItemSold"),
+        (typeof(OfferRejectedIntegrationEvent), "SellerClosed"),
+        (typeof(MarketplaceReservationCancelled), "SellerUserId"),
+        (typeof(MarketplaceReservationCancelled), "ListingTitle"),
+        (typeof(MarketplaceReservationCancelled), "SellerClosed")
+    ];
+
+    /// <summary>
+    /// What 23 Dec 2026 appended, so that whoever keeps a copy of something published, or tells people of it, hears
+    /// whether anybody could find it. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] FindabilityEnrichments =
+    [
+        (typeof(GuidePublishedIntegrationEvent), "IsListedPublicly"),
+        (typeof(GuideUpdatedIntegrationEvent), "IsListedPublicly"),
+        (typeof(HousingPublishedIntegrationEvent), "IsListedPublicly"),
+        (typeof(JobPublishedIntegrationEvent), "IsListedPublicly"),
+        (typeof(JobUpdatedIntegrationEvent), "IsListedPublicly"),
+        (typeof(ListingPublishedIntegrationEvent), "IsListedPublicly")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -280,7 +321,11 @@ public sealed class EventContractEnrichmentTests
     [Fact]
     public void The_later_enrichments_are_appended_rather_than_inserted()
     {
-        foreach (var group in SavedAudienceEnrichments.Concat(HiringEndingEnrichments).GroupBy(entry => entry.Contract))
+        foreach (var group in SavedAudienceEnrichments
+                     .Concat(HiringEndingEnrichments)
+                     .Concat(ListingEndingEnrichments)
+                     .Concat(FindabilityEnrichments)
+                     .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;
             var appended = group.Select(entry => entry.Property).ToList();
@@ -524,6 +569,8 @@ public sealed class EventContractEnrichmentTests
             .Concat(AudienceEnrichments)
             .Concat(SavedAudienceEnrichments)
             .Concat(HiringEndingEnrichments)
+            .Concat(ListingEndingEnrichments)
+            .Concat(FindabilityEnrichments)
             .Where(entry => entry.Contract == contract)
             .Select(entry => entry.Property)
             .ToHashSet(StringComparer.Ordinal);

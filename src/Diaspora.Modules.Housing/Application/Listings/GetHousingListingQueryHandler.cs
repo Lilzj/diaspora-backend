@@ -3,6 +3,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Housing.Application.Services;
 using Diaspora.Modules.Housing.Contracts.V1.Responses;
 using Diaspora.Modules.Housing.Domain.Analytics;
+using Diaspora.Modules.Housing.Domain.Enums;
 using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Listings;
@@ -96,19 +97,21 @@ public sealed class GetHousingListingQueryHandler
     }
 
     /// <summary>
-    /// Whether the caller asked to view this home, asked for it or lives in it, and its landlord is waiting for
-    /// their account to be deleted (23 Dec 2026).
+    /// Whether the caller asked to view this home, asked for it or lives in it, and it has since been archived
+    /// (22 Dec 2026) or its landlord is waiting for their account to be deleted (23 Dec 2026).
     /// <para>
-    /// That takes a home off every surface but this one: their own list of viewings still opens it. Reading it is
-    /// all this allows; a viewing, a request, a message and a report ask <c>CanSeeAsync</c>, which says no. How
-    /// much of the address they read is decided where it always was.
+    /// Either takes a home off every surface but this one: their own list of viewings still opens it. Reading it is
+    /// all this allows; a viewing, a request, a message and a report ask <c>CanSeeAsync</c>, which still says no.
+    /// How much of the address they read is decided where it always was. One a moderator has taken down stays down
+    /// for everybody but its landlord.
     /// </para>
     /// </summary>
     private async Task<bool> IsOnASeekersRecordAsync(
         HousingListing listing, CancellationToken cancellationToken)
     {
         if (_authorization.CallerId is not { } caller
-            || !await _authorization.IsHiddenByLeavingAsync(listing, cancellationToken))
+            || !(IsArchivedAndNotTakenDown(listing)
+                || await _authorization.IsHiddenByLeavingAsync(listing, cancellationToken)))
         {
             return false;
         }
@@ -118,6 +121,11 @@ public sealed class GetHousingListingQueryHandler
             || await _reservations.CountAsync(
                 new ReservationQueryFilter { ListingId = listing.Id, SeekerUserId = caller }, cancellationToken) > 0;
     }
+
+    private static bool IsArchivedAndNotTakenDown(HousingListing listing) =>
+        !listing.IsDeleted
+        && listing.Status == HousingListingStatus.Archived
+        && listing.ModerationState is HousingModerationState.Clear or HousingModerationState.Flagged;
 
     /// <summary>
     /// Counts the view, unless there is a reason not to.

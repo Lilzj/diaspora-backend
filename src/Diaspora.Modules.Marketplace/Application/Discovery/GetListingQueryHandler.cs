@@ -4,6 +4,7 @@ using Diaspora.Modules.Marketplace.Application.Mapping;
 using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Contracts.V1.Responses;
 using Diaspora.Modules.Marketplace.Domain.Analytics;
+using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Offers;
@@ -144,19 +145,21 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
     }
 
     /// <summary>
-    /// Whether the caller made an offer on this listing or reserved it, and its seller is waiting for their
-    /// account to be deleted (23 Dec 2026).
+    /// Whether the caller made an offer on this listing or reserved it, and it has since been archived
+    /// (22 Dec 2026) or its seller is waiting for their account to be deleted (23 Dec 2026).
     /// <para>
-    /// That takes a listing off every surface but this one: what they agreed is the buyer's too, and their own
+    /// Either takes a listing off every surface but this one: what they agreed is the buyer's too, and their own
     /// list of offers and reservations still opens it. Reading it is all this allows; an offer, a reservation, a
-    /// message and a report ask <c>CanSeeAsync</c>, which says no.
+    /// message and a report ask <c>CanSeeAsync</c>, which still says no. One a moderator has taken down stays down
+    /// for everybody but its seller.
     /// </para>
     /// </summary>
     private async Task<bool> IsOnABuyersRecordAsync(
         MarketplaceListing listing, CancellationToken cancellationToken)
     {
         if (_authorization.CallerId is not { } caller
-            || !await _authorization.IsHiddenByLeavingAsync(listing, cancellationToken))
+            || !(IsArchivedAndNotTakenDown(listing)
+                || await _authorization.IsHiddenByLeavingAsync(listing, cancellationToken)))
         {
             return false;
         }
@@ -166,6 +169,11 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
             || await _reservations.CountAsync(
                 new ReservationQueryFilter { ListingId = listing.Id, BuyerUserId = caller }, cancellationToken) > 0;
     }
+
+    private static bool IsArchivedAndNotTakenDown(MarketplaceListing listing) =>
+        !listing.IsDeleted
+        && listing.Status == ListingStatus.Archived
+        && listing.ModerationState is ListingModerationState.Clear or ListingModerationState.Flagged;
 
     private async Task<MarketplaceListing?> ResolveAsync(
         GetListingQuery query, CancellationToken cancellationToken)

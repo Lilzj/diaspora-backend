@@ -1,6 +1,5 @@
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
-using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
@@ -42,7 +41,7 @@ public sealed class LeavingFundraisers
             ? response with
             {
                 OrganizerName = NoName,
-                BeneficiaryName = IsForWhoeverRunsIt(campaign) ? NoName : response.BeneficiaryName,
+                BeneficiaryName = campaign.RaisedForItsOrganizer ? NoName : response.BeneficiaryName,
                 CoverImage = null,
                 Gallery = []
             }
@@ -104,12 +103,4 @@ public sealed class LeavingFundraisers
 
     private async Task<IReadOnlyList<UserId>> ListLeavingAsync(CancellationToken cancellationToken) =>
         _authorization.Has(FinancialPermissions.GivingManage) ? [] : await _leaving.ListAsync(cancellationToken);
-
-    /// <summary>
-    /// Somebody raising money for themselves is named twice. A member beneficiary without an identifier was given
-    /// the name of whoever opened it.
-    /// </summary>
-    private static bool IsForWhoeverRunsIt(Campaign campaign) =>
-        campaign.BeneficiaryId == campaign.OrganizerUserId
-        || (campaign.BeneficiaryType == BeneficiaryType.Member && campaign.BeneficiaryId is null);
 }

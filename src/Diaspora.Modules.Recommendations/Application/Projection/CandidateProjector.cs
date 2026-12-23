@@ -2,6 +2,7 @@ using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Domain.ValueObjects;
 using Diaspora.Modules.Recommendations.Observability;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 
@@ -19,19 +20,28 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// <b>It is not a repository and deliberately does not look like one.</b> A repository would tempt a
 /// consumer into loading a candidate, mutating it and saving it, which is the shape that admits the
 /// merge mistakes above. This offers one operation for each thing an event can say of a subject:
-/// that it is there, that it was edited, how popular it is, that it changed hands, that it is promoted or
-/// no longer is, and that it is gone.
+/// that it is there, that it was edited, how popular it is, that somebody reviewed it, that it is featured
+/// or no longer is, that it changed hands, that it is promoted or no longer is, that it is gone, and that it
+/// is back.
+/// </para>
+/// <para>
+/// <b>Only a publication says that a subject is there</b>, so only a publication goes through
+/// <see cref="ProjectAsync"/>. What happens to a subject says nothing about whether anybody may find it, so
+/// the rest leave a hidden candidate hidden.
 /// </para>
 /// </summary>
 public sealed class CandidateProjector
 {
     private readonly IRecommendationCandidateRepository _candidates;
     private readonly IGuidGenerator _guids;
+    private readonly IErasedMemberCheck _erased;
 
-    public CandidateProjector(IRecommendationCandidateRepository candidates, IGuidGenerator guids)
+    public CandidateProjector(
+        IRecommendationCandidateRepository candidates, IGuidGenerator guids, IErasedMemberCheck erased)
     {
         _candidates = candidates;
         _guids = guids;
+        _erased = erased;
     }
 
     /// <summary>
@@ -40,11 +50,24 @@ public sealed class CandidateProjector
     /// Idempotent, which it has to be: integration event delivery is at-least-once, so the same
     /// publication arrives twice as a matter of course.
     /// </para>
+    /// <para>
+    /// <b>Refreshes only, when the event did not carry a title.</b> How often a guide was read, or what
+    /// somebody thought of a provider, can arrive for a subject that was never published or was withdrawn
+    /// so long ago that its candidate has been deleted. A candidate made from that would be a card with
+    /// nothing on it.
+    /// </para>
     /// </summary>
-    public async Task<RecommendationCandidate> ProjectAsync(
+    /// <returns>The candidate, or null when there is none and the event could not name one.</returns>
+    public async Task<RecommendationCandidate?> ProjectAsync(
         CandidateProjectionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.Title) &&
+            await _candidates.FindAsync(request.TargetType, request.TargetId, cancellationToken) is null)
+        {
+            return null;
+        }
 
         var candidate = await _candidates.GetOrProjectAsync(
             request.TargetType,
@@ -137,12 +160,13 @@ public sealed class CandidateProjector
     /// else.
     /// </para>
     /// </summary>
+    /// <param name="asOf">Makes it as new as this. Null leaves its age as it was.</param>
     public async Task RateAsync(
         RecommendationTargetType targetType,
         Guid targetId,
         decimal popularityScore,
         long engagementCount,
-        DateTimeOffset asOf,
+        DateTimeOffset? asOf,
         CancellationToken cancellationToken = default)
     {
         var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
@@ -153,6 +177,88 @@ public sealed class CandidateProjector
         }
 
         candidate.Rate(popularityScore, engagementCount: engagementCount);
+        candidate.Schedule(sourceUpdatedAt: asOf);
+
+        _candidates.Update(candidate);
+    }
+
+    /// <summary>
+    /// Folds one more review into how good a subject is.
+    /// <para>
+    /// Not through <see cref="ProjectAsync"/>, for the reason <see cref="ChangeOwnerAsync"/> gives. People
+    /// review what they used, and that can have been suspended since.
+    /// </para>
+    /// </summary>
+    /// <param name="quality">What the review says of it, from 0 to 1.</param>
+    /// <param name="weight">How far this one review moves it, from 0 to 1.</param>
+    public async Task ReviewAsync(
+        RecommendationTargetType targetType,
+        Guid targetId,
+        decimal quality,
+        decimal weight,
+        DateTimeOffset asOf,
+        CancellationToken cancellationToken = default)
+    {
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        candidate.Rate(
+            qualityScore: decimal.Round(
+                candidate.QualityScore + ((quality - candidate.QualityScore) * weight), 6),
+            engagementCount: candidate.EngagementCount + 1);
+        candidate.Schedule(sourceUpdatedAt: asOf);
+
+        _candidates.Update(candidate);
+    }
+
+    /// <summary>
+    /// Brings back a subject that was withdrawn, as it was.
+    /// <para>
+    /// For a subject whose publication is announced once, and whose return is announced as something else.
+    /// Nothing is made where there is no candidate: that message does not carry what a card shows.
+    /// </para>
+    /// </summary>
+    public async Task ReinstateAsync(
+        RecommendationTargetType targetType, Guid targetId, CancellationToken cancellationToken = default)
+    {
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null || candidate.IsActive)
+        {
+            return;
+        }
+
+        candidate.Reinstate();
+
+        _candidates.Update(candidate);
+    }
+
+    /// <summary>
+    /// Records that an editor chose a subject to be shown first, or no longer does.
+    /// <para>
+    /// Not through <see cref="ProjectAsync"/>, for the reason <see cref="ChangeOwnerAsync"/> gives. An editor
+    /// arranges a page on which something hidden still has its place.
+    /// </para>
+    /// </summary>
+    public async Task FeatureAsync(
+        RecommendationTargetType targetType,
+        Guid targetId,
+        bool isFeatured,
+        DateTimeOffset asOf,
+        CancellationToken cancellationToken = default)
+    {
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        candidate.Attribute(ownerUserId: null, isFeatured: isFeatured);
         candidate.Schedule(sourceUpdatedAt: asOf);
 
         _candidates.Update(candidate);
@@ -260,6 +366,12 @@ public sealed class CandidateProjector
     /// that publishes a withdrawal for something published before this module existed. Silence is
     /// correct: there is nothing to withdraw.
     /// </para>
+    /// <para>
+    /// <b>Deletes it instead when its owner has been erased (23 Dec 2026).</b> A withdrawn candidate keeps
+    /// its title and summary for a while in case the subject comes back, and an erased member's will not.
+    /// Asked here as well as in this module's own erasure, because an erasure takes a member's pages down by
+    /// publishing that it did, and those events arrive after this module's part of it has run.
+    /// </para>
     /// </summary>
     public async Task WithdrawAsync(
         RecommendationTargetType targetType,
@@ -273,9 +385,17 @@ public sealed class CandidateProjector
             return;
         }
 
-        candidate.Withdraw();
+        if (candidate.OwnerUserId is { } owner &&
+            await _erased.IsErasedAsync(owner.Value, cancellationToken))
+        {
+            _candidates.Purge(candidate);
+        }
+        else
+        {
+            candidate.Withdraw();
 
-        _candidates.Update(candidate);
+            _candidates.Update(candidate);
+        }
 
         RecommendationTelemetry.CandidatesWithdrawn.Add(
             1, new KeyValuePair<string, object?>("target_type", targetType.ToString()));

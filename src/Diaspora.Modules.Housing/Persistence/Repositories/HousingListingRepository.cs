@@ -67,6 +67,16 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
         await FullGraph(Listings.IgnoreQueryFilters())
             .FirstOrDefaultAsync(listing => listing.Id == id, cancellationToken);
 
+    /// <summary>One column. No graph and no tracking — see the interface for why.</summary>
+    public async Task<string?> FindTitleAsync(
+        HousingListingId id, CancellationToken cancellationToken = default) =>
+        await Listings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(listing => listing.Id == id)
+            .Select(listing => listing.Title.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<HousingListing?> GetBySlugAsync(
         HousingSlug slug, CancellationToken cancellationToken = default)
     {

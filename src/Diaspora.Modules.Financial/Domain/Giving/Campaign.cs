@@ -791,6 +791,63 @@ public sealed class Campaign : AggregateRoot<CampaignId>, IAuditableEntity
 
     public long DisbursedMinorUnits => _fundUsage.Sum(line => line.SpentMinorUnits ?? 0);
 
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // Erasure (22 Dec 2026, PR 6)
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Whether the person who ran it is also the one it was for, so that both names are theirs.
+    /// <para>
+    /// A member raising money for themselves is stored as a member beneficiary carrying their own identifier. One
+    /// with no identifier says only "a member", and the name it was given is the organizer's as well.
+    /// </para>
+    /// </summary>
+    public bool RaisedForItsOrganizer =>
+        BeneficiaryId == OrganizerUserId
+        || (BeneficiaryType == BeneficiaryType.Member && BeneficiaryId is null);
+
+    /// <summary>Whether there is anything here for <see cref="ForgetOrganizer"/> to clear.</summary>
+    public bool NamesOrganizer(string forgottenName) =>
+        !string.Equals(OrganizerName, forgottenName, StringComparison.Ordinal)
+        || (RaisedForItsOrganizer
+            && !string.Equals(BeneficiaryName, forgottenName, StringComparison.Ordinal))
+        || CoverImageReference is not null
+        || Gallery.Length > 0;
+
+    /// <summary>
+    /// Takes the person who ran it off a campaign once their account is erased: their name, and the pictures they
+    /// put on it.
+    /// <para>
+    /// <b>The story stays, and so does who it was for</b> when that was somebody else: people gave money because
+    /// of both, and are entitled to go on reading what they gave to. Any other campaign of theirs is deleted.
+    /// </para>
+    /// <para>
+    /// <b>The pictures cannot stay.</b> The files are the member's own uploads, which Media deletes with their
+    /// account, and a reference left here would be to a file that is not there.
+    /// </para>
+    /// <para>Raises nothing: nobody has to do anything about it.</para>
+    /// </summary>
+    public void ForgetOrganizer(string forgottenName, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(forgottenName);
+
+        if (!NamesOrganizer(forgottenName))
+        {
+            return;
+        }
+
+        OrganizerName = forgottenName;
+
+        if (RaisedForItsOrganizer)
+        {
+            BeneficiaryName = forgottenName;
+        }
+
+        CoverImageReference = null;
+        Gallery = string.Empty;
+        Touch(now);
+    }
+
     // ── Auditing ────────────────────────────────────────────────────────────────────────────
 
     public void SetCreated(DateTimeOffset timestamp, string? userId)

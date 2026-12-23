@@ -315,6 +315,35 @@ public sealed class HousingReservation
         return Close(HousingReservationStatus.Cancelled, actorId, reason, now, entryId);
     }
 
+    /// <summary>
+    /// Ends it because the landlord closed their account, and nobody is left to hold the home or hand over the key
+    /// (22 Dec 2026).
+    /// <para>
+    /// Cancelled, and not declined: nobody decided against this seeker, so no actor is recorded and the seeker is
+    /// told that the landlord has left. <b>Not for one with a tenancy agreement signed.</b> What two people have
+    /// signed does not end because one of them left the platform, and it is not this module's to say so.
+    /// </para>
+    /// </summary>
+    public Result EndWithLandlord(string reason, DateTimeOffset now, Guid entryId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        if (Status == HousingReservationStatus.LeaseSigned)
+        {
+            return Result.Failure(HousingErrors.ReservationTransitionInvalid);
+        }
+
+        var guard = EnsureTransition(HousingReservationStatus.Cancelled);
+
+        if (guard.IsFailure)
+        {
+            return guard;
+        }
+
+        return Close(
+            HousingReservationStatus.Cancelled, actorId: null, reason, now, entryId, landlordClosed: true);
+    }
+
     /// <summary>The landlord refuses. Distinct from a cancellation so the record shows who ended it.</summary>
     public Result Decline(UserId actorId, string? reason, DateTimeOffset now, Guid entryId)
     {
@@ -368,6 +397,37 @@ public sealed class HousingReservation
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
+    // After one side has gone
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>Whether there is anything here for <see cref="ForgetWordsOf"/> to clear.</summary>
+    public bool HoldsWordsOf(UserId member) =>
+        (Message is not null && SeekerUserId == member)
+        || (ClosureReason is not null && ClosedBy == member)
+        || _history.Exists(entry => entry.Reason is not null && entry.ActorId == member);
+
+    /// <summary>
+    /// Clears what one side wrote, once their account is erased (22 Dec 2026). The home, the figures and the dates
+    /// stay: the record is the other side's too.
+    /// </summary>
+    public void ForgetWordsOf(UserId member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        if (SeekerUserId == member)
+        {
+            Message = null;
+        }
+
+        if (ClosedBy == member)
+        {
+            ClosureReason = null;
+        }
+
+        _history.Where(entry => entry.ActorId == member).ToList().ForEach(entry => entry.ForgetReason());
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
     // Soft delete & auditing
     // ════════════════════════════════════════════════════════════════════════════════════════
 
@@ -406,7 +466,8 @@ public sealed class HousingReservation
         UserId? actorId,
         string? reason,
         DateTimeOffset now,
-        Guid entryId)
+        Guid entryId,
+        bool landlordClosed = false)
     {
         var previous = Status;
         var trimmed = Clamp(reason);
@@ -417,7 +478,7 @@ public sealed class HousingReservation
         ClosureReason = trimmed;
 
         Record(entryId, status, actorId, trimmed, now);
-        RaiseStatusChanged(previous, status, actorId, trimmed, now);
+        RaiseStatusChanged(previous, status, actorId, trimmed, now, landlordClosed);
 
         return Result.Success();
     }
@@ -459,7 +520,8 @@ public sealed class HousingReservation
         HousingReservationStatus current,
         UserId? changedBy,
         string? reason,
-        DateTimeOffset now) =>
+        DateTimeOffset now,
+        bool landlordClosed = false) =>
         RaiseDomainEvent(new HousingReservationStatusChangedDomainEvent
         {
             ReservationId = Id,
@@ -471,6 +533,7 @@ public sealed class HousingReservation
             Units = Units,
             ChangedBy = changedBy,
             Reason = reason,
+            LandlordClosed = landlordClosed,
             ChangedAt = now
         });
 

@@ -136,6 +136,21 @@ public sealed class VerificationWorkflowTests
         request.Status.Should().Be(VerificationStatus.Rejected);
     }
 
+    /// <summary>The end date an approval had comes back with it, whatever a fresh one would have had.</summary>
+    [Fact]
+    public void An_upheld_appeal_against_a_withdrawal_gives_back_what_was_withdrawn()
+    {
+        var request = Queued();
+        request.Approve(Reviewer, "Compliance", null, Now, expiresAt: Now.AddDays(30));
+        request.Revoke(Reviewer, "Compliance", "Reported as forged.", Now.AddDays(1));
+
+        request.MarkAppealed(Now.AddDays(2));
+        request.ResolveAppeal(upheld: true, "It was not forged.", Now.AddDays(3), expiresAt: Now.AddYears(1));
+
+        request.IsGranted(Now.AddDays(3)).Should().BeTrue();
+        request.ExpiresAt.Should().Be(Now.AddDays(30));
+    }
+
     [Fact]
     public void Only_appealable_outcomes_can_be_appealed()
     {
@@ -237,16 +252,115 @@ public sealed class VerificationWorkflowTests
     [InlineData(VerificationStatus.Pending, VerificationStatus.Approved, true)]
     [InlineData(VerificationStatus.Expired, VerificationStatus.Approved, false)]
     [InlineData(VerificationStatus.Revoked, VerificationStatus.Approved, false)]
+    [InlineData(VerificationStatus.PartiallyApproved, VerificationStatus.Approved, true)]
+    [InlineData(VerificationStatus.PartiallyApproved, VerificationStatus.Revoked, true)]
+    [InlineData(VerificationStatus.PartiallyApproved, VerificationStatus.Appealed, true)]
+    [InlineData(VerificationStatus.PartiallyApproved, VerificationStatus.Expired, false)]
     public void The_transition_table_is_the_single_source_of_truth(
         VerificationStatus from, VerificationStatus to, bool allowed) =>
         VerificationWorkflow.CanTransition(from, to).Should().Be(allowed);
 
     [Fact]
-    public void Grant_statuses_are_exactly_approved_and_partially_approved()
+    public void Approved_is_the_only_status_that_grants() =>
+        Enum.GetValues<VerificationStatus>().Where(VerificationWorkflow.IsGrant)
+            .Should().Equal(VerificationStatus.Approved);
+
+    // ── Part of a claim ───────────────────────────────────
+
+    [Fact]
+    public void Approving_part_of_a_claim_grants_nothing_and_says_what_is_missing()
     {
-        VerificationWorkflow.IsGrant(VerificationStatus.Approved).Should().BeTrue();
-        VerificationWorkflow.IsGrant(VerificationStatus.PartiallyApproved).Should().BeTrue();
-        VerificationWorkflow.IsGrant(VerificationStatus.Pending).Should().BeFalse();
-        VerificationWorkflow.IsGrant(VerificationStatus.Expired).Should().BeFalse();
+        var request = ApprovedInPart();
+
+        request.Status.Should().Be(VerificationStatus.PartiallyApproved);
+        request.IsGranted(Now).Should().BeFalse();
+        request.RejectionDetails.Should().Be(StillNeeded);
+        request.Documents.Should().OnlyContain(document => document.Status == VerificationDocumentStatus.Pending);
+        request.Reviews.Should().ContainSingle()
+            .Which.Notes.Should().Be($"{StillNeeded}\n\nThe name checks out.", "staff read both");
+    }
+
+    [Fact]
+    public void Approving_the_rest_grants_the_claim_and_clears_what_was_missing()
+    {
+        var request = ApprovedInPart();
+
+        request.Approve(Reviewer, "Compliance", null, Now.AddDays(1), expiresAt: Now.AddYears(1));
+
+        request.IsGranted(Now.AddDays(1)).Should().BeTrue();
+        request.ExpiresAt.Should().Be(Now.AddYears(1));
+        request.RejectionReason.Should().BeNull();
+        request.RejectionDetails.Should().BeNull();
+        request.Documents.Should().OnlyContain(document => document.Status == VerificationDocumentStatus.Accepted);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void A_reviewer_who_approves_part_of_a_claim_has_to_say_what_is_missing(string stillNeeded)
+    {
+        var request = Queued();
+
+        var approve = () => request.PartiallyApprove(Reviewer, "Compliance", stillNeeded, null, Now);
+
+        approve.Should().Throw<ArgumentException>();
+        request.Status.Should().Be(VerificationStatus.Pending);
+    }
+
+    [Fact]
+    public void A_member_cannot_approve_part_of_their_own_verification()
+    {
+        var request = Queued();
+
+        var approve = () => request.PartiallyApprove(Member, "Self", StillNeeded, null, Now);
+
+        approve.Should().Throw<DomainException>();
+    }
+
+    [Fact]
+    public void A_dismissed_appeal_leaves_a_claim_approved_in_part()
+    {
+        var request = ApprovedInPart();
+
+        request.MarkAppealed(Now.AddDays(1));
+        request.ResolveAppeal(upheld: false, "The back is still missing.", Now.AddDays(2));
+
+        request.Status.Should().Be(VerificationStatus.PartiallyApproved);
+        request.RejectionDetails.Should().Be(StillNeeded);
+    }
+
+    [Fact]
+    public void An_upheld_appeal_grants_the_whole_claim_for_as_long_as_an_approval_does()
+    {
+        var request = ApprovedInPart();
+
+        request.MarkAppealed(Now.AddDays(1));
+        request.ResolveAppeal(upheld: true, "It was in the first upload.", Now.AddDays(2), expiresAt: Now.AddYears(1));
+
+        request.IsGranted(Now.AddDays(2)).Should().BeTrue();
+        request.ExpiresAt.Should().Be(Now.AddYears(1));
+        request.RejectionDetails.Should().BeNull();
+    }
+
+    /// <summary>A second withdrawal could not tell what the first one left alone, so there is none.</summary>
+    [Fact]
+    public void A_withdrawn_verification_cannot_be_withdrawn_again()
+    {
+        var request = ApprovedInPart();
+        request.Revoke(Reviewer, "Compliance", "The register has struck it off.", Now.AddDays(1));
+
+        var again = () => request.Revoke(Reviewer, "Compliance", "The register has struck it off.", Now.AddDays(2));
+
+        again.Should().Throw<DomainException>().WithMessage("*already been withdrawn*");
+    }
+
+    private const string StillNeeded = "The photo of the back of the card is missing.";
+
+    private static VerificationRequest ApprovedInPart()
+    {
+        var request = Queued();
+        request.PartiallyApprove(Reviewer, "Compliance", StillNeeded, "The name checks out.", Now);
+
+        return request;
     }
 }

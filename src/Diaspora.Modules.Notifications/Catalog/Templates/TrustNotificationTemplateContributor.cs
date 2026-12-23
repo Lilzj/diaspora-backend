@@ -164,6 +164,39 @@ public sealed class TrustNotificationTemplateContributor : INotificationTemplate
 
         yield return new NotificationTemplateSeed
         {
+            Key = NotificationTemplateKeys.VerificationApprovedInPart,
+            CategoryKey = NotificationCategoryKeys.Trust,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/profile/trust-center",
+            Description = "Trust approved part of a member's verification, with what is still missing.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "verificationtype", Sample = "Identity" },
+                new TemplateVariableSeed { Name = "detailstext", IsRequired = false, Sample = "The back of the card is missing. " }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Part of your verification was approved",
+                    Body = "We could confirm part of your {verificationtype} verification, but not all of it, so nothing "
+                        + "changes yet. {detailstext}You can send what is missing and ask again.",
+                    ShortBody = "Part of your {verificationtype} verification was approved. Something is still missing."
+                },
+                new TemplateLocalizationSeed
+                {
+                    Language = "fr",
+                    Title = "Une partie de votre vérification a été approuvée",
+                    Body = "Nous avons pu confirmer une partie de votre vérification, mais pas la totalité : rien ne "
+                        + "change pour l'instant. {detailstext}Vous pouvez envoyer ce qui manque et refaire votre demande.",
+                    ShortBody = "Une partie de votre vérification a été approuvée. Il manque encore quelque chose."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
             Key = NotificationTemplateKeys.VerificationRejected,
             CategoryKey = NotificationCategoryKeys.Trust,
             Priority = NotificationPriority.High,

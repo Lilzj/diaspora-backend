@@ -266,11 +266,11 @@ public sealed record ConsentRecord(
 /// <summary>
 /// Records and reads consent.
 /// <para>
-/// <b>A hook, as the brief specifies, and not a consent engine.</b> The platform has no consent
-/// surface — no notice, no version, no place a member is asked — so an implementation here would be
-/// inventing a product decision. What ships is the contract the eventual surface writes through, and a
-/// recorder that stores what it is given, so that a module wanting to check consent before doing
-/// something has something to call from the start.
+/// <b>A hook, as the brief specifies, and not a consent engine.</b> Nothing implements it and nothing
+/// calls it. The two things a member is asked keep their own records (23 Dec 2026), each beside what it is
+/// about: which Terms and which Privacy Policy they agreed to in Identity (<c>MemberAgreement</c>), and
+/// whether they want news by email in Notifications (<c>NotificationPreference</c>). A purpose that fits
+/// neither — analytics, personalisation — would write through this.
 /// </para>
 /// </summary>
 public interface IConsentRecorder

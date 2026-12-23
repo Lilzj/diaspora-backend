@@ -34,5 +34,11 @@ public sealed record ReservationStatusChangedDomainEvent : DomainEvent
 
     public string? Reason { get; init; }
 
+    /// <summary>
+    /// Whether it ended because the seller closed their account, rather than on a decision about this buyer
+    /// (22 Dec 2026).
+    /// </summary>
+    public bool SellerClosed { get; init; }
+
     public required DateTimeOffset ChangedAt { get; init; }
 }

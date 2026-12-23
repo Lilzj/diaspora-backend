@@ -43,10 +43,14 @@ public sealed class PolicyErasureRetention : IErasureRetention
 
         FinancialRecordsReason =
             $"Financial records are kept for {Count(Years(FinancialRecords), "year")}, as the law requires, "
-            + "then deleted. They are keyed to an identifier that no longer names you.";
+            + "then deleted. They show you as a deleted member.";
 
         ComplaintsReason =
             $"Kept for {Count(Months(Complaints), "month")} for complaints and legal claims, then deleted.";
+
+        SecurityActivityReason =
+            $"Kept for {Count(Months(Complaints), "month")} in case your account was misused, then deleted. "
+            + "It includes the devices and internet addresses you signed in from.";
     }
 
     public TimeSpan FinancialRecords { get; }
@@ -56,6 +60,8 @@ public sealed class PolicyErasureRetention : IErasureRetention
     public string FinancialRecordsReason { get; }
 
     public string ComplaintsReason { get; }
+
+    public string SecurityActivityReason { get; }
 
     private static TimeSpan? RetentionOf(IOperationalPolicyCatalog policies, string name) =>
         policies.Find<RecoveryPolicy>(name)?.RetentionPeriod;

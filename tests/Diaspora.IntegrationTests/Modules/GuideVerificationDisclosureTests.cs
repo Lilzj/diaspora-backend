@@ -83,6 +83,51 @@ public sealed class GuideVerificationDisclosureTests : PooledIdentityTestBase
         }
     }
 
+    /// <summary>
+    /// It is an answer, so the author stops waiting and reads what is missing. It is no mark, and the rest is
+    /// approved on the same check, so the guide has to remember which one it was.
+    /// </summary>
+    [Fact]
+    public async Task Part_of_a_check_marks_no_guide_until_the_rest_is_approved()
+    {
+        var staff = await StaffAsync("Moderator");
+        var author = await MemberAsync();
+        var guide = await PublishAsync(author);
+        var path = $"{Root}/{guide.GuideId}";
+        var reader = Factory.CreateClient();
+
+        var check = await OpenCheckAsync(author, staff, guide.GuideId);
+        await DecideAsync(staff, check, "PartiallyApprove");
+
+        (await ReadAsync(author, path)).Page.TrustMark
+            .Should().Be(new GuideTrustMarkResponse { State = "None", Reason = Sentence });
+        (await ReadAsync(reader, path)).Page.TrustMark.Should().Be(NeverChecked);
+
+        await DecideAsync(staff, check, "Approve");
+
+        (await ReadAsync(reader, path)).Page.TrustMark.State.Should().Be("Verified");
+    }
+
+    [Theory]
+    [InlineData("PartiallyApprove")]
+    [InlineData("Reject")]
+    public async Task An_author_can_send_what_was_missing_and_ask_again(string answer)
+    {
+        var staff = await StaffAsync("Moderator");
+        var author = await MemberAsync();
+        var guide = await PublishAsync(author);
+
+        var first = await OpenCheckAsync(author, staff, guide.GuideId);
+        await DecideAsync(staff, first, answer);
+
+        var second = await OpenCheckAsync(author, staff, guide.GuideId);
+        second.Should().NotBe(first, "nobody looks at a check again once it has its answer");
+        await DecideAsync(staff, second, "Approve");
+
+        (await ReadAsync(Factory.CreateClient(), $"{Root}/{guide.GuideId}")).Page.TrustMark.State
+            .Should().Be("Verified");
+    }
+
     /// <summary>Featuring a guide and noting it answer with the guide, and only staff can do either.</summary>
     [Fact]
     public async Task Staff_who_act_on_a_guide_are_answered_with_the_real_state()

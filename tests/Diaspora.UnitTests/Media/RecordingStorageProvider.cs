@@ -17,6 +17,9 @@ internal sealed class RecordingStorageProvider : IMediaStorageProvider
     /// <summary>The prefixes deleted, in order.</summary>
     public List<string> DeletedPrefixes { get; } = [];
 
+    /// <summary>The objects a test put here by name. What an asset holds is deleted by its prefix instead.</summary>
+    public HashSet<string> Objects { get; } = [];
+
     /// <summary>Called as each delete arrives, before it is recorded — where a test looks at the database.</summary>
     public Action<string>? OnDelete { get; set; }
 
@@ -60,15 +63,19 @@ internal sealed class RecordingStorageProvider : IMediaStorageProvider
 
     public Task<bool> ExistsAsync(
         string container, StorageKey key, CancellationToken cancellationToken = default) =>
-        Task.FromResult(false);
+        Task.FromResult(Objects.Contains(key.Value));
 
     public Task<StorageObjectInfo?> DescribeAsync(
         string container, StorageKey key, CancellationToken cancellationToken = default) =>
         Task.FromResult<StorageObjectInfo?>(null);
 
     public Task DeleteAsync(
-        string container, StorageKey key, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
+        string container, StorageKey key, CancellationToken cancellationToken = default)
+    {
+        Objects.Remove(key.Value);
+
+        return Task.CompletedTask;
+    }
 
     public Task<Uri?> CreatePresignedReadUrlAsync(
         string container,

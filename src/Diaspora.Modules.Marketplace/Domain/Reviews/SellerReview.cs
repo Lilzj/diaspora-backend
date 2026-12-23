@@ -224,6 +224,16 @@ public sealed class SellerReview : AggregateRoot<SellerReviewId>, IAuditableEnti
         return Result.Success();
     }
 
+    /// <summary>
+    /// Takes the seller's reply off, once their account is erased (22 Dec 2026). The review stays: it is the
+    /// buyer's.
+    /// </summary>
+    public void ForgetResponse()
+    {
+        Response = null;
+        RespondedAt = null;
+    }
+
     /// <summary>Taken back by its author. Stops counting; the row stays for audit.</summary>
     public void Withdraw(DateTimeOffset now)
     {

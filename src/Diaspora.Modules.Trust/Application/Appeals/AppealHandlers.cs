@@ -5,6 +5,7 @@ using Diaspora.Modules.Trust.Application.Mapping;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Observability;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Services.Abstractions;
@@ -318,7 +319,9 @@ public sealed class ReviewAppealCommandHandler : ICommandHandler<ReviewAppealCom
     private readonly Moderation.ModerationConsequences _consequences;
     private readonly TrustProfileProvisioner _provisioner;
     private readonly ITrustEventRepository _timeline;
+    private readonly VerificationTypeHandlerRegistry _handlers;
     private readonly BadgeEvaluator _badges;
+    private readonly VerificationGrantApplier _grants;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
@@ -331,7 +334,9 @@ public sealed class ReviewAppealCommandHandler : ICommandHandler<ReviewAppealCom
         Moderation.ModerationConsequences consequences,
         TrustProfileProvisioner provisioner,
         ITrustEventRepository timeline,
+        VerificationTypeHandlerRegistry handlers,
         BadgeEvaluator badges,
+        VerificationGrantApplier grants,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork,
         IClock clock)
@@ -343,7 +348,9 @@ public sealed class ReviewAppealCommandHandler : ICommandHandler<ReviewAppealCom
         _consequences = consequences;
         _provisioner = provisioner;
         _timeline = timeline;
+        _handlers = handlers;
         _badges = badges;
+        _grants = grants;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
         _clock = clock;
@@ -403,14 +410,14 @@ public sealed class ReviewAppealCommandHandler : ICommandHandler<ReviewAppealCom
 
             if (verification is not null && verification.Status == VerificationStatus.Appealed)
             {
-                verification.ResolveAppeal(request.Upheld, request.Explanation, now);
+                var lifetime = _handlers.For(verification.Type)?.GrantLifetime;
+                verification.ResolveAppeal(request.Upheld, request.Explanation, now, now + lifetime);
 
                 if (request.Upheld)
                 {
-                    profile.RecordGrant(
-                        verification.Type,
-                        verification.TargetCountry ?? verification.ResidenceCountry,
-                        now);
+                    // Everything a reviewer's approval gives. Neither a refusal nor a partial approval gave any of it.
+                    await _grants.ApplyApprovalAsync(
+                        verification, "Your appeal was upheld.", now, cancellationToken);
                 }
             }
         }

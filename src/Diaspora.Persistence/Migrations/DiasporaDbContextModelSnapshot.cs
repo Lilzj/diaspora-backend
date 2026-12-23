@@ -88,6 +88,41 @@ namespace Diaspora.Persistence.Migrations
                     b.ToTable("account_action_proposals", "identity");
                 });
 
+            modelBuilder.Entity("Diaspora.Domain.Identity.Agreements.MemberAgreement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AgreedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Document")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Place")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Document", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ix_agreements_user_document_version");
+
+                    b.ToTable("agreements", "identity");
+                });
+
             modelBuilder.Entity("Diaspora.Domain.Identity.Devices.UserDevice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4567,11 +4602,17 @@ namespace Diaspora.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CommunityId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_community_ownership_transfers_open")
+                        .HasFilter("\"Status\" = 'Offered'");
 
                     b.HasIndex("CommunityId", "Status")
                         .HasDatabaseName("ix_community_ownership_transfers_community_status");
@@ -16530,6 +16571,13 @@ namespace Diaspora.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("MarketingChosenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MarketingChosenIn")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<DateTimeOffset?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");

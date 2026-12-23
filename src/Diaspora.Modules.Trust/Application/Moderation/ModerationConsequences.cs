@@ -4,6 +4,7 @@ using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Messaging;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Trust.Application.Moderation;
@@ -21,6 +22,11 @@ namespace Diaspora.Modules.Trust.Application.Moderation;
 /// suspension two staff must confirm); a risk signal; the item's paused paid placements are forfeited
 /// (Financial, from the event). The owner is told all of it.
 /// </para>
+/// <para>
+/// <b>Nothing, once the owner has deleted their account (23 Dec 2026).</b> What they published can outlive them, and
+/// so can the case about it. A removal still stands and the case still closes. There is no reputation left to
+/// lower, nobody to block and nobody to tell, and a strike would be a new record about somebody who has gone.
+/// </para>
 /// </summary>
 public sealed class ModerationConsequences
 {
@@ -28,6 +34,7 @@ public sealed class ModerationConsequences
     private readonly IStrikeRepository _strikes;
     private readonly ITrustEventRepository _timeline;
     private readonly MemberRiskAssessor _risk;
+    private readonly IErasedMemberCheck _erased;
     private readonly IIntegrationEventPublisher _events;
 
     public ModerationConsequences(
@@ -35,12 +42,14 @@ public sealed class ModerationConsequences
         IStrikeRepository strikes,
         ITrustEventRepository timeline,
         MemberRiskAssessor risk,
+        IErasedMemberCheck erased,
         IIntegrationEventPublisher events)
     {
         _reputation = reputation;
         _strikes = strikes;
         _timeline = timeline;
         _risk = risk;
+        _erased = erased;
         _events = events;
     }
 
@@ -56,6 +65,14 @@ public sealed class ModerationConsequences
         }
 
         var owner = item.AuthorId;
+
+        if (await _erased.IsErasedAsync(owner.Value, cancellationToken))
+        {
+            item.MarkConsequencesApplied(now);
+
+            return;
+        }
+
         var code = item.ProposedReasonCode ?? item.ReasonCode ?? ModerationReasonCode.Other;
 
         var scored = await _reputation.ScoreAsync(

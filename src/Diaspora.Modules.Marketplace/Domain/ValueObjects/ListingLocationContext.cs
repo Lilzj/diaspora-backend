@@ -113,6 +113,12 @@ public sealed class ListingLocationContext : ValueObject
             areaId is { } id && id != Guid.Empty ? id : null,
             Clamp(areaPath, MarketplaceLimits.MaxAreaPath));
 
+    /// <summary>
+    /// The same country and nothing narrower, for a listing whose seller has gone (22 Dec 2026). The country stays
+    /// because a listing cannot be without one.
+    /// </summary>
+    public ListingLocationContext CountryOnly() => new(CountryCode, null, null, null, null, null);
+
     /// <summary>The card's one-line place, as specific as the seller made it.</summary>
     public string DisplayName =>
         string.Join(", ", new[] { Neighbourhood, CityName, RegionName, CountryCode }

@@ -33,6 +33,32 @@ public sealed class GuideFollowersErasedAuthorTests
     [InlineData(false)]
     public async Task An_erased_authors_followers_are_not_told_about_the_guide(bool erased)
     {
+        var author = erased
+            ? MemberProfile.Erased(Author)
+            : new MemberProfile { UserId = Author, DisplayName = "Amara Okafor" };
+
+        (await AnnouncedAsync(author, FirstPublication())).Should().Be(erased ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Followers are sent a link to it (23 Dec 2026). Null is a message from before it was said who can find it.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Followers_are_told_about_a_guide_that_anybody_could_find(bool? isListedPublicly, int told)
+    {
+        var author = new MemberProfile { UserId = Author, DisplayName = "Amara Okafor" };
+
+        (await AnnouncedAsync(author, FirstPublication() with { IsListedPublicly = isListedPublicly }))
+            .Should().Be(told);
+    }
+
+    /// <summary>How many of the author's followers, of whom there is one, are told.</summary>
+    private static async Task<int> AnnouncedAsync(
+        MemberProfile author, GuidePublishedIntegrationEvent publication)
+    {
         var dispatcher = Substitute.For<INotificationDispatcher>();
         dispatcher.DispatchAsync(default!, default)
             .ReturnsForAnyArgs(Result.Success(NotificationDispatchResult.Nothing(UserId.From(Follower))));
@@ -40,10 +66,6 @@ public sealed class GuideFollowersErasedAuthorTests
         var followers = Substitute.For<IMemberFollowerDirectory>();
         followers.ListFollowerPageAsync(Author, Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new List<Guid> { Follower });
-
-        var author = erased
-            ? MemberProfile.Erased(Author)
-            : new MemberProfile { UserId = Author, DisplayName = "Amara Okafor" };
 
         var members = Substitute.For<IMemberProfileService>();
         members.IsAvailable.Returns(true);
@@ -56,10 +78,10 @@ public sealed class GuideFollowersErasedAuthorTests
         var consumer = new GuidePublishedFollowersConsumer(dispatcher, followers, members);
 
         await consumer.Handle(
-            new IntegrationEventNotification<GuidePublishedIntegrationEvent>(FirstPublication()),
+            new IntegrationEventNotification<GuidePublishedIntegrationEvent>(publication),
             CancellationToken.None);
 
-        await dispatcher.ReceivedWithAnyArgs(erased ? 0 : 1).DispatchAsync(default!, default);
+        return dispatcher.ReceivedCalls().Count();
     }
 
     private static GuidePublishedIntegrationEvent FirstPublication() => new()

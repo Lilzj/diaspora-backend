@@ -23,4 +23,10 @@ public sealed record UserRegisteredIntegrationEvent : IntegrationEvent
     /// event published before referrals were attributed. Additive.
     /// </summary>
     public string? ReferralCode { get; init; }
+
+    /// <summary>
+    /// What the member answered at sign-up when asked whether they want news by email. Null when they were not
+    /// asked, and on every event published before the question existed: no answer is not a no. Additive.
+    /// </summary>
+    public bool? AllowsMarketing { get; init; }
 }

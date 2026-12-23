@@ -41,15 +41,14 @@ internal static class MediaPrivacy
         + "Files on anything that is deleted go with it.";
 
     /// <summary>The owner's words for content Q13 holds (21 Dec 2026).</summary>
-    public const string UnderReviewReason = "Under review; deleted when the review ends";
+    public const string UnderReviewReason = "Under review; deleted when the review ends.";
 
-    /// <summary>Trust's, whose erasure is the next PR but one. Said here, because the files are held here.</summary>
-    public const string IdentityDocumentsReason =
-        "Still held. Deleting an account does not remove identity documents yet.";
-
-    /// <summary>Marketplace's and Housing's, whose erasure is the next PR.</summary>
+    /// <summary>
+    /// Marketplace's and Housing's to erase, and they are asked first. True of the preview as well as the receipt,
+    /// for the reason above: what is left when this module is asked belongs to one under review.
+    /// </summary>
     public const string ListingPhotosReason =
-        "Still held. Deleting an account does not remove listing photos yet.";
+        "They go with the listing or home they are on. One that is under review keeps them until the review ends.";
 
     public const string StorageWithheldReason =
         "They say nothing about you, and could be used to reach or recognise a file from outside the app.";
@@ -68,6 +67,10 @@ internal static class MediaPrivacy
 /// nothing but the collection route reads, and so does the access other people gave them to a file.
 /// </para>
 /// <para>
+/// <b>So do identity documents and selfies</b> (23 Dec 2026, PR 6). Trust takes the ones a check names before this
+/// runs, through <see cref="MemberFileEraser"/>, so what is found here was uploaded for a check and never sent.
+/// </para>
+/// <para>
 /// <b>Only what this member uploaded.</b> An owner is an identifier the uploader sent, and nothing checked it: a
 /// file somebody else uploaded as this member's profile picture is somebody else's file.
 /// </para>
@@ -79,9 +82,8 @@ internal static class MediaPrivacy
 /// in the row at all.
 /// </para>
 /// <para>
-/// <b>Left as they are, and said so:</b> a file a moderator took down (Q13), the identity documents and selfies
-/// that are Trust's to erase, and the photographs of listings and homes, until Marketplace and Housing erase
-/// theirs.
+/// <b>Left as they are, and said so:</b> a file a moderator took down (Q13), and the photographs of a listing or a
+/// home. Marketplace and Housing have taken those by now, except from one that is under review.
 /// </para>
 /// </summary>
 public sealed class MediaDataErasureProvider : IDataErasureProvider
@@ -142,7 +144,10 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
     private Task RemoveAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
             () => _eraser.EraseForMemberAsync(
-                [.. plan.Unused, .. plan.ProfilePictures], plan.Collections, plan.Uploads, cancellationToken),
+                [.. plan.Unused, .. plan.ProfilePictures, .. plan.IdentityDocuments],
+                plan.Collections,
+                plan.Uploads,
+                cancellationToken),
             cancellationToken);
 
     // ── The plan ─────────────────────────────────────────────────────────────────────────────
@@ -170,7 +175,7 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
             Attached = attached.Count,
             Described = attached.Where(asset => asset.HoldsUploadersWords).ToList(),
             UnderReview = byFate[Fate.UnderReview].Count(),
-            IdentityDocuments = byFate[Fate.IdentityDocument].Count(),
+            IdentityDocuments = [.. byFate[Fate.IdentityDocument]],
             ListingPhotos = byFate[Fate.ListingPhoto].Count(),
             Shared = shared,
             Grants = shared.Sum(asset => asset.Grants.Count(grant => grant.GranteeId == member)),
@@ -184,6 +189,13 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
     }
 
     /// <summary>
+    /// Whether a file goes with the member who uploaded it, and not with what it is attached to. Asked here for a
+    /// whole account, and by <see cref="MemberFileEraser"/> for the files another module names.
+    /// </summary>
+    internal static bool GoesWithItsUploader(MediaAsset asset) =>
+        FateOf(asset) is Fate.Unused or Fate.ProfilePicture or Fate.IdentityDocument;
+
+    /// <summary>
     /// What becomes of one file the member uploaded. One they deleted is on its way out whatever it was for:
     /// nothing shows it, and the sweeper would take it within days.
     /// </summary>
@@ -193,9 +205,11 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
             : asset.Owner.Type switch
             {
                 // Trust names its evidence by identifier and never claims it here, so an identity document or a
-                // selfie is an upload without an owner, and its kind is what tells it from one nobody used.
+                // selfie is an upload without an owner, and its kind is what tells it from one nobody used. What an
+                // organisation proves itself with is claimed for it, in a role that is shown to nobody.
                 MediaOwnerType.Verification => Fate.IdentityDocument,
                 MediaOwnerType.Unassigned when asset.Kind is MediaKind.VerificationDocument => Fate.IdentityDocument,
+                _ when asset.Role is MediaReferenceRoles.VerificationEvidence => Fate.IdentityDocument,
                 MediaOwnerType.MarketplaceListing or MediaOwnerType.HousingListing => Fate.ListingPhoto,
                 _ when asset.IsWithheldByModerator => Fate.UnderReview,
                 MediaOwnerType.UserProfile => Fate.ProfilePicture,
@@ -232,8 +246,7 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
         Retained(MediaPrivacy.AttachedFilesDataSet, plan.Attached, MediaPrivacy.AttachedFilesReason),
         Anonymized(MediaPrivacy.FileDetailsDataSet, plan.Described.Count),
         Retained(MediaPrivacy.FilesUnderReviewDataSet, plan.UnderReview, MediaPrivacy.UnderReviewReason),
-        Retained(
-            MediaPrivacy.IdentityDocumentsDataSet, plan.IdentityDocuments, MediaPrivacy.IdentityDocumentsReason),
+        Deleted(MediaPrivacy.IdentityDocumentsDataSet, plan.IdentityDocuments.Count),
         Retained(MediaPrivacy.ListingPhotosDataSet, plan.ListingPhotos, MediaPrivacy.ListingPhotosReason),
     ];
 
@@ -277,7 +290,8 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
 
         public required int UnderReview { get; init; }
 
-        public required int IdentityDocuments { get; init; }
+        /// <summary>The ones no check of theirs named. Those that one did went with it.</summary>
+        public required List<MediaAsset> IdentityDocuments { get; init; }
 
         public required int ListingPhotos { get; init; }
 
@@ -293,7 +307,7 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
         public bool ClearsAnything => Described.Count + Shared.Count > 0;
 
         public bool RemovesAnything =>
-            Unused.Count + ProfilePictures.Count + Collections.Count + Uploads.Count > 0;
+            Unused.Count + ProfilePictures.Count + IdentityDocuments.Count + Collections.Count + Uploads.Count > 0;
     }
 }
 

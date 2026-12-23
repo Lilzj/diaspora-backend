@@ -28,6 +28,7 @@ public static class IdentityPersistenceRegistration
         services.AddScoped<IStepUpGrantRepository, StepUpGrantRepository>();
         services.AddScoped<ISecurityEventRepository, SecurityEventRepository>();
         services.AddScoped<IAccountActionProposalRepository, AccountActionProposalRepository>();
+        services.AddScoped<IMemberAgreementRepository, MemberAgreementRepository>();
 
         return services;
     }

@@ -8,6 +8,7 @@ using Diaspora.Modules.Financial.Extensibility.Provisioning;
 using Diaspora.Modules.Financial.Options;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.UnitTests.Common;
 using FluentAssertions;
 using NSubstitute;
 using Xunit;
@@ -132,6 +133,7 @@ public sealed class MemberCurrencyTests
             _accounts,
             Substitute.For<IWalletRepository>(),
             Substitute.For<IWalletProvisioningPolicy>(),
+            new FakeErasedMembers(),
             Substitute.For<IGuidGenerator>(),
             Substitute.For<IClock>(),
             Microsoft.Extensions.Options.Options.Create(

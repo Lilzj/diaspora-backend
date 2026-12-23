@@ -1,6 +1,7 @@
 using Diaspora.Modules.Guides.Domain.Guides;
 using Diaspora.Modules.Guides.Domain.Identifiers;
 using Diaspora.Modules.Guides.Domain.Policies;
+using Diaspora.Modules.Guides.Domain.ValueObjects;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -268,7 +269,7 @@ public sealed class GuideConfiguration : IEntityTypeConfiguration<Guide>
 
             mark.Property(value => value.Reason)
                 .HasColumnName("verification_reason")
-                .HasMaxLength(GuidePersistenceConstants.ReasonLength);
+                .HasMaxLength(GuideTrustMark.MaxReasonLength);
 
             mark.Property(value => value.VerifiedAt).HasColumnName("verified_at");
 

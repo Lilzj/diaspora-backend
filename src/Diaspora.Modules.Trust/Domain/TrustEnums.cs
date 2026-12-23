@@ -87,7 +87,7 @@ public enum VerificationStatus
     /// <summary>Granted.</summary>
     Approved = 5,
 
-    /// <summary>Some claims granted, others not.</summary>
+    /// <summary>Part of the claim holds, which gives nothing until the rest is approved.</summary>
     PartiallyApproved = 6,
 
     /// <summary>Refused.</summary>

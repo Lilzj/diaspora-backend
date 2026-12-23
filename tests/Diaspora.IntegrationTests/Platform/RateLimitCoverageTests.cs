@@ -202,6 +202,8 @@ public sealed class RateLimitCoverageTests
     [InlineData("POST", "api/v{version:apiVersion}/auth/register", RateLimitPolicyNames.Registration)]
     [InlineData("POST", "api/v{version:apiVersion}/auth/refresh", RateLimitPolicyNames.Refresh)]
     [InlineData("POST", "api/v{version:apiVersion}/auth/resend-otp", RateLimitPolicyNames.OneTimeCode)]
+    [InlineData("GET", "api/v{version:apiVersion}/legal/documents", RateLimitPolicyNames.Anonymous)]
+    [InlineData("GET", "api/v{version:apiVersion}/legal/documents/{document}/{textVersion}", RateLimitPolicyNames.Anonymous)]
     public void A_route_that_declared_its_own_budget_kept_it(
         string method, string route, string expected) =>
         Policy(method, route).Should().Be(

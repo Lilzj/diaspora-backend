@@ -9,8 +9,8 @@ namespace Diaspora.Modules.Providers.Domain.Verification;
 /// One verification claim a provider holds, as B7 last heard it from Trust.
 /// <para>
 /// <b>A projection, and every mutation on it is <c>internal</c> for that reason.</b> Trust owns
-/// the decision; this records it. The only callers of <see cref="Grant"/>, <see cref="Reject"/>,
-/// <see cref="Expire"/> and <see cref="Revoke"/> are the aggregate methods driven by Trust's
+/// the decision; this records it. The only callers of <see cref="Grant"/>, <see cref="Withhold"/>,
+/// <see cref="Reject"/>, <see cref="Expire"/> and <see cref="Revoke"/> are the aggregate methods driven by Trust's
 /// published integration events. Nothing an owner, a manager or a staff member can do from B7's
 /// API reaches them — the most they can do is <see cref="Submit"/>, which says "we have asked",
 /// not "we have been granted".
@@ -103,6 +103,16 @@ public sealed class ProviderVerification : Entity<ProviderVerificationId>
         ExpiresAt = expiresAt;
         ReasonCode = null;
         Reason = null;
+    }
+
+    /// <summary>Trust approved only part of it, which grants nothing. The rest may still come.</summary>
+    internal void Withhold(DateTimeOffset decidedAt, string? reason)
+    {
+        State = ProviderVerificationState.Unverified;
+        DecidedAt = decidedAt;
+        ExpiresAt = null;
+        ReasonCode = null;
+        Reason = Trim(reason, MaxReasonLength);
     }
 
     internal void Reject(DateTimeOffset decidedAt, string? reasonCode, string? reason)

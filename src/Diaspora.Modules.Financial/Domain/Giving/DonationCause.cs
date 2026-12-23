@@ -273,6 +273,34 @@ public sealed class DonationCause : AggregateRoot<DonationCauseId>, IAuditableEn
         Touch(now);
     }
 
+    /// <summary>Whether there is anything here for <see cref="ForgetOrganizer"/> to clear.</summary>
+    public bool NamesOrganizer(string forgottenName) =>
+        !string.Equals(OrganizerName, forgottenName, StringComparison.Ordinal)
+        || ContactPhone is not null
+        || ContactWhatsapp is not null
+        || MediaReference is not null;
+
+    /// <summary>
+    /// Takes the person who ran a cause out of it once their account is erased (22 Dec 2026, PR 6): their name,
+    /// the numbers a donor could reach them on, and their picture, whose file goes with the account. The totals,
+    /// the title and the story are what was given to, and stay.
+    /// </summary>
+    public void ForgetOrganizer(string forgottenName, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(forgottenName);
+
+        if (!NamesOrganizer(forgottenName))
+        {
+            return;
+        }
+
+        OrganizerName = forgottenName;
+        ContactPhone = null;
+        ContactWhatsapp = null;
+        MediaReference = null;
+        Touch(now);
+    }
+
     public void SetCreated(DateTimeOffset timestamp, string? userId)
     {
         CreatedAt = timestamp;

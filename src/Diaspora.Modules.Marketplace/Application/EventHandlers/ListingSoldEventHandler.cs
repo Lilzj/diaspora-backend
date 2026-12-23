@@ -104,11 +104,7 @@ public sealed class ListingSoldEventHandler : DomainEventHandler<ListingSoldDoma
         {
             // The accepted negotiation that produced this sale, where there was one, has already
             // settled and is not in this list.
-            offer.Withdraw(
-                offer.SellerUserId,
-                "The item sold.",
-                domainEvent.SoldAt,
-                _guids.NewSequentialGuid());
+            offer.EndWithSale(domainEvent.SoldAt, _guids.NewSequentialGuid());
         }
     }
 

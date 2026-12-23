@@ -21,6 +21,8 @@ public static class AccountMail
     private static readonly HashSet<string> RuleKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "trust.verification.approved",
+        // Part of a check was approved (23 Dec 2026). It asks for the rest, so it must be read.
+        "trust.verification.approved-in-part",
         "trust.verification.rejected",
         "trust.verification.expired",
         // A reviewer asking for more (7 Nov 2026): without it the verification waits forever.
@@ -34,9 +36,10 @@ public static class AccountMail
         "billing.wallet.status",
         "billing.refund.payee",
         "billing.refund-request.decided",
-        // Being asked to take an organisation over (22 Dec 2026). The offer runs out, and whoever made it
-        // may be unable to leave until somebody says yes.
+        // Being asked to take over an organisation (22 Dec 2026) or a community (23 Dec 2026). The offer
+        // runs out, and whoever made it may be unable to leave until somebody says yes.
         "organizations.ownership.offered",
+        "communities.ownership.offered",
     };
 
     /// <summary>Whether a rule's email ignores the member's general email switch.</summary>
