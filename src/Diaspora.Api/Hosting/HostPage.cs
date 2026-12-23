@@ -33,14 +33,17 @@ namespace Diaspora.Api.Hosting;
 /// </summary>
 internal sealed class HostPage : IResult
 {
-    /// <summary>The one stylesheet every page carries.</summary>
+    /// <summary>
+    /// The one stylesheet every page carries. A button's words are in the page's ink, as they are in
+    /// the emails: white on this amber has a contrast of 2.15, and text needs 4.5.
+    /// </summary>
     internal const string Stylesheet =
         "body{font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif;margin:0;display:grid;"
         + "place-items:center;min-height:100vh;background:#f7f8fa;color:#14161a;padding:24px}"
         + "main{max-width:22rem;text-align:center}"
         + "h1{font-size:1.25rem;margin:0 0 .5rem}"
         + "p{margin:0 0 1.5rem;line-height:1.5;color:#55606e}"
-        + ".button{display:inline-block;background:#f59e0b;color:#fff;text-decoration:none;font:inherit;"
+        + ".button{display:inline-block;background:#f59e0b;color:#14161a;text-decoration:none;font:inherit;"
         + "font-weight:700;padding:.75rem 1.5rem;border-radius:999px;border:0;cursor:pointer}"
         + ".other{margin:1.5rem 0 0}.other a{color:#14161a}";
 
