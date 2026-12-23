@@ -67,6 +67,42 @@ public sealed record CreatorVerificationDecidedIntegrationEvent : IntegrationEve
     public string? Reason { get; init; }
 
     public required DateTimeOffset DecidedAt { get; init; }
+
+    /// <summary>
+    /// Whether the creator can appeal this. A refusal can be appealed once, and nothing else can.
+    /// Appended on 23 Dec 2026, and null on a message from before it.
+    /// </summary>
+    public bool? CanAppeal { get; init; }
+
+    /// <summary>
+    /// When an approval ends, or ended. Null for a refusal and for a suspension. Appended on 23 Dec 2026,
+    /// and null on a message from before it.
+    /// </summary>
+    public DateTimeOffset? ApprovalEndsAt { get; init; }
+}
+
+/// <summary>
+/// A reviewer needs something more from a creator before deciding their application (23 Dec 2026).
+/// <para>
+/// Not a decision, so not one of the states above: the application waits until its creator hands it
+/// in again.
+/// </para>
+/// </summary>
+public sealed record CreatorVerificationInformationRequestedIntegrationEvent : IntegrationEvent
+{
+    public required Guid ApplicationId { get; init; }
+
+    public required Guid CreatorId { get; init; }
+
+    public required Guid MemberUserId { get; init; }
+
+    /// <summary>What was asked for, in the reviewer's words. The creator reads the same on their application.</summary>
+    public IReadOnlyList<string> Requested { get; init; } = [];
+
+    /// <summary>The date to answer by, where the reviewer gave one.</summary>
+    public DateTimeOffset? RespondBy { get; init; }
+
+    public required DateTimeOffset RequestedAt { get; init; }
 }
 
 /// <summary>

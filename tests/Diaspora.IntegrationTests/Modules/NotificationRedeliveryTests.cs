@@ -7,6 +7,7 @@ using Diaspora.Contracts.Community.V1.Follows;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.CommunityProgramme.V1.Events;
 using Diaspora.Contracts.Conversations.V1.Events;
+using Diaspora.Contracts.Creator.V1.Events;
 using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Financial.V1.Events;
 using Diaspora.Contracts.Housing.V1.Events;
@@ -22,6 +23,7 @@ using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Automation.Catalog;
 using Diaspora.Modules.Notifications.Application.Consumers.Automation;
+using Diaspora.Modules.Notifications.Application.Consumers.Creator;
 using Diaspora.Modules.Notifications.Application.Consumers.Community;
 using Diaspora.Modules.Notifications.Application.Consumers.CommunityLife;
 using Diaspora.Modules.Notifications.Application.Consumers.Conversations;
@@ -107,6 +109,30 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         toldAgain.Should().Be(told);
     }
 
+    /// <summary>The sweep above gives each consumer one fact, and this one has a rule for every answer.</summary>
+    [Theory]
+    [InlineData("UnderReview", "Approved", false)]
+    [InlineData("UnderReview", "Rejected", true)]
+    [InlineData("UnderReview", "Rejected", false)]
+    [InlineData("AppealPending", "Rejected", false)]
+    [InlineData("Approved", "Suspended", false)]
+    [InlineData("Approved", "Expired", false)]
+    public async Task Every_answer_to_a_creators_application_is_told_once(string from, string to, bool canAppeal)
+    {
+        var creator = Guid.NewGuid();
+        var answer = Sample<CreatorVerificationDecidedIntegrationEvent>() with
+        {
+            MemberUserId = creator,
+            PreviousState = from,
+            CurrentState = to,
+            CanAppeal = canAppeal
+        };
+
+        await DeliverAsync<CreatorVerificationDecidedConsumer>(answer, answer);
+
+        (await MessagesForAsync(creator)).Should().ContainSingle();
+    }
+
     // ── Two facts are two messages, however much they have in common ─────────────────────────
 
     [Fact]
@@ -178,6 +204,25 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
 
         static OfficialNoticePublishedIntegrationEvent Notice() =>
             Sample<OfficialNoticePublishedIntegrationEvent>() with { CountryCode = "MU" };
+    }
+
+    /// <summary>A creator has one application for good, and a reviewer may need something else minutes later.</summary>
+    [Fact]
+    public async Task A_second_request_to_a_creator_is_a_second_entry()
+    {
+        var application = Guid.NewGuid();
+        var creator = Guid.NewGuid();
+
+        await DeliverAsync<CreatorVerificationInformationRequestedConsumer>(Request(), Request());
+
+        (await MessagesForAsync(creator)).Should().HaveCount(2);
+
+        CreatorVerificationInformationRequestedIntegrationEvent Request() =>
+            Sample<CreatorVerificationInformationRequestedIntegrationEvent>() with
+            {
+                ApplicationId = application,
+                MemberUserId = creator
+            };
     }
 
     /// <summary>An automation that tells its owner two things in one run says both.</summary>
@@ -525,6 +570,7 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         CommunityMentionCreatedIntegrationEvent mention => mention with { ContentType = "post", TargetType = "User" },
         CommunityModerationDecidedIntegrationEvent decision => decision with { Action = "hide" },
         CommunityReactionAddedIntegrationEvent reaction => reaction with { ContentType = "post" },
+        CreatorVerificationDecidedIntegrationEvent decision => decision with { CurrentState = "Approved" },
         DonationCompletedIntegrationEvent donation => donation with { IsAnonymous = false },
         EventOccurrenceRescheduledIntegrationEvent move => move with { CurrentStartsAt = Now.AddDays(1) },
         InterviewCancelledIntegrationEvent interview => interview with { ScheduledAt = Now.AddDays(1) },

@@ -41,6 +41,16 @@ public static class AccountMail
         // runs out, and whoever made it may be unable to leave until somebody says yes.
         "organizations.ownership.offered",
         "communities.ownership.offered",
+        // The creator programme's own check (23 Dec 2026), for the reason that the identity check is here: the
+        // answer to something the creator asked for, or something they have to do before there can be one.
+        "creator.verification.approved",
+        "creator.verification.refused",
+        "creator.verification.refused-without-appeal",
+        "creator.verification.appeal-refused",
+        "creator.verification.more-information",
+        "creator.verification.more-information-by-date",
+        "creator.verification.suspended",
+        "creator.verification.ended",
     };
 
     /// <summary>Whether a rule's email ignores the member's general email switch.</summary>
