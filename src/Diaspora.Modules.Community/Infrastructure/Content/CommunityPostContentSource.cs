@@ -1,8 +1,11 @@
 using Diaspora.Contracts.Community.V1;
+using Diaspora.Modules.Community.Application.Services;
 using Diaspora.Modules.Community.Domain.Enums;
 using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Community.Infrastructure.Content;
 
@@ -17,8 +20,13 @@ namespace Diaspora.Modules.Community.Infrastructure.Content;
 public sealed class CommunityPostContentSource : ICommunityContentSource
 {
     private readonly ICommunityPostReader _posts;
+    private readonly ILeavingMembers _leaving;
 
-    public CommunityPostContentSource(ICommunityPostReader posts) => _posts = posts;
+    public CommunityPostContentSource(ICommunityPostReader posts, ILeavingMembers leaving)
+    {
+        _posts = posts;
+        _leaving = leaving;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Post;
 
@@ -28,7 +36,7 @@ public sealed class CommunityPostContentSource : ICommunityContentSource
         var post = await _posts.GetForReadAsync(
             CommunityPostId.From(contentId), cancellationToken);
 
-        return post is null ? null : Describe(post);
+        return post is null ? null : Describe(post, await _leaving.ListAsync(cancellationToken));
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -44,15 +52,20 @@ public sealed class CommunityPostContentSource : ICommunityContentSource
         var posts = await _posts.GetManyAsync(
             contentIds.Select(CommunityPostId.From).ToList(), cancellationToken);
 
-        return posts.ToDictionary(post => post.Id.Value, Describe);
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return posts.ToDictionary(post => post.Id.Value, post => Describe(post, leaving));
     }
 
-    private static ContentDescriptor Describe(CommunityPost post) => new()
+    private static ContentDescriptor Describe(CommunityPost post, IReadOnlyList<UserId> leaving) => new()
     {
         Reference = post.Reference,
         AuthorId = post.AuthorId.Value,
         Title = post.Title ?? Summarise(post.Body.Value),
-        Exists = !post.IsDeleted && post.Status != PostStatus.Removed,
+
+        // Nobody can open one whose author waits for their account to be deleted, so nobody comments on it,
+        // reacts to it, saves it or shares it.
+        Exists = !post.IsDeleted && post.Status != PostStatus.Removed && !leaving.Hide(post),
         Visibility = post.Audience.Level,
         CountryCode = post.Location.CountryCode,
         AreaId = post.Location.AreaId,

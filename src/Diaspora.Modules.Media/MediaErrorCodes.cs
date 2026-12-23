@@ -25,6 +25,8 @@ public static class MediaErrorCodes
     public const string AssetDeleted = "media.asset.deleted";
     public const string AssetAccessDenied = "media.asset.access-denied";
     public const string AssetOwnershipRequired = "media.asset.ownership-required";
+    public const string NamedFileNotFound = "media.named-file.not-found";
+    public const string NamedFileInUse = "media.named-file.in-use";
     public const string ProfileImageNotAnImage = "media.profile-image.not-an-image";
 
     // Moderation

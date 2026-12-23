@@ -70,6 +70,9 @@ public sealed record TriggerCatalogEntry(
 /// module that owns the figure. This flag stays false for them, and that is deliberate: it means
 /// "answerable from the trigger payload", and a payload must never be able to satisfy one.
 /// </para>
+/// <para>
+/// So it does not say whether a check can be made here. <c>AutomationConditionAvailability</c> does.
+/// </para>
 /// </para>
 /// </param>
 /// <param name="ExternalSource">

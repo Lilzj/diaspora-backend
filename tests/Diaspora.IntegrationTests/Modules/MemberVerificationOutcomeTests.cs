@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.Domain.Identity.Users;
 using Diaspora.IntegrationTests.Common;
@@ -10,7 +9,6 @@ using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Location.Domain.Residency;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
-using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
@@ -47,8 +45,6 @@ namespace Diaspora.IntegrationTests.Modules;
 [Collection(AssortedCollection.Name)]
 public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
 {
-    private const string Verifications = "/api/v1/trust/verifications";
-
     private static readonly Standing Verified = new(
         "Verified", TrustTier.Verified, FinancialAccountStatus.Active, "verified");
 
@@ -291,7 +287,7 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
 
         (await HeldAsync(person)).Should().BeEquivalentTo(before);
 
-        var told = await ReadCheckAsync(person, check);
+        var told = (await ReadCheckAsync(person, check)).Verification;
         told.Status.Should().Be("PartiallyApproved");
         told.RejectionReasonDetails.Should().Be(StillNeeded, "it is still what they have to send");
     }
@@ -335,14 +331,14 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
 
         (await NoticesAsync(person, check)).Should().Equal(new Notice(title, body));
 
-        var told = await ReadCheckAsync(person, check);
+        var told = (await ReadCheckAsync(person, check)).Verification;
         told.Status.Should().Be("PartiallyApproved");
         told.RejectionReasonDetails.Should().Be(StillNeeded, "the form says it again when they come back");
 
         await DecideAsync(check, Approve);
 
         (await NoticesAsync(person, check)).Select(notice => notice.Title).Should().BeEquivalentTo(title, whole);
-        (await ReadCheckAsync(person, check)).RejectionReasonDetails.Should().BeNull();
+        (await ReadCheckAsync(person, check)).Verification.RejectionReasonDetails.Should().BeNull();
     }
 
     [Fact]
@@ -356,6 +352,81 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
             JsonOptions);
 
         answer.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    // ── What only Identity can vouch for ───────────────────────────────────
+
+    /// <summary>
+    /// A phone number and an email address are verified by confirming them, and Identity is who sees that happen.
+    /// There is nothing for the member to ask for, so nothing is opened and nothing is given.
+    /// </summary>
+    [Theory]
+    [InlineData("Phone", false)]
+    [InlineData("Phone", true)]
+    [InlineData("Email", false)]
+    [InlineData("Email", true)]
+    public async Task A_member_cannot_ask_for_what_Identity_confirms(string kind, bool restricted)
+    {
+        var person = await NewcomerAsync();
+
+        if (restricted)
+        {
+            await LoseTheirPassportCheckAsync(person);
+        }
+
+        var before = await HeldAsync(person);
+        var asked = await ChecksAsync(person);
+
+        var refusal = await person.Client.PostAsJsonAsync(Verifications, new { type = kind }, JsonOptions);
+
+        refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the app shows a 400's reason and replaces a 403's");
+
+        using (var problem = JsonDocument.Parse(await refusal.Content.ReadAsStringAsync()))
+        {
+            problem.RootElement.GetProperty("code").GetString().Should().Be("trust.verification.not-requestable");
+            problem.RootElement.GetProperty("detail").GetString().Should().Be(
+                "You do not need to ask for this. We verify a phone number or an email address when you confirm it.");
+        }
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(before);
+        (await ChecksAsync(person)).Should().Equal(asked);
+    }
+
+    // ── A restriction on their money ───────────────────────────────────
+
+    /// <summary>How a new member comes to use money, before anybody has checked who they are.</summary>
+    [Fact]
+    public async Task A_confirmed_phone_number_opens_a_new_members_account() =>
+        (await HeldAsync(await NewcomerAsync())).Standing.Money.Should().Be(FinancialAccountStatus.Active);
+
+    /// <summary>The address is theirs, so they get what it earns. It does not say who they are.</summary>
+    [Fact]
+    public async Task Confirming_an_email_address_leaves_a_restriction_in_place()
+    {
+        var (_, auth) = await RegisterAndVerifyAsync();
+        var person = SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
+        await LoseTheirPassportCheckAsync(person);
+        var before = await HeldAsync(person);
+
+        await ConfirmEmailAsync(auth.User.Id, auth.User.Email!);
+
+        var after = await HeldAsync(person);
+        after.Badges.Except(before.Badges).Should().Equal(BadgeType.EmailVerified);
+        after.Awards.Except(before.Awards).Should().Equal(ReputationActions.EmailVerified);
+        after.Standing.Money.Should().Be(FinancialAccountStatus.Restricted);
+    }
+
+    [Theory]
+    [InlineData("Business")]
+    [InlineData("Organization")]
+    public async Task A_check_on_something_they_run_leaves_a_restriction_in_place(string kind)
+    {
+        var person = await NewcomerAsync();
+        await LoseTheirPassportCheckAsync(person);
+
+        await DecideAsync(await AskAboutSomethingTheyRunAsync(person, kind), Approve);
+
+        (await StandingAsync(person)).Money.Should().Be(FinancialAccountStatus.Restricted);
     }
 
     // ── Bringing somebody back ───────────────────────────────────
@@ -401,21 +472,19 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         (await AccessAsync(person)).Should().Be("LimitedAccess");
     }
 
+    /// <summary>Leaves somebody at limited access with their money restricted, the way staff do it.</summary>
+    private async Task LoseTheirPassportCheckAsync(Person person)
+    {
+        var passport = await AskAboutThemselvesAsync(person);
+        await DecideAsync(passport, Approve);
+        await DecideAsync(passport, Withdraw);
+
+        (await StandingAsync(person)).Should().Be(Dropped, "the starting point");
+    }
+
     private async Task DecideAppealAsync(Person person, Guid verificationId, string decision)
     {
-        var filed = await person.Client.PostAsJsonAsync(
-            "/api/v1/trust/appeals",
-            new
-            {
-                type = "Verification",
-                targetId = verificationId.ToString(),
-                reason = "The register was out of date, and has been corrected since."
-            },
-            JsonOptions);
-        await SucceededAsync(filed);
-
-        using var appeal = JsonDocument.Parse(await filed.Content.ReadAsStringAsync());
-        var appealId = appeal.RootElement.GetProperty("data").GetProperty("appealId").GetGuid();
+        var appealId = await AppealAsync(person, verificationId);
 
         // Somebody other than the reviewer who decided the check, who may not decide the appeal against it.
         await SucceededAsync(await (await StaffAsync()).Client.PostAsJsonAsync(
@@ -471,10 +540,6 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
 
     /// <summary>Identity's access state, Trust's tier, their money, and what they may be recommended.</summary>
     private sealed record Standing(string Access, TrustTier Tier, FinancialAccountStatus Money, string? Recommended);
-
-    private static async Task<string> AccessAsync(Person person) =>
-        (await IdentityApiClient.ReadDataAsync<AccessStateResponse>(
-            await new IdentityApiClient(person.Client).GetAccessStateAsync())).State;
 
     private async Task<Standing> StandingAsync(Person person)
     {
@@ -545,26 +610,18 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
             [.. points.Items.Where(entry => entry.SourceType == "verification").Select(entry => entry.ActionType)]);
     }
 
-    /// <summary>The check as the person reads it.</summary>
-    private static async Task<VerificationResponse> ReadCheckAsync(Person person, Guid check) =>
-        (await IdentityApiClient.ReadDataAsync<VerificationDetailResponse>(
-            await person.Client.GetAsync($"{Verifications}/{check}"))).Verification;
-
-    private sealed record Notice(string Title, string Body);
-
-    /// <summary>What the person finds in their inbox about one check.</summary>
-    private static async Task<IReadOnlyList<Notice>> NoticesAsync(Person person, Guid check)
+    /// <summary>Every check on the person, as their own list names them.</summary>
+    private static async Task<IReadOnlyList<Guid>> ChecksAsync(Person person)
     {
-        var answer = await person.Client.GetAsync("/api/v1/notifications?take=50");
+        var answer = await person.Client.GetAsync($"{Verifications}?pageSize=50");
         await SucceededAsync(answer);
 
-        using var inbox = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+        using var list = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
 
         return
         [
-            .. inbox.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
-                .Where(item => item.TryGetProperty("entityId", out var about) && about.GetString() == check.ToString())
-                .Select(item => new Notice(item.GetProperty("title").GetString()!, item.GetProperty("body").GetString()!))
+            .. list.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                .Select(item => item.GetProperty("verificationId").GetGuid())
         ];
     }
 
@@ -577,10 +634,17 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         _ => AskAboutSomethingTheyRunAsync(person, kind)
     };
 
-    private static Task<Guid> AskAboutSomethingTheyRunAsync(Person person, string type) =>
-        AskAsync(person, Verifications, new
+    private static async Task<Guid> AskAboutSomethingTheyRunAsync(Person person, string type) =>
+        await AskAsync(person, Verifications, new
         {
             type,
-            documents = new[] { new { documentType = "BusinessRegistration", documentReference = Media() } }
+            documents = new[]
+            {
+                new
+                {
+                    documentType = "BusinessRegistration",
+                    documentReference = await person.Client.UploadDocumentAsync()
+                }
+            }
         });
 }

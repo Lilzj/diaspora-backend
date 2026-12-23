@@ -56,7 +56,11 @@ public static class TrustMappers
         new()
         {
             Verification = request.ToResponse(),
+            SupportingNotes = forStaff ? request.SupportingNotes : null,
+
+            // Newest first: after an answer (23 Dec 2026) that is what the reviewer has not seen yet.
             Documents = request.Documents
+                .OrderByDescending(document => document.UploadedAt)
                 .Select(document => document.ToResponse(
                     documentUrls is not null && documentUrls.TryGetValue(document.Id.Value, out var url)
                         ? url
@@ -118,6 +122,7 @@ public static class TrustMappers
             Type = request.Type.ToString(),
             Status = request.Status.ToString(),
             SubmittedAt = request.SubmittedAt,
+            AnsweredAt = request.AnsweredAt,
             ReviewDueAt = request.ReviewDueAt,
             IsOverdue = request.IsOverdue(asOf),
             AssignedReviewerId = request.AssignedReviewerId?.Value,

@@ -1,11 +1,20 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Creator.Application.Grants;
 using Diaspora.Modules.Creator.Application.Verification;
 using Diaspora.Modules.Creator.Contracts.V1.Requests;
+using Diaspora.Modules.Creator.Contracts.V1.Responses;
+using Diaspora.Modules.Creator.Domain.Identifiers;
+using Diaspora.Modules.Creator.Domain.Verification;
+using Diaspora.Modules.Creator.Infrastructure.Hosting;
+using Diaspora.Persistence;
+using Diaspora.SharedKernel.Text;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using FluentAssertions;
 using Xunit;
 
@@ -405,6 +414,84 @@ public sealed class CreatorPlatformTests : IdentityTestBase
 
         verified.IsVerifiedCreator.Should().BeTrue();
         verified.Status.Should().Be("VerifiedCreator");
+    }
+
+    /// <summary>
+    /// <b>The creator hears what a reviewer needs, and every answer.</b> The app has always said that Diaspora
+    /// will tell them. Until 23 Dec 2026 nobody did.
+    /// </summary>
+    [Fact]
+    public async Task A_creator_is_told_what_a_reviewer_needs_and_what_they_decide()
+    {
+        var (_, reviewer) = await ReviewerAsync();
+        var (_, secondReviewer) = await ReviewerAsync();
+        await EligibleCreatorAsync();
+
+        var application = await ApplyAsync();
+        var by = DateTimeOffset.UtcNow.AddDays(14);
+
+        await DecideAsync(reviewer, application, new() { Action = "review" });
+        await DecideAsync(reviewer, application, new()
+        {
+            Action = "more-information",
+            InformationRequested = ["One more guide in your own words."],
+            RespondBy = by
+        });
+
+        await HandInAsync();
+        await DecideAsync(reviewer, application, new() { Action = "review" });
+        await DecideAsync(reviewer, application, new() { Action = "reject", Reason = "It copies another site." });
+
+        await ReadDataAsync<VerificationDto>(await HttpClient.PostAsJsonAsync(
+            $"{Creators}/me/verification/appeal", new { reason = "I wrote both of them." }, JsonOptions));
+        await DecideAsync(secondReviewer, application, new() { Action = "reject", Reason = "The dates say otherwise." });
+        await DecideAsync(secondReviewer, application, new() { Action = "suspend", Reason = "Other guides are copied too." });
+
+        var told = await VerificationNoticesAsync();
+
+        told.Select(notice => notice.Title).Should().Equal(
+            "Your creator application needs something more",
+            "Your creator application was not approved",
+            "Your appeal was not successful",
+            "Your creator verification is suspended");
+
+        told[0].Body.Should().Contain("“One more guide in your own words”").And.Contain($"by {DayOf(by)}, from");
+        told[1].Body.Should().Contain("“It copies another site”").And.Contain("You can appeal once");
+        told[2].Body.Should().Contain("“The dates say otherwise”").And.Contain("You cannot appeal again");
+        told[3].Body.Should().Contain("“Other guides are copied too”");
+
+        told.Should().OnlyContain(notice => notice.TargetRoute == "/creator/verification");
+    }
+
+    /// <summary>An approval says when it ends, and so does its end, whenever the sweep comes to it.</summary>
+    [Fact]
+    public async Task A_creator_is_told_that_they_are_verified_and_when_that_has_ended()
+    {
+        var (_, reviewer) = await ReviewerAsync();
+        await EligibleCreatorAsync();
+
+        var application = await ApplyAsync();
+
+        await DecideAsync(reviewer, application, new() { Action = "review" });
+        var approved = await DecideAsync(reviewer, application, new() { Action = "approve" });
+
+        var verified = (await VerificationNoticesAsync()).Should().ContainSingle().Subject;
+        verified.Title.Should().Be("You are a verified creator");
+        verified.Body.Should().Contain($"until {DayOf(approved.ExpiresAt!.Value)}. Your profile");
+        verified.TargetRoute.Should().Be("/creator/verification");
+
+        // The year goes by, and the sweep has been away for three days.
+        var lastDay = DateTimeOffset.UtcNow.AddDays(-3);
+        await EndOnAsync(application, lastDay);
+
+        (await ReadDataAsync<CreatorProfileDto>(await HttpClient.GetAsync($"{Creators}/me")))
+            .IsVerifiedCreator.Should().BeFalse();
+
+        var told = await VerificationNoticesAsync();
+        told.Should().HaveCount(2);
+        told[1].Title.Should().Be("Your creator verification has ended");
+        told[1].Body.Should().Contain($"yours ended on {DayOf(lastDay)}.");
+        told[1].TargetRoute.Should().Be("/creator/verification");
     }
 
     /// <summary>
@@ -1159,6 +1246,91 @@ public sealed class CreatorPlatformTests : IdentityTestBase
 
         theirs.Should().BeEmpty("a second member sees their own empty list, not the first's");
     }
+
+    /// <summary>
+    /// <b>What an applicant attached is there when somebody gets round to reading it.</b> Nothing held these files until
+    /// 23 Dec 2026, so Media deleted them two days after they were uploaded.
+    /// </summary>
+    [Fact]
+    public async Task The_files_attached_to_an_application_stay_with_it_until_they_are_taken_off()
+    {
+        await ContributorAsync();
+
+        var applications = await ApplicationsToTheFundAsync();
+        var budget = await HttpClient.UploadAsync();
+        var letter = await HttpClient.UploadAsync();
+
+        // By identifier, and the way the app names an upload elsewhere. One upload is written down in one way.
+        var draft = await ReadDataAsync<GrantApplicationDto>(
+            await ApplyAsync(applications, budget.ToString(), MediaFileReference.To(letter)));
+
+        draft.AttachmentIds.Should().BeEquivalentTo(budget.ToString(), letter.ToString());
+
+        await Factory.SweepAfterAsync(UploadTestDriver.PastTheGrace, budget, letter);
+        (await Factory.KeptAsync(budget, letter)).Should().Equal(budget, letter);
+
+        var submitted = await ReadDataAsync<GrantApplicationDto>(
+            await ApplyAsync($"{applications}/submit", letter.ToString()));
+
+        submitted.State.Should().Be("Submitted");
+
+        await Factory.SweepUploadsAsync();
+        (await Factory.KeptAsync(budget, letter)).Should().Equal([letter], "the other was taken off before it was sent");
+    }
+
+    [Fact]
+    public async Task An_application_takes_only_the_applicants_own_uploads()
+    {
+        await AuthenticateAsync();
+        var theirs = await HttpClient.UploadAsync();
+
+        await ContributorAsync();
+        var applications = await ApplicationsToTheFundAsync();
+
+        (await Refusal.ReadAsync(await ApplyAsync(applications, theirs.ToString()))).Should().Be(Refusal.FileNotFound);
+        (await MineAsync()).Should().BeEmpty("no draft was opened");
+
+        await ReadDataAsync<GrantApplicationDto>(await ApplyAsync(applications));
+
+        (await Refusal.ReadAsync(await ApplyAsync($"{applications}/submit", theirs.ToString())))
+            .Should().Be(Refusal.FileNotFound);
+
+        var draft = (await MineAsync()).Should().ContainSingle().Subject;
+        draft.State.Should().Be("Draft", "it was not sent");
+        draft.AttachmentIds.Should().BeEmpty();
+
+        (await Factory.HolderAsync(theirs)).Should().BeNull();
+
+        async Task<List<GrantApplicationDto>> MineAsync() => await ReadDataAsync<List<GrantApplicationDto>>(
+            await HttpClient.GetAsync($"{Grants}/applications/me"));
+    }
+
+    /// <summary>Where a member's application to the seeded fund is saved. It is sent one step below.</summary>
+    private async Task<string> ApplicationsToTheFundAsync()
+    {
+        var grants = await ReadDataAsync<List<GrantDto>>(await HttpClient.GetAsync(Grants));
+
+        return $"{Grants}/{grants.Single(grant => grant.Key == "community-project-fund").GrantId}/applications";
+    }
+
+    /// <summary>Saves or sends an application with an answer to everything, and these files.</summary>
+    private Task<HttpResponseMessage> ApplyAsync(string route, params string[] attachmentIds) =>
+        HttpClient.PostAsJsonAsync(
+            route,
+            new
+            {
+                answers = new Dictionary<string, string>
+                {
+                    ["project-name"] = "Saturday paperwork clinic",
+                    ["summary"] = "Two hours a week helping people with forms.",
+                    ["people-reached"] = "40",
+                    ["category"] = "legal",
+                    ["budget"] = "Room hire and printing."
+                },
+                attachmentIds,
+                acceptedDeclarations = new[] { "declaration-1", "declaration-2" }
+            },
+            JsonOptions);
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // CREATOR-GAP-006 — the Creator Academy
@@ -2443,8 +2615,8 @@ public sealed class CreatorPlatformTests : IdentityTestBase
                 {
                     documentType = "Passport",
                     issueCountry = "NG",
-                    documentReference = $"media:{Guid.NewGuid():N}",
-                    selfieReference = $"media:{Guid.NewGuid():N}",
+                    documentReference = await HttpClient.UploadDocumentAsync(),
+                    selfieReference = await HttpClient.UploadDocumentAsync(),
                     documentNumber = "A0000000",
                     expiryDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(5))
                 },
@@ -2672,6 +2844,71 @@ public sealed class CreatorPlatformTests : IdentityTestBase
         return result.Value;
     }
 
+    /// <summary>Opens an application and hands it in, as whoever is signed in.</summary>
+    private async Task<Guid> ApplyAsync()
+    {
+        var draft = await ReadDataAsync<VerificationDto>(
+            await HttpClient.PostAsync($"{Creators}/me/verification", null));
+
+        await HandInAsync();
+
+        return draft.ApplicationId!.Value;
+    }
+
+    private async Task HandInAsync() =>
+        await ReadDataAsync<VerificationDto>(await HttpClient.PostAsJsonAsync(
+            $"{Creators}/me/verification/submit",
+            new { acknowledgedRequirements = Array.Empty<string>(), evidenceIds = Array.Empty<Guid>() },
+            JsonOptions));
+
+    /// <summary>One step of a reviewer's, and whatever it tells anybody.</summary>
+    private async Task<CreatorVerificationResponse> DecideAsync(
+        string reviewer, Guid application, DecideCreatorVerificationRequest decision)
+    {
+        var decided = await AsReviewerAsync(
+            reviewer,
+            "creator:verification:review",
+            new DecideCreatorVerificationCommand { ApplicationId = application, Request = decision });
+
+        await Factory.DrainOutboxAsync();
+
+        return decided;
+    }
+
+    /// <summary>Gives an approval this last day, and lets the platform end it as it does for everybody.</summary>
+    private async Task EndOnAsync(Guid application, DateTimeOffset lastDay)
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+                .Set<CreatorVerificationApplication>()
+                .Where(row => row.Id == CreatorVerificationApplicationId.From(application))
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.ExpiresAt, lastDay));
+        }
+
+        await Factory.Services.GetServices<IHostedService>().OfType<CreatorLifecycleSweep>().Single()
+            .RunOnceAsync(CancellationToken.None);
+
+        await Factory.DrainOutboxAsync();
+    }
+
+    /// <summary>What whoever is signed in was told about their application, in the order they were told.</summary>
+    private async Task<List<NoticeDto>> VerificationNoticesAsync()
+    {
+        var inbox = await ReadDataAsync<InboxDto>(await HttpClient.GetAsync("/api/v1/notifications?limit=50"));
+
+        return
+        [
+            .. inbox.Items
+                .Where(notice => notice.EntityType == "creator-verification")
+                .OrderBy(notice => notice.CreatedAt)
+        ];
+    }
+
+    /// <summary>A day as a message writes it, for a member who reads in UTC.</summary>
+    private static string DayOf(DateTimeOffset moment) => DateWords.Date(
+        DateOnly.FromDateTime(moment.UtcDateTime), today: DateOnly.FromDateTime(DateTime.UtcNow));
+
     /// <summary>A fresh verified member, for use as a reviewer.</summary>
     private async Task<(Guid UserId, string Token)> ReviewerAsync()
     {
@@ -2756,6 +2993,11 @@ public sealed class CreatorPlatformTests : IdentityTestBase
         bool CanResubmit,
         bool CanAppeal);
 
+    private sealed record NoticeDto(
+        string Title, string Body, string? TargetRoute, string? EntityType, DateTimeOffset CreatedAt);
+
+    private sealed record InboxDto(List<NoticeDto> Items);
+
     private sealed record MilestoneDto(
         Guid MilestoneId,
         string Key,
@@ -2834,7 +3076,8 @@ public sealed class CreatorPlatformTests : IdentityTestBase
         Dictionary<string, string> Answers,
         MoneyDto? AwardedAmount,
         string? FundingReference,
-        bool CanWithdraw);
+        bool CanWithdraw,
+        List<string> AttachmentIds);
 
     private sealed record SectionDto(string Key, string Title, List<Guid> CourseIds);
 

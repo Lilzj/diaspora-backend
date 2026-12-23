@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Identity.V1;
 using Diaspora.Modules.Recommendations.Application.Mapping;
 using Diaspora.Modules.Recommendations.Contracts.V1.Responses;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
@@ -176,11 +177,14 @@ public sealed class RecommendationsDataErasureProvider : IDataErasureProvider
 public sealed class RecommendationsDataExportProvider : IDataExportProvider
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly IMemberOnboarding _onboarding;
 
-    public RecommendationsDataExportProvider(DiasporaDbContext dbContext)
+    public RecommendationsDataExportProvider(DiasporaDbContext dbContext, IMemberOnboarding onboarding)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(onboarding);
         _dbContext = dbContext;
+        _onboarding = onboarding;
     }
 
     public string Module => RecommendationsPrivacy.Module;
@@ -199,6 +203,8 @@ public sealed class RecommendationsDataExportProvider : IDataExportProvider
             .AsNoTracking()
             .Where(row => row.UserId == member)
             .ToListAsync(cancellationToken);
+
+        var hasCompletedOnboarding = await _onboarding.HasCompletedAsync(userId, cancellationToken);
 
         var signals = await _dbContext.Set<UserSignal>().IgnoreQueryFilters()
             .AsNoTracking()
@@ -223,7 +229,8 @@ public sealed class RecommendationsDataExportProvider : IDataExportProvider
             Section(RecommendationsPrivacy.SettingsDataSet,
                 settings.Select(row => SettingsRecord(RecommendationMapper.ToResponse(row)))),
             Section(RecommendationsPrivacy.ProfileDataSet,
-                profiles.Select(row => ProfileRecord(RecommendationMapper.ToResponse(row)))),
+                profiles.Select(row => ProfileRecord(
+                    RecommendationMapper.ToResponse(row, hasCompletedOnboarding)))),
             Section(RecommendationsPrivacy.SignalsDataSet, signals.Select(SignalRecord)),
             Section(RecommendationsPrivacy.FeedbackDataSet, feedback.Select(FeedbackRecord)),
             Section(RecommendationsPrivacy.SetsDataSet, sets.Select(SetRecord)),

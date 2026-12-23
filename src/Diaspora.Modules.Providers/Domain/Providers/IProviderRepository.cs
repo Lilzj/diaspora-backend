@@ -118,6 +118,13 @@ public interface IProviderMembership
         IReadOnlyCollection<ProviderId> providerIds,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Which of these providers nobody runs but members waiting for their account to be deleted (23 Dec 2026).
+    /// Out of public sight until one of them signs in.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> FindHiddenByLeavingAsync(
+        IReadOnlyCollection<Guid> providerIds, CancellationToken cancellationToken = default);
+
     /// <summary>The owners of many providers, in one query. For self-review and self-report checks.</summary>
     Task<IReadOnlyDictionary<Guid, Guid>> GetOwnersAsync(
         IReadOnlyCollection<Guid> providerIds, CancellationToken cancellationToken = default);

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -22,6 +23,7 @@ public sealed class GuideVerificationDisclosureTests : PooledIdentityTestBase
     private const string Root = "/api/v1/guides";
     private const string Code = "SUSPECTED_FRAUD";
     private const string Sentence = "The office this guide sends people to does not exist.";
+    private const string FirstWords = "Please check this one.";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -128,6 +130,35 @@ public sealed class GuideVerificationDisclosureTests : PooledIdentityTestBase
             .Should().Be("Verified");
     }
 
+    /// <summary>
+    /// A guide is asked about in words, so words are an answer. The same words again are the first ask, delivered twice.
+    /// </summary>
+    [Fact]
+    public async Task An_author_answers_a_reviewer_by_asking_again()
+    {
+        var staff = await StaffAsync("Moderator");
+        var author = await MemberAsync();
+        var guide = await PublishAsync(author);
+        var path = $"{Root}/{guide.GuideId}";
+
+        var check = await OpenCheckAsync(author, staff, guide.GuideId);
+        await DecideAsync(staff, check, "NeedMoreInfo");
+        (await ReadAsync(author, path)).Page.TrustMark.State.Should().Be("Pending", "nothing has been decided");
+
+        (await AskAsync(author, guide.GuideId, FirstWords)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var answered = await AskAsync(author, guide.GuideId, "The office moved in May. Its new address is in the guide.");
+        await BodyAsync(answered);
+
+        var standing = await IdentityApiClient.ReadDataAsync<GuideVerificationStatusResponse>(answered);
+        standing.VerificationId.Should().Be(check);
+        standing.State.Should().Be("Pending");
+
+        await DecideAsync(staff, check, "Approve");
+
+        (await ReadAsync(Factory.CreateClient(), path)).Page.TrustMark.State.Should().Be("Verified");
+    }
+
     /// <summary>Featuring a guide and noting it answer with the guide, and only staff can do either.</summary>
     [Fact]
     public async Task Staff_who_act_on_a_guide_are_answered_with_the_real_state()
@@ -222,11 +253,13 @@ public sealed class GuideVerificationDisclosureTests : PooledIdentityTestBase
             $"{Root}/{draft.GuideId}/publish", new { revisionNotes = "First edition." }, JsonOptions))).Page;
     }
 
+    private static Task<HttpResponseMessage> AskAsync(HttpClient author, Guid guideId, string notes) =>
+        author.PostAsJsonAsync($"{Root}/{guideId}/verification", new { notes }, JsonOptions);
+
     /// <summary>The author asks for the check, a reviewer takes it up, and this gives back the case.</summary>
     private static async Task<Guid> OpenCheckAsync(HttpClient author, HttpClient staff, Guid guideId)
     {
-        var asked = await author.PostAsJsonAsync(
-            $"{Root}/{guideId}/verification", new { notes = "Please check this one." }, JsonOptions);
+        var asked = await AskAsync(author, guideId, FirstWords);
         await BodyAsync(asked);
 
         var check = (await IdentityApiClient.ReadDataAsync<GuideVerificationStatusResponse>(asked)).VerificationId!.Value;

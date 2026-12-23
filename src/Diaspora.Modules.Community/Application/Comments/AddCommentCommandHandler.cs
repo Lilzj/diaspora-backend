@@ -79,7 +79,8 @@ public sealed class AddCommentCommandHandler : ICommandHandler<AddCommentCommand
         // A reply names its parent and nothing else â€” the reply route has no content in its
         // path, and asking a client to repeat what the parent already knows is how a reply ends
         // up on the wrong content.
-        var content = request.ContentType ?? request.Request.ContentType;
+        var named = request.ContentType ?? request.Request.ContentType;
+        var content = named;
         var contentId = request.ContentId ?? request.Request.ContentId;
 
         if (content is null && parentId is not null)
@@ -107,7 +108,11 @@ public sealed class AddCommentCommandHandler : ICommandHandler<AddCommentCommand
 
         if (added.IsFailure)
         {
-            return Result.Failure<CommentResponse>(added.Error);
+            // Whoever named a comment and nothing else hears about the comment, not about what it is on.
+            return Result.Failure<CommentResponse>(
+                named is null && added.Error == CommunityErrors.ContentNotFound
+                    ? CommunityErrors.CommentNotFound
+                    : added.Error);
         }
 
         var comment = added.Value;

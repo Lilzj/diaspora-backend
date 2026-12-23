@@ -635,20 +635,18 @@ public sealed class MediaModuleTests : IdentityTestBase
     [Fact]
     public async Task A_gallery_holds_an_explicit_order_that_survives_a_refetch()
     {
-        await AuthenticateAsync();
+        var me = await AuthenticateAsync();
 
         var first = (await UploadOnePixelPngAsync()).GetProperty("mediaId").GetGuid();
         var second = (await UploadOnePixelPngAsync()).GetProperty("mediaId").GetGuid();
-
-        var listingId = Guid.NewGuid();
 
         var collection = await ReadDataAsync(await HttpClient.PostAsJsonAsync(
             "/api/v1/media/collections",
             new
             {
                 kind = "gallery",
-                ownerType = "housingListing",
-                ownerId = listingId,
+                ownerType = "userProfile",
+                ownerId = me,
                 mediaIds = new[] { first, second }
             }));
 
@@ -669,21 +667,19 @@ public sealed class MediaModuleTests : IdentityTestBase
     }
 
     /// <summary>
-    /// Idempotent by owner and kind, so a retried request does not leave a listing with two
+    /// Idempotent by owner and kind, so a retried request does not leave a profile with two
     /// galleries.
     /// </summary>
     [Fact]
     public async Task Creating_the_same_gallery_twice_returns_the_same_one()
     {
-        await AuthenticateAsync();
-
-        var listingId = Guid.NewGuid();
+        var me = await AuthenticateAsync();
 
         var request = new
         {
             kind = "gallery",
-            ownerType = "housingListing",
-            ownerId = listingId,
+            ownerType = "userProfile",
+            ownerId = me,
             mediaIds = Array.Empty<Guid>()
         };
 
@@ -704,17 +700,15 @@ public sealed class MediaModuleTests : IdentityTestBase
     [Fact]
     public async Task A_provider_gallery_refuses_a_fifth_photograph()
     {
-        await AuthenticateAsync();
-
-        var providerId = Guid.NewGuid();
+        var me = await AuthenticateAsync();
 
         var collection = await ReadDataAsync(await HttpClient.PostAsJsonAsync(
             "/api/v1/media/collections",
             new
             {
                 kind = "providerGallery",
-                ownerType = "provider",
-                ownerId = providerId,
+                ownerType = "userProfile",
+                ownerId = me,
                 mediaIds = Array.Empty<Guid>()
             }));
 
@@ -891,13 +885,16 @@ public sealed class MediaModuleTests : IdentityTestBase
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
-    private async Task AuthenticateAsync()
+    /// <summary>Signs a new member in, and says who they are.</summary>
+    private async Task<Guid> AuthenticateAsync()
     {
         var (_, auth) = await RegisterAndVerifyAsync();
         Api.Authenticate(auth.Tokens.AccessToken);
 
         HttpClient.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", auth.Tokens.AccessToken);
+
+        return auth.User.Id;
     }
 
     // ─── BSEC-005: the disposition the comment claimed ──────────────────────────────────────

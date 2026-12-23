@@ -212,8 +212,8 @@ public sealed class ReapplyVerificationOutcomeTests : PooledIdentityTestBase
                 documentNumber = "A12345678",
                 issueDate = today.AddDays(issuedInDays),
                 expiryDate = today.AddDays(expiresInDays),
-                documentReference = "media:" + Guid.NewGuid(),
-                selfieReference = "media:" + Guid.NewGuid()
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, why);
@@ -240,8 +240,8 @@ public sealed class ReapplyVerificationOutcomeTests : PooledIdentityTestBase
                 documentNumber = "A12345678",
                 issueDate = today,
                 expiryDate = today.AddYears(10),
-                documentReference = "media:" + Guid.NewGuid(),
-                selfieReference = "media:" + Guid.NewGuid()
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             });
 
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
@@ -309,8 +309,8 @@ public sealed class ReapplyVerificationOutcomeTests : PooledIdentityTestBase
     /// The shape the app sends. Nationality and residence must differ — the whole point of a
     /// diaspora claim is living somewhere other than where you are from.
     /// </summary>
-    private Task<HttpResponseMessage> SubmitDiasporaAsync() =>
-        HttpClient.PostAsJsonAsync(
+    private async Task<HttpResponseMessage> SubmitDiasporaAsync() =>
+        await HttpClient.PostAsJsonAsync(
             "/api/v1/trust/verifications/diaspora",
             new
             {
@@ -318,18 +318,18 @@ public sealed class ReapplyVerificationOutcomeTests : PooledIdentityTestBase
                 residenceCountry = "MU",
                 documentType = "Passport",
                 issueCountry = "NG",
-                documentReference = "media:" + Guid.NewGuid(),
-                selfieReference = "media:" + Guid.NewGuid()
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             });
 
-    private Task<HttpResponseMessage> SubmitCountryAsync() =>
-        HttpClient.PostAsJsonAsync(
+    private async Task<HttpResponseMessage> SubmitCountryAsync() =>
+        await HttpClient.PostAsJsonAsync(
             "/api/v1/trust/verifications/country",
             new
             {
                 countryCode = "MU",
                 documentType = "UtilityBill",
-                documentReference = "media:" + Guid.NewGuid(),
+                documentReference = await HttpClient.UploadDocumentAsync(),
                 arrivalDate = new DateOnly(2019, 3, 1)
             });
 

@@ -434,11 +434,15 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
             asset.Grant(UserId.From(member.Id), MediaAccessLevel.Read, null, by).IsSuccess.Should().BeTrue();
             asset.Grant(UserId.New(), MediaAccessLevel.Read, null, by).IsSuccess.Should().BeTrue();
         });
+
+        // The member let them use one of theirs, which is how it comes to sit in their collection.
+        await WithAssetAsync(unused, asset => asset
+            .Grant(UserId.From(other.Id), MediaAccessLevel.Manage, null, UserId.From(member.Id)).IsSuccess.Should().BeTrue());
         await DataAsync(await other.Client.PostAsJsonAsync($"{Root}/collections", new
         {
             kind = "gallery",
-            ownerType = "event",
-            ownerId = Guid.NewGuid(),
+            ownerType = "userProfile",
+            ownerId = other.Id,
             name = "The hall on open day",
             mediaIds = new[] { shared, unused }
         }, JsonOptions));

@@ -90,6 +90,13 @@ public sealed class DigestPushWriterTests
         push.Actions.Should().BeEmpty();
     }
 
+    /// <summary>A phone shows it more quietly than the rest, and one message's category would not say so.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task It_says_that_it_is_the_daily_push(int messages) =>
+        (await WriteAsync(Digest(messages))).IsDigest.Should().BeTrue();
+
     [Fact]
     public async Task Without_its_template_it_goes_out_in_the_newest_messages_words()
     {
@@ -100,6 +107,7 @@ public sealed class DigestPushWriterTests
 
         push.Title.Should().Be("New match for Bicycles");
         push.Route.Should().Be("/notifications");
+        push.IsDigest.Should().BeTrue();
     }
 
     private Task<NotificationChannelRequest> WriteAsync(NotificationDigest digest)

@@ -22,6 +22,12 @@ public sealed record MembershipQueryFilter
 
     public MembershipRole? MinimumRole { get; init; }
 
+    /// <summary>
+    /// Leaves these out, whatever else is asked for: those waiting for their account to be deleted, on a list
+    /// drawn up for anybody but whoever runs the organization.
+    /// </summary>
+    public IReadOnlyList<UserId> Without { get; init; } = [];
+
     /// <summary>Free text over the member's cached display name, when the projection carries one.</summary>
     public string? SearchTerm { get; init; }
 

@@ -2,6 +2,7 @@ using Diaspora.Modules.Creator.Domain.Academy;
 using Diaspora.Modules.Creator.Domain.Challenges;
 using Diaspora.Modules.Creator.Domain.Creators;
 using Diaspora.Modules.Creator.Domain.Enums;
+using Diaspora.Modules.Creator.Domain.Events;
 using Diaspora.Modules.Creator.Domain.Grants;
 using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Milestones;
@@ -9,6 +10,7 @@ using Diaspora.Modules.Creator.Domain.Policies;
 using Diaspora.Modules.Creator.Domain.Referrals;
 using Diaspora.Modules.Creator.Domain.Rewards;
 using Diaspora.Modules.Creator.Domain.ValueObjects;
+using Diaspora.Modules.Creator.Domain.Verification;
 using FluentAssertions;
 using Xunit;
 
@@ -514,6 +516,8 @@ public sealed class ChallengeStateResolverTests
 /// <summary>The two state machines, and the transitions they refuse.</summary>
 public sealed class CreatorStateMachineTests
 {
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 9, 0, 0, TimeSpan.Zero);
+
     [Theory]
     [InlineData(CreatorVerificationState.Draft, CreatorVerificationState.Submitted, true)]
     [InlineData(CreatorVerificationState.Draft, CreatorVerificationState.Approved, false)]
@@ -573,6 +577,103 @@ public sealed class CreatorStateMachineTests
         application.CanAppeal.Should().BeFalse("one appeal per refusal");
         application.Appeal(null, DateTimeOffset.UtcNow).IsFailure.Should().BeTrue();
     }
+
+    // ── What is announced, which is what the creator is told (23 Dec 2026) ──────────────────
+
+    [Fact]
+    public void A_refusal_is_announced_with_whether_it_can_be_appealed()
+    {
+        var application = UnderReview();
+
+        application.Reject(Guid.NewGuid(), "Not yet.", Now);
+        application.Appeal("Please look again.", Now);
+        application.Reject(Guid.NewGuid(), "Still no.", Now);
+
+        Decisions(application)
+            .Select(decision => (decision.PreviousState, decision.Reason, decision.CanAppeal))
+            .Should().Equal(
+                (CreatorVerificationState.UnderReview, "Not yet.", true),
+                (CreatorVerificationState.AppealPending, "Still no.", false));
+    }
+
+    /// <summary>The application forgets the date when it passes, and that is when its creator is told it.</summary>
+    [Fact]
+    public void An_approval_is_announced_with_its_last_day_and_so_is_its_end()
+    {
+        var application = UnderReview();
+        var lastDay = Now.AddDays(CreatorLimits.ApprovalValidDays);
+
+        application.Approve(Guid.NewGuid(), reason: null, Now);
+        application.Expire(lastDay.AddMinutes(40));
+
+        application.ExpiresAt.Should().BeNull();
+        Decisions(application)
+            .Select(decision => (decision.CurrentState, decision.ApprovalEndsAt))
+            .Should().Equal(
+                (CreatorVerificationState.Approved, lastDay),
+                (CreatorVerificationState.Expired, lastDay));
+    }
+
+    /// <summary>An approval that is suspended has no last day to tell anybody.</summary>
+    [Fact]
+    public void A_suspension_is_announced_without_a_last_day()
+    {
+        var application = UnderReview();
+
+        application.Approve(Guid.NewGuid(), reason: null, Now);
+        application.Suspend(Guid.NewGuid(), "Copied guides.", Now.AddDays(3));
+
+        Decisions(application)[^1].Should().Match<CreatorVerificationDecidedDomainEvent>(decision =>
+            decision.CurrentState == CreatorVerificationState.Suspended
+            && decision.Reason == "Copied guides."
+            && decision.ApprovalEndsAt == null
+            && !decision.CanAppeal);
+    }
+
+    [Fact]
+    public void A_request_for_more_is_announced_with_what_is_needed_and_by_when()
+    {
+        var application = UnderReview();
+        var by = Now.AddDays(14);
+
+        application.RequestInformation(Guid.NewGuid(), [" One more guide. ", " ", "A photo."], by, Now)
+            .IsSuccess.Should().BeTrue();
+
+        var asked = application.DomainEvents.OfType<CreatorVerificationInformationRequestedDomainEvent>()
+            .Should().ContainSingle().Subject;
+
+        asked.UserId.Should().Be(application.UserId);
+        asked.Requested.Should().Equal("One more guide.", "A photo.");
+        asked.RespondBy.Should().Be(by);
+    }
+
+    /// <summary>Nobody is told to send again what a reviewer could not ask for.</summary>
+    [Fact]
+    public void A_request_the_application_refuses_is_not_announced()
+    {
+        var draft = Application();
+
+        draft.RequestInformation(Guid.NewGuid(), ["One more guide."], respondBy: null, Now)
+            .IsFailure.Should().BeTrue();
+
+        draft.DomainEvents.Should().BeEmpty();
+    }
+
+    private static CreatorVerificationApplication Application() => CreatorVerificationApplication.Start(
+        CreatorVerificationApplicationId.New(), CreatorId.New(), Guid.NewGuid(), Now);
+
+    private static CreatorVerificationApplication UnderReview()
+    {
+        var application = Application();
+
+        application.Submit([], [], note: null, idempotencyKey: null, Now);
+        application.BeginReview(Guid.NewGuid(), Now);
+
+        return application;
+    }
+
+    private static List<CreatorVerificationDecidedDomainEvent> Decisions(CreatorVerificationApplication application) =>
+        [.. application.DomainEvents.OfType<CreatorVerificationDecidedDomainEvent>()];
 }
 
 /// <summary>

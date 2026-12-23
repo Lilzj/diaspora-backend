@@ -2,9 +2,12 @@ using Diaspora.Contracts.Notifications.V1;
 using System.Diagnostics;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Notifications.Application.Digests;
+using Diaspora.Modules.Notifications.Application.Dispatch;
+using Diaspora.Modules.Notifications.Domain.Catalog;
 using Diaspora.Modules.Notifications.Domain.Digests;
 using Diaspora.Modules.Notifications.Domain.Identifiers;
 using Diaspora.Modules.Notifications.Domain.Notifications;
+using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Extensibility.Channels;
 using Diaspora.Modules.Notifications.Extensibility.Devices;
 using Diaspora.Modules.Notifications.Infrastructure.Channels;
@@ -34,6 +37,8 @@ public sealed class NotificationDeliveryRunner
 {
     private readonly INotificationRepository _notifications;
     private readonly INotificationDigestRepository _digests;
+    private readonly INotificationPreferenceRepository _preferences;
+    private readonly INotificationCategoryRepository _categories;
     private readonly DigestPushWriter _digestPushes;
     private readonly NotificationChannelRegistry _channels;
     private readonly IDeviceRegistry _devices;
@@ -45,6 +50,8 @@ public sealed class NotificationDeliveryRunner
     public NotificationDeliveryRunner(
         INotificationRepository notifications,
         INotificationDigestRepository digests,
+        INotificationPreferenceRepository preferences,
+        INotificationCategoryRepository categories,
         DigestPushWriter digestPushes,
         NotificationChannelRegistry channels,
         IDeviceRegistry devices,
@@ -55,6 +62,8 @@ public sealed class NotificationDeliveryRunner
     {
         _notifications = notifications;
         _digests = digests;
+        _preferences = preferences;
+        _categories = categories;
         _digestPushes = digestPushes;
         _channels = channels;
         _devices = devices;
@@ -136,6 +145,14 @@ public sealed class NotificationDeliveryRunner
             return;
         }
 
+        if (delivery.Channel == NotificationChannelKind.Email
+            && await HasUnsubscribedAsync(notification, cancellationToken))
+        {
+            notification.Suppress(
+                _guids.NewSequentialGuid(), delivery.Channel, SuppressionReasons.Unsubscribed, now);
+            return;
+        }
+
         if (!notification.BeginDelivery(delivery.Channel, now))
         {
             return;
@@ -202,6 +219,22 @@ public sealed class NotificationDeliveryRunner
         {
             digest?.MarkSent(_clock.UtcNow);
         }
+    }
+
+    /// <summary>
+    /// Whether the member has unsubscribed, which may have been after this email was planned.
+    /// <para>
+    /// A reminder is planned when an interview is made, days before it goes out, and other emails wait for the end
+    /// of somebody's quiet hours or for another attempt. "No more of these" has to hold for them too.
+    /// </para>
+    /// </summary>
+    private async Task<bool> HasUnsubscribedAsync(
+        Notification notification, CancellationToken cancellationToken)
+    {
+        var settings = await _preferences.FindAsync(notification.RecipientUserId, cancellationToken);
+
+        return settings?.HasUnsubscribedFrom(notification.CategoryKey) == true
+            && (await _categories.FindByKeyAsync(notification.CategoryKey, cancellationToken))?.IsMandatory != true;
     }
 
     private async Task RecordAsync(

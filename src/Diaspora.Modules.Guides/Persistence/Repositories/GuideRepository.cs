@@ -2,8 +2,10 @@ using System.Diagnostics.CodeAnalysis;
 using Diaspora.Modules.Guides.Domain.Enums;
 using Diaspora.Modules.Guides.Domain.Guides;
 using Diaspora.Modules.Guides.Domain.Policies;
+using Diaspora.Modules.Guides.Domain.Suggestions;
 using Diaspora.Modules.Guides.Domain.ValueObjects;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -42,8 +44,13 @@ namespace Diaspora.Modules.Guides.Persistence.Repositories;
 public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSearch
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public GuideRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public GuideRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<Guide> Guides => _dbContext.Set<Guide>();
 
@@ -73,6 +80,28 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
             .FirstOrDefaultAsync(guide => guide.Slug.Value == value, cancellationToken);
     }
 
+    public async Task<IReadOnlySet<Guid>> FindHiddenByLeavingAsync(
+        IReadOnlyCollection<Guid> guideIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(guideIds);
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        if (leaving.Count == 0 || guideIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var keys = guideIds.Distinct().Select(GuideId.From).ToList();
+
+        var hidden = await TheirsAlone(leaving)
+            .Where(guide => keys.Contains(guide.Id))
+            .Select(guide => guide.Id)
+            .ToListAsync(cancellationToken);
+
+        return hidden.Select(id => id.Value).ToHashSet();
+    }
+
     public async Task<CursorPagedResult<Guide>> QueryAsync(
         GuideQueryFilter filter,
         string? cursor,
@@ -81,7 +110,9 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var query = CardGraph(Apply(Guides.AsNoTracking(), filter));
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        var query = CardGraph(Apply(Guides.AsNoTracking(), filter, leaving));
 
         query = ApplyOrderAndCursor(query, filter, GuideCursor.Parse(cursor));
 
@@ -118,7 +149,9 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        return await Apply(Guides.AsNoTracking(), filter).CountAsync(cancellationToken);
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return await Apply(Guides.AsNoTracking(), filter, leaving).CountAsync(cancellationToken);
     }
 
     public async Task<bool> SlugExistsAsync(
@@ -164,8 +197,7 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
 
         // Published only. A country page counting drafts would advertise knowledge nobody can
         // read, and the number would move when an author saved a file.
-        return await Guides
-            .AsNoTracking()
+        return await WithoutLeaving(Guides.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .CountAsync(
                 guide => guide.Status == GuideStatus.Published
                     && guide.Location.CountryCode == normalized,
@@ -177,8 +209,7 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(areaPathPrefix);
 
-        return await Guides
-            .AsNoTracking()
+        return await WithoutLeaving(Guides.AsNoTracking(), await _leaving.ListAsync(cancellationToken))
             .CountAsync(
                 guide => guide.Status == GuideStatus.Published
                     && guide.Location.AreaPath != null
@@ -235,9 +266,10 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
     // Filtering
     // ════════════════════════════════════════════════════════════════════════════════════════
 
-    private static IQueryable<Guide> Apply(IQueryable<Guide> query, GuideQueryFilter filter)
+    private IQueryable<Guide> Apply(
+        IQueryable<Guide> query, GuideQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
-        query = ApplyAudience(query, filter);
+        query = ApplyAudience(query, filter, leaving);
         query = ApplyLifecycle(query, filter);
         query = ApplyClassification(query, filter);
 
@@ -249,13 +281,16 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
     /// belong to their author; hidden guides belong to staff; nobody else composes their own
     /// visibility — the filter documents that promise and this method keeps it.
     /// </summary>
-    private static IQueryable<Guide> ApplyAudience(
-        IQueryable<Guide> query, GuideQueryFilter filter)
+    private IQueryable<Guide> ApplyAudience(
+        IQueryable<Guide> query, GuideQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
         if (filter.ViewerIsStaff)
         {
             return query;
         }
+
+        // Nothing of the viewer's own goes with it: signing in is what takes a deletion back.
+        query = WithoutLeaving(query, leaving);
 
         query = query.Where(guide => guide.ModerationState != GuideModerationState.Hidden);
 
@@ -270,6 +305,35 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
         return query.Where(guide =>
             guide.Status != GuideStatus.Draft && guide.Visibility == GuideVisibility.Public);
     }
+
+    /// <summary>
+    /// Leaves out the guides that go with an account waiting to be deleted (23 Dec 2026). With nobody waiting
+    /// the query is returned as it came.
+    /// </summary>
+    private IQueryable<Guide> WithoutLeaving(IQueryable<Guide> query, IReadOnlyList<UserId> leaving)
+    {
+        if (leaving.Count == 0)
+        {
+            return query;
+        }
+
+        var theirs = TheirsAlone(leaving).Select(guide => guide.Id);
+
+        return query.Where(guide => !theirs.Contains(guide.Id));
+    }
+
+    /// <summary>
+    /// The guides nobody else built on. One with another member's suggestion accepted stays where it is, as the
+    /// erasure leaves it.
+    /// </summary>
+    private IQueryable<Guide> TheirsAlone(IReadOnlyList<UserId> leaving) =>
+        Guides
+            .AsNoTracking()
+            .Where(guide => leaving.Contains(guide.AuthorId)
+                && !_dbContext.Set<GuideSuggestion>().Any(suggestion =>
+                    suggestion.GuideId == guide.Id
+                    && suggestion.Status == GuideSuggestionStatus.Accepted
+                    && suggestion.AuthorId != guide.AuthorId));
 
     private static IQueryable<Guide> ApplyLifecycle(
         IQueryable<Guide> query, GuideQueryFilter filter)

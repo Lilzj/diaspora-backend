@@ -22,6 +22,12 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Identity;
 public sealed class UserAccessStateChangedConsumer
     : ModuleEventConsumer<UserAccessStateChangedIntegrationEvent>
 {
+    /// <summary>
+    /// A member climbing by themselves (23 Dec 2026). A restriction and the end of one go to "member", whose
+    /// rule tells every one of them however close together they come.
+    /// </summary>
+    public const string Progress = "member-progress";
+
     private readonly AccessStateRealtimeRelay _realtime;
 
     public UserAccessStateChangedConsumer(INotificationDispatcher dispatcher, AccessStateRealtimeRelay realtime)
@@ -75,10 +81,13 @@ public sealed class UserAccessStateChangedConsumer
 
         yield return Trigger(
             UserId.From(integrationEvent.UserId),
-            "member",
+            IsRestricted(integrationEvent.FromState) || IsRestricted(integrationEvent.ToState) ? "member" : Progress,
             integrationEvent.OccurredAt,
             values,
             subjectType: "account",
             subjectId: integrationEvent.UserId.ToString());
     }
+
+    /// <summary>What the account calls a restricted state, by the names the fact carries.</summary>
+    private static bool IsRestricted(string state) => state is "Suspended" or "Locked" or "Disabled";
 }

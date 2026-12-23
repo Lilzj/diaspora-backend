@@ -1,4 +1,5 @@
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Campaigns;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Giving;
@@ -6,8 +7,10 @@ using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Extensibility.Receipts;
 using Diaspora.Modules.Financial.Options;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Operations.Scheduling;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -182,6 +185,19 @@ public sealed class RecurringDonationSweep : FinancialSweep
             await unitOfWork.SaveChangesAsync(cancellationToken);
 
             return true;
+        }
+
+        var leaving = services.GetRequiredService<ILeavingMembers>();
+        var fundraisers = services.GetRequiredService<LeavingFundraisers>();
+
+        if (await leaving.IncludesAsync(UserId.From(schedule.DonorUserId), cancellationToken)
+            || await fundraisers.RestsAsync(cause, cancellationToken))
+        {
+            // Whoever gives, or whoever the gift is for, waits for their account to be deleted. The claim has moved
+            // the date on, so this month is left out and the schedule stays: signing in brings all of it back.
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            return false;
         }
 
         try

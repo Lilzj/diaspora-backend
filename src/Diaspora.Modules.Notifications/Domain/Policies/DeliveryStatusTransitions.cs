@@ -51,7 +51,9 @@ public static class DeliveryStatusTransitions
             DeliveryStatus.Failed =>
                 from is DeliveryStatus.Sending or DeliveryStatus.Retrying or DeliveryStatus.Pending,
 
-            DeliveryStatus.Suppressed => from is DeliveryStatus.Pending or DeliveryStatus.Deferred,
+            // Retrying as well: a member can say no while it waits for another attempt (23 Dec 2026).
+            DeliveryStatus.Suppressed =>
+                from is DeliveryStatus.Pending or DeliveryStatus.Deferred or DeliveryStatus.Retrying,
 
             DeliveryStatus.Digested => from is DeliveryStatus.Pending or DeliveryStatus.Deferred,
 

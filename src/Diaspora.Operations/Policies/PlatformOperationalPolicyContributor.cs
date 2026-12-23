@@ -296,6 +296,20 @@ public sealed class PlatformOperationalPolicyContributor : IOperationalPolicyCon
             RestoreTestInterval = TimeSpan.FromDays(90)
         },
 
+        new RecoveryPolicy(OperationalPolicyNames.Recovery.TrustEvidence)
+        {
+            // Identity documents, selfies and what a business proves itself with. Kept while a check or an appeal
+            // is open, and then for the thirty days the app promises where they are uploaded: "Uploaded documents
+            // are automatically deleted from servers 30 days after review finishes." The privacy policy says the
+            // same without a number. Change this and that sentence together (23 Dec 2026).
+            Description = "Files sent to be checked, or attached to an appeal, once it is decided.",
+            RecoveryPointObjective = TimeSpan.FromMinutes(15),
+            RecoveryTimeObjective = TimeSpan.FromHours(4),
+            RetentionPeriod = TimeSpan.FromDays(30),
+            BackupRetention = TimeSpan.FromDays(30),
+            RestoreTestInterval = TimeSpan.FromDays(90)
+        },
+
         // ─── Feature flags ────────────────────────────────────────────────────────────────
         new FeatureFlagPolicy(OperationalPolicyNames.FeatureFlag.Default)
         {

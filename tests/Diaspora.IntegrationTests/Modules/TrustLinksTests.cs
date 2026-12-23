@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Trust.Domain;
@@ -129,8 +128,8 @@ public sealed class TrustLinksTests : PooledIdentityTestBase
                 issueDate = "2020-01-01",
                 expiryDate = "2030-01-01",
                 documentNumber = "AA0012345",
-                documentReference = "storage/doc-1",
-                selfieReference = "storage/selfie-1"
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             },
             JsonOptions);
         submitted.StatusCode.Should().Be(HttpStatusCode.Created, await submitted.Content.ReadAsStringAsync());
@@ -236,22 +235,6 @@ public sealed class TrustLinksTests : PooledIdentityTestBase
 
         using var document = JsonDocument.Parse(body);
         return document.RootElement.GetProperty("data").GetProperty("verifications").Clone();
-    }
-
-    /// <summary>Verifies the address through the real path: a signed link, then the confirm route.</summary>
-    private async Task ConfirmEmailAsync(Guid userId, string address)
-    {
-        string token;
-        using (var scope = Factory.Services.CreateScope())
-        {
-            token = scope.ServiceProvider.GetRequiredService<IEmailVerificationLinks>()
-                .Create(UserId.From(userId), address).Token;
-        }
-
-        var response = await HttpClient.PostAsJsonAsync("/api/v1/auth/email/confirm", new { token });
-        var body = await response.Content.ReadAsStringAsync();
-        response.IsSuccessStatusCode.Should().BeTrue(body);
-        body.Should().Contain("Verified");
     }
 
     private async Task<int> PendingEmailEventsAsync()

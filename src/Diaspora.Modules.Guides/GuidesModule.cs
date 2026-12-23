@@ -328,7 +328,13 @@ public sealed class GuidesModule : IPlatformModule
         // A singleton, and safe as one: a concurrent dictionary and no scoped dependency. It is also
         // the one component whose entire value is outliving a request — a per-request cache caches
         // nothing.
-        services.AddSingleton<IKnowledgeCache, InMemoryKnowledgeCache>();
+        services.AddSingleton<InMemoryKnowledgeCache>();
+
+        // Read through who is out of sight at the moment (23 Dec 2026). A distributed cache takes the place of
+        // the one inside.
+        services.AddScoped<IKnowledgeCache>(provider => new LeavingAwareKnowledgeCache(
+            provider.GetRequiredService<InMemoryKnowledgeCache>(),
+            provider.GetRequiredService<Platform.Operations.Privacy.ILeavingMembers>()));
 
         services.AddScoped<IKnowledgeDirectory>(
             provider => provider.GetRequiredService<KnowledgeDirectoryService>());

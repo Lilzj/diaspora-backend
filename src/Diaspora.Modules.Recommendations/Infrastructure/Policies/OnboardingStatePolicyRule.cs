@@ -18,6 +18,11 @@ namespace Diaspora.Modules.Recommendations.Infrastructure.Policies;
 /// to finish onboarding rise past them naturally. The member sees both, in the order that helps.
 /// </para>
 /// <para>
+/// <b>Needing a check is not being unfinished.</b> With a confirmed phone number a member can look, save and
+/// write to whoever is behind the page, and can ask for the check that applying or selling needs. Without one,
+/// all three verticals are shut.
+/// </para>
+/// <para>
 /// The demotion factor is a catalogue parameter, so a deployment that would rather hide them
 /// entirely sets it low — and does so visibly, in a row somebody can find.
 /// </para>
@@ -43,7 +48,7 @@ public sealed class OnboardingStatePolicyRule : IRecommendationPolicyRule
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(context);
 
-        if (context.Personalization.Profile.HasCompletedOnboarding)
+        if (context.Personalization.HasCompletedOnboarding)
         {
             return PolicyDecision.Allow();
         }

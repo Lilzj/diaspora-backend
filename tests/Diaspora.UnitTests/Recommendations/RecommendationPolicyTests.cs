@@ -280,8 +280,7 @@ public class RecommendationPolicyTests
             RecommendationTestData.Candidate(RecommendationTargetType.Job),
             new PolicyContext
             {
-                Personalization = RecommendationTestData.Context(
-                    RecommendationTestData.Profile(onboardingComplete: false)),
+                Personalization = RecommendationTestData.Context(hasCompletedOnboarding: false),
                 Configuration = policy
             });
 
@@ -299,9 +298,29 @@ public class RecommendationPolicyTests
             Context(
                 rule.Key,
                 RecommendationPolicyKind.OnboardingState,
-                profile: RecommendationTestData.Profile(onboardingComplete: false)));
+                hasCompletedOnboarding: false));
 
         decision.Factor.Should().Be(1m, "guides are how somebody finishes onboarding");
+    }
+
+    /// <summary>
+    /// Nobody asked this until 23 Dec 2026, and nobody was treated this way: the platform scored all three down
+    /// for every member, while the test data said that everybody had finished.
+    /// </summary>
+    [Theory]
+    [InlineData(RecommendationTargetType.Job)]
+    [InlineData(RecommendationTargetType.HousingListing)]
+    [InlineData(RecommendationTargetType.MarketplaceListing)]
+    public void A_finished_member_sees_everything_untouched(RecommendationTargetType targetType)
+    {
+        var rule = new OnboardingStatePolicyRule();
+
+        var decision = rule.Evaluate(
+            RecommendationTestData.Candidate(targetType),
+            Context(rule.Key, RecommendationPolicyKind.OnboardingState, hasCompletedOnboarding: true));
+
+        decision.IsExcluded.Should().BeFalse();
+        decision.Factor.Should().Be(1m);
     }
 
     // ── The shape of a decision ──────────────────────────────────────────
@@ -346,10 +365,12 @@ public class RecommendationPolicyTests
         RecommendationPolicyKind kind,
         Modules.Recommendations.Domain.Profiles.PersonalizationProfile? profile = null,
         Modules.Recommendations.Domain.Preferences.PersonalizationPreference? preference = null,
-        AccessTier tier = AccessTier.Limited) =>
+        AccessTier tier = AccessTier.Limited,
+        bool hasCompletedOnboarding = true) =>
         new()
         {
-            Personalization = RecommendationTestData.Context(profile, preference, tier: tier),
+            Personalization = RecommendationTestData.Context(
+                profile, preference, tier: tier, hasCompletedOnboarding: hasCompletedOnboarding),
             Configuration = Policy(key, kind)
         };
 }

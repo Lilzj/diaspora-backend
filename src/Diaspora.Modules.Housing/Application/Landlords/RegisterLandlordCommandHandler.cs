@@ -35,6 +35,7 @@ public sealed class RegisterLandlordCommandHandler
     private readonly HousingSlugAllocator _slugs;
     private readonly HousingNeighborhoodResolver _geography;
     private readonly HousingProviderResolver _providers;
+    private readonly HousingMediaClaimer _media;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
 
@@ -45,6 +46,7 @@ public sealed class RegisterLandlordCommandHandler
         HousingSlugAllocator slugs,
         HousingNeighborhoodResolver geography,
         HousingProviderResolver providers,
+        HousingMediaClaimer media,
         IGuidGenerator guids,
         IClock clock)
     {
@@ -54,6 +56,7 @@ public sealed class RegisterLandlordCommandHandler
         _slugs = slugs;
         _geography = geography;
         _providers = providers;
+        _media = media;
         _guids = guids;
         _clock = clock;
     }
@@ -137,6 +140,13 @@ public sealed class RegisterLandlordCommandHandler
 
         if (request.LogoMediaId is { } logoId && logoId != Guid.Empty)
         {
+            var claimed = await _media.ClaimForPageAsync(profile.Value, logoId, cancellationToken);
+
+            if (claimed.IsFailure)
+            {
+                return Result.Failure<LandlordProfileResponse>(claimed.Error);
+            }
+
             profile.Value.SetLogo(logoId);
         }
 

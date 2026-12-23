@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using Diaspora.Contracts.Identity.V1.Requests;
 using Diaspora.IntegrationTests.Common;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -122,6 +123,41 @@ public sealed class EndpointQueryBudgetTests : IdentityTestBase<QueryCountingWeb
     }
 
     /// <summary>
+    /// <b>Everybody pays for a condition, so this one is there only while somebody waits.</b> A member who asks
+    /// for their account to be deleted is out of the searches for thirty days (23 Dec 2026). On a day when nobody
+    /// is waiting, a search asks the database for exactly what it asked for before.
+    /// </summary>
+    [Theory]
+    [InlineData("POST", "/api/v1/marketplace/search")]
+    [InlineData("GET", "/api/v1/housing/search")]
+    public async Task A_search_carries_no_condition_when_nobody_is_waiting_to_be_deleted(
+        string method, string route)
+    {
+        var (phone, member) = await RegisterVerifiedMemberAsync();
+        Api.ClearAuthentication();
+
+        // The first request of a host also asks for what is kept in memory from then on.
+        await AskedAsync(method, route);
+        var before = await AskedAsync(method, route);
+
+        Api.Authenticate(member.Tokens.AccessToken);
+        (await HttpClient.PostAsJsonAsync(
+                "/api/v1/privacy/deletion", new { currentPassword = ValidPassword, confirmation = "DELETE" }))
+            .EnsureSuccessStatusCode();
+        Api.ClearAuthentication();
+
+        var during = await AskedAsync(method, route);
+
+        (await Api.LoginAsync(new LoginRequest { Email = EmailFor(phone), Password = ValidPassword }))
+            .EnsureSuccessStatusCode();
+
+        (await AskedAsync(method, route)).Should().Equal(before, "nobody is waiting any more");
+
+        during.Should().HaveSameCount(before, "leaving somebody out is a condition, not another query");
+        during.Should().NotEqual(before, "without a difference this test would prove nothing");
+    }
+
+    /// <summary>
     /// <b>A budget is an assertion that a number is small, which a counter that counts nothing
     /// satisfies forever.</b> This one reads the opposite: two requests cost more than one. If the
     /// budgets above ever pass because the interceptor went blind, this fails.
@@ -176,6 +212,22 @@ public sealed class EndpointQueryBudgetTests : IdentityTestBase<QueryCountingWeb
         response.EnsureSuccessStatusCode();
 
         return Factory.Counter.Count;
+    }
+
+    /// <summary>What a search asks the database, word for word.</summary>
+    private async Task<IReadOnlyList<string>> AskedAsync(string method, string route)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), route);
+
+        if (request.Method == HttpMethod.Post)
+        {
+            request.Content = JsonContent.Create(new { });
+        }
+
+        Factory.Counter.Reset();
+        (await HttpClient.SendAsync(request)).EnsureSuccessStatusCode();
+
+        return Factory.Counter.Statements;
     }
 
     private async Task PostAsync(string body)

@@ -74,7 +74,10 @@ public sealed class CreatorVerificationApplication
     /// <summary>When an approval lapses. Null in every other state.</summary>
     public DateTimeOffset? ExpiresAt { get; private set; }
 
-    /// <summary>How long the member has to answer a reviewer's request.</summary>
+    /// <summary>
+    /// How long the member has to answer a reviewer's request. Kept once they have answered, because
+    /// whoever reads the answer needs to see what was asked for and by when.
+    /// </summary>
     public DateTimeOffset? RespondByAt { get; private set; }
 
     /// <summary>The reviewer's own words, shown to the member verbatim.</summary>
@@ -103,6 +106,25 @@ public sealed class CreatorVerificationApplication
 
     /// <summary>The audit trail. Never served on a member endpoint.</summary>
     public IReadOnlyList<VerificationDecisionRecord> Decisions => _decisions.AsReadOnly();
+
+    /// <summary>
+    /// What the member said when they appealed. Read from the trail, so it sits beside the note they
+    /// handed the application in with instead of replacing it.
+    /// </summary>
+    public string? AppealReason => Latest(CreatorVerificationState.AppealPending)?.Reason;
+
+    /// <summary>
+    /// Since when the member has waited for a reviewer: the last time they handed this in, or
+    /// appealed. A reviewer picking it up does not start the wait again. Null when it is not a
+    /// reviewer's turn.
+    /// </summary>
+    public DateTimeOffset? WaitingSince =>
+        CreatorVerificationTransitions.IsWithReviewer(State)
+            ? _decisions
+                .Where(record => record.CurrentState
+                    is CreatorVerificationState.Submitted or CreatorVerificationState.AppealPending)
+                .Max(record => (DateTimeOffset?)record.OccurredAt)
+            : null;
 
     /// <summary>Bumped on every change. The optimistic-concurrency token.</summary>
     public int Revision { get; private set; }
@@ -207,15 +229,35 @@ public sealed class CreatorVerificationApplication
 
         State = CreatorVerificationState.Submitted;
         SubmittedAt = now;
-        RespondByAt = null;
         Touch(now);
 
         return Result.Success();
     }
 
+    /// <summary>
+    /// Whether this person may decide the application as it stands.
+    /// <para>
+    /// Two people may not. The member who made it, whatever permission they hold. And, while a
+    /// refusal is under appeal, whoever refused it: the member is told that a different reviewer will
+    /// look, and the same person looking twice is not a second look.
+    /// </para>
+    /// </summary>
+    public Result MayBeDecidedBy(Guid reviewerUserId)
+    {
+        if (reviewerUserId == UserId)
+        {
+            return Result.Failure(Errors.CreatorErrors.ReviewerCannotDecideOwn);
+        }
+
+        return State == CreatorVerificationState.AppealPending
+            && Latest(CreatorVerificationState.Rejected)?.ActorUserId == reviewerUserId
+                ? Result.Failure(Errors.CreatorErrors.ReviewerCannotDecideAppeal)
+                : Result.Success();
+    }
+
     /// <summary>A reviewer picks the application up.</summary>
     public Result BeginReview(Guid reviewerUserId, DateTimeOffset now) =>
-        Move(CreatorVerificationState.UnderReview, reviewerUserId, null, now, application =>
+        Review(CreatorVerificationState.UnderReview, reviewerUserId, null, now, application =>
         {
             application.ReviewStartedAt = now;
         });
@@ -229,15 +271,25 @@ public sealed class CreatorVerificationApplication
     {
         ArgumentNullException.ThrowIfNull(requests);
 
-        return Move(
+        var asked = requests
+            .Where(request => !string.IsNullOrWhiteSpace(request))
+            .Select(request => request.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .Take(CreatorLimits.MaxInformationRequests)
+            .ToList();
+
+        // Sending it back without saying what is missing leaves the member with nothing to answer.
+        if (asked.Count == 0)
+        {
+            return Result.Failure(Errors.CreatorErrors.VerificationRequestEmpty);
+        }
+
+        return Review(
             CreatorVerificationState.MoreInformationRequired, reviewerUserId, null, now, application =>
             {
                 application._informationRequests.Clear();
 
-                foreach (var request in requests
-                    .Where(request => !string.IsNullOrWhiteSpace(request))
-                    .Select(request => request.Trim())
-                    .Take(CreatorLimits.MaxInformationRequests))
+                foreach (var request in asked)
                 {
                     application._informationRequests.Add(InformationRequest.Create(request, now));
                 }
@@ -255,7 +307,7 @@ public sealed class CreatorVerificationApplication
     /// permanent — see <c>CreatorLimits.ApprovalValidDays</c>.
     /// </summary>
     public Result Approve(Guid reviewerUserId, string? reason, DateTimeOffset now) =>
-        Move(CreatorVerificationState.Approved, reviewerUserId, reason, now, application =>
+        Review(CreatorVerificationState.Approved, reviewerUserId, reason, now, application =>
         {
             application.DecidedAt = now;
             application.DecisionReason = Trim(reason);
@@ -263,14 +315,13 @@ public sealed class CreatorVerificationApplication
             application.RespondByAt = null;
         });
 
-    /// <summary>Refused, with the reviewer's words shown verbatim.</summary>
+    /// <summary>Refused, with the reviewer's words shown verbatim. There have to be some.</summary>
     public Result Reject(Guid reviewerUserId, string? reason, DateTimeOffset now) =>
-        Move(CreatorVerificationState.Rejected, reviewerUserId, reason, now, application =>
+        Review(CreatorVerificationState.Rejected, reviewerUserId, reason, now, application =>
         {
             application.DecidedAt = now;
             application.DecisionReason = Trim(reason);
             application.ExpiresAt = null;
-            application.RespondByAt = null;
         });
 
     /// <summary>The member appeals a refusal. Once.</summary>
@@ -284,15 +335,17 @@ public sealed class CreatorVerificationApplication
         var moved = Move(CreatorVerificationState.AppealPending, UserId, reason, now, application =>
         {
             application.HasAppealed = true;
-            application.Note = Trim(reason) ?? application.Note;
         });
 
         return moved;
     }
 
-    /// <summary>The platform withdrawing somebody from the programme. Reachable from anywhere.</summary>
+    /// <summary>
+    /// The platform withdrawing somebody from the programme. Reachable from anywhere, and never
+    /// without a reason.
+    /// </summary>
     public Result Suspend(Guid actorUserId, string? reason, DateTimeOffset now) =>
-        Move(CreatorVerificationState.Suspended, actorUserId, reason, now, application =>
+        Review(CreatorVerificationState.Suspended, actorUserId, reason, now, application =>
         {
             application.DecisionReason = Trim(reason);
             application.ExpiresAt = null;
@@ -327,6 +380,35 @@ public sealed class CreatorVerificationApplication
         ModifiedBy = userId;
     }
 
+    /// <summary>
+    /// A move that staff make. Who is making it matters here, and nowhere else: the member and the
+    /// clock go straight to <see cref="Move"/>.
+    /// </summary>
+    private Result Review(
+        CreatorVerificationState target,
+        Guid reviewerUserId,
+        string? reason,
+        DateTimeOffset now,
+        Action<CreatorVerificationApplication> mutate)
+    {
+        var allowed = MayBeDecidedBy(reviewerUserId);
+
+        if (allowed.IsFailure)
+        {
+            return allowed;
+        }
+
+        // Both go against the member, who is told that the reason is shown to them and has nothing to
+        // put right, or to appeal against, without one.
+        if (target is CreatorVerificationState.Rejected or CreatorVerificationState.Suspended
+            && string.IsNullOrWhiteSpace(reason))
+        {
+            return Result.Failure(Errors.CreatorErrors.VerificationReasonRequired);
+        }
+
+        return Move(target, reviewerUserId, reason, now, mutate);
+    }
+
     private Result Move(
         CreatorVerificationState target,
         Guid? actorUserId,
@@ -340,6 +422,7 @@ public sealed class CreatorVerificationApplication
         }
 
         var previous = State;
+        var approvedUntil = ExpiresAt;
 
         Record(previous, target, actorUserId, reason, now);
 
@@ -347,15 +430,36 @@ public sealed class CreatorVerificationApplication
         mutate?.Invoke(this);
         Touch(now);
 
-        // Only a decided outcome is announced. A reviewer picking the application up and the member
-        // reopening it are steps the member is already watching on screen.
-        if (target is CreatorVerificationState.Approved
+        // What the member is told of: a request they have to answer, and every outcome. A reviewer
+        // picking the application up and the member reopening it are steps they are already watching on
+        // screen.
+        if (target is CreatorVerificationState.MoreInformationRequired)
+        {
+            RaiseDomainEvent(new CreatorVerificationInformationRequestedDomainEvent(
+                Id,
+                CreatorId,
+                UserId,
+                [.. _informationRequests.Select(request => request.Text)],
+                RespondByAt,
+                now));
+        }
+        else if (target is CreatorVerificationState.Approved
             or CreatorVerificationState.Rejected
             or CreatorVerificationState.Suspended
             or CreatorVerificationState.Expired)
         {
             RaiseDomainEvent(new CreatorVerificationDecidedDomainEvent(
-                Id, CreatorId, UserId, previous, target, Trim(reason), now));
+                Id,
+                CreatorId,
+                UserId,
+                previous,
+                target,
+                Trim(reason),
+                now,
+                CanAppeal,
+
+                // An approval that ends has lost its date by now, and its creator is told which day it was.
+                target == CreatorVerificationState.Expired ? approvedUntil : ExpiresAt));
         }
 
         return Result.Success();
@@ -369,6 +473,12 @@ public sealed class CreatorVerificationApplication
         DateTimeOffset now) =>
         _decisions.Add(VerificationDecisionRecord.Create(
             Guid.NewGuid(), from, to, actorUserId, Trim(reason), now));
+
+    /// <summary>The last time the application came to a state. The trail is not loaded in order.</summary>
+    private VerificationDecisionRecord? Latest(CreatorVerificationState state) =>
+        _decisions
+            .Where(record => record.CurrentState == state)
+            .MaxBy(record => record.OccurredAt);
 
     private static string? Trim(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

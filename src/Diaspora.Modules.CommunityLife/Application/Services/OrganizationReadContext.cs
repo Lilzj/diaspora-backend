@@ -2,6 +2,7 @@ using Diaspora.Modules.CommunityLife.Application.Mapping;
 using Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Platform.Operations.Privacy;
 
 namespace Diaspora.Modules.CommunityLife.Application.Services;
 
@@ -27,15 +28,18 @@ public sealed class OrganizationReadContext
     private readonly CommunityLifeCatalogResolver _catalog;
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly IOrganizationMembershipRepository _memberships;
+    private readonly ILeavingMembers _leaving;
 
     public OrganizationReadContext(
         CommunityLifeCatalogResolver catalog,
         CommunityLifeAuthorizationService authorization,
-        IOrganizationMembershipRepository memberships)
+        IOrganizationMembershipRepository memberships,
+        ILeavingMembers leaving)
     {
         _catalog = catalog;
         _authorization = authorization;
         _memberships = memberships;
+        _leaving = leaving;
     }
 
     /// <summary>The full detail response for one organization.</summary>
@@ -69,11 +73,16 @@ public sealed class OrganizationReadContext
         // answers is whoever holds it now.
         var owner = await _memberships.FindOwnerAsync(organization.Id, cancellationToken);
 
-        return OrganizationMapper.ToResponse(
+        var response = OrganizationMapper.ToResponse(
             organization,
             type.IsSuccess ? type.Value : null,
             membership,
             seesAdministratorFigures,
             owner?.MemberUserId.Value);
+
+        // Whoever runs the page saves its leaders as a whole, so they still read all of them.
+        return seesAdministratorFigures
+            ? response
+            : OrganizationMapper.WithoutLeaving(response, await _leaving.ListAsync(cancellationToken));
     }
 }

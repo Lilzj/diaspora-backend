@@ -114,7 +114,8 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
         var asked = await AskAsync(creator, organization);
 
         // By somebody else who runs it: the check is the organisation's, not the person's.
-        var again = await administrator.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence());
+        var again = await administrator.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", await EvidenceAsync(administrator));
 
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await again.Content.ReadAsStringAsync()).Should().Contain(CommunityLifeErrorCodes.VerificationAlreadyPending);
@@ -122,6 +123,46 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
         await DecideAsync(asked, Approve);
 
         (await ReadAsync(creator, organization)).VerificationState.Should().Be("Verified", "the first ask still stands");
+    }
+
+    [Fact]
+    public async Task What_a_reviewer_asks_for_is_sent_by_asking_again()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var administrator = await JoinAsync(creator, organization, "Administrator");
+        var asked = await AskAsync(administrator, organization);
+
+        await SendWhatWasAskedForAsync(administrator, asked, document => administrator.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", Evidence(document)));
+
+        (await ReadAsync(creator, organization)).VerificationState.Should().Be("Pending", "it is with the reviewer again");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), organization)).VerificationState.Should().Be("Verified");
+    }
+
+    /// <summary>
+    /// The question went to whoever asked for the check. Everything on a check is one person's: it is in their
+    /// download, and it goes with their account.
+    /// </summary>
+    [Fact]
+    public async Task Somebody_else_who_runs_it_does_not_answer_the_reviewer()
+    {
+        var creator = await MemberAsync();
+        var organization = await PublishAsync(creator);
+        var administrator = await JoinAsync(creator, organization, "Administrator");
+        var asked = await AskAsync(administrator, organization);
+        await DecideAsync(asked, AskForMore);
+        var waiting = await RecordOfAsync(asked);
+
+        var answered = await creator.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", await EvidenceAsync(creator));
+
+        answered.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await answered.Content.ReadAsStringAsync()).Should().Contain(CommunityLifeErrorCodes.VerificationAlreadyPending);
+        (await RecordOfAsync(asked)).Should().Equal(waiting);
     }
 
     /// <summary>
@@ -201,7 +242,8 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
     /// <summary>Asks, and returns Trust's case. The route answers with the page, so the case is read from the row.</summary>
     private async Task<Guid> AskAsync(Person asker, Guid organization)
     {
-        await SucceededAsync(await asker.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence()));
+        await SucceededAsync(await asker.Client.PostAsJsonAsync(
+            $"{Root}/{organization}/verification", await EvidenceAsync(asker)));
 
         return await StoredAsync(organization, found => found.TrustMark.VerificationId!.Value);
     }

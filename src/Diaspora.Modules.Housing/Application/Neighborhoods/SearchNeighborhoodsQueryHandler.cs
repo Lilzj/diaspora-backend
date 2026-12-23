@@ -2,8 +2,10 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Housing.Application.Mapping;
 using Diaspora.Modules.Housing.Application.Services;
 using Diaspora.Modules.Housing.Contracts.V1.Responses;
+using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Housing.Domain.Neighborhoods;
 using Diaspora.Modules.Housing.Domain.Policies;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Housing.Application.Neighborhoods;
@@ -20,17 +22,23 @@ public sealed class SearchNeighborhoodsQueryHandler
     : IQueryHandler<SearchNeighborhoodsQuery, IReadOnlyList<NeighborhoodSummaryResponse>>
 {
     private readonly INeighborhoodProfileRepository _profiles;
+    private readonly IHousingListingStatistics _listings;
     private readonly HousingGeographicScopeAdapter _geography;
     private readonly HousingAuthorizationService _authorization;
+    private readonly ILeavingMembers _leaving;
 
     public SearchNeighborhoodsQueryHandler(
         INeighborhoodProfileRepository profiles,
+        IHousingListingStatistics listings,
         HousingGeographicScopeAdapter geography,
-        HousingAuthorizationService authorization)
+        HousingAuthorizationService authorization,
+        ILeavingMembers leaving)
     {
         _profiles = profiles;
+        _listings = listings;
         _geography = geography;
         _authorization = authorization;
+        _leaving = leaving;
     }
 
     public async Task<Result<IReadOnlyList<NeighborhoodSummaryResponse>>> Handle(
@@ -64,7 +72,20 @@ public sealed class SearchNeighborhoodsQueryHandler
         var page = await _profiles.QueryAsync(
             filter, request.Cursor, filter.EffectiveLimit, cancellationToken);
 
-        return Result.Success<IReadOnlyList<NeighborhoodSummaryResponse>>(
-            [.. page.Items.Select(NeighborhoodMapper.ToSummaryResponse)]);
+        IEnumerable<NeighborhoodSummaryResponse> summaries =
+            page.Items.Select(NeighborhoodMapper.ToSummaryResponse);
+
+        // The stored count keeps the homes of somebody waiting for their account to be deleted, because they
+        // may be back tomorrow. Until then the number shown is what a search there finds.
+        if ((await _leaving.ListAsync(cancellationToken)).Count > 0)
+        {
+            var shown = await _listings.CountByNeighborhoodAsync(
+                [.. page.Items.Select(profile => profile.AreaId)], cancellationToken);
+
+            summaries = summaries.Select(
+                summary => summary with { ListingCount = shown.GetValueOrDefault(summary.AreaId) });
+        }
+
+        return Result.Success<IReadOnlyList<NeighborhoodSummaryResponse>>([.. summaries]);
     }
 }

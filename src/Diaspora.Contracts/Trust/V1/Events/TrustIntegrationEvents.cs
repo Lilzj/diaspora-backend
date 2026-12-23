@@ -25,6 +25,10 @@ namespace Diaspora.Contracts.Trust.V1.Events;
 /// to an outbox table and relayed later without changing shape. Consumers must treat
 /// <c>EventId</c> as the idempotency key: at-least-once delivery is the assumption.
 /// </para>
+/// <para>
+/// <b>Published again when the person answers a reviewer who asked for more (23 Dec 2026)</b>, with the same
+/// <see cref="VerificationId"/>. The latest one says what the check is about: an answer may name another country.
+/// </para>
 /// </summary>
 public sealed record VerificationSubmittedIntegrationEvent : IntegrationEvent
 {
@@ -75,8 +79,7 @@ public sealed record VerificationApprovedIntegrationEvent : IntegrationEvent
 
     /// <summary>
     /// What is still missing, in the reviewer's words to the member. Only on a partial approval. Added on
-    /// 23 Dec 2026, additive and optional, and left out when there is nothing to say, so a whole approval is
-    /// still written exactly as it was.
+    /// 23 Dec 2026, additive and optional, and left out when there is nothing to say.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Details { get; init; }
@@ -85,6 +88,21 @@ public sealed record VerificationApprovedIntegrationEvent : IntegrationEvent
     public DateTimeOffset? ExpiresAt { get; init; }
 
     public required DateTimeOffset ApprovedAt { get; init; }
+
+    /// <summary>
+    /// Whether this verifies the member as a person: the counterpart of
+    /// <see cref="VerificationRevokedIntegrationEvent.EndedMemberVerification"/>.
+    /// <para>
+    /// False for a check on a business, a home or an organisation, false for a confirmed phone number or email
+    /// address, and false when only part of it was approved. Which kinds verify a person is Trust's to decide, so
+    /// it says so here and no consumer keeps a list.
+    /// </para>
+    /// <para>
+    /// Added on 23 Dec 2026, additive and optional. Null on any payload serialised before then.
+    /// </para>
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? VerifiesMember { get; init; }
 }
 
 public sealed record VerificationRejectedIntegrationEvent : IntegrationEvent

@@ -165,6 +165,10 @@ public sealed class JobAuthorizationService
     /// else sees publicly visible, unhidden postings: public and unlisted alike, because unlisted
     /// means "reachable by link" and the caller evidently has the link.
     /// </para>
+    /// <para>
+    /// Not those of an employer nobody runs but members waiting for their account to be deleted: an applicant
+    /// would be answered by nobody.
+    /// </para>
     /// </summary>
     public async Task<bool> CanSeeAsync(
         JobPosting posting, CancellationToken cancellationToken = default)
@@ -188,10 +192,43 @@ public sealed class JobAuthorizationService
             return true;
         }
 
-        return posting.ModerationState != JobModerationState.Hidden
+        return IsOpenByItsLink(posting) && !await IsEmployerLeavingAsync(posting.EmployerId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether nothing keeps this posting from the caller but its employer's waiting for their account to be
+    /// deleted (23 Dec 2026). Somebody who applied may still open it.
+    /// </summary>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        JobPosting posting, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(posting);
+
+        return !posting.IsDeleted
+            && IsOpenByItsLink(posting)
+            && await IsEmployerLeavingAsync(posting.EmployerId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether an employer's page is out of the caller's sight because nobody runs it but members waiting for
+    /// their account to be deleted.
+    /// </summary>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        EmployerProfile employer, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(employer);
+
+        return !IsStaff && await IsEmployerLeavingAsync(employer.Id, cancellationToken);
+    }
+
+    private static bool IsOpenByItsLink(JobPosting posting) =>
+        posting.ModerationState != JobModerationState.Hidden
             && JobStatusTransitions.IsPubliclyVisible(posting.Status)
             && posting.Visibility is JobVisibility.Public or JobVisibility.Unlisted;
-    }
+
+    private async Task<bool> IsEmployerLeavingAsync(
+        EmployerProfileId employerId, CancellationToken cancellationToken) =>
+        (await _employers.FindHiddenByLeavingAsync([employerId], cancellationToken)).Contains(employerId);
 
     /// <summary>
     /// Whether the caller belongs to an employer already loaded, in any role. Kept as its own

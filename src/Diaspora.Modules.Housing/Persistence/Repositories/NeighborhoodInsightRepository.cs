@@ -4,6 +4,7 @@ using Diaspora.Modules.Housing.Domain.Neighborhoods;
 using Diaspora.Modules.Housing.Domain.Policies;
 using Diaspora.Persistence.Paging;
 using Diaspora.Persistence;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Microsoft.EntityFrameworkCore;
@@ -21,8 +22,13 @@ namespace Diaspora.Modules.Housing.Persistence.Repositories;
 public sealed class NeighborhoodInsightRepository : INeighborhoodInsightRepository
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public NeighborhoodInsightRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public NeighborhoodInsightRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<NeighborhoodInsight> Insights => _dbContext.Set<NeighborhoodInsight>();
 
@@ -46,7 +52,7 @@ public sealed class NeighborhoodInsightRepository : INeighborhoodInsightReposito
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var query = Apply(Insights.AsNoTracking(), filter);
+        var query = Apply(Insights.AsNoTracking(), filter, await _leaving.ListAsync(cancellationToken));
         var parsed = HousingCursor.Parse(cursor);
 
         // Both orderings tie, and both tie hard. Endorsement counts are small integers, so a
@@ -264,7 +270,9 @@ public sealed class NeighborhoodInsightRepository : INeighborhoodInsightReposito
     }
 
     private static IQueryable<NeighborhoodInsight> Apply(
-        IQueryable<NeighborhoodInsight> query, NeighborhoodInsightQueryFilter filter)
+        IQueryable<NeighborhoodInsight> query,
+        NeighborhoodInsightQueryFilter filter,
+        IReadOnlyList<UserId> leaving)
     {
         if (filter.ProfileId is { } profileId)
         {
@@ -313,6 +321,13 @@ public sealed class NeighborhoodInsightRepository : INeighborhoodInsightReposito
             // The default, and the safe direction. See the class summary.
             query = query.Where(
                 insight => insight.Status == NeighborhoodInsightStatus.Approved);
+        }
+
+        // What somebody waiting for their account to be deleted wrote about a place goes with the account, so a
+        // reader no longer finds it (23 Dec 2026). A moderator deciding on it still does.
+        if (leaving.Count > 0 && !filter.IncludeUnapproved)
+        {
+            query = query.Where(insight => !leaving.Contains(insight.AuthorId));
         }
 
         return query;

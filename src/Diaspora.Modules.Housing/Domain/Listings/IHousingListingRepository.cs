@@ -214,8 +214,12 @@ public interface IHousingListingStatistics
         HousingListingId listingId, CancellationToken cancellationToken = default);
 
     /// <summary>Live listings against a B4 area exactly. What a neighbourhood profile counts.</summary>
+    /// <param name="includeLeaving">
+    /// Whether to count those of a landlord waiting for their account to be deleted too. For the count a profile
+    /// stores, and nothing else: nobody recounts it the day that landlord signs in again.
+    /// </param>
     Task<int> CountInNeighborhoodAsync(
-        Guid areaId, CancellationToken cancellationToken = default);
+        Guid areaId, bool includeLeaving = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The neighbourhood areas that currently have live listings, with their counts.

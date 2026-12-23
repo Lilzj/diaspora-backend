@@ -8,6 +8,7 @@ using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -38,17 +39,20 @@ public sealed class ListMembershipsQueryHandler
     private readonly IOrganizationMembershipRepository _memberships;
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly IMemberProfileService _members;
+    private readonly ILeavingMembers _leaving;
 
     public ListMembershipsQueryHandler(
         IOrganizationRepository organizations,
         IOrganizationMembershipRepository memberships,
         CommunityLifeAuthorizationService authorization,
-        IMemberProfileService members)
+        IMemberProfileService members,
+        ILeavingMembers leaving)
     {
         _organizations = organizations;
         _memberships = memberships;
         _authorization = authorization;
         _members = members;
+        _leaving = leaving;
     }
 
     public async Task<Result<MembershipPageResponse>> Handle(
@@ -92,6 +96,9 @@ public sealed class ListMembershipsQueryHandler
                 MinimumRole = CommunityLifeSharedMapper.ParseEnum<MembershipRole>(
                     query.MinimumRole),
                 SearchTerm = query.SearchTerm,
+
+                // Whoever runs the organization still sees somebody who may be back tomorrow.
+                Without = isAdministrator ? [] : await _leaving.ListAsync(cancellationToken),
                 Cursor = query.Cursor,
                 Limit = Math.Clamp(query.Limit ?? 20, 1, CommunityLifeLimits.MaxPageSize)
             },

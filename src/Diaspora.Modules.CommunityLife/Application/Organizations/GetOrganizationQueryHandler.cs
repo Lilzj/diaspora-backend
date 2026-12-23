@@ -107,6 +107,10 @@ public sealed class GetOrganizationQueryHandler
     /// invited.</b> The invitation is answered on this page, and until 22 Dec 2026 the page told
     /// the person invited that the organization did not exist.
     /// </para>
+    /// <para>
+    /// One left with nobody but somebody waiting for their account to be deleted closes with it, so it is no
+    /// longer public either.
+    /// </para>
     /// </summary>
     private async Task<bool> CanReadAsync(
         Organization organization, CancellationToken cancellationToken)
@@ -116,7 +120,8 @@ public sealed class GetOrganizationQueryHandler
                 or CommunityLifeModerationState.Flagged
             && (organization.Visibility != OrganizationVisibility.Private
                 || await _authorization.OpensPrivateOrganizationAsync(
-                    organization.Id, cancellationToken)))
+                    organization.Id, cancellationToken))
+            && !await _authorization.IsHiddenByLeavingAsync(organization, cancellationToken))
         {
             return true;
         }

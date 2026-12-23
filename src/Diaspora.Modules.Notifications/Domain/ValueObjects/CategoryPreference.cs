@@ -155,6 +155,22 @@ public sealed class CategoryPreference : ValueObject
             : new CategoryPreference(
                 CategoryKey, InApp, Push, email: false, UseDigest, IsMuted, at, source);
 
+    /// <summary>
+    /// The same preference, still unsubscribed if <paramref name="earlier"/> was and email is not on again.
+    /// <para>
+    /// What takes the place of a member's settings was built from a request about something else, their pushes for
+    /// example, and knows nothing of an unsubscribe. Until 23 Dec 2026 any such change forgot it.
+    /// </para>
+    /// </summary>
+    public CategoryPreference Replacing(CategoryPreference earlier)
+    {
+        ArgumentNullException.ThrowIfNull(earlier);
+
+        return !Email && earlier is { UnsubscribedAt: { } at, UnsubscribeSource: { } source }
+            ? Unsubscribed(source, at)
+            : this;
+    }
+
     /// <summary>Whether this category allows the channel, ignoring priority overrides.</summary>
     public bool Allows(NotificationChannelKind channel)
     {

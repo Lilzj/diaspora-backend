@@ -76,7 +76,10 @@ public sealed class VerificationSubmittedEventHandler
         // Only the types that gate community access move the member's Identity state. A
         // professional credential going to review should not put someone's whole account
         // into PendingVerification.
-        if (domainEvent.Type.VerifiesTheMember())
+        //
+        // Nor does an answer to a reviewer (23 Dec 2026). The account moved when the check was sent, and another
+        // check may have verified the member since, or restricted them.
+        if (domainEvent.Type.VerifiesTheMember() && !domainEvent.IsAnswer)
         {
             // Submitted, not UnderReview: nobody has picked it up yet, the request row says
             // Pending, and VerificationUnderReview is not reachable from LimitedAccess anyway.
@@ -90,8 +93,11 @@ public sealed class VerificationSubmittedEventHandler
         }
 
         _logger.LogInformation(
-            "Verification {VerificationId} ({Type}) submitted by {UserId}.",
-            domainEvent.RequestId.Value, domainEvent.Type, domainEvent.UserId.Value);
+            "Verification {VerificationId} ({Type}) {Step} by {UserId}.",
+            domainEvent.RequestId.Value,
+            domainEvent.Type,
+            domainEvent.IsAnswer ? "answered" : "submitted",
+            domainEvent.UserId.Value);
     }
 }
 
@@ -126,7 +132,8 @@ public sealed class VerificationApprovedEventHandler
                 TargetCountry = domainEvent.TargetCountry,
                 Partial = false,
                 ExpiresAt = domainEvent.ExpiresAt,
-                ApprovedAt = domainEvent.At
+                ApprovedAt = domainEvent.At,
+                VerifiesMember = domainEvent.Type.VerifiesTheMember()
             },
             cancellationToken);
 
@@ -219,7 +226,8 @@ public sealed class VerificationPartiallyApprovedEventHandler
                 TargetCountry = domainEvent.TargetCountry,
                 Partial = true,
                 Details = domainEvent.Details,
-                ApprovedAt = domainEvent.At
+                ApprovedAt = domainEvent.At,
+                VerifiesMember = false
             },
             cancellationToken);
 

@@ -1,3 +1,4 @@
+using Diaspora.Modules.Creator.Application.Services;
 using Diaspora.Modules.Creator.Domain.Academy;
 using Diaspora.Modules.Creator.Domain.Activity;
 using Diaspora.Modules.Creator.Domain.Challenges;
@@ -80,26 +81,33 @@ internal static class CreatorPrivacy
 /// who was invited.
 /// </para>
 /// <para>
-/// A grant's attachments are not touched here. The application holds whatever text the app sent for them, and Media
-/// was never told of the claim: its sweep removes such an upload two days after it was made.
+/// <b>An application's attachments go with it</b> (23 Dec 2026), by the application that holds them and never by the
+/// text it carries. One that was paid stays whole, its attachments included.
 /// </para>
 /// </summary>
 public sealed class CreatorDataErasureProvider : IDataErasureProvider
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly GrantFileClaimer _files;
     private readonly IErasureRetention _retention;
     private readonly IAuditStampScrubber _stamps;
     private readonly IClock _clock;
 
     public CreatorDataErasureProvider(
-        DiasporaDbContext dbContext, IErasureRetention retention, IAuditStampScrubber stamps, IClock clock)
+        DiasporaDbContext dbContext,
+        GrantFileClaimer files,
+        IErasureRetention retention,
+        IAuditStampScrubber stamps,
+        IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(retention);
         ArgumentNullException.ThrowIfNull(stamps);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
+        _files = files;
         _retention = retention;
         _stamps = stamps;
         _clock = clock;
@@ -144,11 +152,19 @@ public sealed class CreatorDataErasureProvider : IDataErasureProvider
             },
             cancellationToken);
 
-    /// <summary>The second phase: what goes for good, and what says who they were from what stays.</summary>
+    /// <summary>
+    /// The second phase: the stored attachments first, then what goes for good, and what says who they were from what
+    /// stays.
+    /// </summary>
     private Task RemoveAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
-            () =>
+            async () =>
             {
+                foreach (var application in plan.Unfunded)
+                {
+                    await _files.EraseAsync(application.Id.Value, cancellationToken);
+                }
+
                 var now = _clock.UtcNow;
 
                 _dbContext.Set<GrantApplication>().RemoveRange(plan.Unfunded);
@@ -166,8 +182,6 @@ public sealed class CreatorDataErasureProvider : IDataErasureProvider
 
                 plan.Invitations.ForEach(referral => referral.ForgetInvitee(MemberProfile.ErasedDisplayName, now));
                 plan.Profiles.ForEach(profile => profile.Forget(MemberProfile.ErasedDisplayName, now));
-
-                return Task.CompletedTask;
             },
             cancellationToken);
 
@@ -632,6 +646,7 @@ public sealed class CreatorDataExportProvider : IDataExportProvider
                 .ToList()),
             ("decisionReason", application.DecisionReason),
             ("hasAppealed", application.HasAppealed),
+            ("appealReason", application.AppealReason),
             ("startedAt", application.StartedAt),
             ("submittedAt", application.SubmittedAt),
             ("decidedAt", application.DecidedAt),

@@ -94,7 +94,7 @@ public sealed class ChangeCommunityMembershipCommandHandler
         var applied = command.Action?.Trim().ToLowerInvariant() switch
         {
             "join" or null or "" => await JoinAsync(
-                community, membership, caller.Value, startingVisibility),
+                community, membership, caller.Value, startingVisibility, cancellationToken),
             "follow" => Relate(
                 community, membership, caller.Value, CommunityMembershipState.Following,
                 startingVisibility),
@@ -122,13 +122,23 @@ public sealed class ChangeCommunityMembershipCommandHandler
     /// by the aggregate rather than here, so the same three questions cannot be asked differently by
     /// a second caller.
     /// </para>
+    /// <para>
+    /// One that closes with its owner's account takes nobody in. Whoever joined would have nobody to run it, and
+    /// the account could not be deleted while they belong (23 Dec 2026).
+    /// </para>
     /// </summary>
     private async Task<Result<CommunityMembership>> JoinAsync(
         CommunityAggregate community,
         CommunityMembership? existing,
         UserId caller,
-        CommunityMembershipVisibility startingVisibility)
+        CommunityMembershipVisibility startingVisibility,
+        CancellationToken cancellationToken)
     {
+        if (await _communities.IsClosingAsync(community.Id, cancellationToken))
+        {
+            return Result.Failure<CommunityMembership>(CommunityErrors.NotJoinable);
+        }
+
         var membership = existing
             ?? Start(community, caller, CommunityMembershipState.Discovering, startingVisibility);
 

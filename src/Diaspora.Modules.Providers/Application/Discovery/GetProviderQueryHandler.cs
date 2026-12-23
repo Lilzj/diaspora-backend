@@ -45,7 +45,9 @@ public sealed class GetProviderQueryHandler : IQueryHandler<GetProviderQuery, Pr
 
         var provider = await LoadAsync(query, cancellationToken);
 
-        if (provider is null || !CanSee(provider))
+        if (provider is null
+            || !CanSee(provider)
+            || await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken))
         {
             return Result.Failure<ProviderResponse>(ProviderErrors.NotFound);
         }

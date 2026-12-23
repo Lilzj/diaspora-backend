@@ -42,6 +42,14 @@ public static class TrustErrors
         "That verification type is not supported.");
 
     /// <summary>
+    /// A validation error and not a forbidden one, because the app shows the member the sentence of a 400 and
+    /// replaces a 403's with its own.
+    /// </summary>
+    public static readonly Error VerificationNotRequestable = Error.Validation(
+        TrustErrorCodes.VerificationNotRequestable,
+        "You do not need to ask for this. We verify a phone number or an email address when you confirm it.");
+
+    /// <summary>
     /// A module tried to submit a verification for somebody other than the acting member.
     /// <para>
     /// Added in B3.0.2 with the in-process submission contract. It cannot be reached from any
@@ -61,9 +69,13 @@ public static class TrustErrors
         TrustErrorCodes.DocumentTypeUnsupported,
         "That document type is not one this platform recognises.");
 
-    public static readonly Error DocumentNotFound = Error.NotFound(
+    /// <summary>
+    /// A check or an appeal names a file that is not the member's own upload, or one that is gone (23 Dec 2026). The two
+    /// are not told apart: which it is would say whether an identifier somebody guessed is a real file.
+    /// </summary>
+    public static readonly Error DocumentNotFound = Error.Validation(
         TrustErrorCodes.DocumentNotFound,
-        "That document could not be found.");
+        "We could not find one of the files you added. Please add it again.");
 
     public static readonly Error DocumentExpired = Error.Validation(
         TrustErrorCodes.DocumentExpired,

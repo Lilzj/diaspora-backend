@@ -9,7 +9,7 @@ namespace Diaspora.Platform.Operations.Privacy;
 /// another — or kept saying seven after the accountant said ten — would be the receipt contradicting
 /// itself. The periods are recovery policies, <c>financial.ledger</c> and <c>trust.complaints</c>, where
 /// the privacy audit and the retention worker read them; a module asks this rather than the policy
-/// catalogue, which business modules do not see.
+/// catalogue, which has the period and not the words.
 /// </para>
 /// <para>
 /// <b>A module does not write these words into a line itself (23 Dec 2026).</b> <see cref="KeptUntil"/> does, and marks

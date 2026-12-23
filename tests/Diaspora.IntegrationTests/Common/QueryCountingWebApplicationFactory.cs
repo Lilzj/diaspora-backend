@@ -103,6 +103,18 @@ public sealed class QueryCounter : DbCommandInterceptor
         }
     }
 
+    /// <summary>The commands themselves, whole, for a test that compares what two requests ask.</summary>
+    public IReadOnlyList<string> Statements
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _statements];
+            }
+        }
+    }
+
     /// <summary>Starts counting again, so a measurement covers one request and not its setup.</summary>
     public void Reset()
     {

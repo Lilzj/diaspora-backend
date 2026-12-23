@@ -74,6 +74,13 @@ public interface ICreatorVerificationRepository
     Task<CreatorVerificationApplication?> FindByIdempotencyKeyAsync(
         CreatorId creatorId, string key, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The applications a reviewer has to decide, the longest waiting first. All of them, or the ones
+    /// in one of the three states that are a reviewer's to act on. Not tracked.
+    /// </summary>
+    Task<IReadOnlyList<CreatorVerificationApplication>> ListForReviewAsync(
+        CreatorVerificationState? state, int take, CancellationToken cancellationToken = default);
+
     /// <summary>Approvals that have run out. The expiry sweep's page.</summary>
     Task<IReadOnlyList<CreatorVerificationApplication>> ListLapsedAsync(
         DateTimeOffset asOf, int take, CancellationToken cancellationToken = default);

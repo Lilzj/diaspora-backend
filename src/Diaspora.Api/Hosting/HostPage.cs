@@ -7,8 +7,9 @@ namespace Diaspora.Api.Hosting;
 /// <summary>
 /// The host's own HTML pages, and the Content-Security-Policy each is sent with (BSEC-010).
 /// <para>
-/// Four surfaces use it: the open-route hand-off (<see cref="AppOpenPages"/>), the two Stripe
-/// Checkout return pages, and the email confirmation pages. They were three copies of one template,
+/// Five surfaces use it: the open-route hand-off (<see cref="AppOpenPages"/>), the two Stripe
+/// Checkout return pages, the email confirmation pages and the unsubscribe page
+/// (<see cref="UnsubscribePages"/>). The first four were three copies of one template,
 /// each with its own stylesheet and none with a policy. Now there is one template, and a page's
 /// policy is derived from what the page holds: its stylesheet by hash, the hand-off script by hash
 /// when the page carries it, a form post back to this host when the page has a form, and nothing
@@ -32,14 +33,17 @@ namespace Diaspora.Api.Hosting;
 /// </summary>
 internal sealed class HostPage : IResult
 {
-    /// <summary>The one stylesheet every page carries.</summary>
+    /// <summary>
+    /// The one stylesheet every page carries. A button's words are in the page's ink, as they are in
+    /// the emails: white on this amber has a contrast of 2.15, and text needs 4.5.
+    /// </summary>
     internal const string Stylesheet =
         "body{font-family:system-ui,-apple-system,\"Segoe UI\",sans-serif;margin:0;display:grid;"
         + "place-items:center;min-height:100vh;background:#f7f8fa;color:#14161a;padding:24px}"
         + "main{max-width:22rem;text-align:center}"
         + "h1{font-size:1.25rem;margin:0 0 .5rem}"
         + "p{margin:0 0 1.5rem;line-height:1.5;color:#55606e}"
-        + ".button{display:inline-block;background:#f59e0b;color:#fff;text-decoration:none;font:inherit;"
+        + ".button{display:inline-block;background:#f59e0b;color:#14161a;text-decoration:none;font:inherit;"
         + "font-weight:700;padding:.75rem 1.5rem;border-radius:999px;border:0;cursor:pointer}"
         + ".other{margin:1.5rem 0 0}.other a{color:#14161a}";
 
@@ -92,20 +96,29 @@ internal sealed class HostPage : IResult
             postsForm: false,
             StatusCodes.Status200OK);
 
-    /// <summary>A page whose button posts <paramref name="token"/> back to this host.</summary>
-    public static HostPage Form(string heading, string message, string action, string token, string label) =>
-        Render(
+    /// <summary>
+    /// A page whose button posts <paramref name="token"/> back to this host, or nothing where
+    /// <paramref name="action"/> says it all.
+    /// </summary>
+    public static HostPage Form(string heading, string message, string action, string? token, string label)
+    {
+        var field = token is null
+            ? string.Empty
+            : $"""<input type="hidden" name="token" value="{WebUtility.HtmlEncode(token)}">""";
+
+        return Render(
             heading,
             message,
             $"""
             <form method="post" action="{WebUtility.HtmlEncode(action)}">
-                <input type="hidden" name="token" value="{WebUtility.HtmlEncode(token)}">
+                {field}
                 <button class="button" type="submit">{WebUtility.HtmlEncode(label)}</button>
               </form>
             """,
             handOff: false,
             postsForm: true,
             StatusCodes.Status200OK);
+    }
 
     /// <summary>Sends the page with its policy, so that nothing can send the one without the other.</summary>
     public Task ExecuteAsync(HttpContext httpContext)

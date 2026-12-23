@@ -267,6 +267,8 @@ public sealed class TrustExtensibilityTests
     private sealed class DuplicateDiasporaHandler : VerificationTypeHandlerBase
     {
         public override VerificationType Type => VerificationType.Diaspora;
+
+        public override VerificationAsker WhoMayAsk => VerificationAsker.Member;
     }
 
     private sealed class DuplicateEarlyMemberRule : IBadgeRule

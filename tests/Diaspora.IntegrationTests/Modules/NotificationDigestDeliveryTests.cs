@@ -83,6 +83,7 @@ public sealed class NotificationDigestDeliveryTests : IdentityTestBase<PushRecor
         var push = Pushes(member).Should().ContainSingle("a digest nobody sends reaches nobody").Subject;
         push.Title.Should().Be(message.Content.Title, "one message keeps its own words");
         push.Route.Should().Be("/notifications");
+        push.IsDigest.Should().BeTrue("the phone shows the daily push quietly");
 
         var digest = (await DigestsAsync(member)).Should().ContainSingle().Subject;
         digest.Status.Should().Be(DigestStatus.Sent);
@@ -102,6 +103,7 @@ public sealed class NotificationDigestDeliveryTests : IdentityTestBase<PushRecor
         var first = Pushes(member).Should().ContainSingle().Subject;
         first.Title.Should().Be("New match for Bicycles");
         first.Body.Should().Be("Road bike");
+        first.IsDigest.Should().BeFalse("it did not wait");
 
         await PublishAsync(Listing("Child's bicycle"));
         await PublishAsync(Listing("Tandem"));
@@ -115,6 +117,7 @@ public sealed class NotificationDigestDeliveryTests : IdentityTestBase<PushRecor
         morning.Title.Should().Be("2 new notifications", "the first match has been announced already");
         morning.Body.Should().Be("New match for Bicycles, and 1 more.");
         morning.Route.Should().Be("/notifications");
+        morning.IsDigest.Should().BeTrue();
     }
 
     [Fact]

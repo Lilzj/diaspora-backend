@@ -58,6 +58,15 @@ public sealed class ErasureRetentionTests
         twoYears.SecurityActivityReason.Should().StartWith("Kept for 24 months in case your account was misused");
     }
 
+    /// <summary>
+    /// The app says so where a member uploads a document: "Uploaded documents are automatically deleted from servers 30
+    /// days after review finishes." Whoever changes the period changes that sentence as well.
+    /// </summary>
+    [Fact]
+    public void What_was_sent_to_be_checked_is_kept_for_the_thirty_days_the_app_promises() =>
+        PlatformCatalogue().Find<RecoveryPolicy>(OperationalPolicyNames.Recovery.TrustEvidence)!
+            .RetentionPeriod.Should().Be(TimeSpan.FromDays(30));
+
     [Fact]
     public void The_financial_period_comes_from_the_policy_catalogue()
     {

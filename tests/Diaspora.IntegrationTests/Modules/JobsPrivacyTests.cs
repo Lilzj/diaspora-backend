@@ -216,6 +216,9 @@ public sealed class JobsPrivacyTests : PooledIdentityTestBase
 
         preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member.Id));
 
+        // Its last step. Until the account is closed, everything of theirs is out of sight whatever became of it.
+        await Factory.EraseAccountAsync(member.Id);
+
         // What nobody applied to is gone, with everything that hung off it.
         (await Factory.ReadAsync(db => db.Set<JobPosting>().IgnoreQueryFilters().AsNoTracking()
                 .Where(row => row.EmployerId == EmployerProfileId.From(company))

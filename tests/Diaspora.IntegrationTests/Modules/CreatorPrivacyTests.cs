@@ -6,6 +6,7 @@ using Diaspora.Contracts.Community.V1.Events;
 using Diaspora.Contracts.Financial.V1.Events;
 using Diaspora.Contracts.Guides.V1.Events;
 using Diaspora.Contracts.Identity.V1.Events;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Creator.Application.Referrals;
@@ -23,8 +24,11 @@ using Diaspora.Modules.Creator.Domain.Recommendations;
 using Diaspora.Modules.Creator.Domain.Referrals;
 using Diaspora.Modules.Creator.Domain.Rewards;
 using Diaspora.Modules.Creator.Domain.Verification;
+using Diaspora.Modules.Media.Domain.Assets;
+using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,6 +98,9 @@ public sealed class CreatorPrivacyTests : PooledIdentityTestBase
 
         preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member));
 
+        // Its last step. Until the account is closed, everything of theirs is out of sight whatever became of it.
+        await Factory.EraseAccountAsync(member);
+
         // The profile holds nothing about anybody, and nobody can open it.
         var after = await ProfileAsync(member);
         after.Id.Should().Be(before.Id, "the money points at it");
@@ -146,6 +153,51 @@ public sealed class CreatorPrivacyTests : PooledIdentityTestBase
         again.Where(result => !KeptDataSets.Contains(result.DataSet)).ToList().ShouldHoldNothing();
         again.Where(result => KeptDataSets.Contains(result.DataSet))
             .Should().OnlyContain(result => result.Outcome == ErasureOutcome.Retained && result.Reason != null);
+    }
+
+    /// <summary>
+    /// An application that was never paid goes, and what was attached to it goes too: the stored files, not only the
+    /// rows that name them. One that was paid stays whole.
+    /// </summary>
+    [Fact]
+    public async Task What_was_attached_to_an_application_goes_or_stays_with_it()
+    {
+        var member = await PersonAsync();
+        await Factory.DrainOutboxAsync();
+
+        var refused = await member.Client.UploadAsync();
+        var paid = await member.Client.UploadAsync();
+        var refusedFile = await Factory.FilesAsync(refused);
+        var paidFile = await Factory.FilesAsync(paid);
+
+        await WithContextAsync(async db =>
+        {
+            var profile = await db.Set<CreatorProfile>().SingleAsync(row => row.UserId == member.Id);
+
+            foreach (var (state, attached) in new[]
+                     {
+                         (GrantApplicationState.Rejected, refused), (GrantApplicationState.Active, paid)
+                     })
+            {
+                var grant = Grant();
+                var application = Application(grant, profile, state, reviewer: Guid.NewGuid());
+                var upload = await db.Set<MediaAsset>().SingleAsync(asset => asset.Id == MediaId.From(attached));
+
+                upload.AttachTo(
+                        MediaOwner.Create(MediaOwnerType.GrantApplication, application.Id.Value),
+                        MediaReferenceRoles.Attachment)
+                    .IsSuccess.Should().BeTrue();
+                db.AddRange(grant, application);
+            }
+        });
+
+        await Factory.DeletionDueAtAsync(member.Id, DateTimeOffset.UtcNow.AddMinutes(-1));
+        await Factory.EraseModuleAsync(Module, member.Id);
+        await Factory.EraseModuleAsync("Media", member.Id);
+
+        (await Factory.StoredAsync(refusedFile)).Should().Be(0);
+        (await RowsAsync<MediaAsset>(asset => asset.Id == MediaId.From(refused))).Should().BeEmpty();
+        (await Factory.StoredAsync(paidFile)).Should().Be(1, "it belongs to a record of a payment");
     }
 
     /// <summary>
@@ -235,7 +287,9 @@ public sealed class CreatorPrivacyTests : PooledIdentityTestBase
             Equals(record["amountMinorUnits"], 700L) && Equals(record["grossMinorUnits"], 1000L) && Equals(record["currency"], "GBP"));
         sections.Records("grants").Should().HaveCount(6);
         sections.Records("grants").Single(record => Equals(record["state"], "Active"))["awardedMinorUnits"].Should().Be(50_000L);
-        sections.Records("creator verification").Should().ContainSingle();
+        var verification = sections.Records("creator verification").Should().ContainSingle().Subject;
+        verification["note"].Should().Be("I have written for two years.");
+        verification["appealReason"].Should().Be("I have published three more.");
         sections.Records("milestones").Should().ContainSingle();
         sections.Records("challenges you joined").Should().ContainSingle().Which["challenge"].Should().Be("Write for Leeds");
         sections.Records("course progress").Should().ContainSingle();
@@ -404,6 +458,10 @@ public sealed class CreatorPrivacyTests : PooledIdentityTestBase
             var verification = CreatorVerificationApplication.Start(
                 CreatorVerificationApplicationId.From(Guid.NewGuid()), profile.Id, member.Id, Now);
             verification.AttachEvidence(Guid.NewGuid(), "portfolio", "My column", Now).IsSuccess.Should().BeTrue();
+            verification.Submit([], [], "I have written for two years.", null, Now).IsSuccess.Should().BeTrue();
+            verification.BeginReview(reviewer, Now).IsSuccess.Should().BeTrue();
+            verification.Reject(reviewer, "Too few pieces so far.", Now).IsSuccess.Should().BeTrue();
+            verification.Appeal("I have published three more.", Now).IsSuccess.Should().BeTrue();
             db.Add(verification);
 
             db.Add(CreatorActivityEntry.Record(

@@ -6,6 +6,7 @@ using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.Processing;
 using Diaspora.Modules.Media.Domain.Uploads;
 using Diaspora.Modules.Media.Domain.ValueObjects;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using MediatR;
@@ -226,7 +227,10 @@ public sealed class MediaErasureTests
         using var host = new MediaErasureTestHost();
         using var context = host.NewContext();
 
-        var attachments = new MediaAttachments(Substitute.For<ISender>(), host.Eraser(context));
+        var attachments = new MediaAttachments(
+            Substitute.For<ISender>(),
+            host.Eraser(context),
+            new MediaClaims(Substitute.For<IMediaAssetRepository>(), Substitute.For<IClock>()));
 
         var erasing = () => attachments.EraseForOwnerAsync(MediaOwnerType.Unassigned, Guid.Empty);
 

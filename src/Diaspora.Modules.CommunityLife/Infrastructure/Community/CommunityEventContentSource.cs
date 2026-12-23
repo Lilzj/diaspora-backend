@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Community.V1;
+using Diaspora.Modules.CommunityLife.Application.Services;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
@@ -29,8 +30,14 @@ namespace Diaspora.Modules.CommunityLife.Infrastructure.Community;
 public sealed class CommunityEventContentSource : ICommunityContentSource
 {
     private readonly ICommunityEventRepository _events;
+    private readonly CommunityLifeAuthorizationService _authorization;
 
-    public CommunityEventContentSource(ICommunityEventRepository events) => _events = events;
+    public CommunityEventContentSource(
+        ICommunityEventRepository events, CommunityLifeAuthorizationService authorization)
+    {
+        _events = events;
+        _authorization = authorization;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Event;
 
@@ -45,7 +52,9 @@ public sealed class CommunityEventContentSource : ICommunityContentSource
         var communityEvent = await _events.GetIncludingDeletedAsync(
             CommunityEventId.From(contentId), cancellationToken);
 
-        return communityEvent is null ? Missing(contentId) : Describe(communityEvent);
+        return communityEvent is null
+            ? Missing(contentId)
+            : await DescribeAsync(communityEvent, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -68,7 +77,7 @@ public sealed class CommunityEventContentSource : ICommunityContentSource
 
         foreach (var communityEvent in events)
         {
-            described[communityEvent.Id.Value] = Describe(communityEvent);
+            described[communityEvent.Id.Value] = await DescribeAsync(communityEvent, cancellationToken);
         }
 
         // Anything the read did not return has gone. Described rather than dropped, so the feed can
@@ -81,15 +90,20 @@ public sealed class CommunityEventContentSource : ICommunityContentSource
         return described;
     }
 
-    private static ContentDescriptor Describe(CommunityEvent communityEvent) =>
+    private async Task<ContentDescriptor> DescribeAsync(
+        CommunityEvent communityEvent, CancellationToken cancellationToken) =>
         new()
         {
             Reference = ContentReference.Create(
                 CommunityContentType.Event, communityEvent.Id.Value),
             AuthorId = communityEvent.OrganizerUserId.Value,
             Title = communityEvent.Title.Value,
+
+            // Nobody can open one whose organizer is waiting for their account to be deleted, so nobody
+            // comments on it, saves it or shares it.
             Exists = !communityEvent.IsDeleted
-                && communityEvent.Status != EventStatus.Archived,
+                && communityEvent.Status != EventStatus.Archived
+                && !await _authorization.IsHiddenByLeavingAsync(communityEvent, cancellationToken),
             Visibility = ToVisibility(communityEvent),
             CountryCode = communityEvent.Location.CountryCode,
             AreaId = communityEvent.Location.NeighborhoodAreaId,

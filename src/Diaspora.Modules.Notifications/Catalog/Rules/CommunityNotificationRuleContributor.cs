@@ -88,7 +88,9 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             // owner's rule is that they are told every time, wherever they are.
             Priority = NotificationPriority.Critical,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push, NotificationChannelKind.Email],
-            DeduplicationWindow = null
+
+            // No window: a post put back and taken down again within the hour was taken down twice.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed
@@ -173,8 +175,9 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             // attendee list per delivery — a second delivery of the same outbox row produces the
             // same recipients, and the dispatcher knows it for the same fact.
             // Setting a window here as well would silence a genuine re-cancellation of a restored
-            // event, which is rare and is exactly when somebody most needs telling.
-            DeduplicationWindow = null
+            // event, which is rare and is exactly when somebody most needs telling. Zero, not null: null
+            // means the platform's hour.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed
@@ -186,7 +189,9 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             CategoryKey = NotificationCategoryKeys.Events,
             Priority = NotificationPriority.High,
             Channels = InAppAndPush,
-            DeduplicationWindow = null
+
+            // No window: whoever hears only the first of two moves turns up at the wrong time.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed

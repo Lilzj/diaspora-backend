@@ -5,7 +5,7 @@ namespace Diaspora.Contracts.Notifications.V1;
 /// <para>
 /// The rule proposes and the preference disposes: a rule marked <see cref="Immediate"/> still ends
 /// up <see cref="Digest"/> if the member asked for digests on that category, and still ends up
-/// suppressed if they muted it — unless the priority is Critical, which no preference can override.
+/// suppressed if they muted it — unless the priority is Critical, which no switch can override.
 /// The resolution order is written once, in the delivery policy resolver, and nowhere else.
 /// </para>
 /// </summary>

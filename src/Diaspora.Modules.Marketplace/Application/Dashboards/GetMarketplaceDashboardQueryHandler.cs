@@ -68,6 +68,8 @@ public sealed class GetMarketplaceDashboardQueryHandler
         var categories = await _categories.GetAllAsync(
             includeInactive: false, cancellationToken);
 
+        var hidden = await _categories.CountHiddenByLeavingAsync(cancellationToken);
+
         var featured = await ReadRailAsync(
             filter => filter with { FeaturedOnly = true, Sort = ListingSortOrder.Featured },
             query.CountryCode,
@@ -100,7 +102,7 @@ public sealed class GetMarketplaceDashboardQueryHandler
                 .. categories
                     .Where(category => category.Depth == 1)
                     .OrderBy(category => category.Order)
-                    .Select(CatalogMapper.ToResponse)
+                    .Select(category => CatalogMapper.ToResponse(category, hidden))
             ],
             Featured = featured,
             RecentlyAdded = recent,

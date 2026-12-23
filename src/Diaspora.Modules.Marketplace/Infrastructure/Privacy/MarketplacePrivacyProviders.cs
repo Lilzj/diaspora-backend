@@ -131,8 +131,8 @@ internal static class MarketplacePrivacy
 /// listings go, and so does what moderators wrote about the ones that stay.
 /// </para>
 /// <para>
-/// A logo or a banner is an upload nothing in this module ever claimed: Media's own erasure takes it, as one attached
-/// to nothing. It is not erased by the identifier written here, which is whatever the app sent.
+/// A logo and a banner are held by the seller's page (23 Dec 2026), and Media's own erasure takes them as it takes a
+/// profile picture. They are not erased by the identifier written here, which used to be whatever the app sent.
 /// </para>
 /// </summary>
 public sealed class MarketplaceDataErasureProvider : IDataErasureProvider

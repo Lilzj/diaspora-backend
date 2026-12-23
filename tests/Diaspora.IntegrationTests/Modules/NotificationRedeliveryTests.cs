@@ -4,11 +4,14 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Automation.V1.Events;
 using Diaspora.Contracts.Community.V1.Events;
 using Diaspora.Contracts.Community.V1.Follows;
+using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.CommunityProgramme.V1.Events;
 using Diaspora.Contracts.Conversations.V1.Events;
+using Diaspora.Contracts.Creator.V1.Events;
 using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Financial.V1.Events;
 using Diaspora.Contracts.Housing.V1.Events;
+using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Contracts.Intelligence.V1.Events;
 using Diaspora.Contracts.Jobs.V1.Events;
 using Diaspora.Contracts.Knowledge.V1.Events;
@@ -16,14 +19,19 @@ using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.Contracts.Moderation.V1.Events;
 using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Automation.Catalog;
 using Diaspora.Modules.Notifications.Application.Consumers.Automation;
+using Diaspora.Modules.Notifications.Application.Consumers.Creator;
 using Diaspora.Modules.Notifications.Application.Consumers.Community;
+using Diaspora.Modules.Notifications.Application.Consumers.CommunityLife;
 using Diaspora.Modules.Notifications.Application.Consumers.Conversations;
+using Diaspora.Modules.Notifications.Application.Consumers.Identity;
 using Diaspora.Modules.Notifications.Application.Consumers.Intelligence;
 using Diaspora.Modules.Notifications.Application.Consumers.Jobs;
 using Diaspora.Modules.Notifications.Application.Consumers.Marketplace;
+using Diaspora.Modules.Notifications.Application.Consumers.Trust;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Catalog.Rules;
 using Diaspora.Modules.Notifications.Domain.Notifications;
@@ -101,6 +109,30 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         toldAgain.Should().Be(told);
     }
 
+    /// <summary>The sweep above gives each consumer one fact, and this one has a rule for every answer.</summary>
+    [Theory]
+    [InlineData("UnderReview", "Approved", false)]
+    [InlineData("UnderReview", "Rejected", true)]
+    [InlineData("UnderReview", "Rejected", false)]
+    [InlineData("AppealPending", "Rejected", false)]
+    [InlineData("Approved", "Suspended", false)]
+    [InlineData("Approved", "Expired", false)]
+    public async Task Every_answer_to_a_creators_application_is_told_once(string from, string to, bool canAppeal)
+    {
+        var creator = Guid.NewGuid();
+        var answer = Sample<CreatorVerificationDecidedIntegrationEvent>() with
+        {
+            MemberUserId = creator,
+            PreviousState = from,
+            CurrentState = to,
+            CanAppeal = canAppeal
+        };
+
+        await DeliverAsync<CreatorVerificationDecidedConsumer>(answer, answer);
+
+        (await MessagesForAsync(creator)).Should().ContainSingle();
+    }
+
     // ── Two facts are two messages, however much they have in common ─────────────────────────
 
     [Fact]
@@ -174,6 +206,25 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
             Sample<OfficialNoticePublishedIntegrationEvent>() with { CountryCode = "MU" };
     }
 
+    /// <summary>A creator has one application for good, and a reviewer may need something else minutes later.</summary>
+    [Fact]
+    public async Task A_second_request_to_a_creator_is_a_second_entry()
+    {
+        var application = Guid.NewGuid();
+        var creator = Guid.NewGuid();
+
+        await DeliverAsync<CreatorVerificationInformationRequestedConsumer>(Request(), Request());
+
+        (await MessagesForAsync(creator)).Should().HaveCount(2);
+
+        CreatorVerificationInformationRequestedIntegrationEvent Request() =>
+            Sample<CreatorVerificationInformationRequestedIntegrationEvent>() with
+            {
+                ApplicationId = application,
+                MemberUserId = creator
+            };
+    }
+
     /// <summary>An automation that tells its owner two things in one run says both.</summary>
     [Fact]
     public async Task A_second_message_from_an_automation_run_is_a_second_entry()
@@ -188,6 +239,78 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         AutomationDeliveryRequestedIntegrationEvent Request() =>
             Sample<AutomationDeliveryRequestedIntegrationEvent>() with { RunId = run, RecipientUserId = owner };
     }
+
+    // ── A second change within the hour ─────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// An event moved again, a role taken back, a post taken down once more. These rules said null for their
+    /// window and meant none, which was the platform's hour, so nobody heard of the second change.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(CommunityModerationConsumer))]
+    [InlineData(typeof(EventCancelledConsumer))]
+    [InlineData(typeof(EventOccurrenceRescheduledConsumer))]
+    [InlineData(typeof(UserRoleChangedConsumer))]
+    [InlineData(typeof(VerificationMoreInformationConsumer))]
+    public async Task A_second_change_within_the_hour_is_told_too(Type consumer)
+    {
+        var change = (IntegrationEvent)Sample(ContractOf(consumer));
+
+        await DeliverAsync(consumer, change);
+        await DeliverAsync(consumer, change with { EventId = Guid.NewGuid() });
+
+        (await MessagesForAsync(PeopleIn(change))).Should().HaveCount(2);
+    }
+
+    /// <summary>Every state somebody else can put an account in, as the account itself names them.</summary>
+    public static TheoryData<string> Restrictions() =>
+        new(AccessState.All.Where(state => state.IsRestricted).Select(state => state.Name));
+
+    /// <summary>The last a member heard was that they were suspended, when they had been let back.</summary>
+    [Theory]
+    [MemberData(nameof(Restrictions))]
+    public async Task A_restriction_lifted_within_the_hour_is_told_too(string restricted)
+    {
+        await DeliverAsync<UserAccessStateChangedConsumer>(Moved("Verified", restricted), Moved(restricted, "Verified"));
+
+        (await MessagesForAsync(_person)).Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// Signing up and being verified takes minutes. Each step is one the member has just taken or that Trust
+    /// tells them about, and each notice would be an email as well.
+    /// </summary>
+    [Fact]
+    public async Task A_members_own_steps_within_the_hour_are_one_message()
+    {
+        await DeliverAsync<UserAccessStateChangedConsumer>(
+            Moved("RegistrationStarted", "PhoneVerificationPending"),
+            Moved("PhoneVerificationPending", "LimitedAccess"),
+            Moved("LimitedAccess", "VerificationPending"),
+            Moved("VerificationPending", "Verified"));
+
+        (await MessagesForAsync(_person)).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// Saving one date of a series publishes a move even when it starts when it did. The hour hid all but the
+    /// first of those, and "this event now starts at six" is no news to somebody who was coming at six.
+    /// </summary>
+    [Fact]
+    public async Task A_date_saved_without_moving_tells_nobody()
+    {
+        await DeliverAsync<EventOccurrenceRescheduledConsumer>(Date(Now));
+        (await MessagesForAsync(_person)).Should().BeEmpty();
+
+        await DeliverAsync<EventOccurrenceRescheduledConsumer>(Date(Now.AddHours(1)));
+        (await MessagesForAsync(_person)).Should().ContainSingle();
+
+        static EventOccurrenceRescheduledIntegrationEvent Date(DateTimeOffset start) =>
+            Sample<EventOccurrenceRescheduledIntegrationEvent>() with { PreviousStartsAt = Now, CurrentStartsAt = start };
+    }
+
+    private UserAccessStateChangedIntegrationEvent Moved(string from, string to) =>
+        Sample<UserAccessStateChangedIntegrationEvent>() with { UserId = _person, FromState = from, ToState = to };
 
     // ── The ways one fact could still become two messages ────────────────────────────────────
 
@@ -447,7 +570,9 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         CommunityMentionCreatedIntegrationEvent mention => mention with { ContentType = "post", TargetType = "User" },
         CommunityModerationDecidedIntegrationEvent decision => decision with { Action = "hide" },
         CommunityReactionAddedIntegrationEvent reaction => reaction with { ContentType = "post" },
+        CreatorVerificationDecidedIntegrationEvent decision => decision with { CurrentState = "Approved" },
         DonationCompletedIntegrationEvent donation => donation with { IsAnonymous = false },
+        EventOccurrenceRescheduledIntegrationEvent move => move with { CurrentStartsAt = Now.AddDays(1) },
         InterviewCancelledIntegrationEvent interview => interview with { ScheduledAt = Now.AddDays(1) },
         LandlordVerifiedIntegrationEvent landlord => landlord with { ListingId = null },
         LearningPathUpdatedIntegrationEvent path => path with { Status = "Published" },

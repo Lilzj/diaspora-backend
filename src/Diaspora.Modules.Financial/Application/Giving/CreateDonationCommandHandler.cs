@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Campaigns;
 using Diaspora.Modules.Financial.Application.Mapping;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
@@ -29,6 +30,7 @@ public sealed class CreateDonationCommandHandler
     private readonly IDonationCauseRepository _causes;
     private readonly IPaymentIntentRepository _intents;
     private readonly IRecurringDonationRepository _schedules;
+    private readonly LeavingFundraisers _leaving;
     private readonly IReceiptReferenceGenerator _receipts;
     private readonly FinancialIdentityService _identities;
     private readonly FinancialAuthorizationService _authorization;
@@ -43,6 +45,7 @@ public sealed class CreateDonationCommandHandler
         IDonationCauseRepository causes,
         IPaymentIntentRepository intents,
         IRecurringDonationRepository schedules,
+        LeavingFundraisers leaving,
         IReceiptReferenceGenerator receipts,
         FinancialIdentityService identities,
         FinancialAuthorizationService authorization,
@@ -58,6 +61,7 @@ public sealed class CreateDonationCommandHandler
         _causes = causes;
         _intents = intents;
         _schedules = schedules;
+        _leaving = leaving;
         _receipts = receipts;
         _identities = identities;
         _authorization = authorization;
@@ -108,7 +112,7 @@ public sealed class CreateDonationCommandHandler
                     FinancialErrorCodes.CauseNotFound, "There is no such cause."));
             }
 
-            if (!cause.IsActive)
+            if (!cause.IsActive || await _leaving.RestsAsync(cause, cancellationToken))
             {
                 return Result.Failure<DonationResponse>(Error.Conflict(
                     FinancialErrorCodes.CauseInactive, "That cause is no longer taking support."));

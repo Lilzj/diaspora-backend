@@ -8,6 +8,7 @@ using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -34,6 +35,7 @@ public sealed class ListAttendeesQueryHandler
     private readonly IEventRsvpSearch _rsvps;
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly IMemberProfileService _members;
+    private readonly ILeavingMembers _leaving;
     private readonly IClock _clock;
 
     public ListAttendeesQueryHandler(
@@ -41,12 +43,14 @@ public sealed class ListAttendeesQueryHandler
         IEventRsvpSearch rsvps,
         CommunityLifeAuthorizationService authorization,
         IMemberProfileService members,
+        ILeavingMembers leaving,
         IClock clock)
     {
         _events = events;
         _rsvps = rsvps;
         _authorization = authorization;
         _members = members;
+        _leaving = leaving;
         _clock = clock;
     }
 
@@ -85,6 +89,9 @@ public sealed class ListAttendeesQueryHandler
             {
                 EventId = eventId,
                 Statuses = ResolveStatuses(query, audience),
+
+                // Whoever runs the event still sees the place that is held; it is theirs to fill.
+                Without = audience == Audience.Public ? await _leaving.ListAsync(cancellationToken) : [],
                 Cursor = query.Cursor,
                 Limit = Math.Clamp(query.Limit ?? 20, 1, CommunityLifeLimits.MaxPageSize)
             },

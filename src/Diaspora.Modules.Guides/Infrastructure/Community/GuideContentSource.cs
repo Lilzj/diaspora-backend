@@ -39,7 +39,9 @@ public sealed class GuideContentSource : ICommunityContentSource
     {
         var guide = await _guides.GetForReadAsync(GuideId.From(contentId), cancellationToken);
 
-        return guide is null ? null : Describe(guide);
+        return guide is null
+            ? null
+            : Describe(guide, await _guides.FindHiddenByLeavingAsync([contentId], cancellationToken));
     }
 
     public async Task<IReadOnlyDictionary<Guid, ContentDescriptor>> DescribeManyAsync(
@@ -54,6 +56,8 @@ public sealed class GuideContentSource : ICommunityContentSource
             return described;
         }
 
+        var hidden = await _guides.FindHiddenByLeavingAsync(contentIds, cancellationToken);
+
         // One read per identifier, because the repository publishes no batch read for the detail
         // graph. Community batches its calls, so this is bounded by a page rather than by the
         // table — and a bulk read is a repository change rather than a shape change here.
@@ -63,19 +67,22 @@ public sealed class GuideContentSource : ICommunityContentSource
 
             if (guide is not null)
             {
-                described[guide.Id.Value] = Describe(guide);
+                described[guide.Id.Value] = Describe(guide, hidden);
             }
         }
 
         return described;
     }
 
-    private static ContentDescriptor Describe(Guide guide) => new()
+    private static ContentDescriptor Describe(Guide guide, IReadOnlySet<Guid> hidden) => new()
     {
         Reference = ContentReference.Create(CommunityContentType.Guide, guide.Id.Value),
         AuthorId = guide.AuthorId.Value,
         Title = guide.Title.Value,
-        Exists = !guide.IsDeleted,
+
+        // Nobody can open one whose author is waiting for their account to be deleted, so nobody comments on it,
+        // saves it or shares it.
+        Exists = !guide.IsDeleted && !hidden.Contains(guide.Id.Value),
         Visibility = ToCommunityVisibility(guide),
         CountryCode = guide.Location.CountryCode,
         AreaId = guide.Location.AreaId,

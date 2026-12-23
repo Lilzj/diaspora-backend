@@ -259,8 +259,14 @@ public sealed class GetCandidateDashboardQueryHandler
         var postings = await _postings.GetManyAsync(
             [.. saved.Items.Select(entry => entry.PostingId)], cancellationToken);
 
+        // Nor one whose employer is waiting for their account to be deleted: it no longer opens.
+        var hidden = await _employers.FindHiddenByLeavingAsync(
+            [.. postings.Select(posting => posting.EmployerId)], cancellationToken);
+
         var closingSoon = postings
-            .Where(posting => posting.ClosingAt is not null && posting.IsDiscoverable)
+            .Where(posting => posting.ClosingAt is not null
+                && posting.IsDiscoverable
+                && !hidden.Contains(posting.EmployerId))
             .OrderBy(posting => posting.ClosingAt)
             .Take(ClosingSoonCount)
             .ToList();

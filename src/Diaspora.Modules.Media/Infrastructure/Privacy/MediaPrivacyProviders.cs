@@ -71,8 +71,9 @@ internal static class MediaPrivacy
 /// <para>
 /// <b>Deleted for good, the stored files first</b> (<see cref="MediaEraser"/>): what they uploaded and never
 /// used, what they had already deleted, their own profile pictures and covers, and every upload they started,
-/// with the parts an unfinished one left. The collections they made go too, which nobody else can change and
-/// nothing but the collection route reads, and so does the access other people gave them to a file.
+/// with the parts an unfinished one left. The collections they made go too, and so does the access other people
+/// gave them to a file. A collection is only an order to show files in: nothing but the collection route reads it,
+/// and a file that somebody else put in one stays theirs.
 /// </para>
 /// <para>
 /// <b>Except a collection for something that stays</b> (23 Dec 2026): the gallery of a business with a team is part of
@@ -277,15 +278,20 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
             ? Fate.Unused
             : asset.Owner.Type switch
             {
-                // Trust names its evidence by identifier and never claims it here, so an identity document or a
-                // selfie is an upload without an owner, and its kind is what tells it from one nobody used. What an
-                // organisation proves itself with is claimed for it, in a role that is shown to nobody.
+                // A check and an appeal hold what was sent with them (23 Dec 2026). An identity document or a selfie
+                // that was never sent has no owner, and its kind is what tells it from an upload nobody used. What an
+                // organisation proved itself with before then is held for it, in a role that is shown to nobody.
                 MediaOwnerType.Verification => Fate.IdentityDocument,
                 MediaOwnerType.Unassigned when asset.Kind is MediaKind.VerificationDocument => Fate.IdentityDocument,
                 _ when asset.Role is MediaReferenceRoles.VerificationEvidence => Fate.IdentityDocument,
                 MediaOwnerType.MarketplaceListing or MediaOwnerType.HousingListing => Fate.ListingPhoto,
                 _ when asset.IsWithheldByModerator => Fate.UnderReview,
-                MediaOwnerType.UserProfile => Fate.ProfilePicture,
+
+                // A seller's or a landlord's page is one member's own, as their profile is, and both have forgotten
+                // their pictures by now.
+                MediaOwnerType.UserProfile
+                    or MediaOwnerType.SellerProfile
+                    or MediaOwnerType.LandlordProfile => Fate.ProfilePicture,
 
                 // Nothing on the platform claims the last four, so nothing shows such a file to anybody.
                 MediaOwnerType.Unassigned
@@ -299,12 +305,14 @@ public sealed class MediaDataErasureProvider : IDataErasureProvider
             };
 
     /// <summary>
-    /// Whether a collection is part of something that is not the member's own profile. The same line as
+    /// Whether a collection is part of something that is not the member's own page. The same line as
     /// <see cref="FateOf"/> draws for a file, and a kind of thing that is added later is kept until it is decided here.
     /// </summary>
     private static bool BelongsToSomethingElse(MediaCollection collection) =>
         collection.Owner.Type is not (
             MediaOwnerType.UserProfile
+            or MediaOwnerType.SellerProfile
+            or MediaOwnerType.LandlordProfile
             or MediaOwnerType.Verification
             or MediaOwnerType.Unassigned
             or MediaOwnerType.Community

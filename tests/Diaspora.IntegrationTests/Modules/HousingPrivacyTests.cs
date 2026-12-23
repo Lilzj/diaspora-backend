@@ -282,6 +282,9 @@ public sealed class HousingPrivacyTests : PooledIdentityTestBase
         ShouldAlwaysSayWhy(preview);
 
         preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member.Id));
+
+        // Its last step. Until the account is closed, everything of theirs is out of sight whatever became of it.
+        await Factory.EraseAccountAsync(member.Id);
         await Factory.DrainOutboxAsync();
 
         // What nobody dealt with is gone, with everything that hung off it.

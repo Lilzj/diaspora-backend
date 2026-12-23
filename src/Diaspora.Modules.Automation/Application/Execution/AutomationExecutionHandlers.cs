@@ -411,6 +411,7 @@ public sealed class SimulateAutomationCommandHandler
     private readonly AutomationEngine _engine;
     private readonly AutomationScopeAuthorityResolver _scopes;
     private readonly AutomationSubjectContextService _subjects;
+    private readonly AutomationConditionAvailability _conditions;
     private readonly ISubjectRateLimiter _rateLimiter;
     private readonly IClock _clock;
     private readonly IOptions<AutomationOptions> _options;
@@ -421,6 +422,7 @@ public sealed class SimulateAutomationCommandHandler
         AutomationEngine engine,
         AutomationScopeAuthorityResolver scopes,
         AutomationSubjectContextService subjects,
+        AutomationConditionAvailability conditions,
         ISubjectRateLimiter rateLimiter,
         IClock clock,
         IOptions<AutomationOptions> options)
@@ -430,6 +432,7 @@ public sealed class SimulateAutomationCommandHandler
         _engine = engine;
         _scopes = scopes;
         _subjects = subjects;
+        _conditions = conditions;
         _rateLimiter = rateLimiter;
         _clock = clock;
         _options = options;
@@ -590,67 +593,8 @@ public sealed class SimulateAutomationCommandHandler
             ],
             Audience = AutomationMapper.ToResponse(
                 estimate, ownerKind, _options.Value.AudienceSuppressionThreshold),
-            Dependencies = Dependencies(draft)
+            Dependencies = AutomationMapper.Dependencies(draft, _conditions)
         });
-    }
-
-    /// <summary>
-    /// What this rule needs and whether the platform has it.
-    /// <para>
-    /// A <c>gap</c> is the platform's problem and never rendered as an error against the member; a
-    /// <c>missing</c> is something they can act on. Only the second blocks activation.
-    /// </para>
-    /// </summary>
-    private static List<AutomationDependencyResponse> Dependencies(AutomationDefinition draft)
-    {
-        var dependencies = new List<AutomationDependencyResponse>();
-        var trigger = AutomationCatalog.FindTrigger(draft.TriggerKey);
-
-        dependencies.Add(new AutomationDependencyResponse
-        {
-            Kind = "trigger",
-            Label = draft.TriggerKey,
-            State = trigger?.IsAvailable == true ? "met" : "gap",
-            Detail = trigger?.UnavailableReason ?? "The platform can observe this.",
-            GapId = trigger?.IsAvailable == true ? null : draft.TriggerKey,
-            BlocksActivation = trigger?.IsAvailable != true
-        });
-
-        foreach (var action in draft.Actions)
-        {
-            var definition = AutomationCatalog.FindAction(action.Key);
-
-            dependencies.Add(new AutomationDependencyResponse
-            {
-                Kind = "action",
-                Label = action.Key,
-                State = definition?.IsAvailable == true ? "met" : "gap",
-                Detail = definition?.UnavailableReason ?? "The platform can do this.",
-                GapId = definition?.IsAvailable == true ? null : action.Key,
-                BlocksActivation = definition?.IsAvailable != true
-            });
-        }
-
-        foreach (var condition in draft.Conditions)
-        {
-            var definition = AutomationCatalog.FindCondition(condition.Key);
-
-            dependencies.Add(new AutomationDependencyResponse
-            {
-                Kind = "condition",
-                Label = condition.Key,
-                State = definition?.IsServerEvaluable == true ? "met" : "gap",
-                Detail = definition?.UnavailableReason ?? "The platform can check this.",
-                GapId = definition?.IsServerEvaluable == true ? null : condition.Key,
-
-                // A condition the platform cannot answer does not block activation — it makes every
-                // run skip, which is the honest and visible outcome, and a member may still want the
-                // rule saved for the day the source ships.
-                BlocksActivation = false
-            });
-        }
-
-        return dependencies;
     }
 }
 

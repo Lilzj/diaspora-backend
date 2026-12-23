@@ -44,6 +44,18 @@ public static class MediaErrors
     public static readonly Error OwnershipRequired = Error.Forbidden(
         MediaErrorCodes.AssetOwnershipRequired, "Only the owner of a file can do that.");
 
+    /// <summary>
+    /// Something a member saves names a file that is not their upload, or one that is gone (23 Dec 2026). One answer for
+    /// both: which it is would say whether an identifier somebody guessed is a real file.
+    /// </summary>
+    public static readonly Error NamedFileNotFound = Error.Validation(
+        MediaErrorCodes.NamedFileNotFound,
+        "We could not find one of the files you added. Please add it again.");
+
+    public static readonly Error NamedFileInUse = Error.Validation(
+        MediaErrorCodes.NamedFileInUse,
+        "One of the files you added is already used somewhere else. Please upload it again to use it here.");
+
     public static readonly Error ProfileImageNotAnImage = Error.Validation(
         MediaErrorCodes.ProfileImageNotAnImage, "A profile photo or cover must be an image.");
 

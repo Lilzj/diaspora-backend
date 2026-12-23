@@ -8,6 +8,8 @@ using Diaspora.Modules.Jobs.Domain.Postings;
 using Diaspora.Modules.Jobs.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Querying;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 using Diaspora.SharedKernel.Search;
 using Microsoft.EntityFrameworkCore;
@@ -33,15 +35,21 @@ namespace Diaspora.Modules.Jobs.Persistence.Repositories;
 /// <para>
 /// <b>Visibility is applied here, from the filter's audience fields, and nowhere else.</b>
 /// Drafts and private postings appear only to their own employer and to staff; hidden postings
-/// only to staff. Soft-deleted rows never appear at all — the shared context's global filter
+/// only to staff, and so do those of an employer nobody runs but members waiting for their account
+/// to be deleted (23 Dec 2026). Soft-deleted rows never appear at all — the shared context's global filter
 /// owns that predicate.
 /// </para>
 /// </summary>
 public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingReader, IJobPostingSearch
 {
     private readonly DiasporaDbContext _dbContext;
+    private readonly ILeavingMembers _leaving;
 
-    public JobPostingRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
+    public JobPostingRepository(DiasporaDbContext dbContext, ILeavingMembers leaving)
+    {
+        _dbContext = dbContext;
+        _leaving = leaving;
+    }
 
     private DbSet<JobPosting> Postings => _dbContext.Set<JobPosting>();
 
@@ -116,7 +124,9 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var query = CardGraph(Apply(Postings.AsNoTracking(), filter));
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        var query = CardGraph(Apply(Postings.AsNoTracking(), filter, leaving));
 
         query = ApplyOrderAndCursor(query, filter, JobCursor.Parse(cursor));
 
@@ -143,7 +153,9 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        return await Apply(Postings.AsNoTracking(), filter).CountAsync(cancellationToken);
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        return await Apply(Postings.AsNoTracking(), filter, leaving).CountAsync(cancellationToken);
     }
 
     public async Task<bool> SlugExistsAsync(
@@ -183,7 +195,8 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
 
     public async Task<IReadOnlyList<JobPosting>> GetPublishedSinceAsync(
         DateTimeOffset since, int limit, CancellationToken cancellationToken = default) =>
-        await CardGraph(Postings.AsNoTracking())
+        await CardGraph(WithoutLeavingEmployers(
+                Postings.AsNoTracking(), await _leaving.ListAsync(cancellationToken)))
             .Where(posting =>
                 posting.PublishedAt != null
                 && posting.PublishedAt > since
@@ -280,9 +293,9 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
             + "move the search into memory. Lowering both sides is what makes the match "
             + "case-insensitive on Postgres, where LIKE is not.")]
     private IQueryable<JobPosting> Apply(
-        IQueryable<JobPosting> query, JobQueryFilter filter)
+        IQueryable<JobPosting> query, JobQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
-        query = ApplyAudience(query, filter);
+        query = ApplyAudience(query, filter, leaving);
 
         if (filter.PostingIds is { Count: > 0 })
         {
@@ -504,13 +517,16 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
     /// The one place drafts, private and hidden postings are let through. Every listing in the
     /// module goes through it, so the rule is written once rather than remembered per caller.
     /// </summary>
-    private static IQueryable<JobPosting> ApplyAudience(
-        IQueryable<JobPosting> query, JobQueryFilter filter)
+    private IQueryable<JobPosting> ApplyAudience(
+        IQueryable<JobPosting> query, JobQueryFilter filter, IReadOnlyList<UserId> leaving)
     {
         if (filter.IsStaff)
         {
             return query;
         }
+
+        // Nothing of the caller's own goes with it: signing in is what takes a deletion back.
+        query = WithoutLeavingEmployers(query, leaving);
 
         if (filter.IncludeNonPublic && filter.ViewerEmployerId is { } viewerEmployerId)
         {
@@ -529,6 +545,23 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
             && posting.ModerationState != JobModerationState.Hidden
             && posting.Status != JobStatus.Draft
             && posting.Status != JobStatus.Archived);
+    }
+
+    /// <summary>
+    /// Leaves out the jobs that go with an account waiting to be deleted (23 Dec 2026). With nobody waiting the
+    /// query is returned as it came.
+    /// </summary>
+    private IQueryable<JobPosting> WithoutLeavingEmployers(
+        IQueryable<JobPosting> query, IReadOnlyList<UserId> leaving)
+    {
+        if (leaving.Count == 0)
+        {
+            return query;
+        }
+
+        var theirs = _dbContext.Set<EmployerProfile>().RunOnlyBy(leaving).Select(employer => employer.Id);
+
+        return query.Where(posting => !theirs.Contains(posting.EmployerId));
     }
 
     /// <summary>

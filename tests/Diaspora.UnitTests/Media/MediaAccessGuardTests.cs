@@ -255,7 +255,52 @@ public sealed class MediaAccessGuardTests
         result.IsSuccess.Should().BeTrue();
     }
 
+    // ── The thing that files belong to ──────────────────────────────────────
+
+    [Fact]
+    public async Task Whoever_a_vertical_says_may_change_a_thing_arranges_its_files()
+    {
+        var policy = Substitute.For<IMediaAccessPolicy>();
+        policy.OwnerType.Returns(MediaOwnerType.MarketplaceListing);
+        policy.CanManageOwnerAsync(Listing, Arg.Any<CancellationToken>()).Returns(true);
+
+        var guard = Guard(Stranger, policy);
+
+        (await ArrangesAsync(guard, MediaOwnerType.MarketplaceListing, Listing)).Should().BeTrue();
+        (await ArrangesAsync(guard, MediaOwnerType.MarketplaceListing, Guid.NewGuid())).Should().BeFalse();
+        (await ArrangesAsync(guard, MediaOwnerType.HousingListing, Listing)).Should().BeFalse("nobody answered for it");
+    }
+
+    [Fact]
+    public async Task Letting_somebody_see_a_thing_does_not_let_them_arrange_its_files()
+    {
+        // This one says nothing of who may change it, so the answer is the seam's own: nobody.
+        var guard = Guard(Stranger, new FakePolicy(MediaOwnerType.MarketplaceListing, MediaAccessDecision.Allow()));
+
+        (await ArrangesAsync(guard, MediaOwnerType.MarketplaceListing, Listing)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_profile_is_its_members_alone()
+    {
+        (await ArrangesAsync(Guard(Uploader), MediaOwnerType.UserProfile, Uploader.Value)).Should().BeTrue();
+        (await ArrangesAsync(Guard(Stranger), MediaOwnerType.UserProfile, Uploader.Value)).Should().BeFalse();
+        (await ArrangesAsync(Guard(caller: null), MediaOwnerType.UserProfile, Uploader.Value)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_moderator_does_not_arrange_a_members_files()
+    {
+        var guard = Guard(caller: Stranger, permissions: [MediaPermissions.Administer]);
+
+        (await ArrangesAsync(guard, MediaOwnerType.UserProfile, Uploader.Value)).Should().BeFalse();
+        (await ArrangesAsync(guard, MediaOwnerType.MarketplaceListing, Listing)).Should().BeFalse();
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
+
+    private static async Task<bool> ArrangesAsync(MediaAccessGuard guard, MediaOwnerType type, Guid id) =>
+        (await guard.CanManageOwnerAsync(MediaOwner.Create(type, id))).IsSuccess;
 
     private static MediaAccessGuard Guard(
         UserId? caller, IMediaAccessPolicy? policy = null, string[]? permissions = null)

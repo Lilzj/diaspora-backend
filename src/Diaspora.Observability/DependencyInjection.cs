@@ -98,6 +98,8 @@ public static class DependencyInjection
                         // user-facing behaviour. Tracing them buys noise and storage.
                         options.Filter = httpContext =>
                             !httpContext.Request.Path.StartsWithSegments("/health");
+
+                        options.EnrichWithHttpRequest = UnsubscribeTokenMask.Mask;
                     })
                     .AddHttpClientInstrumentation();
 
@@ -148,7 +150,11 @@ public static class DependencyInjection
     /// after it is a default that configuration can override.
     /// </para>
     /// </summary>
-    public static void ConfigureSerilog(IConfiguration configuration, string environment)
+    public static void ConfigureSerilog(IConfiguration configuration, string environment) =>
+        Log.Logger = SerilogFor(configuration, environment).CreateLogger();
+
+    /// <summary>The same, before the logger is made of it, so that a test can read what it writes.</summary>
+    public static LoggerConfiguration SerilogFor(IConfiguration configuration, string environment)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
@@ -163,6 +169,8 @@ public static class DependencyInjection
             .Enrich.WithEnvironmentName()
             .Enrich.WithThreadId()
             .Enrich.WithProperty("Application", ServiceName)
+            // The last of them, so that it sees what every other put on the line.
+            .Enrich.With<UnsubscribeTokenMask>()
             .WriteTo.Console(
                 outputTemplate: isDevelopment
                     ? "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext}{NewLine}  {Message:lj}{NewLine}{Exception}"
@@ -175,6 +183,6 @@ public static class DependencyInjection
         // non-root user cannot create, on a filesystem that disappears with the container.
         // stdout is the contract; the platform's log aggregator owns retention.
 
-        Log.Logger = logConfig.CreateLogger();
+        return logConfig;
     }
 }

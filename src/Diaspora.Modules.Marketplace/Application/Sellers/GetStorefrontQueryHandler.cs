@@ -54,7 +54,9 @@ public sealed class GetStorefrontQueryHandler
 
         var isOwner = _authorization.CallerId == seller.OwnerUserId;
 
-        if (seller.Status == SellerStatus.Closed && !isOwner && !_authorization.IsStaff)
+        // One whose owner is waiting for their account to be deleted answers like one that has gone.
+        if ((seller.Status == SellerStatus.Closed && !isOwner && !_authorization.IsStaff)
+            || await _authorization.IsHiddenByLeavingAsync(seller, cancellationToken))
         {
             return Result.Failure<SellerProfileResponse>(MarketplaceErrors.SellerNotFound);
         }

@@ -103,7 +103,7 @@ public sealed class CountryScopedCapTests : PooledIdentityTestBase
             {
                 countryCode,
                 documentType = "UtilityBill",
-                documentReference = "media:" + Guid.NewGuid(),
+                documentReference = await HttpClient.UploadDocumentAsync(),
                 arrivalDate = new DateOnly(2019, 3, 1)
             });
 

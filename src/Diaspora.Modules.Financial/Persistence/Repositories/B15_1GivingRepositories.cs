@@ -131,6 +131,21 @@ public sealed class CampaignRepository : ICampaignRepository
             campaign => campaign.CauseCode == normalized, cancellationToken);
     }
 
+    public async Task<IReadOnlySet<Guid>> ListCausesRunByAsync(
+        IReadOnlyCollection<Guid> organizerUserIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organizerUserIds);
+
+        var causes = await Campaigns
+            .Where(campaign => campaign.OrganizationId == null
+                && campaign.CauseId != null
+                && organizerUserIds.Contains(campaign.OrganizerUserId))
+            .Select(campaign => campaign.CauseId!)
+            .ToListAsync(cancellationToken);
+
+        return causes.Select(cause => cause.Value).ToHashSet();
+    }
+
     /// <summary>
     /// Searches campaigns, newest first.
     /// <para>

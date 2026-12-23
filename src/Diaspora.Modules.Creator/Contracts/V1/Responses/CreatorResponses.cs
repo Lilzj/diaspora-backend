@@ -286,7 +286,99 @@ public sealed record CreatorVerificationResponse
 
     public required bool CanAppeal { get; init; }
 
+    /// <summary>The deadline, while the member still has something to answer.</summary>
     public DateTimeOffset? RespondByAt { get; init; }
+}
+
+/// <summary>
+/// An application that needs a decision, with what the decision is made on.
+/// <para>
+/// <b>Nobody who has handled it is named.</b> A reviewer can be an applicant too, and an applicant
+/// never learns who reviewed them. What a reviewer has to know about the others is in
+/// <see cref="CanDecide"/>.
+/// </para>
+/// </summary>
+public sealed record CreatorVerificationReviewResponse
+{
+    public required Guid ApplicationId { get; init; }
+
+    /// <summary><c>Submitted</c>, <c>UnderReview</c> or <c>AppealPending</c>.</summary>
+    public required string State { get; init; }
+
+    /// <summary>
+    /// When the creator last handed it in, or appealed. The list is sorted by this. It is not
+    /// <see cref="SubmittedAt"/> for an appeal.
+    /// </summary>
+    public DateTimeOffset? WaitingSince { get; init; }
+
+    public DateTimeOffset? SubmittedAt { get; init; }
+
+    public DateTimeOffset? ReviewStartedAt { get; init; }
+
+    public required CreatorApplicantResponse Creator { get; init; }
+
+    /// <summary>Every requirement, decided against real state as this was read.</summary>
+    public required IReadOnlyList<CreatorRequirementResponse> Requirements { get; init; }
+
+    public required IReadOnlyList<CreatorEvidenceResponse> Evidence { get; init; }
+
+    /// <summary>What a reviewer asked for before. Empty when nobody has.</summary>
+    public required IReadOnlyList<CreatorInformationRequestResponse> InformationRequests { get; init; }
+
+    /// <summary>When the answer to <see cref="InformationRequests"/> was due, if a date was given.</summary>
+    public DateTimeOffset? RespondByAt { get; init; }
+
+    /// <summary>What the creator wrote when they handed it in.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>Why it was refused. Only for an appeal.</summary>
+    public string? RefusalReason { get; init; }
+
+    /// <summary>What the creator says against the refusal. Only for an appeal.</summary>
+    public string? AppealReason { get; init; }
+
+    /// <summary>
+    /// Whether the reader may decide this one. Not when it is their own, and not when it is an appeal
+    /// against their own refusal.
+    /// </summary>
+    public required bool CanDecide { get; init; }
+
+    /// <summary>Why the reader may not, in words the page can show.</summary>
+    public string? CannotDecideReason { get; init; }
+}
+
+/// <summary>Who is applying.</summary>
+public sealed record CreatorApplicantResponse
+{
+    public required Guid CreatorId { get; init; }
+
+    public required Guid UserId { get; init; }
+
+    public required string DisplayName { get; init; }
+
+    public string? Handle { get; init; }
+
+    public string? AvatarUrl { get; init; }
+
+    public string? Bio { get; init; }
+
+    public string? CountryCode { get; init; }
+
+    public required string Status { get; init; }
+
+    public required IReadOnlyList<string> Categories { get; init; }
+
+    public required IReadOnlyList<string> Expertise { get; init; }
+
+    public required DateTimeOffset JoinedAt { get; init; }
+}
+
+/// <summary>One thing a reviewer asked a creator for.</summary>
+public sealed record CreatorInformationRequestResponse
+{
+    public required string Text { get; init; }
+
+    public required DateTimeOffset RequestedAt { get; init; }
 }
 
 // ── Milestones ──────────────────────────────────────────────────────────────────────────────────

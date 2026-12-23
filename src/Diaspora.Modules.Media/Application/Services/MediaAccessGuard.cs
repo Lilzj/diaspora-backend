@@ -2,6 +2,7 @@ using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.Errors;
+using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Modules.Media.Options;
 using Diaspora.Platform.Services.Abstractions;
@@ -235,6 +236,30 @@ public sealed class MediaAccessGuard
         }
 
         return await EvaluateAsync(asset, MediaAccessLevel.Manage, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the caller may change the thing that files belong to, and so arrange the collection of them.
+    /// <para>
+    /// A member's profile is theirs and nobody else's. About anything else its module is asked, and only a yes is a
+    /// yes: nobody arranges files for a thing that has no module to answer for it. Never staff on the strength of a
+    /// staff permission, as with <see cref="CanManageAsync"/>.
+    /// </para>
+    /// </summary>
+    public async Task<Result> CanManageOwnerAsync(MediaOwner owner, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        if (_currentUser.UserId is not { } caller)
+        {
+            return Result.Failure(MediaErrors.NotAuthenticated);
+        }
+
+        var allowed = owner.Type is MediaOwnerType.UserProfile
+            ? owner.Id == caller.Value
+            : await _policies.CanManageOwnerAsync(owner, cancellationToken);
+
+        return allowed ? Result.Success() : Result.Failure(MediaErrors.OwnershipRequired);
     }
 
     /// <summary>

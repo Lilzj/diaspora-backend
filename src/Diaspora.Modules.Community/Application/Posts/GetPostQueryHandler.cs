@@ -8,6 +8,7 @@ using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Domain.Polls;
 using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Community.Integration;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -31,6 +32,7 @@ public sealed class GetPostQueryHandler : IQueryHandler<GetPostQuery, CommunityP
     private readonly IClock _clock;
     private readonly CommunityAuthorNames _authorNames;
     private readonly ICurrentUser _currentUser;
+    private readonly ILeavingMembers _leaving;
 
     public GetPostQueryHandler(
         ICommunityPostReader posts,
@@ -40,7 +42,8 @@ public sealed class GetPostQueryHandler : IQueryHandler<GetPostQuery, CommunityP
         ViewerContextResolver viewers,
         IClock clock,
         CommunityAuthorNames authorNames,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        ILeavingMembers leaving)
     {
         _posts = posts;
         _votes = votes;
@@ -50,6 +53,7 @@ public sealed class GetPostQueryHandler : IQueryHandler<GetPostQuery, CommunityP
         _clock = clock;
         _authorNames = authorNames;
         _currentUser = currentUser;
+        _leaving = leaving;
     }
 
     public async Task<Result<CommunityPostResponse>> Handle(
@@ -70,8 +74,10 @@ public sealed class GetPostQueryHandler : IQueryHandler<GetPostQuery, CommunityP
         // Taken down by a moderation case: its author still reads it (to fix it, or to appeal), and
         // so do the staff deciding about it; for everybody else it is not there. Until 7 Nov 2026 the
         // permalink ignored the status, so a hidden or removed post stayed readable by anyone in
-        // its audience who had the link.
-        if (post.Status is PostStatus.Hidden or PostStatus.Removed
+        // its audience who had the link. One whose author waits for their account to be deleted is out of
+        // sight in the same way (23 Dec 2026).
+        if ((post.Status is PostStatus.Hidden or PostStatus.Removed
+                || (await _leaving.ListAsync(cancellationToken)).Hide(post))
             && viewer.UserId != post.AuthorId
             && !_currentUser.Permissions.Contains(CommunityPermissions.ModerationRead, StringComparer.Ordinal))
         {

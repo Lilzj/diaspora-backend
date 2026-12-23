@@ -80,7 +80,9 @@ public sealed class WriteProviderReviewCommandHandler
         var providerId = ProviderId.From(command.ProviderId);
         var provider = await _providers.GetAsync(providerId, cancellationToken);
 
-        if (provider is null || provider.IsDeleted)
+        if (provider is null
+            || provider.IsDeleted
+            || await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken))
         {
             return Result.Failure<ProviderReviewResponse>(ProviderErrors.NotFound);
         }

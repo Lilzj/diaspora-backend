@@ -65,4 +65,37 @@ public sealed class ResidencyProjector
 
         return changed;
     }
+
+    /// <summary>
+    /// Ends the wait on any other country the same check was about (23 Dec 2026). The member can name another one when
+    /// they answer the reviewer, and nobody is going to decide about the first.
+    /// </summary>
+    /// <returns>True when the projection changed and a save is warranted.</returns>
+    public async Task<bool> EndOtherWaitsAsync(
+        Guid userId,
+        string countryCode,
+        Guid verificationId,
+        DateTimeOffset answeredAt,
+        DateTimeOffset observedAt,
+        CancellationToken cancellationToken = default)
+    {
+        var code = CountryCode.TryCreate(countryCode);
+
+        if (code.IsFailure)
+        {
+            return false;
+        }
+
+        var changed = false;
+
+        foreach (var residency in await _residencies.ListWaitingAsync(
+            UserId.From(userId), verificationId, cancellationToken))
+        {
+            changed |= residency.CountryCode != code.Value
+                && residency.Apply(
+                    ResidencyVerificationState.Unverified, verificationId, answeredAt, observedAt);
+        }
+
+        return changed;
+    }
 }

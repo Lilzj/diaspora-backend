@@ -54,4 +54,13 @@ public sealed record NotificationChannelRequest
 
     /// <summary>One-based. A channel may use it to vary wording on a retry; none currently does.</summary>
     public required int Attempt { get; init; }
+
+    /// <summary>
+    /// Whether this is the member's daily push, which stands for everything that waited for it.
+    /// <para>
+    /// The category does not say so: when one message waited, the push keeps that message's words and its
+    /// category.
+    /// </para>
+    /// </summary>
+    public bool IsDigest { get; init; }
 }

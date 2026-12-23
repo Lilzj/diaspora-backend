@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Trust.Domain;
@@ -24,24 +23,18 @@ namespace Diaspora.IntegrationTests.Modules;
 /// </para>
 /// </summary>
 [Collection(FinanceCollection.Name)]
-public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
+public sealed class TrustSubmissionContractTests : TrustOutcomeTestBase
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public TrustSubmissionContractTests(CustomWebApplicationFactory factory) : base(factory) { }
 
     /// <summary>
     /// A registration document, which is what Trust's <c>Business</c> handler accepts. Evidence
     /// typed <c>Other</c> would be refused — that rule is Trust's and predates this contract.
+    /// Uploaded by the member the claim is for, on their own client: Trust keeps the files a claim
+    /// names, and takes only theirs (23 Dec 2026). A decision signs the reviewer in on the shared one.
     /// </summary>
-    private static TrustVerificationEvidence BusinessEvidence() =>
-        TrustVerificationEvidence.Document(Guid.NewGuid(), "BusinessRegistration");
-
-    private async Task<Guid> RegisteredMemberAsync()
-    {
-        var (_, auth) = await RegisterAndVerifyAsync();
-        return auth.User.Id;
-    }
+    private static async Task<TrustVerificationEvidence> BusinessEvidenceAsync(Person member) =>
+        TrustVerificationEvidence.Document(await member.Client.UploadIdentityPhotoAsync(), "BusinessRegistration");
 
     private async Task<T> WithSubmissionAsync<T>(Func<ITrustVerificationSubmission, Task<T>> work)
     {
@@ -50,19 +43,19 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
         return await work(submission);
     }
 
-    private static TrustVerificationSubmissionRequest BusinessClaim(
-        Guid member,
+    private static async Task<TrustVerificationSubmissionRequest> BusinessClaimAsync(
+        Person member,
         Guid? providerId = null,
         Guid? correlationId = null,
         IReadOnlyList<TrustVerificationEvidence>? evidence = null) =>
         new()
         {
             VerificationType = "Business",
-            SubmittedBy = member,
+            SubmittedBy = member.Id,
             Subject = providerId is { } id
                 ? TrustVerificationSubject.For("Provider", id)
                 : TrustVerificationSubject.Member,
-            Evidence = evidence ?? [BusinessEvidence()],
+            Evidence = evidence ?? [await BusinessEvidenceAsync(member)],
             CorrelationId = correlationId,
             RequestedBy = "Providers"
         };
@@ -86,11 +79,11 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     [Fact]
     public async Task A_submission_opens_a_verification_the_module_actually_holds()
     {
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
         var providerId = Guid.NewGuid();
 
-        var result = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, providerId)));
+        var result = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId)));
 
         result.IsSuccess.Should().BeTrue();
         result.Value.IsDuplicate.Should().BeFalse();
@@ -107,7 +100,7 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
                 request.Id == VerificationRequestId.From(result.Value.VerificationId));
 
         stored.Should().NotBeNull();
-        stored!.UserId.Should().Be(UserId.From(member));
+        stored!.UserId.Should().Be(UserId.From(member.Id));
         stored.Type.Should().Be(VerificationType.Business);
         stored.SubjectType.Should().Be("Provider");
         stored.SubjectId.Should().Be(providerId);
@@ -117,10 +110,10 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     [Fact]
     public async Task A_submission_enters_the_existing_review_workflow()
     {
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
 
-        var result = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, Guid.NewGuid())));
+        var result = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, Guid.NewGuid())));
 
         // Queued for a human, exactly as a member's own submission is. The contract feeds the
         // pipeline that already existed rather than a parallel one.
@@ -132,12 +125,12 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     [Fact]
     public async Task Evidence_is_stored_as_a_media_reference()
     {
-        var member = await RegisteredMemberAsync();
-        var first = BusinessEvidence();
-        var second = BusinessEvidence();
+        var member = await NewcomerAsync();
+        var first = await BusinessEvidenceAsync(member);
+        var second = await BusinessEvidenceAsync(member);
 
-        var result = await WithSubmissionAsync(submission => submission.SubmitAsync(
-            BusinessClaim(member, Guid.NewGuid(), evidence: [first, second])));
+        var result = await WithSubmissionAsync(async submission => await submission.SubmitAsync(
+            await BusinessClaimAsync(member, Guid.NewGuid(), evidence: [first, second])));
 
         result.IsSuccess.Should().BeTrue();
 
@@ -165,13 +158,15 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     {
         // Trust's existing rule, reached through the new route. A reviewer should never be
         // handed a business claim whose only evidence is an unlabelled file.
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
 
-        var result = await WithSubmissionAsync(submission => submission.SubmitAsync(
-            BusinessClaim(
+        var upload = await member.Client.UploadIdentityPhotoAsync();
+
+        var result = await WithSubmissionAsync(async submission => await submission.SubmitAsync(
+            await BusinessClaimAsync(
                 member,
                 Guid.NewGuid(),
-                evidence: [TrustVerificationEvidence.Media(Guid.NewGuid())])));
+                evidence: [TrustVerificationEvidence.Media(upload)])));
 
         result.IsFailure.Should().BeTrue();
     }
@@ -179,13 +174,15 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     [Fact]
     public async Task A_document_type_trust_does_not_recognise_is_refused()
     {
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
 
-        var result = await WithSubmissionAsync(submission => submission.SubmitAsync(
-            BusinessClaim(
+        var upload = await member.Client.UploadIdentityPhotoAsync();
+
+        var result = await WithSubmissionAsync(async submission => await submission.SubmitAsync(
+            await BusinessClaimAsync(
                 member,
                 Guid.NewGuid(),
-                evidence: [TrustVerificationEvidence.Document(Guid.NewGuid(), "NotADocument")])));
+                evidence: [TrustVerificationEvidence.Document(upload, "NotADocument")])));
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("trust.document.type-unsupported");
@@ -196,14 +193,14 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     [Fact]
     public async Task A_repeat_submission_for_the_same_subject_returns_the_original_case()
     {
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
         var providerId = Guid.NewGuid();
 
-        var first = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, providerId)));
+        var first = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId)));
 
-        var second = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, providerId)));
+        var second = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId)));
 
         second.IsSuccess.Should().BeTrue("a retry is an answer, not an error");
         second.Value.IsDuplicate.Should().BeTrue();
@@ -213,15 +210,15 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     [Fact]
     public async Task A_correlation_identifier_makes_a_retry_free()
     {
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
         var correlation = Guid.NewGuid();
         var providerId = Guid.NewGuid();
 
-        var first = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, providerId, correlation)));
+        var first = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId, correlation)));
 
-        var second = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, providerId, correlation)));
+        var second = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId, correlation)));
 
         first.IsSuccess.Should().BeTrue();
         second.Value.IsDuplicate.Should().BeTrue();
@@ -236,18 +233,107 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
         matching.Should().Be(1, "one claim, one case, however many times it was sent");
     }
 
+    /// <summary>
+    /// The one repeat that is not one (23 Dec 2026): the reviewer asked for more, and this brings it.
+    /// </summary>
+    [Fact]
+    public async Task A_submission_that_brings_what_the_reviewer_asked_for_is_the_answer()
+    {
+        var member = await NewcomerAsync();
+        var providerId = Guid.NewGuid();
+        var first = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId, Guid.NewGuid())));
+        await DecideAsync(first.Value.VerificationId, AskForMore);
+
+        var answer = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId, Guid.NewGuid())));
+
+        answer.Value.VerificationId.Should().Be(first.Value.VerificationId);
+        answer.Value.IsAnswer.Should().BeTrue();
+        answer.Value.IsDuplicate.Should().BeFalse("something was done with it");
+        answer.Value.Status.Should().Be(nameof(VerificationStatus.Pending));
+        (await CheckAsync(first.Value.VerificationId)).Documents.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// Trust hears of a deletion just after it. What a module sends for the member in between is not kept.
+    /// </summary>
+    [Fact]
+    public async Task Nobody_answers_for_somebody_who_has_deleted_their_account()
+    {
+        var member = await NewcomerAsync();
+        var providerId = Guid.NewGuid();
+        var first = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId)));
+        await DecideAsync(first.Value.VerificationId, AskForMore);
+        var onItsWay = await BusinessClaimAsync(member, providerId);
+        await Factory.EraseAccountAsync(member.Id);
+        var waiting = await RecordOfAsync(first.Value.VerificationId);
+
+        var answer = await WithSubmissionAsync(submission => submission.SubmitAsync(onItsWay));
+
+        answer.IsFailure.Should().BeTrue();
+        answer.Error.Should().Be(TrustErrors.ProfileNotFound);
+        (await RecordOfAsync(first.Value.VerificationId)).Should().Equal(waiting);
+    }
+
+    /// <summary>
+    /// The identifier says that it is the same message, whatever is in it, so a queue that delivers it late never puts a
+    /// check back in front of a reviewer (23 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task A_message_delivered_again_answers_no_reviewer()
+    {
+        var member = await NewcomerAsync();
+        var correlation = Guid.NewGuid();
+        var providerId = Guid.NewGuid();
+        var first = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId, correlation)));
+        await DecideAsync(first.Value.VerificationId, AskForMore);
+        var waiting = await RecordOfAsync(first.Value.VerificationId);
+
+        var again = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, providerId, correlation)));
+
+        again.Value.IsDuplicate.Should().BeTrue();
+        again.Value.Status.Should().Be(nameof(VerificationStatus.NeedMoreInfo));
+        (await RecordOfAsync(first.Value.VerificationId)).Should().Equal(waiting);
+    }
+
+    /// <summary>
+    /// Their identity check is theirs to answer, on the form that takes a selfie. A module that asks about them joins it.
+    /// </summary>
+    [Fact]
+    public async Task A_module_that_asks_about_the_member_does_not_answer_for_them()
+    {
+        var person = await NewcomerAsync();
+        var check = await AskAboutThemselvesAsync(person);
+        await DecideAsync(check, AskForMore);
+        var waiting = await RecordOfAsync(check);
+
+        var ask = await BusinessClaimAsync(
+            person,
+            evidence: [TrustVerificationEvidence.Document(await person.Client.UploadIdentityPhotoAsync(), "NationalId")]);
+        var joined = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(ask with { VerificationType = "Identity" }));
+
+        joined.Value.VerificationId.Should().Be(check);
+        joined.Value.IsDuplicate.Should().BeTrue();
+        (await RecordOfAsync(check)).Should().Equal(waiting);
+    }
+
     [Fact]
     public async Task Two_subjects_of_the_same_type_are_two_claims()
     {
         // The case the member-scoped duplicate rule got wrong and the reason subjects exist: one
         // member, two businesses, two genuinely different verifications.
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
 
-        var first = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, Guid.NewGuid())));
+        var first = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, Guid.NewGuid())));
 
-        var second = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, Guid.NewGuid())));
+        var second = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, Guid.NewGuid())));
 
         first.IsSuccess.Should().BeTrue();
         second.IsSuccess.Should().BeTrue();
@@ -260,13 +346,13 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     {
         // The other half of the same rule. A member who has asked for their business to be
         // verified has still not asked for themselves to be, and must not be refused.
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
 
-        var business = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member, Guid.NewGuid())));
+        var business = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member, Guid.NewGuid())));
 
-        var personal = await WithSubmissionAsync(submission =>
-            submission.SubmitAsync(BusinessClaim(member)));
+        var personal = await WithSubmissionAsync(async submission =>
+            await submission.SubmitAsync(await BusinessClaimAsync(member)));
 
         business.IsSuccess.Should().BeTrue();
         personal.IsSuccess.Should().BeTrue();
@@ -278,17 +364,37 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     [Fact]
     public async Task An_unknown_verification_type_is_refused_rather_than_guessed_at()
     {
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
 
         var result = await WithSubmissionAsync(submission => submission.SubmitAsync(
             new TrustVerificationSubmissionRequest
             {
                 VerificationType = "NotAThingTrustVerifies",
-                SubmittedBy = member
+                SubmittedBy = member.Id
             }));
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("trust.verification.type-unsupported");
+    }
+
+    /// <summary>A module asks on the member's behalf, so it may ask only for what the member could.</summary>
+    [Theory]
+    [InlineData("Phone")]
+    [InlineData("Email")]
+    public async Task A_module_cannot_ask_for_what_Identity_confirms(string kind)
+    {
+        var member = await NewcomerAsync();
+
+        var result = await WithSubmissionAsync(submission => submission.SubmitAsync(
+            new TrustVerificationSubmissionRequest
+            {
+                VerificationType = kind,
+                SubmittedBy = member.Id,
+                RequestedBy = "Providers"
+            }));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("trust.verification.not-requestable");
     }
 
     [Fact]
@@ -308,10 +414,10 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
     public async Task A_claim_with_no_evidence_at_all_is_refused()
     {
         // Trust requires a document for Business. Submission does not relax that.
-        var member = await RegisteredMemberAsync();
+        var member = await NewcomerAsync();
 
-        var result = await WithSubmissionAsync(submission => submission.SubmitAsync(
-            BusinessClaim(member, Guid.NewGuid(), evidence: [])));
+        var result = await WithSubmissionAsync(async submission => await submission.SubmitAsync(
+            await BusinessClaimAsync(member, Guid.NewGuid(), evidence: [])));
 
         result.IsFailure.Should().BeTrue();
     }
@@ -337,8 +443,8 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
                 issueDate = "2020-01-01",
                 expiryDate = "2030-01-01",
                 documentNumber = "AA0012345",
-                documentReference = "storage/doc-1",
-                selfieReference = "storage/selfie-1"
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             },
             JsonOptions);
 
@@ -362,8 +468,8 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
             issueDate = "2020-01-01",
             expiryDate = "2030-01-01",
             documentNumber = "AA0012345",
-            documentReference = "storage/doc-1",
-            selfieReference = "storage/selfie-1"
+            documentReference = await HttpClient.UploadDocumentAsync(),
+            selfieReference = await HttpClient.UploadDocumentAsync()
         };
 
         var first = await HttpClient.PostAsJsonAsync(
@@ -396,8 +502,8 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
                 issueDate = "2020-01-01",
                 expiryDate = "2030-01-01",
                 documentNumber = "AA0012345",
-                documentReference = "storage/doc-1",
-                selfieReference = "storage/selfie-1"
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             },
             JsonOptions);
 

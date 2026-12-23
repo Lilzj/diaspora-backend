@@ -13,6 +13,8 @@ using Diaspora.Modules.Creator.Domain.Errors;
 using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Domain.ValueObjects;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Creator.Application.Creators;
@@ -101,15 +103,18 @@ public sealed class GetCreatorReputationQueryHandler
     private readonly ICreatorProfileRepository _creators;
     private readonly CreatorContext _context;
     private readonly CreatorReputationComposer _composer;
+    private readonly ILeavingMembers _leaving;
 
     public GetCreatorReputationQueryHandler(
         ICreatorProfileRepository creators,
         CreatorContext context,
-        CreatorReputationComposer composer)
+        CreatorReputationComposer composer,
+        ILeavingMembers leaving)
     {
         _creators = creators;
         _context = context;
         _composer = composer;
+        _leaving = leaving;
     }
 
     public async Task<Result<CreatorReputationResponse>> Handle(
@@ -133,7 +138,10 @@ public sealed class GetCreatorReputationQueryHandler
         var isSelf = caller.IsSuccess && caller.Value == creator.UserId;
 
         var visible = isSelf
-            || (creator.IsDiscoverable && !creator.IsSuspended && !creator.IsRestricted);
+            || (creator.IsDiscoverable
+                && !creator.IsSuspended
+                && !creator.IsRestricted
+                && !await _leaving.IncludesAsync(UserId.From(creator.UserId), cancellationToken));
 
         if (!visible)
         {

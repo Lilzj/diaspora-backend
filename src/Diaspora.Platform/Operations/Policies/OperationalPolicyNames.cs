@@ -157,6 +157,12 @@ public static class OperationalPolicyNames
         /// 21 Dec 2026).
         /// </summary>
         public const string TrustComplaints = "trust.complaints";
+
+        /// <summary>
+        /// What members send to be checked, or attach to an appeal, and how long it stays once that is decided
+        /// (23 Dec 2026).
+        /// </summary>
+        public const string TrustEvidence = "trust.evidence";
     }
 
     /// <summary>Feature-flag policies.</summary>

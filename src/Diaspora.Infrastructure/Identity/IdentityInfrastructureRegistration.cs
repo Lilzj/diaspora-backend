@@ -77,6 +77,9 @@ public static class IdentityInfrastructureRegistration
         // Trust asks who suspended a member when they appeal it (7 Nov 2026).
         services.AddScoped<IAccountSuspensionRecord, AccountSuspensionRecord>();
 
+        // Recommendations asks whether somebody has finished joining (23 Dec 2026).
+        services.AddScoped<IMemberOnboarding, MemberOnboarding>();
+
         // Ends dated suspensions when their date passes; nothing did before 7 Nov 2026.
         services.AddHostedService<SuspensionExpirySweep>();
 

@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Creator.Domain.Enums;
 using Diaspora.Modules.Creator.Domain.Errors;
@@ -179,7 +180,9 @@ public sealed class GrantApplication : AggregateRoot<GrantApplicationId>, IAudit
 
             foreach (var reference in attachmentIds
                 .Where(reference => !string.IsNullOrWhiteSpace(reference))
-                .Select(reference => reference.Trim())
+
+                // One upload in one spelling: by identifier, as it is served.
+                .Select(reference => MediaFileReference.Read(reference)?.ToString("D") ?? reference.Trim())
                 .Distinct(StringComparer.Ordinal)
                 .Take(CreatorLimits.MaxAttachments))
             {

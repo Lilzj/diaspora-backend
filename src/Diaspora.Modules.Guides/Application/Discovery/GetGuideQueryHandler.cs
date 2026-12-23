@@ -57,7 +57,7 @@ public sealed class GetGuideQueryHandler : IQueryHandler<GetGuideQuery, GuideRes
 
         var guide = await _guides.GetForReadAsync(GuideId.From(query.GuideId), cancellationToken);
 
-        if (guide is null || !_authorization.CanSee(guide))
+        if (guide is null || !await _authorization.CanSeeAsync(guide, cancellationToken))
         {
             return Result.Failure<GuideResponse>(GuideErrors.NotFound);
         }

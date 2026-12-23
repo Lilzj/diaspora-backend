@@ -3,6 +3,7 @@ using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Community.Domain.Comments;
 using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Media.Integration;
+using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Community.Application.Services;
@@ -26,6 +27,11 @@ namespace Diaspora.Modules.Community.Application.Services;
 /// bad; a refused publish because Media was briefly unavailable is worse, and for an emergency
 /// alert it is unacceptable. Failures are logged, and the sweeper's own orphan metric is what
 /// makes a systematic problem visible.
+/// </para>
+/// <para>
+/// <b>Except for a poll's pictures (23 Dec 2026)</b>, which nothing here claimed, so they were gone after two
+/// days. They are claimed before the post is saved and in the same save, and a file that is not the author's own
+/// upload refuses the post.
 /// </para>
 /// </summary>
 public sealed class MediaAttachmentClaimer
@@ -59,6 +65,25 @@ public sealed class MediaAttachmentClaimer
                 "post",
                 cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Claims the pictures on a poll's options, for the post the poll is on: they are shown with it, and deleted with it.
+    /// </summary>
+    /// <returns>The refusal, when one of them is not the author's own upload. Do not save the post then.</returns>
+    public Task<Result> ClaimPollAsync(CommunityPost post, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+
+        // Two options may show the same picture.
+        var pictures = (post.Poll?.Options ?? [])
+            .Select(option => option.ImageMediaId?.Value)
+            .OfType<Guid>()
+            .Distinct()
+            .ToDictionary(mediaId => mediaId, _ => MediaReferenceRoles.Attachment);
+
+        return _media.ClaimWithRowAsync(
+            post.AuthorId.Value, MediaOwnerType.CommunityUpdate, post.Id.Value, pictures, cancellationToken);
     }
 
     /// <summary>

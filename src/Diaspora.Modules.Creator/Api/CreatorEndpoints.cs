@@ -172,8 +172,29 @@ internal static class CreatorVerificationEndpoints
             .WithName("AppealCreatorVerification")
             .WithSummary("Appeals a refusal. Once.");
 
-        // The reviewer's route. Needs creator:verification:review, which an applicant does not hold
-        // — and a reviewer holding it is still refused their own application.
+        // What is waiting for a reviewer. Reads other people's applications, so the route asks for the
+        // permission as well as the query does.
+        group.MapGet("/verification/review", async (
+                [FromQuery] string? state,
+                [FromQuery] int? take,
+                ISender sender,
+                HttpContext context,
+                CancellationToken cancellationToken) =>
+                PlatformResults.Ok(
+                    context,
+                    await sender.Send(
+                        new ListCreatorVerificationsForReviewQuery { State = state, Take = take },
+                        cancellationToken)))
+            .RequireAuthorization(CreatorPolicies.VerificationReview)
+            .WithName("ListCreatorVerificationsForReview")
+            .WithSummary(
+                "The applications that need a decision, the longest waiting first: submitted, under "
+                + "review and under appeal, or one of the three. Each says whether the reader may "
+                + "decide it. Reviewers only.");
+
+        // The reviewer's decision. Needs creator:verification:review, which an applicant does not hold
+        // — and a reviewer holding it is still refused their own application, and an appeal against
+        // their own refusal.
         group.MapPost("/verification/{applicationId:guid}/decide", async (
                 Guid applicationId,
                 DecideCreatorVerificationRequest request,
@@ -190,7 +211,9 @@ internal static class CreatorVerificationEndpoints
                         },
                         cancellationToken)))
             .WithName("DecideCreatorVerification")
-            .WithSummary("Reviews, requests more, approves, refuses or suspends. Reviewer only.");
+            .WithSummary(
+                "Reviews, requests more, approves, refuses or suspends. A refusal and a suspension need "
+                + "a reason, and an appeal needs another reviewer. Reviewer only.");
     }
 }
 

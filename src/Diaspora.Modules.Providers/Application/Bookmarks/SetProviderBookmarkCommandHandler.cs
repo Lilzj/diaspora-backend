@@ -46,7 +46,10 @@ public sealed class SetProviderBookmarkCommandHandler : ICommandHandler<SetProvi
         var providerId = ProviderId.From(command.ProviderId);
         var provider = await _providers.GetForReadAsync(providerId, cancellationToken);
 
-        if (provider is null || provider.IsDeleted)
+        // One already saved can still be taken off the list while nobody can open it.
+        if (provider is null
+            || provider.IsDeleted
+            || (command.IsSaved && await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken)))
         {
             return Result.Failure(ProviderErrors.NotFound);
         }

@@ -20,7 +20,8 @@ public enum NotificationPriority
     /// <summary>
     /// Overrides quiet hours, do-not-disturb and every category mute. Reserved for security and
     /// safety: a sign-in from a new country, an account suspension, a fraud alert. A member cannot
-    /// switch these off, and the preference screen says so rather than pretending they can.
+    /// switch these off, and the preference screen says so rather than pretending they can. Only the
+    /// unsubscribe link in an email does, for every email of its kind (owner, 23 Dec 2026).
     /// </summary>
     Critical = 0,
 

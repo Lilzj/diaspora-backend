@@ -66,7 +66,7 @@ public sealed class NeighborhoodStatisticsService
             profile.AreaId, countryCode: null, since, cancellationToken);
 
         var listingCount = await _listings.CountInNeighborhoodAsync(
-            profile.AreaId, cancellationToken);
+            profile.AreaId, cancellationToken: cancellationToken);
 
         return new NeighborhoodStatisticsResponse
         {
