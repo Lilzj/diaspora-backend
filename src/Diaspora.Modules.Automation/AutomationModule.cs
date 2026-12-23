@@ -105,6 +105,7 @@ public sealed class AutomationModule : IPlatformModule
         services.AddScoped<AutomationScheduleService>();
         services.AddScoped<AutomationSubjectHorizonService>();
         services.AddScoped<AutomationConditionResolver>();
+        services.AddScoped<AutomationConditionAvailability>();
 
         // Phase 5. Answers "what would this trigger carry about that subject", for a dry run and for
         // the builder's preview. Reads this module's own horizon rows first and only then asks the

@@ -29,11 +29,18 @@ namespace Diaspora.Modules.Automation.Application.Mapping;
 /// </summary>
 public static class AutomationMapper
 {
-    public static AutomationDefinitionResponse ToResponse(AutomationDefinition automation)
+    /// <summary>An automation, and how much of it can run here.</summary>
+    /// <param name="conditions">
+    /// Which checks this deployment can make. Required here and on the two methods below that need it,
+    /// so that nobody can map an automation and leave the question out.
+    /// </param>
+    public static AutomationDefinitionResponse ToResponse(
+        AutomationDefinition automation, AutomationConditionAvailability conditions)
     {
         ArgumentNullException.ThrowIfNull(automation);
+        ArgumentNullException.ThrowIfNull(conditions);
 
-        var (support, gaps) = DeriveSupport(automation);
+        var (support, gaps) = DeriveSupport(automation, conditions);
 
         return new AutomationDefinitionResponse
         {
@@ -92,24 +99,32 @@ public static class AutomationMapper
             ExecutionCount = automation.ExecutionCount,
             LastRunStatus = automation.LastRunStatus is { } status ? RunStatusName(status) : null,
             AttentionReason = automation.AttentionReason,
-            Audit =
-            [
-                .. automation.Audit
-                    .OrderByDescending(entry => entry.At)
-                    .Select(entry => new AutomationAuditEntryResponse
-                    {
-                        Action = entry.Action.ToString().ToLowerInvariant(),
-                        At = Iso(entry.At),
-                        ActorLabel = entry.ActorLabel,
-                        Provenance = "server"
-                    })
-            ],
+            Audit = AuditTrail(automation),
 
             // Always false. Nothing in this module can produce a simulated definition — a simulation
             // returns a run, never a stored rule — and §57 requires the marker to be unmissable rather
             // than inferred.
             IsSimulated = false
         };
+    }
+
+    /// <summary>What was done to an automation, newest first.</summary>
+    public static IReadOnlyList<AutomationAuditEntryResponse> AuditTrail(AutomationDefinition automation)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+
+        return
+        [
+            .. automation.Audit
+                .OrderByDescending(entry => entry.At)
+                .Select(entry => new AutomationAuditEntryResponse
+                {
+                    Action = entry.Action.ToString().ToLowerInvariant(),
+                    At = Iso(entry.At),
+                    ActorLabel = entry.ActorLabel,
+                    Provenance = "server"
+                })
+        ];
     }
 
     public static AutomationRunResponse ToResponse(AutomationRun run)
@@ -298,31 +313,7 @@ public static class AutomationMapper
     /// <summary>
     /// The catalogue, so the builder offers only what the deployment can do.
     /// </summary>
-    /// <param name="answeredExternally">
-    /// The condition keys a registered <c>IAutomationConditionSource</c> claims in this deployment.
-    /// <para>
-    /// <b>Five conditions were reported unavailable to every member while the engine evaluated them
-    /// perfectly well.</b> `walletBalance`, `subscriptionActive`, `creatorStatus`, `metricAbove` and
-    /// `metricBelow` carry <c>IsServerEvaluable: false</c> in the static catalogue, which was right
-    /// in Wave 11 when nothing answered them. Wave 12 added the seam and three modules claimed it —
-    /// Financial, Creator and Analytics — and the evaluator has read their answers out of
-    /// <c>ResolvedValues</c> ever since. This projection kept reading the static flag, so the
-    /// catalogue told members "nothing in this deployment answers for it" about five conditions this
-    /// deployment answers.
-    /// </para>
-    /// <para>
-    /// The entry's own comment said what was meant: the reason strings are "what a member is told
-    /// when that module has <i>not</i> claimed the seam in this deployment". The intent was always
-    /// dynamic; only the reading was static.
-    /// </para>
-    /// <para>
-    /// A claimed seam means the deployment has an answer path, not that every answer will arrive. A
-    /// source having a bad minute still fails the condition closed, with the same reason — that is
-    /// the evaluator's job and it is unchanged.
-    /// </para>
-    /// </param>
-    public static AutomationCatalogResponse Catalog(
-        IReadOnlySet<string>? answeredExternally = null) => new()
+    public static AutomationCatalogResponse Catalog(AutomationConditionAvailability conditions) => new()
     {
         Triggers =
         [
@@ -346,10 +337,8 @@ public static class AutomationMapper
                 {
                     Key = condition.Key,
                     Domain = condition.Domain,
-                    IsAvailable = IsConditionAvailable(condition, answeredExternally),
-                    UnavailableReason = IsConditionAvailable(condition, answeredExternally)
-                        ? null
-                        : condition.UnavailableReason,
+                    IsAvailable = conditions.WhyUnavailable(condition.Key) is null,
+                    UnavailableReason = conditions.WhyUnavailable(condition.Key),
                     RequiredCapability = null,
                     AllowedOwners = [],
                     RequiresServerEvaluation = condition.RequiresServerEvaluation,
@@ -381,7 +370,8 @@ public static class AutomationMapper
     /// unobservable trigger reports <c>BACKEND_GAP</c> whatever its actions say.
     /// </para>
     /// </summary>
-    private static (string Support, IReadOnlyList<string> Gaps) DeriveSupport(AutomationDefinition automation)
+    private static (string Support, IReadOnlyList<string> Gaps) DeriveSupport(
+        AutomationDefinition automation, AutomationConditionAvailability conditions)
     {
         var gaps = new List<string>();
         var trigger = AutomationCatalog.FindTrigger(automation.TriggerKey);
@@ -404,15 +394,76 @@ public static class AutomationMapper
 
         foreach (var condition in automation.Conditions)
         {
-            var definition = AutomationCatalog.FindCondition(condition.Key);
-
-            if (definition is null || !definition.IsServerEvaluable)
+            if (conditions.WhyUnavailable(condition.Key) is not null)
             {
                 gaps.Add(condition.Key);
             }
         }
 
         return gaps.Count == 0 ? ("CONNECTED", gaps) : ("PARTIAL", gaps);
+    }
+
+    /// <summary>
+    /// What a rule needs and whether the platform has it, for the dry run.
+    /// <para>
+    /// A <c>gap</c> is the platform's problem and never rendered as an error against the member; a
+    /// <c>missing</c> is something they can act on. Only the second blocks activation.
+    /// </para>
+    /// </summary>
+    public static IReadOnlyList<AutomationDependencyResponse> Dependencies(
+        AutomationDefinition draft, AutomationConditionAvailability conditions)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(conditions);
+
+        var dependencies = new List<AutomationDependencyResponse>();
+        var trigger = AutomationCatalog.FindTrigger(draft.TriggerKey);
+
+        dependencies.Add(new AutomationDependencyResponse
+        {
+            Kind = "trigger",
+            Label = draft.TriggerKey,
+            State = trigger?.IsAvailable == true ? "met" : "gap",
+            Detail = trigger?.UnavailableReason ?? "The platform can observe this.",
+            GapId = trigger?.IsAvailable == true ? null : draft.TriggerKey,
+            BlocksActivation = trigger?.IsAvailable != true
+        });
+
+        foreach (var action in draft.Actions)
+        {
+            var definition = AutomationCatalog.FindAction(action.Key);
+
+            dependencies.Add(new AutomationDependencyResponse
+            {
+                Kind = "action",
+                Label = action.Key,
+                State = definition?.IsAvailable == true ? "met" : "gap",
+                Detail = definition?.UnavailableReason ?? "The platform can do this.",
+                GapId = definition?.IsAvailable == true ? null : action.Key,
+                BlocksActivation = definition?.IsAvailable != true
+            });
+        }
+
+        foreach (var condition in draft.Conditions)
+        {
+            var whyUnavailable = conditions.WhyUnavailable(condition.Key);
+
+            dependencies.Add(new AutomationDependencyResponse
+            {
+                Kind = "condition",
+                Label = condition.Key,
+                State = whyUnavailable is null ? "met" : "gap",
+                Detail = whyUnavailable ?? "The platform can check this.",
+                GapId = whyUnavailable is null ? null : condition.Key,
+
+                // A condition the platform cannot answer does not block activation — it makes every
+                // run skip, which is the honest and visible outcome, and a member may still want the
+                // rule saved for the day the source ships.
+                BlocksActivation = false
+            });
+        }
+
+        return dependencies;
     }
 
     private static AutomationScheduleResponse ToScheduleResponse(AutomationDefinition automation) => new()
@@ -566,18 +617,4 @@ public static class AutomationMapper
 
     private static string Iso(DateTimeOffset value) =>
         value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// Whether this deployment can answer a condition.
-    /// <para>
-    /// An externally-sourced condition is available exactly when a source claims its key. Everything
-    /// else keeps the static answer, because nothing at run time can change whether a payload
-    /// carries a field.
-    /// </para>
-    /// </summary>
-    private static bool IsConditionAvailable(
-        ConditionCatalogEntry condition, IReadOnlySet<string>? answeredExternally) =>
-        condition.ExternalSource is not null
-            ? answeredExternally?.Contains(condition.Key) == true
-            : condition.IsServerEvaluable;
 }

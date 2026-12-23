@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Modules.Automation.Application.Engine;
 using Diaspora.Modules.Automation.Application.Mapping;
 using Diaspora.Modules.Automation.Application.Services;
 using Diaspora.Modules.Automation.Contracts.V1.Requests;
@@ -66,12 +67,16 @@ public sealed class ListAutomationsQueryHandler
 
     private readonly IAutomationRepository _automations;
     private readonly AutomationAccessService _access;
+    private readonly AutomationConditionAvailability _conditions;
 
     public ListAutomationsQueryHandler(
-        IAutomationRepository automations, AutomationAccessService access)
+        IAutomationRepository automations,
+        AutomationAccessService access,
+        AutomationConditionAvailability conditions)
     {
         _automations = automations;
         _access = access;
+        _conditions = conditions;
     }
 
     public async Task<Result<AutomationPageResponse>> Handle(
@@ -119,7 +124,7 @@ public sealed class ListAutomationsQueryHandler
 
         return Result.Success(new AutomationPageResponse
         {
-            Items = [.. page.Items.Select(AutomationMapper.ToResponse)],
+            Items = [.. page.Items.Select(automation => AutomationMapper.ToResponse(automation, _conditions))],
             NextCursor = page.NextCursor,
             TotalCount = page.TotalCount
         });
@@ -168,12 +173,16 @@ public sealed class GetAutomationQueryHandler
 {
     private readonly IAutomationRepository _automations;
     private readonly AutomationAccessService _access;
+    private readonly AutomationConditionAvailability _conditions;
 
     public GetAutomationQueryHandler(
-        IAutomationRepository automations, AutomationAccessService access)
+        IAutomationRepository automations,
+        AutomationAccessService access,
+        AutomationConditionAvailability conditions)
     {
         _automations = automations;
         _access = access;
+        _conditions = conditions;
     }
 
     public async Task<Result<AutomationDefinitionResponse>> Handle(
@@ -187,7 +196,7 @@ public sealed class GetAutomationQueryHandler
 
         return loaded.IsFailure
             ? Result.Failure<AutomationDefinitionResponse>(loaded.Error)
-            : Result.Success(AutomationMapper.ToResponse(loaded.Value.Automation));
+            : Result.Success(AutomationMapper.ToResponse(loaded.Value.Automation, _conditions));
     }
 }
 
@@ -222,7 +231,7 @@ public sealed class GetAutomationAuditQueryHandler
 
         return loaded.IsFailure
             ? Result.Failure<IReadOnlyList<AutomationAuditEntryResponse>>(loaded.Error)
-            : Result.Success(AutomationMapper.ToResponse(loaded.Value.Automation).Audit);
+            : Result.Success(AutomationMapper.AuditTrail(loaded.Value.Automation));
     }
 }
 
@@ -249,6 +258,7 @@ public sealed class CreateAutomationCommandHandler
     private readonly AutomationAccessService _access;
     private readonly AutomationRuleValidator _validator;
     private readonly AutomationScheduleService _schedule;
+    private readonly AutomationConditionAvailability _conditions;
     private readonly IIntegrationEventPublisher _publisher;
     private readonly IClock _clock;
     private readonly IOptions<AutomationOptions> _options;
@@ -258,6 +268,7 @@ public sealed class CreateAutomationCommandHandler
         AutomationAccessService access,
         AutomationRuleValidator validator,
         AutomationScheduleService schedule,
+        AutomationConditionAvailability conditions,
         IIntegrationEventPublisher publisher,
         IClock clock,
         IOptions<AutomationOptions> options)
@@ -266,6 +277,7 @@ public sealed class CreateAutomationCommandHandler
         _access = access;
         _validator = validator;
         _schedule = schedule;
+        _conditions = conditions;
         _publisher = publisher;
         _clock = clock;
         _options = options;
@@ -299,7 +311,7 @@ public sealed class CreateAutomationCommandHandler
 
         if (existing is not null)
         {
-            return Result.Success(AutomationMapper.ToResponse(existing));
+            return Result.Success(AutomationMapper.ToResponse(existing, _conditions));
         }
 
         var ownerKind = ListAutomationsQueryHandler.ParseOwnerKind(request.Scope?.OwnerKind)
@@ -399,7 +411,7 @@ public sealed class CreateAutomationCommandHandler
 
         await _schedule.SynchroniseAsync(automation, cancellationToken);
 
-        return Result.Success(AutomationMapper.ToResponse(automation));
+        return Result.Success(AutomationMapper.ToResponse(automation, _conditions));
     }
 
     internal static ConditionInput ToInput(AutomationConditionRequest condition) =>
@@ -431,6 +443,7 @@ public sealed class UpdateAutomationCommandHandler
     private readonly AutomationAccessService _access;
     private readonly AutomationRuleValidator _validator;
     private readonly AutomationScheduleService _schedule;
+    private readonly AutomationConditionAvailability _conditions;
     private readonly IClock _clock;
 
     public UpdateAutomationCommandHandler(
@@ -438,12 +451,14 @@ public sealed class UpdateAutomationCommandHandler
         AutomationAccessService access,
         AutomationRuleValidator validator,
         AutomationScheduleService schedule,
+        AutomationConditionAvailability conditions,
         IClock clock)
     {
         _automations = automations;
         _access = access;
         _validator = validator;
         _schedule = schedule;
+        _conditions = conditions;
         _clock = clock;
     }
 
@@ -566,7 +581,7 @@ public sealed class UpdateAutomationCommandHandler
 
         await _schedule.SynchroniseAsync(automation, cancellationToken);
 
-        return Result.Success(AutomationMapper.ToResponse(automation));
+        return Result.Success(AutomationMapper.ToResponse(automation, _conditions));
     }
 
     /// <summary>The precondition's resolution: what survives a JSON round trip, and no more.</summary>
@@ -590,6 +605,7 @@ public sealed class ChangeAutomationStatusCommandHandler
     private readonly AutomationAccessService _access;
     private readonly AutomationRuleValidator _validator;
     private readonly AutomationScheduleService _schedule;
+    private readonly AutomationConditionAvailability _conditions;
     private readonly IIntegrationEventPublisher _publisher;
     private readonly IClock _clock;
     private readonly IOptions<AutomationOptions> _options;
@@ -599,6 +615,7 @@ public sealed class ChangeAutomationStatusCommandHandler
         AutomationAccessService access,
         AutomationRuleValidator validator,
         AutomationScheduleService schedule,
+        AutomationConditionAvailability conditions,
         IIntegrationEventPublisher publisher,
         IClock clock,
         IOptions<AutomationOptions> options)
@@ -607,6 +624,7 @@ public sealed class ChangeAutomationStatusCommandHandler
         _access = access;
         _validator = validator;
         _schedule = schedule;
+        _conditions = conditions;
         _publisher = publisher;
         _clock = clock;
         _options = options;
@@ -699,7 +717,7 @@ public sealed class ChangeAutomationStatusCommandHandler
 
         return Result.Success(new AutomationStatusChangedResponse
         {
-            Automation = AutomationMapper.ToResponse(automation),
+            Automation = AutomationMapper.ToResponse(automation, _conditions),
             CancelledRuns = cancelled
         });
     }
