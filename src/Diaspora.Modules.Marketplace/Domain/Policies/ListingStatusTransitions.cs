@@ -70,10 +70,13 @@ public static class ListingStatusTransitions
             ListingStatus.Archived
         ],
 
-        // Expiry is reversible: extending the date brings it back.
+        // Expiry is reversible: extending the date brings it back, and so does publishing it again, as whatever
+        // it would have been: open, shut for now, or still held for a buyer.
         [ListingStatus.Expired] =
         [
+            ListingStatus.Published,
             ListingStatus.Active,
+            ListingStatus.Reserved,
             ListingStatus.Draft,
             ListingStatus.Archived
         ],

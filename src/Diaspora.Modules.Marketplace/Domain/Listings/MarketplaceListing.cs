@@ -1090,20 +1090,59 @@ public sealed class MarketplaceListing
     // ════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Publishes the listing, optionally making it available at once.
+    /// Publishes the listing, optionally making it available at once. Also the way back for one that ran out,
+    /// or that was archived and restored: it is the same listing, with its offers and whoever saved it.
     /// <para>
     /// Guarded by <see cref="IsPublishable"/>, because a listing with no photograph and no price
     /// in a search result is worse than no listing. <paramref name="activateImmediately"/> is the
     /// ordinary case; publishing without activating is the shop that wants tomorrow's drop visible
     /// today.
     /// </para>
+    /// <para>
+    /// <b>An end date that has passed does not come along.</b> One that is still ahead is kept, unless
+    /// <paramref name="expiresAt"/> gives another. A listing past its date has run out whether or not the sweep
+    /// has run to notice, as it has for a buyer.
+    /// </para>
     /// </summary>
     public Result Publish(
-        DateTimeOffset now, UserId? publishedBy = null, bool activateImmediately = true)
+        DateTimeOffset now,
+        UserId? publishedBy = null,
+        bool activateImmediately = true,
+        DateTimeOffset? expiresAt = null)
     {
         if (IsDeleted)
         {
             return Result.Failure(MarketplaceErrors.ListingDeleted);
+        }
+
+        // Restored from the archive a sold one is a draft, and it has still sold. A shop with none in stock has
+        // not sold anything.
+        if (Status == ListingStatus.Sold || Inventory is { IsSoldOut: true, Sold: > 0 })
+        {
+            return Result.Failure(MarketplaceErrors.ListingSold);
+        }
+
+        if (Status == ListingStatus.Archived)
+        {
+            return Result.Failure(MarketplaceErrors.ListingArchivedImmutable);
+        }
+
+        var hasRunOut = HasExpired(now);
+        var from = hasRunOut && ListingStatusTransitions.CanTransition(Status, ListingStatus.Expired)
+            ? ListingStatus.Expired
+            : Status;
+
+        // One that ran out while it was held for a buyer is still held for them.
+        var target = (activateImmediately, Inventory.IsFullyReserved) switch
+        {
+            (false, _) => ListingStatus.Published,
+            (true, true) => ListingStatus.Reserved,
+            _ => ListingStatus.Active
+        };
+
+        if (!ListingStatusTransitions.CanTransition(from, target))
+        {
+            return Result.Failure(MarketplaceErrors.ListingAlreadyPublished);
         }
 
         var unmet = UnmetPublishRequirements;
@@ -1112,20 +1151,21 @@ public sealed class MarketplaceListing
             return Result.Failure(MarketplaceErrors.ListingNotPublishableBecause(unmet));
         }
 
-        if (ExpiresAt is { } expiry && expiry <= now)
+        var until = expiresAt ?? (hasRunOut ? null : ExpiresAt);
+
+        if (until <= now)
         {
             return Result.Failure(MarketplaceErrors.ExpiryInPast);
         }
 
-        var target = activateImmediately ? ListingStatus.Active : ListingStatus.Published;
-
-        if (Status == target || !ListingStatusTransitions.CanTransition(Status, target))
-        {
-            return Result.Failure(MarketplaceErrors.ListingAlreadyPublished);
-        }
-
         var isFirstPublication = FirstPublishedAt is null;
         var previous = Status;
+
+        if (ExpiresAt != until)
+        {
+            ExpiresAt = until;
+            RaiseUpdated(["expiry"], publishedBy);
+        }
 
         Status = target;
         PublishedAt = now;
@@ -1134,7 +1174,10 @@ public sealed class MarketplaceListing
         ClosureReason = null;
         Touch();
 
-        RaiseStatusChanged(previous, target, now, publishedBy, reason: null);
+        if (previous != target)
+        {
+            RaiseStatusChanged(previous, target, now, publishedBy, reason: null);
+        }
 
         RaiseDomainEvent(new ListingPublishedDomainEvent
         {

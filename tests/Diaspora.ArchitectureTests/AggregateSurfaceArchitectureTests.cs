@@ -63,7 +63,8 @@ public sealed class AggregateSurfaceArchitectureTests
         // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
         // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification). 1,888 until
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).
-        ("MarketplaceListing", 1940),
+        // 1,940 until 24 Dec 2026, when one that had run out could be published again (Publish).
+        ("MarketplaceListing", 1983),
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner); 1,792 until PR 5b, when
         // what a reviewer wrote about it had to go as well.

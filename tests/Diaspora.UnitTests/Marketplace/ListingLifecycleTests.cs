@@ -1,4 +1,7 @@
 using Diaspora.Modules.Marketplace.Domain.Enums;
+using Diaspora.Modules.Marketplace.Domain.Errors;
+using Diaspora.Modules.Marketplace.Domain.Events;
+using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Policies;
 using Diaspora.Modules.Marketplace.Domain.ValueObjects;
 using Diaspora.UnitTests.Marketplace.TestData;
@@ -140,6 +143,77 @@ public class ListingLifecycleTests
     }
 
     /// <summary>
+    /// Past its date it has run out, whether or not the sweep has been round. It is the same listing, so this is not
+    /// its first publication, and its state changed only if the sweep had closed it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Publishing_brings_back_a_listing_that_ran_out(bool isNoticed)
+    {
+        var listing = MarketplaceFixtures.ActiveListing();
+        var later = RunOut(listing, isNoticed);
+        listing.ClearDomainEvents();
+
+        listing.Publish(later).IsSuccess.Should().BeTrue();
+
+        listing.Status.Should().Be(ListingStatus.Active);
+        listing.ExpiresAt.Should().BeNull("a date that has passed does not come along");
+        listing.DomainEvents.OfType<ListingPublishedDomainEvent>().Should().ContainSingle()
+            .Which.IsFirstPublication.Should().BeFalse();
+        listing.DomainEvents.OfType<ListingStatusChangedDomainEvent>().Should().HaveCount(isNoticed ? 1 : 0);
+    }
+
+    [Fact]
+    public void A_listing_that_ran_out_while_it_was_held_for_a_buyer_is_still_held_for_them()
+    {
+        var listing = MarketplaceFixtures.ActiveListing();
+        listing.HoldStock(1, Now).IsSuccess.Should().BeTrue();
+        var later = RunOut(listing);
+
+        listing.Publish(later).IsSuccess.Should().BeTrue();
+
+        listing.Status.Should().Be(ListingStatus.Reserved);
+    }
+
+    /// <summary>That is the answer whatever date comes with it. A past one is not what is in the way.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30)]
+    [InlineData(-1)]
+    public void A_listing_on_offer_cannot_be_published_again(int? days)
+    {
+        var listing = MarketplaceFixtures.ActiveListing();
+
+        listing.Publish(Now, expiresAt: days is { } ahead ? Now.AddDays(ahead) : null)
+            .Error.Should().Be(MarketplaceErrors.ListingAlreadyPublished);
+    }
+
+    /// <summary>It has sold once everything has. A shop with none in stock has not sold anything.</summary>
+    [Theory]
+    [InlineData(3, 1, true)]
+    [InlineData(3, 3, false)]
+    [InlineData(0, 0, true)]
+    public void A_listing_comes_back_from_the_archive_unless_it_has_sold(int quantity, int sold, bool comesBack)
+    {
+        var listing = MarketplaceFixtures.ActiveListing();
+        listing.SetQuantity(quantity, isTracked: true, baseRevision: null).IsSuccess.Should().BeTrue();
+
+        if (sold > 0)
+        {
+            listing.MarkSold(sold, Now).IsSuccess.Should().BeTrue();
+        }
+
+        listing.MoveTo(ListingStatus.Archived, Now, changedBy: null, reason: null).IsSuccess.Should().BeTrue();
+        listing.MoveTo(ListingStatus.Draft, Now, changedBy: null, reason: null).IsSuccess.Should().BeTrue();
+
+        var published = listing.Publish(Now);
+
+        published.IsSuccess.Should().Be(comesBack);
+        (comesBack || published.Error == MarketplaceErrors.ListingSold).Should().BeTrue();
+    }
+
+    /// <summary>
     /// A sold listing is terminal but for archival. Re-listing is a new listing: reopening this one
     /// would silently rewrite the history of everybody who offered on it.
     /// </summary>
@@ -215,5 +289,20 @@ public class ListingLifecycleTests
 
         listing.CoverImage!.MediaId.Should().Be(second);
         listing.MediaReferences.Should().ContainSingle();
+    }
+
+    /// <summary>Lets its last day pass, and answers with the day after.</summary>
+    private static DateTimeOffset RunOut(MarketplaceListing listing, bool isNoticed = true)
+    {
+        var later = Now.AddDays(2);
+        listing.SetExpiry(Now.AddDays(1), Now, baseRevision: null).IsSuccess.Should().BeTrue();
+
+        if (isNoticed)
+        {
+            listing.Expire(later).IsSuccess.Should().BeTrue();
+            listing.Status.Should().Be(ListingStatus.Expired);
+        }
+
+        return later;
     }
 }

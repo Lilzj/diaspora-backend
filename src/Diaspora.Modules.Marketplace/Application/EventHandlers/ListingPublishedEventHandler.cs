@@ -20,9 +20,8 @@ namespace Diaspora.Modules.Marketplace.Application.EventHandlers;
 /// lose the seller's work.
 /// </para>
 /// <para>
-/// The category counter is adjusted here rather than in the aggregate, because a category's listing
-/// count is a fact about the catalogue and not about any one listing — and loading the category
-/// inside the listing's own transaction would put a contended row in every publish.
+/// The category's count is not kept here but in <see cref="ListingLifecycleEventHandler"/>, which hears a listing
+/// come onto the market and leave it. A publication is not always an arrival: one that ran out was still counted.
 /// </para>
 /// </summary>
 public sealed class ListingPublishedEventHandler
@@ -73,11 +72,6 @@ public sealed class ListingPublishedEventHandler
         {
             var seller = await _sellers.GetAsync(domainEvent.SellerId, cancellationToken);
             seller?.ApplyPublishedDelta(1);
-
-            var category = await _categories.GetByKeyAsync(
-                domainEvent.CategoryKey, cancellationToken);
-
-            category?.ApplyListingDelta(1);
 
             var analytics = await _analytics.GetForListingAsync(
                 domainEvent.ListingId, cancellationToken);
