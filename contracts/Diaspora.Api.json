@@ -113692,6 +113692,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "startsOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },

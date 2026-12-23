@@ -87,6 +87,7 @@ public static class JobStatusTransitions
         // Expiry is reversible: an employer who extends the closing date reopens it.
         [JobStatus.Expired] =
         [
+            JobStatus.Published,
             JobStatus.Open,
             JobStatus.Archived
         ],
@@ -95,6 +96,7 @@ public static class JobStatusTransitions
         [JobStatus.Archived] =
         [
             JobStatus.Draft,
+            JobStatus.Published,
             JobStatus.Open
         ]
     };

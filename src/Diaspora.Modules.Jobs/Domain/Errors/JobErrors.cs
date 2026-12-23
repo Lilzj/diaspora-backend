@@ -192,6 +192,14 @@ public static class JobErrors
         JobErrorCodes.ScheduleInvalid,
         "A job starts today or later and lasts 1 to 24 hours, or 1 to 365 days.");
 
+    /// <summary>
+    /// Not <see cref="ClosingDateInPast"/>: what a simple job needs is another day for the work, and it closes
+    /// when that is over.
+    /// </summary>
+    public static readonly Error ScheduleOver = Error.Validation(
+        JobErrorCodes.ScheduleOver,
+        "The day this work was for has passed. Choose another day for it.");
+
     // ── Posting content ─────────────────────────────────────────────────────────────────────
 
     public static readonly Error TitleInvalid = Error.Validation(
