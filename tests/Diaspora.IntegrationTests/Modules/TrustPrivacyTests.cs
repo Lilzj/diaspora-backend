@@ -1327,12 +1327,6 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
             return await db.SaveChangesAsync();
         });
 
-    private Task<VerificationRequest> CheckAsync(Guid id) =>
-        Factory.ReadAsync(db => db.Set<VerificationRequest>().AsNoTracking()
-            .Include(row => row.Documents)
-            .Include(row => row.Reviews)
-            .SingleAsync(row => row.Id == VerificationRequestId.From(id)));
-
     /// <summary>What the last decision on a check gave as its reason.</summary>
     private async Task<string?> ReasonAsync(Guid check) => (await CheckAsync(check)).RejectionDetails;
 

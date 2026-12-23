@@ -1,14 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
-using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Contracts.Identity.V1.Requests;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Identity.Verification;
 using Diaspora.IntegrationTests.Common;
-using Diaspora.Platform.Messaging.Outbox.Model;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Identity;
@@ -200,27 +196,6 @@ public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
             await reader.Client.GetAsync($"{Accounts}/{member}/security-events"));
 
         return [.. events.Where(entry => entry.Type == "TrustDecisionApplied").Select(entry => entry.Description ?? "")];
-    }
-
-    /// <summary>
-    /// Every change of the account that was announced. The member's notice, their open app and the audit are made
-    /// from these. Notices cannot be counted instead, because a second one within the hour is not sent.
-    /// </summary>
-    private async Task<List<string>> AnnouncedAsync(Guid member)
-    {
-        var announced = await Factory.ReadAsync(db => db.Set<OutboxMessage>().AsNoTracking()
-            .Where(row => row.EventType.Contains(nameof(UserAccessStateChangedIntegrationEvent))
-                && row.Payload.Contains(member.ToString()))
-            .OrderBy(row => row.Sequence)
-            .Select(row => row.Payload)
-            .ToListAsync());
-
-        return
-        [
-            .. announced
-                .Select(payload => JsonSerializer.Deserialize<UserAccessStateChangedIntegrationEvent>(payload, JsonOptions)!)
-                .Select(change => $"{change.FromState} to {change.ToState}")
-        ];
     }
 
     /// <summary>The member, on a session of their own: staff ended the ones they had.</summary>

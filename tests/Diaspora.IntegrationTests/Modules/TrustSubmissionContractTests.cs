@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Trust.Domain;
@@ -24,10 +23,8 @@ namespace Diaspora.IntegrationTests.Modules;
 /// </para>
 /// </summary>
 [Collection(FinanceCollection.Name)]
-public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
+public sealed class TrustSubmissionContractTests : TrustOutcomeTestBase
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     public TrustSubmissionContractTests(CustomWebApplicationFactory factory) : base(factory) { }
 
     /// <summary>
@@ -234,6 +231,49 @@ public sealed class TrustSubmissionContractTests : PooledIdentityTestBase
             .CountAsync(candidate => candidate.CorrelationId == correlation);
 
         matching.Should().Be(1, "one claim, one case, however many times it was sent");
+    }
+
+    /// <summary>
+    /// The identifier says that it is the same message, whatever is in it, so a queue that delivers it late never puts a
+    /// check back in front of a reviewer (23 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task A_message_delivered_again_answers_no_reviewer()
+    {
+        var member = await RegisteredMemberAsync();
+        var correlation = Guid.NewGuid();
+        var providerId = Guid.NewGuid();
+        var first = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(BusinessClaim(member, providerId, correlation)));
+        await DecideAsync(first.Value.VerificationId, AskForMore);
+        var waiting = await RecordOfAsync(first.Value.VerificationId);
+
+        var again = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(BusinessClaim(member, providerId, correlation)));
+
+        again.Value.IsDuplicate.Should().BeTrue();
+        again.Value.Status.Should().Be(nameof(VerificationStatus.NeedMoreInfo));
+        (await RecordOfAsync(first.Value.VerificationId)).Should().Equal(waiting);
+    }
+
+    /// <summary>
+    /// Their identity check is theirs to answer, on the form that takes a selfie. A module that asks about them joins it.
+    /// </summary>
+    [Fact]
+    public async Task A_module_that_asks_about_the_member_does_not_answer_for_them()
+    {
+        var person = await NewcomerAsync();
+        var check = await AskAboutThemselvesAsync(person);
+        await DecideAsync(check, AskForMore);
+        var waiting = await RecordOfAsync(check);
+
+        var joined = await WithSubmissionAsync(submission => submission.SubmitAsync(
+            BusinessClaim(person.Id, evidence: [TrustVerificationEvidence.Document(Guid.NewGuid(), "NationalId")])
+                with { VerificationType = "Identity" }));
+
+        joined.Value.VerificationId.Should().Be(check);
+        joined.Value.IsDuplicate.Should().BeTrue();
+        (await RecordOfAsync(check)).Should().Equal(waiting);
     }
 
     [Fact]

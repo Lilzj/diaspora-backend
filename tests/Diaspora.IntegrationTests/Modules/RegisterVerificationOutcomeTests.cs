@@ -62,6 +62,21 @@ public sealed class RegisterVerificationOutcomeTests : TrustOutcomeTestBase
         (await IsVerifiedAsync(editor, entry)).Should().BeTrue("the check that gave it still stands");
     }
 
+    [Theory]
+    [InlineData("authorities")]
+    [InlineData("embassies")]
+    public async Task What_a_reviewer_asks_for_is_sent_by_asking_again(string register)
+    {
+        var editor = await StaffAsync("Admin");
+        var entry = await AddAsync(editor, register);
+        var asked = await AskAboutAsync(editor, entry);
+
+        await SendWhatWasAskedForAsync(asked, document => AskAsync(editor, entry, document));
+        await DecideAsync(asked, Approve);
+
+        (await IsVerifiedAsync(editor, entry)).Should().BeTrue();
+    }
+
     // ── Seeding and reading ──────────────────────────────────────────────────────────────────
 
     private sealed record Entry(string Register, Guid Id)
@@ -95,10 +110,10 @@ public sealed class RegisterVerificationOutcomeTests : TrustOutcomeTestBase
         return new Entry(register, (added.IssuingAuthorityId ?? added.EmbassyId)!.Value);
     }
 
-    private static Task<HttpResponseMessage> AskAsync(Person editor, Entry entry) =>
+    private static Task<HttpResponseMessage> AskAsync(Person editor, Entry entry, Guid? document = null) =>
         editor.Client.PostAsJsonAsync(
             $"{entry.Path}/verification",
-            new { evidence = new[] { new { mediaId = Guid.NewGuid() } } },
+            new { evidence = new[] { new { mediaId = document ?? Guid.NewGuid() } } },
             JsonOptions);
 
     /// <summary>Asks, and gives the case a reviewer then holds. The route answers with the record alone.</summary>
