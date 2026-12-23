@@ -2,6 +2,7 @@ using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Domain.ValueObjects;
 using Diaspora.Modules.Recommendations.Observability;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 
@@ -27,11 +28,14 @@ public sealed class CandidateProjector
 {
     private readonly IRecommendationCandidateRepository _candidates;
     private readonly IGuidGenerator _guids;
+    private readonly IErasedMemberCheck _erased;
 
-    public CandidateProjector(IRecommendationCandidateRepository candidates, IGuidGenerator guids)
+    public CandidateProjector(
+        IRecommendationCandidateRepository candidates, IGuidGenerator guids, IErasedMemberCheck erased)
     {
         _candidates = candidates;
         _guids = guids;
+        _erased = erased;
     }
 
     /// <summary>
@@ -40,11 +44,24 @@ public sealed class CandidateProjector
     /// Idempotent, which it has to be: integration event delivery is at-least-once, so the same
     /// publication arrives twice as a matter of course.
     /// </para>
+    /// <para>
+    /// <b>Refreshes only, when the event did not carry a title.</b> How often a guide was read, or what
+    /// somebody thought of a provider, can arrive for a subject that was never published or was withdrawn
+    /// so long ago that its candidate has been deleted. A candidate made from that would be a card with
+    /// nothing on it.
+    /// </para>
     /// </summary>
-    public async Task<RecommendationCandidate> ProjectAsync(
+    /// <returns>The candidate, or null when there is none and the event could not name one.</returns>
+    public async Task<RecommendationCandidate?> ProjectAsync(
         CandidateProjectionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.Title) &&
+            await _candidates.FindAsync(request.TargetType, request.TargetId, cancellationToken) is null)
+        {
+            return null;
+        }
 
         var candidate = await _candidates.GetOrProjectAsync(
             request.TargetType,
@@ -260,6 +277,12 @@ public sealed class CandidateProjector
     /// that publishes a withdrawal for something published before this module existed. Silence is
     /// correct: there is nothing to withdraw.
     /// </para>
+    /// <para>
+    /// <b>Deletes it instead when its owner has been erased (23 Dec 2026).</b> A withdrawn candidate keeps
+    /// its title and summary for a while in case the subject comes back, and an erased member's will not.
+    /// Asked here as well as in this module's own erasure, because an erasure takes a member's pages down by
+    /// publishing that it did, and those events arrive after this module's part of it has run.
+    /// </para>
     /// </summary>
     public async Task WithdrawAsync(
         RecommendationTargetType targetType,
@@ -273,9 +296,17 @@ public sealed class CandidateProjector
             return;
         }
 
-        candidate.Withdraw();
+        if (candidate.OwnerUserId is { } owner &&
+            await _erased.IsErasedAsync(owner.Value, cancellationToken))
+        {
+            _candidates.Purge(candidate);
+        }
+        else
+        {
+            candidate.Withdraw();
 
-        _candidates.Update(candidate);
+            _candidates.Update(candidate);
+        }
 
         RecommendationTelemetry.CandidatesWithdrawn.Add(
             1, new KeyValuePair<string, object?>("target_type", targetType.ToString()));

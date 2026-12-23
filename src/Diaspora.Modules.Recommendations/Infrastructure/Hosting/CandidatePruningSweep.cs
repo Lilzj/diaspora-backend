@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace Diaspora.Modules.Recommendations.Infrastructure.Hosting;
 
 /// <summary>
-/// Retires candidates whose sources withdrew them long ago.
+/// Deletes candidates whose sources withdrew them long ago.
 /// <para>
 /// <b>The projection is append-mostly and would otherwise grow without bound.</b> Every job ever
 /// posted, every flat ever listed, every event that has happened — the table accumulates the
@@ -23,6 +23,11 @@ namespace Diaspora.Modules.Recommendations.Infrastructure.Hosting;
 /// truth for the analytics — "this was recommendable until Tuesday" explains a drop in acceptance —
 /// and a source that unpublishes and republishes within a day is common enough that pruning
 /// immediately would mean re-projecting from scratch.
+/// </para>
+/// <para>
+/// <b>And it ends.</b> A candidate is a copy of what somebody else published, title and summary included,
+/// so after the delay the row goes, and does not only stop being found. What an erased member had
+/// published does not wait for it: see <c>CandidateProjector.WithdrawAsync</c>.
 /// </para>
 /// </summary>
 public sealed class CandidatePruningSweep : BackgroundService
