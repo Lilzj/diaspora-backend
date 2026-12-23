@@ -161,6 +161,23 @@ public sealed class CreatorContext
         >= Platform.Services.Models.TrustLevel.Verified;
 
     /// <summary>
+    /// The same question about several members, asked once: the ones Trust says are verified.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> WhoseIdentityIsVerifiedAsync(
+        IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+
+        var levels = await _trust.GetTrustLevelsAsync(
+            [.. userIds.Select(SharedKernel.Identity.UserId.From)], cancellationToken);
+
+        return levels
+            .Where(level => level.Value >= Platform.Services.Models.TrustLevel.Verified)
+            .Select(level => level.Key.Value)
+            .ToHashSet();
+    }
+
+    /// <summary>
     /// Whether the caller has finished onboarding.
     /// <para>
     /// <b>Read from the permission set, and that is the least-coupled signal available.</b>

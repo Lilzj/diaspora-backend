@@ -37,6 +37,7 @@ public static class CreatorErrorCodes
     public const string NotAuthenticated = Prefix + "not-authenticated";
     public const string NotOwner = Prefix + "not-yours";
     public const string ReviewerCannotDecideOwn = Prefix + "review.self";
+    public const string ReviewerCannotDecideAppeal = Prefix + "review.same-reviewer";
     public const string NotAReviewer = Prefix + "review.forbidden";
 
     // ── Standing ────────────────────────────────────────────────────────────────────────────
@@ -50,6 +51,8 @@ public static class CreatorErrorCodes
     public const string VerificationInvalidTransition = Prefix + "verification.invalid-transition";
     public const string VerificationRequirementsUnmet = Prefix + "verification.requirements-unmet";
     public const string VerificationCannotAppeal = Prefix + "verification.cannot-appeal";
+    public const string VerificationReasonRequired = Prefix + "verification.reason-required";
+    public const string VerificationRequestEmpty = Prefix + "verification.request-empty";
     public const string EvidenceLimitReached = Prefix + "verification.evidence-limit";
     public const string EvidenceKindUnknown = Prefix + "verification.evidence-kind";
 

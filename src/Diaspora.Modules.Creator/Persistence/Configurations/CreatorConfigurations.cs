@@ -285,5 +285,7 @@ public sealed class CreatorVerificationConfiguration
         builder.Ignore(application => application.DomainEvents);
         builder.Ignore(application => application.CanResubmit);
         builder.Ignore(application => application.CanAppeal);
+        builder.Ignore(application => application.AppealReason);
+        builder.Ignore(application => application.WaitingSince);
     }
 }
