@@ -105,7 +105,13 @@ public sealed class SubmitOrganizationVerificationCommandHandler
             return Result.Failure<OrganizationResponse>(submitted.Error);
         }
 
-        var marked = organization.SubmitForVerification(submitted.Value, caller.Value, now);
+        var (verificationId, isAnswer) = submitted.Value;
+
+        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record but
+        // the evidence, which was attached above.
+        var marked = isAnswer && organization.TrustMark.VerificationId == verificationId
+            ? Result.Success()
+            : organization.SubmitForVerification(verificationId, caller.Value, now);
 
         if (marked.IsFailure)
         {

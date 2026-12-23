@@ -275,7 +275,11 @@ public sealed class ProviderVerificationDisclosureTests : PooledIdentityTestBase
         var accepted = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new SubmitProviderVerificationCommand
         {
             ProviderId = business.Value,
-            Request = new SubmitProviderVerificationRequest { Kind = "Business", EvidenceMediaIds = [Guid.NewGuid()] }
+            Request = new SubmitProviderVerificationRequest
+            {
+                Kind = "Business",
+                EvidenceMediaIds = [await owner.Client.UploadIdentityPhotoAsync()]
+            }
         });
 
         accepted.IsSuccess.Should().BeTrue(accepted.IsFailure ? accepted.Error.Code : null);

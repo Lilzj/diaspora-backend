@@ -330,11 +330,12 @@ public sealed class SubmitEmbassyVerificationCommandHandler
             return Result.Failure<EmbassyResponse>(submitted.Error);
         }
 
-        // The same case again means that it is still open.
+        // The same case again means that it is still open, or that this answered its reviewer (23 Dec 2026).
         if (submitted.Value.CaseId == embassy.VerificationCaseId)
         {
-            return Result.Failure<EmbassyResponse>(
-                IntelligenceErrors.VerificationAlreadyPending);
+            return submitted.Value.IsAnswer
+                ? Result.Success(IntelligenceDirectoryMapper.ToResponse(embassy, locale: null, forEditor: true))
+                : Result.Failure<EmbassyResponse>(IntelligenceErrors.VerificationAlreadyPending);
         }
 
         embassy.RecordVerificationCase(submitted.Value.CaseId);

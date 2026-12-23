@@ -17,7 +17,8 @@ namespace Diaspora.Modules.CommunityLife.Application.Services;
 /// <para>
 /// <b>What it may do is ask.</b> Approval, rejection, revocation, badge assignment and outcome
 /// publication are Trust's alone — which is why this returns a case identifier rather than a
-/// decision, and why nothing in this file can set a <c>CommunityLifeTrustMark</c> to verified.
+/// decision, and why nothing in this file can set a <c>CommunityLifeTrustMark</c> to verified. Beside it, it says
+/// whether the ask answered a reviewer who had wanted more.
 /// </para>
 /// <para>
 /// <b>Why a verified organization matters.</b> A badge on a church, a mosque or a charity is the
@@ -61,7 +62,7 @@ public sealed class CommunityLifeTrustProvider
     /// one that was refused could never be checked again.
     /// </para>
     /// </summary>
-    public async Task<Result<Guid>> SubmitAsync(
+    public async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitAsync(
         Organization organization,
         UserId requestedBy,
         IReadOnlyList<Guid> evidenceMediaIds,
@@ -80,7 +81,7 @@ public sealed class CommunityLifeTrustProvider
                 "Verification requested for organization {OrganizationId} but no Trust engine is loaded.",
                 organization.Id.Value);
 
-            return Result.Failure<Guid>(CommunityLifeErrors.VerificationUnavailable);
+            return Result.Failure<(Guid, bool)>(CommunityLifeErrors.VerificationUnavailable);
         }
 
         var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -138,10 +139,10 @@ public sealed class CommunityLifeTrustProvider
 
                 // Trust's own refusal reason is passed through unchanged. Replacing it with a
                 // generic message would leave the claimant unable to fix what was wrong.
-                return Result.Failure<Guid>(result.Error);
+                return Result.Failure<(Guid, bool)>(result.Error);
             }
 
-            return Result.Success(result.Value.VerificationId);
+            return Result.Success((result.Value.VerificationId, result.Value.IsAnswer));
         }
         catch (OperationCanceledException)
         {
@@ -155,7 +156,7 @@ public sealed class CommunityLifeTrustProvider
                 "Submitting organization {OrganizationId} for verification failed.",
                 organization.Id.Value);
 
-            return Result.Failure<Guid>(CommunityLifeErrors.VerificationUnavailable);
+            return Result.Failure<(Guid, bool)>(CommunityLifeErrors.VerificationUnavailable);
         }
 #pragma warning restore CA1031
     }

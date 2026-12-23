@@ -31,6 +31,17 @@ public interface ICampaignOrganizerAuthority
     /// </para>
     /// </summary>
     Task<string?> DescribeAsync(Guid organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The organizations whose fundraising this member may run, and nobody would be left to run without them.
+    /// <para>
+    /// <b>What an account deletion asks (23 Dec 2026).</b> The money in one of these would be out of everybody's
+    /// reach. In any other organization it is for those who stay. About a member and not about the caller, because
+    /// the deletion asks once more when its day comes, and nobody is signed in then.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlySet<Guid>> FindRunByNobodyElseAsync(
+        Guid userId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -50,4 +61,9 @@ public sealed class DenyingCampaignOrganizerAuthority : ICampaignOrganizerAuthor
     public Task<string?> DescribeAsync(
         Guid organizationId, CancellationToken cancellationToken = default) =>
         Task.FromResult<string?>(null);
+
+    /// <summary>None: with nothing registered there is no organization campaign at all.</summary>
+    public Task<IReadOnlySet<Guid>> FindRunByNobodyElseAsync(
+        Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 }

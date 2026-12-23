@@ -104,7 +104,7 @@ public sealed class VerificationWorkflowTests
         request.Reject(Reviewer, "Compliance", VerificationRejectionReason.INVALID_DOCUMENT, "Blurred.", Now);
 
         // Rejected → Approved is not in the transition table. The only route from a refusal
-        // to a grant is through an appeal, or by reopening for a fresh review.
+        // to a grant is through an appeal, or a check of its own.
         var approve = () => request.Approve(Reviewer, "Compliance", null, Now);
 
         approve.Should().Throw<DomainException>()

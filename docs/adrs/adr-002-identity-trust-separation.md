@@ -53,6 +53,10 @@ How far a decision reaches (23 December 2026):
   hears either way, because a member who asked again is waiting for an answer.
 - **Part of an approval gives nothing.** A reviewer who approves only part of a check says what is
   still missing, and Trust sends `Unchanged`. `Granted` comes when the rest is approved.
+- **Asking for more moves nobody, and neither does the answer.** A reviewer who cannot decide asks
+  the person for more, and the check waits for them. What they send goes on the same check, and
+  Trust tells Identity nothing: the account moved when the check was first sent, and another check
+  may have moved it since.
 - **Only a check on the person gives them their money back.** Financial restricts an account when
   its owner stops being verified, and opens it again on an approval that verifies them. An account
   that was never restricted opens on any whole approval, a confirmed phone number included.

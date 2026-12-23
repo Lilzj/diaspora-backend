@@ -76,6 +76,22 @@ public class MediaOwnerTypeCompatibilityTests
     }
 
     /// <summary>
+    /// The pages and the application that hold their own files since 23 Dec 2026, appended the same way. Media's rows
+    /// hold the name, so the name is as fixed as the number.
+    /// </summary>
+    [Theory]
+    [InlineData(MediaOwnerType.SellerProfile, 16, "sellerProfile")]
+    [InlineData(MediaOwnerType.LandlordProfile, 17, "landlordProfile")]
+    [InlineData(MediaOwnerType.GrantApplication, 18, "grantApplication")]
+    public void Every_owner_type_that_came_after_the_comment_is_appended_too(
+        MediaOwnerType type, int expected, string wire)
+    {
+        ((int)type).Should().Be(expected);
+        MediaWireNames.ToWire(type).Should().Be(wire);
+        MediaWireNames.ParseOrDefault(wire, MediaOwnerType.Other).Should().Be(type);
+    }
+
+    /// <summary>
     /// <b>The claim path is a string, and this is the string.</b> Community claims a comment's
     /// attachment by sending <c>nameof(MediaOwnerType.Comment)</c> through Media's frozen request
     /// contract; if the name did not round-trip through the wire mapping, the claim would be

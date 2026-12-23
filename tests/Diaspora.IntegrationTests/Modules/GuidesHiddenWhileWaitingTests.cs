@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
 using FluentAssertions;
@@ -110,8 +109,11 @@ public sealed class GuidesHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
         await AnswersAsForNothingAsync(reader.Client, Root + "/{0}", guide);
         await AnswersAsForNothingAsync(reader.Client, Root + "/{0}/versions", guide);
 
-        (await reader.Client.PostAsJsonAsync(
-                $"{Root}/{guide}/suggestions", new { proposedContent = "Start before sunrise." }, JsonOptions))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await RefusesAsForNothingAsync(
+            reader.Client,
+            HttpMethod.Post,
+            Root + "/{0}/suggestions",
+            guide,
+            new { proposedContent = "Start before sunrise." });
     }
 }

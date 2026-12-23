@@ -94,6 +94,12 @@ public interface ICommunityRepository
     /// <summary>Whether a handle is already held. See the interface summary.</summary>
     Task<bool> IsSlugTakenAsync(CommunitySlug slug, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Whether a community will be archived with the account of its owner, because they wait for that to be
+    /// deleted and nobody else belongs to it.
+    /// </summary>
+    Task<bool> IsClosingAsync(CommunityId id, CancellationToken cancellationToken = default);
+
     Task<CursorPagedResult<CommunityAggregate>> SearchAsync(
         CommunityDirectoryFilter filter, CancellationToken cancellationToken = default);
 

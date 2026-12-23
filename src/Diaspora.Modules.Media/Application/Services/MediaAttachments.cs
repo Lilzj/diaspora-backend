@@ -21,18 +21,21 @@ namespace Diaspora.Modules.Media.Application.Services;
 /// <para>
 /// <b>The two erase operations are the exception (21 Dec 2026)</b>, and hand straight to
 /// <see cref="MediaEraser"/>: an erasure has no caller to authorise and must not save on its own. See
-/// <see cref="IMediaAttachments.EraseAsync"/>.
+/// <see cref="IMediaAttachments.EraseAsync"/>. So are the two that claim and let go of files with the row that names
+/// them (23 Dec 2026), which hand to <see cref="MediaClaims"/> for the same second reason.
 /// </para>
 /// </summary>
 public sealed class MediaAttachments : IMediaAttachments
 {
     private readonly ISender _sender;
     private readonly MediaEraser _eraser;
+    private readonly MediaClaims _claims;
 
-    public MediaAttachments(ISender sender, MediaEraser eraser)
+    public MediaAttachments(ISender sender, MediaEraser eraser, MediaClaims claims)
     {
         _sender = sender;
         _eraser = eraser;
+        _claims = claims;
     }
 
     public Task<Result<MediaAssetResponse>> AttachAsync(
@@ -42,6 +45,22 @@ public sealed class MediaAttachments : IMediaAttachments
 
         return _sender.Send(new AttachMediaCommand { Request = request }, cancellationToken);
     }
+
+    public Task<Result> ClaimWithRowAsync(
+        Guid memberId,
+        MediaOwnerType ownerType,
+        Guid ownerId,
+        IReadOnlyDictionary<Guid, string> files,
+        CancellationToken cancellationToken = default) =>
+        _claims.ClaimAsync(
+            UserId.From(memberId), OwnerOf(ownerType, ownerId), files, sharing: false, cancellationToken);
+
+    public Task<int> ReleaseWithRowAsync(
+        MediaOwnerType ownerType,
+        Guid ownerId,
+        IReadOnlyCollection<Guid> stillNamed,
+        CancellationToken cancellationToken = default) =>
+        _claims.ReleaseAsync(OwnerOf(ownerType, ownerId), stillNamed, cancellationToken);
 
     public Task<Result<ProfileImageResponse>> PublishProfileImageAsync(
         Guid mediaId, string role, CancellationToken cancellationToken = default) =>
@@ -75,12 +94,16 @@ public sealed class MediaAttachments : IMediaAttachments
     }
 
     public Task<int> EraseForOwnerAsync(
-        MediaOwnerType ownerType, Guid ownerId, CancellationToken cancellationToken = default)
+        MediaOwnerType ownerType, Guid ownerId, CancellationToken cancellationToken = default) =>
+        _eraser.EraseForOwnerAsync(OwnerOf(ownerType, ownerId), cancellationToken);
+
+    /// <summary>The owner a module means. One that names nothing is a mistake in the module, not in what a member sent.</summary>
+    private static MediaOwner OwnerOf(MediaOwnerType ownerType, Guid ownerId)
     {
         if (ownerType == MediaOwnerType.Unassigned)
         {
             throw new ArgumentException(
-                "Unclaimed uploads belong to nobody yet; erase them by identifier.", nameof(ownerType));
+                "Unclaimed uploads belong to nobody yet; name them by identifier.", nameof(ownerType));
         }
 
         var owner = MediaOwner.TryCreate(ownerType, ownerId);
@@ -90,6 +113,6 @@ public sealed class MediaAttachments : IMediaAttachments
             throw new ArgumentException(owner.Error.Description, nameof(ownerId));
         }
 
-        return _eraser.EraseForOwnerAsync(owner.Value, cancellationToken);
+        return owner.Value;
     }
 }

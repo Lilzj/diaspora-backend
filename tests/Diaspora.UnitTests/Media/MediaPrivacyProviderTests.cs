@@ -29,8 +29,12 @@ public sealed class MediaPrivacyProviderTests
         [MediaOwnerType.Unassigned] = true,
         [MediaOwnerType.UserProfile] = true,
 
-        // An identity document. Trust takes the ones a check names before Media is asked.
+        // What was sent with a check or an appeal. Trust takes the ones its rows name before Media is asked.
         [MediaOwnerType.Verification] = true,
+
+        // A page of the member's own, like their profile.
+        [MediaOwnerType.SellerProfile] = true,
+        [MediaOwnerType.LandlordProfile] = true,
 
         // Housing's and Marketplace's to erase, and said to be still held.
         [MediaOwnerType.HousingListing] = false,
@@ -45,6 +49,7 @@ public sealed class MediaPrivacyProviderTests
         [MediaOwnerType.Organization] = false,
         [MediaOwnerType.Message] = false,
         [MediaOwnerType.Comment] = false,
+        [MediaOwnerType.GrantApplication] = false,
 
         // Claimed by no module, so nothing shows one to anybody.
         [MediaOwnerType.Community] = true,
@@ -82,10 +87,9 @@ public sealed class MediaPrivacyProviderTests
     }
 
     /// <summary>
-    /// Trust names its evidence by identifier and never claims it in Media, so an identity document looks exactly
-    /// like an upload nobody used, but for its kind. What an organisation proves itself with is claimed for it, and
-    /// is told from its logo by the role. Trust has taken what a check names by the time this runs; these were
-    /// uploaded for one and never sent (23 Dec 2026).
+    /// An identity document that was never sent looks exactly like an upload nobody used, but for its kind. What an
+    /// organisation proved itself with is claimed for it, and is told from its logo by the role. Trust has taken what a
+    /// check names by the time this runs.
     /// </summary>
     [Fact]
     public async Task An_identity_document_no_check_names_goes_and_is_counted_as_one()

@@ -195,7 +195,7 @@ public sealed class CountryRelocationTests : PooledIdentityTestBase
             {
                 countryCode,
                 documentType = "UtilityBill",
-                documentReference = "media:" + Guid.NewGuid(),
+                documentReference = await HttpClient.UploadDocumentAsync(),
                 arrivalDate,
                 expertiseAreas = new[] { "Housing" }
             });

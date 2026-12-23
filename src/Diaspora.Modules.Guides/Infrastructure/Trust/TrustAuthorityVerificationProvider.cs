@@ -88,7 +88,7 @@ public sealed class TrustAuthorityVerificationProvider : IAuthorityVerificationP
         return submitted.IsFailure
             ? Result.Failure<AuthorityVerificationOutcome>(submitted.Error)
             : Result.Success(
-                AuthorityVerificationOutcome.Deferred(submitted.Value.VerificationId));
+                AuthorityVerificationOutcome.Deferred(submitted.Value.VerificationId, submitted.Value.IsAnswer));
     }
 
     /// <summary>

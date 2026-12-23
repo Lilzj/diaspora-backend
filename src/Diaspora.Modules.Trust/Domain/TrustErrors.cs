@@ -69,9 +69,13 @@ public static class TrustErrors
         TrustErrorCodes.DocumentTypeUnsupported,
         "That document type is not one this platform recognises.");
 
-    public static readonly Error DocumentNotFound = Error.NotFound(
+    /// <summary>
+    /// A check or an appeal names a file that is not the member's own upload, or one that is gone (23 Dec 2026). The two
+    /// are not told apart: which it is would say whether an identifier somebody guessed is a real file.
+    /// </summary>
+    public static readonly Error DocumentNotFound = Error.Validation(
         TrustErrorCodes.DocumentNotFound,
-        "That document could not be found.");
+        "We could not find one of the files you added. Please add it again.");
 
     public static readonly Error DocumentExpired = Error.Validation(
         TrustErrorCodes.DocumentExpired,

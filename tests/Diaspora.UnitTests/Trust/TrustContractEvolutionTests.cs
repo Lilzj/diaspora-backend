@@ -62,7 +62,7 @@ public sealed class TrustContractEvolutionTests
     {
         var request = VerificationRequest
             .Open(Member, VerificationType.Diaspora, Now)
-            .WithDiasporaClaim("NG", "GB", null);
+            .WithDiasporaClaim("NG", "GB");
 
         request.AttachDocument(VerificationDocumentType.Passport, "storage/key", Now);
         request.Queue(Now, TimeSpan.FromHours(48));

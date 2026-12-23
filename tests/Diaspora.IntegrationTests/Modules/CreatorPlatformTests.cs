@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Creator.Application.Grants;
 using Diaspora.Modules.Creator.Application.Verification;
@@ -1245,6 +1246,91 @@ public sealed class CreatorPlatformTests : IdentityTestBase
 
         theirs.Should().BeEmpty("a second member sees their own empty list, not the first's");
     }
+
+    /// <summary>
+    /// <b>What an applicant attached is there when somebody gets round to reading it.</b> Nothing held these files until
+    /// 23 Dec 2026, so Media deleted them two days after they were uploaded.
+    /// </summary>
+    [Fact]
+    public async Task The_files_attached_to_an_application_stay_with_it_until_they_are_taken_off()
+    {
+        await ContributorAsync();
+
+        var applications = await ApplicationsToTheFundAsync();
+        var budget = await HttpClient.UploadAsync();
+        var letter = await HttpClient.UploadAsync();
+
+        // By identifier, and the way the app names an upload elsewhere. One upload is written down in one way.
+        var draft = await ReadDataAsync<GrantApplicationDto>(
+            await ApplyAsync(applications, budget.ToString(), MediaFileReference.To(letter)));
+
+        draft.AttachmentIds.Should().BeEquivalentTo(budget.ToString(), letter.ToString());
+
+        await Factory.SweepAfterAsync(UploadTestDriver.PastTheGrace, budget, letter);
+        (await Factory.KeptAsync(budget, letter)).Should().Equal(budget, letter);
+
+        var submitted = await ReadDataAsync<GrantApplicationDto>(
+            await ApplyAsync($"{applications}/submit", letter.ToString()));
+
+        submitted.State.Should().Be("Submitted");
+
+        await Factory.SweepUploadsAsync();
+        (await Factory.KeptAsync(budget, letter)).Should().Equal([letter], "the other was taken off before it was sent");
+    }
+
+    [Fact]
+    public async Task An_application_takes_only_the_applicants_own_uploads()
+    {
+        await AuthenticateAsync();
+        var theirs = await HttpClient.UploadAsync();
+
+        await ContributorAsync();
+        var applications = await ApplicationsToTheFundAsync();
+
+        (await Refusal.ReadAsync(await ApplyAsync(applications, theirs.ToString()))).Should().Be(Refusal.FileNotFound);
+        (await MineAsync()).Should().BeEmpty("no draft was opened");
+
+        await ReadDataAsync<GrantApplicationDto>(await ApplyAsync(applications));
+
+        (await Refusal.ReadAsync(await ApplyAsync($"{applications}/submit", theirs.ToString())))
+            .Should().Be(Refusal.FileNotFound);
+
+        var draft = (await MineAsync()).Should().ContainSingle().Subject;
+        draft.State.Should().Be("Draft", "it was not sent");
+        draft.AttachmentIds.Should().BeEmpty();
+
+        (await Factory.HolderAsync(theirs)).Should().BeNull();
+
+        async Task<List<GrantApplicationDto>> MineAsync() => await ReadDataAsync<List<GrantApplicationDto>>(
+            await HttpClient.GetAsync($"{Grants}/applications/me"));
+    }
+
+    /// <summary>Where a member's application to the seeded fund is saved. It is sent one step below.</summary>
+    private async Task<string> ApplicationsToTheFundAsync()
+    {
+        var grants = await ReadDataAsync<List<GrantDto>>(await HttpClient.GetAsync(Grants));
+
+        return $"{Grants}/{grants.Single(grant => grant.Key == "community-project-fund").GrantId}/applications";
+    }
+
+    /// <summary>Saves or sends an application with an answer to everything, and these files.</summary>
+    private Task<HttpResponseMessage> ApplyAsync(string route, params string[] attachmentIds) =>
+        HttpClient.PostAsJsonAsync(
+            route,
+            new
+            {
+                answers = new Dictionary<string, string>
+                {
+                    ["project-name"] = "Saturday paperwork clinic",
+                    ["summary"] = "Two hours a week helping people with forms.",
+                    ["people-reached"] = "40",
+                    ["category"] = "legal",
+                    ["budget"] = "Room hire and printing."
+                },
+                attachmentIds,
+                acceptedDeclarations = new[] { "declaration-1", "declaration-2" }
+            },
+            JsonOptions);
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // CREATOR-GAP-006 — the Creator Academy
@@ -2529,8 +2615,8 @@ public sealed class CreatorPlatformTests : IdentityTestBase
                 {
                     documentType = "Passport",
                     issueCountry = "NG",
-                    documentReference = $"media:{Guid.NewGuid():N}",
-                    selfieReference = $"media:{Guid.NewGuid():N}",
+                    documentReference = await HttpClient.UploadDocumentAsync(),
+                    selfieReference = await HttpClient.UploadDocumentAsync(),
                     documentNumber = "A0000000",
                     expiryDate = DateOnly.FromDateTime(DateTime.UtcNow.AddYears(5))
                 },
@@ -2990,7 +3076,8 @@ public sealed class CreatorPlatformTests : IdentityTestBase
         Dictionary<string, string> Answers,
         MoneyDto? AwardedAmount,
         string? FundingReference,
-        bool CanWithdraw);
+        bool CanWithdraw,
+        List<string> AttachmentIds);
 
     private sealed record SectionDto(string Key, string Title, List<Guid> CourseIds);
 

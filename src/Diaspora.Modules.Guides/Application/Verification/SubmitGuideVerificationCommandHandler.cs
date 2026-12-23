@@ -85,9 +85,10 @@ public sealed class SubmitGuideVerificationCommandHandler
             return Result.Failure<GuideVerificationStatusResponse>(outcome.Error);
         }
 
-        var now = _clock.UtcNow;
-        var submitted = guide.SubmitForVerification(
-            now, caller.Value, outcome.Value.VerificationId);
+        // An answer to a reviewer (23 Dec 2026) is on the case that this guide waits for already: nothing to record.
+        var submitted = outcome.Value.IsAnswer && guide.TrustMark.VerificationId == outcome.Value.VerificationId
+            ? Result.Success()
+            : guide.SubmitForVerification(_clock.UtcNow, caller.Value, outcome.Value.VerificationId);
 
         if (submitted.IsFailure)
         {

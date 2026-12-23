@@ -122,7 +122,7 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         var subject = await SubjectAsync(kind);
         var asked = await AskAsync(subject);
 
-        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence());
+        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner));
 
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await again.Content.ReadAsStringAsync()).Should().Contain(MarketplaceErrorCodes.VerificationAlreadyPending);
@@ -130,6 +130,26 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         await DecideAsync(asked, Approve);
 
         (await ReadAsync(SignedOut(), subject)).IsVerified.Should().BeTrue("the first ask still stands");
+    }
+
+    [Theory]
+    [InlineData(Seller)]
+    [InlineData(Listing)]
+    public async Task What_a_reviewer_asks_for_is_sent_by_asking_again(string kind)
+    {
+        var subject = await SubjectAsync(kind);
+        var asked = await AskAsync(subject);
+
+        await SendWhatWasAskedForAsync(subject.Owner, asked, document =>
+            subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence(document)));
+
+        var mark = await MarkAsync(subject);
+        mark.State.Should().Be(ListingVerificationState.Pending, "it is with the reviewer again");
+        mark.VerificationId.Should().Be(asked);
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), subject)).IsVerified.Should().BeTrue();
     }
 
     /// <summary>A decision can be lost on its way here. The page must not wait for it for ever.</summary>
@@ -214,7 +234,7 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     {
         var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
 
-        var alone = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence());
+        var alone = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner));
 
         alone.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await alone.Content.ReadAsStringAsync()).Should()
@@ -225,8 +245,8 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
             {
                 documentType = "Passport",
                 issueCountry = "NG",
-                documentReference = $"media:{Guid.NewGuid()}",
-                selfieReference = $"media:{Guid.NewGuid()}"
+                documentReference = await subject.Owner.Client.UploadDocumentAsync(),
+                selfieReference = await subject.Owner.Client.UploadDocumentAsync()
             }));
 
         (await AskAsync(subject)).Should().Be(identity.VerificationId);
@@ -249,7 +269,8 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     /// <summary>Asks, and finds the case Trust opened: the route answers without naming it.</summary>
     private async Task<Guid> AskAsync(Subject subject)
     {
-        await SucceededAsync(await subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence()));
+        await SucceededAsync(await subject.Owner.Client.PostAsJsonAsync(
+            subject.Ask, await EvidenceAsync(subject.Owner)));
 
         return (await MarkAsync(subject)).VerificationId!.Value;
     }

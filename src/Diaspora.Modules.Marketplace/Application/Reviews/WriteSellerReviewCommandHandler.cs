@@ -84,7 +84,12 @@ public sealed class WriteSellerReviewCommandHandler
             || reservation.BuyerUserId != caller.Value
             || reservation.SellerId != sellerId)
         {
-            return Result.Failure<SellerReviewResponse>(MarketplaceErrors.ReviewNoCompletedPurchase);
+            // Whoever bought something may still say how it went. To anybody else a seller who waits for their
+            // account to be deleted is not there.
+            return Result.Failure<SellerReviewResponse>(
+                await _authorization.IsHiddenByLeavingAsync(seller, cancellationToken)
+                    ? MarketplaceErrors.SellerNotFound
+                    : MarketplaceErrors.ReviewNoCompletedPurchase);
         }
 
         if (reservation.Status != ReservationStatus.Completed)

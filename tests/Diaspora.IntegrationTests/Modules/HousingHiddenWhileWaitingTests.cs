@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Listings;
@@ -157,9 +155,12 @@ public sealed class HousingHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
         (await Opens(passing.Client, $"{Root}/listings/{home}")()).Should().Be(0);
 
         // Reading it is all that is left: nothing new is begun with somebody who will not answer.
-        (await passing.Client.PostAsJsonAsync(
-                $"{Root}/listings/{home}/viewings", new { preferredAt = DateTimeOffset.UtcNow.AddDays(4) }))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await RefusesAsForNothingAsync(
+            passing.Client,
+            HttpMethod.Post,
+            Root + "/listings/{0}/viewings",
+            home,
+            new { preferredAt = DateTimeOffset.UtcNow.AddDays(4) });
     }
 
     [Fact]
@@ -182,6 +183,7 @@ public sealed class HousingHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
     public async Task A_link_answers_as_it_does_for_something_that_was_never_there()
     {
         var landlord = await MemberAsync();
+        var member = await MemberAsync();
         var guest = Factory.CreateClient();
 
         var page = await LandlordAsync(landlord);
@@ -192,6 +194,12 @@ public sealed class HousingHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
         await AnswersAsForNothingAsync(guest, Root + "/listings/{0}", home);
         await AnswersAsForNothingAsync(guest, Root + "/landlords/{0}", page);
         await AnswersAsForNothingAsync(guest, Root + "/landlords/{0}/reviews", page);
+        await RefusesAsForNothingAsync(
+            member.Client,
+            HttpMethod.Post,
+            Root + "/landlords/{0}/reviews",
+            page,
+            new { reservationId = Guid.NewGuid(), rating = 4 });
     }
 
     // ── Making things ────────────────────────────────────────────────────────────────────────

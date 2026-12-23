@@ -221,6 +221,9 @@ public sealed class MediaModule : IPlatformModule
         // operations and the sweeper's pass over deleted assets.
         services.AddScoped<MediaEraser>();
 
+        // Files claimed with the row that names them (23 Dec 2026), and let go of the same way.
+        services.AddScoped<MediaClaims>();
+
         // The operations other modules perform on B5. Registered against the interface so a
         // consumer depends on Integration and never on the command envelopes behind it.
         services.AddScoped<MediaAttachments>();
@@ -242,6 +245,9 @@ public sealed class MediaModule : IPlatformModule
         // The files of a member's identity checks (23 Dec 2026, PR 6). Trust may not ask this module, so it
         // asks the platform.
         services.AddScoped<IMemberFileEraser, MemberFileEraser>();
+
+        // What staff will look at stays until they have (23 Dec 2026). Trust asks the platform for this as well.
+        services.AddScoped<IReviewFileKeeper, ReviewFileKeeper>();
     }
 
     /// <summary>

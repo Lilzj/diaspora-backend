@@ -93,13 +93,25 @@ public sealed class CommunityLifeAuthorizationService
     // What goes with an account that is waiting to be deleted (23 Dec 2026)
     // ════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>Whether nobody is left in an organization but somebody who is leaving.</summary>
-    public async Task<bool> IsHiddenByLeavingAsync(
+    /// <summary>
+    /// Whether nobody is left in an organization but somebody who is leaving. Nobody joins such a one either:
+    /// they would bring its page back for everybody, and the account could not be deleted while they belong.
+    /// </summary>
+    public Task<bool> IsHiddenByLeavingAsync(
         Organization organization, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(organization);
 
-        return (await _memberships.FindClosingAsync([organization.Id], cancellationToken)).Count > 0;
+        return IsHiddenByLeavingAsync(organization.Id, cancellationToken);
+    }
+
+    /// <inheritdoc cref="IsHiddenByLeavingAsync(Organization, CancellationToken)"/>
+    public async Task<bool> IsHiddenByLeavingAsync(
+        OrganizationId organizationId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organizationId);
+
+        return (await _memberships.FindClosingAsync([organizationId], cancellationToken)).Count > 0;
     }
 
     /// <summary>
@@ -118,8 +130,7 @@ public sealed class CommunityLifeAuthorizationService
     private async Task<bool> IsHiddenByLeavingAsync(
         UserId organizer, OrganizationId? organization, CancellationToken cancellationToken) =>
         await _leaving.IncludesAsync(organizer, cancellationToken)
-        && (organization is null
-            || (await _memberships.FindClosingAsync([organization], cancellationToken)).Count > 0);
+        && (organization is null || await IsHiddenByLeavingAsync(organization, cancellationToken));
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Organization scope

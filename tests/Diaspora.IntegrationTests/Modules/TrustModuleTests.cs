@@ -231,8 +231,8 @@ public sealed class TrustModuleTests : IdentityTestBase
                 issueDate = "2020-01-01",
                 expiryDate = "2030-01-01",
                 documentNumber = "AA0012345",
-                documentReference = "storage/doc-1",
-                selfieReference = "storage/selfie-1"
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             },
             JsonOptions);
 
@@ -264,8 +264,8 @@ public sealed class TrustModuleTests : IdentityTestBase
                 residenceCountry = "GB",
                 documentType = "Passport",
                 issueCountry = "GB",
-                documentReference = "storage/doc-1",
-                selfieReference = "storage/selfie-1"
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             },
             JsonOptions);
 
@@ -365,8 +365,8 @@ public sealed class TrustModuleTests : IdentityTestBase
                     residenceCountry = "GB",
                     documentType = "Passport",
                     issueCountry = "GB",
-                    documentReference = "storage/doc-1",
-                    selfieReference = "storage/selfie-1"
+                    documentReference = await HttpClient.UploadDocumentAsync(),
+                    selfieReference = await HttpClient.UploadDocumentAsync()
                 },
                 JsonOptions));
 
@@ -619,14 +619,14 @@ public sealed class TrustModuleTests : IdentityTestBase
     private async Task<VerificationDto> SubmitCountryVerification() =>
         await ReadDataAsync<VerificationDto>(await SubmitCountryVerificationRaw());
 
-    private Task<HttpResponseMessage> SubmitCountryVerificationRaw() =>
-        HttpClient.PostAsJsonAsync(
+    private async Task<HttpResponseMessage> SubmitCountryVerificationRaw() =>
+        await HttpClient.PostAsJsonAsync(
             "/api/v1/trust/verifications/country",
             new
             {
                 countryCode = "GB",
                 documentType = "ResidencePermit",
-                documentReference = "storage/permit-1",
+                documentReference = await HttpClient.UploadDocumentAsync(),
                 arrivalDate = "2022-03-15",
                 expertiseAreas = new[] { "visas", "banking" }
             },

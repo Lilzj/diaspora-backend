@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.SharedKernel;
 using Diaspora.SharedKernel.Primitives;
 
@@ -119,7 +121,7 @@ public sealed class VerificationDocument : Entity<VerificationDocumentId>
     {
         ArgumentNullException.ThrowIfNull(requestId);
 
-        var key = Guard.Against.NullOrWhiteSpace(storageKey, nameof(storageKey)).Trim();
+        var key = KeyFor(Guard.Against.NullOrWhiteSpace(storageKey, nameof(storageKey)).Trim());
         Guard.Against.MaxLength(key, MaxStorageKeyLength, nameof(storageKey));
 
         return new VerificationDocument(
@@ -130,9 +132,12 @@ public sealed class VerificationDocument : Entity<VerificationDocumentId>
     /// Records that this document is a Media asset.
     /// <para>
     /// The identifier only. Trust does not copy the bytes, the name, the size or the content
-    /// type from Media, and it does not claim ownership of the asset — duplicating any of that
-    /// would give the platform two answers to "what is this file" and one of them would go
-    /// stale. Media stays the owner; this is a pointer.
+    /// type from Media — duplicating any of that would give the platform two answers to "what is
+    /// this file" and one of them would go stale. Media stays the owner; this is a pointer.
+    /// </para>
+    /// <para>
+    /// Media is told that the check needs it, though (23 Dec 2026). This said that it was not, and
+    /// Media deletes an upload nothing needs after two days.
     /// </para>
     /// </summary>
     internal VerificationDocument WithMediaReference(Guid mediaId)
@@ -143,8 +148,14 @@ public sealed class VerificationDocument : Entity<VerificationDocumentId>
 
     /// <summary>The storage-key form of a Media reference. Namespaced so it can never be mistaken
     /// for an object-store path.</summary>
-    internal static string MediaStorageKey(Guid mediaId) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"media:{mediaId:D}");
+    internal static string MediaStorageKey(Guid mediaId) => MediaFileReference.To(mediaId);
+
+    /// <summary>
+    /// What a check writes down for a file that a client named (23 Dec 2026). A Media reference always gets the one
+    /// spelling, because whatever looks for the file compares the text.
+    /// </summary>
+    [return: NotNullIfNotNull(nameof(reference))]
+    internal static string? KeyFor(string? reference) => MediaFileReference.Canonical(reference);
 
     internal VerificationDocument WithFileMetadata(string? fileName, string? contentType, long sizeInBytes)
     {

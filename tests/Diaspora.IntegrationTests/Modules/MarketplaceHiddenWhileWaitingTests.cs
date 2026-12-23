@@ -123,6 +123,7 @@ public sealed class MarketplaceHiddenWhileWaitingTests : HiddenWhileWaitingTestB
     public async Task A_link_answers_as_it_does_for_something_that_was_never_there()
     {
         var seller = await MemberAsync();
+        var buyer = await MemberAsync();
         var guest = Factory.CreateClient();
 
         var (shop, item) = await ItemAsync(seller, "Unicycle", Street);
@@ -136,6 +137,24 @@ public sealed class MarketplaceHiddenWhileWaitingTests : HiddenWhileWaitingTestB
         {
             await AnswersAsForNothingAsync(guest, $"{Root}/{path}", id);
         }
+
+        foreach (var (what, body) in ((string, object)[])
+        [
+            ("conversation", new { message = "Is it still there?" }),
+            ("offers", new { amount = 70m, currency = "USD", quantity = 1, message = "Would you take this?" }),
+            ("reservations", new { quantity = 1 })
+        ])
+        {
+            await RefusesAsForNothingAsync(
+                buyer.Client, HttpMethod.Post, $"{Root}/listings/{{0}}/{what}", item, body);
+        }
+
+        await RefusesAsForNothingAsync(
+            buyer.Client,
+            HttpMethod.Post,
+            Root + "/sellers/{0}/reviews",
+            shop,
+            new { reservationId = Guid.NewGuid(), rating = 4 });
     }
 
     // ── Making things ────────────────────────────────────────────────────────────────────────

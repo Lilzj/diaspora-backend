@@ -10,12 +10,15 @@ using Diaspora.Modules.Community.Extensibility.Content;
 using Diaspora.Modules.Community.Extensibility.Feeds;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.CommunityLife.Integration;
 using Diaspora.Modules.Guides.Domain.Guides;
+using Diaspora.Modules.Guides.Integration;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Jobs.Domain.Postings;
 using Diaspora.Modules.Location.Extensibility;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Providers.Domain.Providers;
+using Diaspora.Modules.Providers.Integration;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
@@ -136,7 +139,15 @@ public sealed partial class EverythingHiddenWhileWaitingTests : HiddenWhileWaiti
         {
             ["organizations in the area"] = () => AskAsync<IOrganizationStatistics, int>(
                 repository => repository.CountInAreaAsync(area.Value)),
-            ["organizations in the country"] = Above(organizations, OrganizationsInTheCountryAsync)
+            ["organizations in the country"] = Above(organizations, OrganizationsInTheCountryAsync),
+            ["the organization, for whoever lists some"] = () => AskAsync<IOrganizationDirectory, int>(
+                async organizations => await organizations.FindAsync(
+                    things.ByKind[CommunityContentType.Organization]) is { IsDiscoverable: true, IsPrivate: false } ? 1 : 0),
+            ["the guide, for a page that names it"] = () => AskAsync<IGuideDirectory, int>(
+                async guides => await guides.ExistsAsync(things.ByKind[CommunityContentType.Guide]) ? 1 : 0),
+            ["the business, for a page that names it"] = () => AskAsync<IProviderDirectory, int>(
+                async businesses =>
+                    await businesses.FindAsync(things.ByKind[CommunityContentType.Listing]) is null ? 0 : 1)
         };
 
         foreach (var kind in counted)

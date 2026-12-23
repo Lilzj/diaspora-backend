@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Jobs.Domain.Employers;
@@ -118,8 +117,8 @@ public sealed class JobsHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
         (await Opens(passing.Client, $"{Root}/{job}")()).Should().Be(0);
 
         await CandidateAsync(passing);
-        (await passing.Client.PostAsJsonAsync($"{Root}/{job}/apply", new { coverLetter = "I like trees too." }))
-            .StatusCode.Should().Be(HttpStatusCode.NotFound, "nobody would answer them");
+        await RefusesAsForNothingAsync(
+            passing.Client, HttpMethod.Post, Root + "/{0}/apply", job, new { coverLetter = "I like trees too." });
     }
 
     [Fact]

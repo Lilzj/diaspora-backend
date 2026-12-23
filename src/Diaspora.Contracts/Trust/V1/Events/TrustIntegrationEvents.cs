@@ -25,6 +25,10 @@ namespace Diaspora.Contracts.Trust.V1.Events;
 /// to an outbox table and relayed later without changing shape. Consumers must treat
 /// <c>EventId</c> as the idempotency key: at-least-once delivery is the assumption.
 /// </para>
+/// <para>
+/// <b>Published again when the person answers a reviewer who asked for more (23 Dec 2026)</b>, with the same
+/// <see cref="VerificationId"/>. The latest one says what the check is about: an answer may name another country.
+/// </para>
 /// </summary>
 public sealed record VerificationSubmittedIntegrationEvent : IntegrationEvent
 {

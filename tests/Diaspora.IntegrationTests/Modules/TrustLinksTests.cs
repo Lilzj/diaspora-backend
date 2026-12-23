@@ -128,8 +128,8 @@ public sealed class TrustLinksTests : PooledIdentityTestBase
                 issueDate = "2020-01-01",
                 expiryDate = "2030-01-01",
                 documentNumber = "AA0012345",
-                documentReference = "storage/doc-1",
-                selfieReference = "storage/selfie-1"
+                documentReference = await HttpClient.UploadDocumentAsync(),
+                selfieReference = await HttpClient.UploadDocumentAsync()
             },
             JsonOptions);
         submitted.StatusCode.Should().Be(HttpStatusCode.Created, await submitted.Content.ReadAsStringAsync());

@@ -66,11 +66,15 @@ public sealed class SubmitListingVerificationCommandHandler
 
         if (submitted.IsFailure)
         {
-            return submitted;
+            return Result.Failure<Guid>(submitted.Error);
         }
 
-        var marked = listing.Value.SubmitForVerification(
-            submitted.Value, caller.Value, _clock.UtcNow);
+        var (verificationId, isAnswer) = submitted.Value;
+
+        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
+        var marked = isAnswer && listing.Value.TrustMark.VerificationId == verificationId
+            ? Result.Success()
+            : listing.Value.SubmitForVerification(verificationId, caller.Value, _clock.UtcNow);
 
         if (marked.IsFailure)
         {
@@ -79,6 +83,6 @@ public sealed class SubmitListingVerificationCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(submitted.Value);
+        return Result.Success(verificationId);
     }
 }

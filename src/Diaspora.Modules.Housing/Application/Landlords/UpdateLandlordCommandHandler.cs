@@ -24,17 +24,20 @@ public sealed class UpdateLandlordCommandHandler
     private readonly HousingAuthorizationService _authorization;
     private readonly HousingNeighborhoodResolver _geography;
     private readonly HousingProviderResolver _providers;
+    private readonly HousingMediaClaimer _media;
 
     public UpdateLandlordCommandHandler(
         IUnitOfWork unitOfWork,
         HousingAuthorizationService authorization,
         HousingNeighborhoodResolver geography,
-        HousingProviderResolver providers)
+        HousingProviderResolver providers,
+        HousingMediaClaimer media)
     {
         _unitOfWork = unitOfWork;
         _authorization = authorization;
         _geography = geography;
         _providers = providers;
+        _media = media;
     }
 
     public async Task<Result<LandlordProfileResponse>> Handle(
@@ -91,6 +94,14 @@ public sealed class UpdateLandlordCommandHandler
 
         if (request.LogoMediaId is { } logoId)
         {
+            // First, so that the page never names a file that is not the landlord's.
+            var claimed = await _media.ClaimForPageAsync(profile, logoId, cancellationToken);
+
+            if (claimed.IsFailure)
+            {
+                return Result.Failure<LandlordProfileResponse>(claimed.Error);
+            }
+
             profile.SetLogo(logoId == Guid.Empty ? null : logoId);
         }
 

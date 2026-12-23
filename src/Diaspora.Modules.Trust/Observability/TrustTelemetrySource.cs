@@ -28,6 +28,12 @@ public static class TrustTelemetrySource
             unit: "{verification}",
             description: "Verification requests submitted, by type.");
 
+    public static readonly Counter<long> VerificationsAnswered =
+        Meter.CreateCounter<long>(
+            "diaspora.trust.verifications.answered",
+            unit: "{verification}",
+            description: "Answers to a reviewer who asked for more, by type and by who sent them.");
+
     // ── B3.0.2, the in-process submission contract ────────────────────────
     // Separate from VerificationsSubmitted, which counts cases opened by any route. These
     // count the contract's own traffic, and the pair a reviewer of this integration wants is
