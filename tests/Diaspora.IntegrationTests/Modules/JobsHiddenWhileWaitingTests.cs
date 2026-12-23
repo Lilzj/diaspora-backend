@@ -151,8 +151,8 @@ public sealed class JobsHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
         await AnswersAsForNothingAsync(seeker.Client, Root + "/employers/{0}", page);
     }
 
-    private static Task CandidateAsync(WaitingTestMember member) =>
-        PostAsync(member, $"{Root}/candidate/profile", new { headline = "Reliable", countryCode = Country });
+    private static async Task CandidateAsync(WaitingTestMember member) =>
+        await PostAsync(member, $"{Root}/candidate/profile", new { headline = "Reliable", countryCode = Country });
 
     private static async Task SaveAsync(WaitingTestMember seeker, Guid job)
     {

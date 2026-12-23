@@ -62,8 +62,8 @@ public sealed class CreatorHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
     }
 
     /// <summary>Something they did, without which they are in no directory and on no board.</summary>
-    private Task ActiveInAsync(WaitingTestMember member, Guid creator, string country) =>
-        Factory.ReadAsync(async db =>
+    private async Task ActiveInAsync(WaitingTestMember member, Guid creator, string country) =>
+        await Factory.ReadAsync(async db =>
         {
             var page = await db.Set<CreatorProfile>().SingleAsync(row => row.Id == CreatorId.From(creator));
             page.RecordActivity("guide.published", weight: 5, DateTimeOffset.UtcNow);
@@ -99,7 +99,7 @@ public sealed class CreatorHiddenWhileWaitingTests : HiddenWhileWaitingTestBase
                 .SingleAsync(row => row.ChallengeId == begun.Id && row.CreatorId == CreatorId.From(creator));
 
             attempt.RecordActivity(
-                begun, begun.Tasks.First().ActionType, occurrences: 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+                begun, begun.Tasks[0].ActionType, occurrences: 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
 
             return await db.SaveChangesAsync();
         });
