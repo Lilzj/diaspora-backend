@@ -165,12 +165,28 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     {
         ArgumentNullException.ThrowIfNull(recipientUserId);
 
-        // The key every message about this subject was created under, whatever event it came from.
-        var subject = NotificationSource.Create(sourceModule, eventName: null, subjectType, subjectId).DeduplicationKey;
+        await TakeBackScheduledAsync(
+            recipientUserId,
+            NotificationSource.Create(sourceModule, eventName: null, subjectType, subjectId),
+            templateKey: null,
+            cancellationToken);
+    }
+
+    /// <summary>Takes back what still waits about one subject: all of it, or only what one template said.</summary>
+    private async Task TakeBackScheduledAsync(
+        UserId recipientUserId,
+        NotificationSource subject,
+        string? templateKey,
+        CancellationToken cancellationToken)
+    {
         var now = _clock.UtcNow;
 
-        foreach (var notification in await _notifications.ListScheduledAsync(
-                     recipientUserId, subject, now, cancellationToken))
+        // The key every message about this subject was created under, whatever event it came from.
+        var waiting = await _notifications.ListScheduledAsync(
+            recipientUserId, subject.DeduplicationKey, now, cancellationToken);
+
+        foreach (var notification in waiting.Where(
+                     message => templateKey is null || message.TemplateKey == templateKey))
         {
             notification.CallOff(SuppressionReasons.CalledOff, now);
             _notifications.Update(notification);
@@ -233,6 +249,14 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             NotificationTelemetry.Deduplicated.Add(1);
 
             return RuleOutcome.Duplicate;
+        }
+
+        // Never for a repeat. The first of two moves, delivered again after the second, would take back the
+        // reminder the second one left, and nothing would write it again.
+        if (trigger.ReplacesScheduled)
+        {
+            await TakeBackScheduledAsync(
+                trigger.RecipientUserId, source, rule.TemplateKey, cancellationToken);
         }
 
         var category = await _categories.FindByKeyAsync(rule.CategoryKey, cancellationToken);

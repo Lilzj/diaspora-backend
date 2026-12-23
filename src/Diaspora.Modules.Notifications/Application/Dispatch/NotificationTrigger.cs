@@ -67,6 +67,13 @@ public sealed record NotificationTrigger
     /// </summary>
     public DateTimeOffset? SubjectMoment { get; init; }
 
+    /// <summary>
+    /// Whether this moves what an earlier fact announced (22 Dec 2026). The message from the same template that
+    /// still waits about the subject is then taken back as this one is made, so that something which moves is
+    /// reminded of once, at its new time.
+    /// </summary>
+    public bool ReplacesScheduled { get; init; }
+
     /// <summary>Chooses the plural form. Null for messages that are not about a count of things.</summary>
     public int? Count { get; init; }
 
