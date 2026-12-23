@@ -174,6 +174,7 @@ public sealed class SubmitVerificationCommandHandler
         {
             UserId = userId,
             Type = request.Type,
+            AskedBy = VerificationAsker.Member,
             Nationality = request.Nationality,
             ResidenceCountry = request.ResidenceCountry,
             TargetCountry = request.TargetCountry,

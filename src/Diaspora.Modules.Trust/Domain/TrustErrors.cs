@@ -42,6 +42,14 @@ public static class TrustErrors
         "That verification type is not supported.");
 
     /// <summary>
+    /// A validation error and not a forbidden one, because the app shows the member the sentence of a 400 and
+    /// replaces a 403's with its own.
+    /// </summary>
+    public static readonly Error VerificationNotRequestable = Error.Validation(
+        TrustErrorCodes.VerificationNotRequestable,
+        "You do not need to ask for this. We verify a phone number or an email address when you confirm it.");
+
+    /// <summary>
     /// A module tried to submit a verification for somebody other than the acting member.
     /// <para>
     /// Added in B3.0.2 with the in-process submission contract. It cannot be reached from any

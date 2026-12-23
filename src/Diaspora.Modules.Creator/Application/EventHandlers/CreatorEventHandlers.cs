@@ -85,7 +85,28 @@ public sealed class CreatorIntegrationEventRelay
                 PreviousState = domainEvent.PreviousState.ToString(),
                 CurrentState = domainEvent.CurrentState.ToString(),
                 Reason = domainEvent.Reason,
-                DecidedAt = domainEvent.DecidedAt
+                DecidedAt = domainEvent.DecidedAt,
+                CanAppeal = domainEvent.CanAppeal,
+                ApprovalEndsAt = domainEvent.ApprovalEndsAt
+            },
+            cancellationToken);
+    }
+
+    public Task PublishAsync(
+        CreatorVerificationInformationRequestedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishSafelyAsync(
+            new CreatorVerificationInformationRequestedIntegrationEvent
+            {
+                ApplicationId = domainEvent.ApplicationId.Value,
+                CreatorId = domainEvent.CreatorId.Value,
+                MemberUserId = domainEvent.UserId,
+                Requested = domainEvent.Requested,
+                RespondBy = domainEvent.RespondBy,
+                RequestedAt = domainEvent.RequestedAt
             },
             cancellationToken);
     }
@@ -300,6 +321,18 @@ public sealed class CreatorVerificationDecidedHandler
 
     protected override Task HandleAsync(
         CreatorVerificationDecidedDomainEvent domainEvent, CancellationToken cancellationToken) =>
+        _relay.PublishAsync(domainEvent, cancellationToken);
+}
+
+public sealed class CreatorVerificationInformationRequestedHandler
+    : DomainEventHandler<CreatorVerificationInformationRequestedDomainEvent>
+{
+    private readonly CreatorIntegrationEventRelay _relay;
+
+    public CreatorVerificationInformationRequestedHandler(CreatorIntegrationEventRelay relay) => _relay = relay;
+
+    protected override Task HandleAsync(
+        CreatorVerificationInformationRequestedDomainEvent domainEvent, CancellationToken cancellationToken) =>
         _relay.PublishAsync(domainEvent, cancellationToken);
 }
 

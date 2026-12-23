@@ -1846,6 +1846,7 @@ public sealed class Provider
         || _locations.Count > 0
         || _serviceAreas.Count > 0
         || _certifications.Count > 0
+        || _verifications.Count > 0
         || _availabilityExceptions.Count > 0
         || _members.Exists(member =>
             member.UserId == ownerId && (member.Title is not null || member.IsPubliclyListed));
@@ -1853,7 +1854,8 @@ public sealed class Provider
     /// <summary>
     /// Clears what says how to reach the person who ran this, where, and who they are on paper, once their
     /// account is erased and nobody else runs it: contact methods, every address and area served,
-    /// registration and tax details, licences, and the notes on when they are away.
+    /// registration and tax details, licences, the notes on when they are away, and what became of each check,
+    /// with the sentence a reviewer wrote about it.
     /// <para>
     /// <b>A company's name, words and photographs stay</b>: they are the business's, and other people's
     /// reviews hang off them. <b>A page listed as a person loses them too</b>, and its address with them: a
@@ -1879,6 +1881,10 @@ public sealed class Provider
         _serviceAreas.Clear();
         _certifications.Clear();
         _availabilityExceptions.Clear();
+
+        // A decision still on its way finds a business by its claim, so it finds nothing here.
+        _verifications.Clear();
+        VerificationSummary = ProviderVerificationSummary.Unverified;
 
         _members.Find(member => member.UserId == ownerId)?.Describe(title: null, isPubliclyListed: false);
 

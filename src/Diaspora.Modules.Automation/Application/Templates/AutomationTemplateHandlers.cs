@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Modules.Automation.Application.Engine;
 using Diaspora.Modules.Automation.Application.Mapping;
 using Diaspora.Modules.Automation.Application.Services;
 using Diaspora.Modules.Automation.Contracts.V1.Responses;
@@ -79,29 +80,13 @@ public sealed record GetCatalogQuery : IQuery<AutomationCatalogResponse>;
 
 public sealed class GetCatalogQueryHandler : IQueryHandler<GetCatalogQuery, AutomationCatalogResponse>
 {
-    private readonly IReadOnlySet<string> _answeredExternally;
+    private readonly AutomationConditionAvailability _conditions;
 
-    /// <summary>
-    /// Reads which condition seams this deployment has claimed.
-    /// <para>
-    /// The same <c>IAutomationConditionSource</c> set the engine resolves from, so the catalogue and
-    /// the evaluator cannot disagree about whether a balance can be checked. They did disagree: the
-    /// catalogue read a static flag that predated the seam and told every member "nothing in this
-    /// deployment answers for it" about five conditions three modules answer.
-    /// </para>
-    /// </summary>
-    public GetCatalogQueryHandler(IEnumerable<IAutomationConditionSource> sources)
-    {
-        ArgumentNullException.ThrowIfNull(sources);
-
-        _answeredExternally = sources
-            .SelectMany(source => source.Answers)
-            .ToHashSet(StringComparer.Ordinal);
-    }
+    public GetCatalogQueryHandler(AutomationConditionAvailability conditions) => _conditions = conditions;
 
     public Task<Result<AutomationCatalogResponse>> Handle(
         GetCatalogQuery query, CancellationToken cancellationToken) =>
-        Task.FromResult(Result.Success(AutomationMapper.Catalog(_answeredExternally)));
+        Task.FromResult(Result.Success(AutomationMapper.Catalog(_conditions)));
 }
 
 /// <summary>

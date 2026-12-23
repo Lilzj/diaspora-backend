@@ -74,6 +74,11 @@ public static class CreatorErrors
         CreatorErrorCodes.ReviewerCannotDecideOwn,
         "You cannot decide an application you made.");
 
+    /// <summary>The member is told that a different reviewer looks at an appeal.</summary>
+    public static readonly Error ReviewerCannotDecideAppeal = Error.Forbidden(
+        CreatorErrorCodes.ReviewerCannotDecideAppeal,
+        "You refused this application, so somebody else has to decide the appeal.");
+
     public static readonly Error NotAReviewer = Error.Forbidden(
         CreatorErrorCodes.NotAReviewer, "You are not a reviewer for this.");
 
@@ -102,6 +107,14 @@ public static class CreatorErrors
 
     public static readonly Error VerificationCannotAppeal = Error.Conflict(
         CreatorErrorCodes.VerificationCannotAppeal, "There is nothing to appeal.");
+
+    public static readonly Error VerificationReasonRequired = Error.Validation(
+        CreatorErrorCodes.VerificationReasonRequired,
+        "Give a reason. The creator is shown it.");
+
+    public static readonly Error VerificationRequestEmpty = Error.Validation(
+        CreatorErrorCodes.VerificationRequestEmpty,
+        "Say what you need from the creator.");
 
     public static readonly Error EvidenceLimitReached = Error.Conflict(
         CreatorErrorCodes.EvidenceLimitReached,

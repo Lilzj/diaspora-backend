@@ -135,7 +135,9 @@ public static class RecommendationMapper
         };
     }
 
-    public static PersonalizationProfileResponse ToResponse(PersonalizationProfile profile)
+    /// <summary>The profile, and whether the member has finished joining, which the profile does not hold.</summary>
+    public static PersonalizationProfileResponse ToResponse(
+        PersonalizationProfile profile, bool hasCompletedOnboarding)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -149,7 +151,7 @@ public static class RecommendationMapper
             PrimaryCityName = profile.PrimaryCityName,
             PrimaryNeighborhoodName = profile.PrimaryNeighborhoodName,
             IsVerified = profile.IsVerified,
-            HasCompletedOnboarding = profile.HasCompletedOnboarding,
+            HasCompletedOnboarding = hasCompletedOnboarding,
 
             // Strongest first, and capped: a member with two hundred interests does not want to read
             // two hundred rows, and the tail is noise by construction.

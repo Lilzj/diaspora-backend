@@ -202,8 +202,8 @@ public sealed class DefaultPersonalizationProfileBuilder : IPersonalizationProfi
                     break;
 
                 case SignalKind.Onboarding:
-                    profile.SetOnboardingComplete(
-                        string.Equals(signal.Key, "complete", StringComparison.OrdinalIgnoreCase));
+                    // Counted with the rest and nothing more: whether they have finished joining is asked of
+                    // Identity. Left to the default below, "incomplete" would become one of their interests.
                     break;
 
                 case SignalKind.Interest:

@@ -109,6 +109,23 @@ public sealed class HousingListingMediaPolicyTests
     }
 
     [Fact]
+    public async Task Only_its_landlord_changes_a_property_and_only_while_they_may_let()
+    {
+        var landlord = HousingFixtures.Landlord(ownerId: Landlord);
+        var listing = HousingFixtures.PublishedListing(landlordId: landlord.Id);
+
+        (await ChangesAsync(Landlord)).Should().BeTrue();
+        (await ChangesAsync(Tenant)).Should().BeFalse("seeing a property is not a reason to change it");
+        (await ChangesAsync(Tenant, "Admin")).Should().BeFalse("staff act on one through its moderation case");
+
+        landlord.Suspend("Reported twice.", UserId.New(), HousingFixtures.Now);
+        (await ChangesAsync(Landlord)).Should().BeFalse();
+
+        Task<bool> ChangesAsync(UserId caller, string? role = null) =>
+            Policy(listing, caller, role, landlord).CanManageOwnerAsync(listing.Id.Value);
+    }
+
+    [Fact]
     public void It_speaks_only_for_housing_listings()
     {
         Policy(HousingFixtures.PublishedListing(), Tenant)
@@ -117,22 +134,25 @@ public sealed class HousingListingMediaPolicyTests
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
-    private static HousingListingMediaPolicy Policy(HousingListing listing, UserId caller)
+    private static HousingListingMediaPolicy Policy(
+        HousingListing listing, UserId caller, string? role = null, LandlordProfile? landlord = null)
     {
         var listings = Substitute.For<IHousingListingRepository>();
         listings.GetForReadAsync(Arg.Any<HousingListingId>(), Arg.Any<CancellationToken>())
             .Returns(listing);
 
-        return new HousingListingMediaPolicy(listings, Authorization(caller));
+        return new HousingListingMediaPolicy(listings, Authorization(caller, role, landlord));
     }
 
-    private static HousingAuthorizationService Authorization(UserId caller)
+    private static HousingAuthorizationService Authorization(
+        UserId caller, string? role = null, LandlordProfile? landlord = null)
     {
         var currentUser = Substitute.For<Diaspora.Platform.Services.Abstractions.ICurrentUser>();
         currentUser.UserId.Returns(caller);
-        currentUser.Role.Returns((string?)null);
+        currentUser.Role.Returns(role);
 
         var landlords = Substitute.For<ILandlordProfileRepository>();
+        landlords.GetAsync(Arg.Any<LandlordProfileId>(), Arg.Any<CancellationToken>()).Returns(landlord);
 
         return new HousingAuthorizationService(currentUser, landlords);
     }

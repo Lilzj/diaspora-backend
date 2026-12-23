@@ -375,6 +375,26 @@ public sealed class TrustSubmissionContractTests : TrustOutcomeTestBase
         result.Error.Code.Should().Be("trust.verification.type-unsupported");
     }
 
+    /// <summary>A module asks on the member's behalf, so it may ask only for what the member could.</summary>
+    [Theory]
+    [InlineData("Phone")]
+    [InlineData("Email")]
+    public async Task A_module_cannot_ask_for_what_Identity_confirms(string kind)
+    {
+        var member = await RegisteredMemberAsync();
+
+        var result = await WithSubmissionAsync(submission => submission.SubmitAsync(
+            new TrustVerificationSubmissionRequest
+            {
+                VerificationType = kind,
+                SubmittedBy = member,
+                RequestedBy = "Providers"
+            }));
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("trust.verification.not-requestable");
+    }
+
     [Fact]
     public async Task A_submission_naming_no_member_is_refused()
     {

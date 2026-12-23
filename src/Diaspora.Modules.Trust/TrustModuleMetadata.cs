@@ -118,6 +118,9 @@ public static class TrustErrorCodes
     public const string VerificationAlreadyApplied = "trust.verification.already-applied";
     public const string VerificationTypeUnsupported = "trust.verification.type-unsupported";
 
+    /// <summary>A kind only Identity can vouch for, asked for by the member or by a module on their behalf.</summary>
+    public const string VerificationNotRequestable = "trust.verification.not-requestable";
+
     /// <summary>B3.0.2. In-process submission only — unreachable from any HTTP route.</summary>
     public const string SubmissionNotPermitted = "trust.submission.not-permitted";
 

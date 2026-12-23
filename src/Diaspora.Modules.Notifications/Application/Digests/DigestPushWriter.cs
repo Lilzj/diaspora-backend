@@ -37,7 +37,7 @@ public sealed class DigestPushWriter
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(digest);
 
-        var toInbox = request with { Route = InboxRoute, Actions = [] };
+        var toInbox = request with { Route = InboxRoute, Actions = [], IsDigest = true };
 
         if (digest.TotalCount < 2)
         {

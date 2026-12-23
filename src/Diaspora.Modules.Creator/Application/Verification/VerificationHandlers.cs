@@ -19,14 +19,14 @@ namespace Diaspora.Modules.Creator.Application.Verification;
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // CREATOR-GAP-002 — creator programme verification.
 //
-// Five member routes and one reviewer route. The register's central claim is the boundary: "Trust
+// Five member routes and two reviewer routes. The register's central claim is the boundary: "Trust
 // verifies people, not programmes." Identity verification is a *requirement* checked against
 // ITrustService at submission and rendered as an unmet requirement pointing at Trust's own flow;
 // nothing here stores a document, a number or an image.
 //
 // The state machine is CreatorVerificationTransitions and every move goes through it. The reviewer
-// route needs creator:verification:review, which an applicant does not hold — and even a reviewer
-// who holds it is refused their own application.
+// routes need creator:verification:review, which an applicant does not hold — and even a reviewer
+// who holds it is refused their own application, and an appeal against their own refusal.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 /// <summary>
@@ -58,7 +58,27 @@ public sealed class CreatorVerificationRequirements
         var identityVerified = await _context.IsIdentityVerifiedAsync(
             creator.UserId, cancellationToken);
 
-        return
+        return Evaluate(creator, identityVerified);
+    }
+
+    /// <summary>The same for several creators, with one question to Trust about all of them.</summary>
+    public async Task<IReadOnlyDictionary<CreatorId, IReadOnlyList<Domain.ValueObjects.CreatorRequirement>>>
+        EvaluateManyAsync(
+            IReadOnlyCollection<Domain.Creators.CreatorProfile> creators,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(creators);
+
+        var verified = await _context.WhoseIdentityIsVerifiedAsync(
+            creators.Select(creator => creator.UserId), cancellationToken);
+
+        return creators.ToDictionary(
+            creator => creator.Id,
+            creator => Evaluate(creator, verified.Contains(creator.UserId)));
+    }
+
+    private static IReadOnlyList<Domain.ValueObjects.CreatorRequirement> Evaluate(
+        Domain.Creators.CreatorProfile creator, bool identityVerified) =>
         [
             // Trust's answer, rendered as a requirement with a route into Trust's own flow. §8 of
             // the register: "the identity requirement is rendered as an unmet requirement pointing
@@ -91,7 +111,6 @@ public sealed class CreatorVerificationRequirements
                 "Keep your account in good standing",
                 !creator.IsRestricted && !creator.IsSuspended)
         ];
-    }
 
     /// <summary>Whether the member may start or submit an application at all.</summary>
     public static bool AreMet(IReadOnlyList<Domain.ValueObjects.CreatorRequirement> requirements)
@@ -584,12 +603,123 @@ public sealed class AppealCreatorVerificationCommandHandler
 }
 
 /// <summary>
+/// The applications that need a decision, the longest waiting first.
+/// <para>
+/// <b>Until this existed nothing showed a reviewer that one was waiting.</b> The decide route takes an
+/// application's id, and no route gave one to anybody but the creator who made it.
+/// </para>
+/// </summary>
+[RequirePolicy(CreatorPolicies.VerificationReview)]
+public sealed record ListCreatorVerificationsForReviewQuery
+    : IQuery<IReadOnlyList<CreatorVerificationReviewResponse>>
+{
+    /// <summary>
+    /// <c>Submitted</c>, <c>UnderReview</c> or <c>AppealPending</c>. All three when absent.
+    /// </summary>
+    public string? State { get; init; }
+
+    public int? Take { get; init; }
+}
+
+public sealed class ListCreatorVerificationsForReviewQueryValidator
+    : AbstractValidator<ListCreatorVerificationsForReviewQuery>
+{
+    public ListCreatorVerificationsForReviewQueryValidator()
+    {
+        RuleFor(query => query.State)
+            .Must(state => ListCreatorVerificationsForReviewQueryHandler.TryParseState(state, out _))
+            .WithMessage("State is Submitted, UnderReview or AppealPending.");
+    }
+}
+
+public sealed class ListCreatorVerificationsForReviewQueryHandler
+    : IQueryHandler<ListCreatorVerificationsForReviewQuery, IReadOnlyList<CreatorVerificationReviewResponse>>
+{
+    private readonly CreatorContext _context;
+    private readonly ICreatorVerificationRepository _applications;
+    private readonly ICreatorProfileRepository _creators;
+    private readonly CreatorVerificationRequirements _requirements;
+
+    public ListCreatorVerificationsForReviewQueryHandler(
+        CreatorContext context,
+        ICreatorVerificationRepository applications,
+        ICreatorProfileRepository creators,
+        CreatorVerificationRequirements requirements)
+    {
+        _context = context;
+        _applications = applications;
+        _creators = creators;
+        _requirements = requirements;
+    }
+
+    public async Task<Result<IReadOnlyList<CreatorVerificationReviewResponse>>> Handle(
+        ListCreatorVerificationsForReviewQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var reviewer = _context.RequireUser();
+
+        if (reviewer.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<CreatorVerificationReviewResponse>>(reviewer.Error);
+        }
+
+        // The validator has already refused a state this cannot read.
+        _ = TryParseState(query.State, out var state);
+
+        var applications = await _applications.ListForReviewAsync(
+            state, CreatorLimits.PageSize(query.Take), cancellationToken);
+
+        var creators = await _creators.GetManyAsync(
+            applications.Select(application => application.CreatorId).ToList(), cancellationToken);
+
+        var requirements = await _requirements.EvaluateManyAsync(creators, cancellationToken);
+
+        // An application whose creator is gone is left out: the decide route refuses it as well.
+        return Result.Success<IReadOnlyList<CreatorVerificationReviewResponse>>(
+            applications
+                .Join(
+                    creators,
+                    application => application.CreatorId,
+                    creator => creator.Id,
+                    (application, creator) => application.ToReviewResponse(
+                        creator, requirements[creator.Id], reviewer.Value))
+                .ToList());
+    }
+
+    /// <summary>Absent means every state that needs a reviewer. Any other state is refused.</summary>
+    internal static bool TryParseState(string? value, out CreatorVerificationState? state)
+    {
+        state = null;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        if (!Enum.TryParse<CreatorVerificationState>(value.Trim(), ignoreCase: true, out var known)
+            || !CreatorVerificationTransitions.IsWithReviewer(known))
+        {
+            return false;
+        }
+
+        state = known;
+        return true;
+    }
+}
+
+/// <summary>
 /// A reviewer's decision.
 /// <para>
 /// <b>Needs <c>creator:verification:review</c>, and refuses the reviewer's own application.</b> §30
 /// of the phase brief: "Creator verification decisions must not be member-controlled. Separate
 /// applicant, reviewer, administrator." Holding the permission and being the applicant are both true
 /// for a member of staff who applied, so the two checks are separate.
+/// </para>
+/// <para>
+/// <b>An appeal is refused to whoever refused the application.</b> The creator is told that a
+/// different reviewer will look at it. <c>MayBeDecidedBy</c> is that rule, and the list above says
+/// what it answers, so nobody opens an application to find out at the end that it is not theirs.
 /// </para>
 /// </summary>
 [RequirePermission(CreatorPermissions.VerificationReview)]
@@ -613,6 +743,8 @@ public sealed class DecideCreatorVerificationCommandValidator
         RuleFor(command => command.Request).NotNull();
         RuleFor(command => command.Request.Action).NotEmpty();
         RuleFor(command => command.Request.Reason).MaximumLength(4000);
+        // The column's width: SummaryLength.
+        RuleForEach(command => command.Request.InformationRequested).MaximumLength(1000);
     }
 }
 
@@ -665,10 +797,11 @@ public sealed class DecideCreatorVerificationCommandHandler
             return Result.Failure<CreatorVerificationResponse>(CreatorErrors.VerificationNotFound);
         }
 
-        if (application.UserId == reviewer.Value)
+        var allowed = application.MayBeDecidedBy(reviewer.Value);
+
+        if (allowed.IsFailure)
         {
-            return Result.Failure<CreatorVerificationResponse>(
-                CreatorErrors.ReviewerCannotDecideOwn);
+            return Result.Failure<CreatorVerificationResponse>(allowed.Error);
         }
 
         var now = _clock.UtcNow;

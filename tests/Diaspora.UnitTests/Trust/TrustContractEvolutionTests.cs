@@ -292,6 +292,25 @@ public sealed class TrustContractEvolutionTests
             "it did not say, and false would tell a consumer the member is still verified");
     }
 
+    [Fact]
+    public void An_approval_from_before_it_said_whether_it_verifies_the_member_still_deserialises()
+    {
+        const string approved = """
+            {
+              "eventId": "33333333-3333-3333-3333-333333333333",
+              "occurredAt": "2026-12-22T12:00:00+00:00",
+              "verificationId": "44444444-4444-4444-4444-444444444444",
+              "userId": "11111111-1111-1111-1111-111111111111",
+              "verificationType": "Identity",
+              "partial": false,
+              "approvedAt": "2026-12-22T12:00:00+00:00"
+            }
+            """;
+
+        JsonSerializer.Deserialize<VerificationApprovedIntegrationEvent>(approved, WireJson)!
+            .VerifiesMember.Should().BeNull("it did not say, and a consumer has to choose what that means");
+    }
+
     /// <summary>
     /// The other direction: a consumer built before B3.0.1 reading a post-patch payload. A
     /// reader that does not know the member ignores it, which is what `System.Text.Json` does
