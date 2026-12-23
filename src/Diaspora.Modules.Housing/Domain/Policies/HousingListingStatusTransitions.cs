@@ -16,14 +16,15 @@ namespace Diaspora.Modules.Housing.Domain.Policies;
 /// command.</b> It is what a listing becomes when the last available unit goes into a reservation,
 /// and it leaves the moment one comes back. That is why Available↔Reserved runs both ways here and
 /// why no endpoint sets it: an operator who could set "reserved" by hand could take a property off
-/// the market with nobody attached to it.
+/// the market with nobody attached to it. Published↔Reserved does as well, because a home for June
+/// is reserved in March.
 /// </para>
 /// <para>
 /// <b>Occupied is not terminal, and this is where Housing genuinely differs from Marketplace.</b>
 /// A sold bicycle is gone; a let flat comes back, because tenancies end. Occupied therefore
-/// returns to Available and to Unavailable — the two things that happen when a tenant leaves and
-/// the landlord either re-lets or redecorates. Re-listing is the normal case here rather than the
-/// suspicious one.
+/// returns to Available, to Published when the next tenant can move in later, and to Unavailable —
+/// what happens when a tenant leaves and the landlord either re-lets or redecorates. Re-listing is
+/// the normal case here rather than the suspicious one.
 /// </para>
 /// <para>
 /// <b>Archived returns only to Draft.</b> A property that has been off the market wants its rent,
@@ -37,11 +38,13 @@ public static class HousingListingStatusTransitions
         new()
         {
             // A draft goes live, or is abandoned. Straight to Available when the property is
-            // ready now, which is the common case for a room somebody is letting this week.
+            // ready now, which is the common case for a room somebody is letting this week. To
+            // Reserved when it was archived and restored with a request on it still open.
             [HousingListingStatus.Draft] =
             [
                 HousingListingStatus.Published,
                 HousingListingStatus.Available,
+                HousingListingStatus.Reserved,
                 HousingListingStatus.Archived
             ],
 
@@ -49,14 +52,17 @@ public static class HousingListingStatusTransitions
             [HousingListingStatus.Published] =
             [
                 HousingListingStatus.Available,
+                HousingListingStatus.Reserved,
                 HousingListingStatus.Unavailable,
                 HousingListingStatus.Draft,
                 HousingListingStatus.Archived
             ],
 
-            // Live and ready. Where a listing spends most of its life.
+            // Live and ready. Where a listing spends most of its life. Back to Published when its
+            // move-in date is put off.
             [HousingListingStatus.Available] =
             [
+                HousingListingStatus.Published,
                 HousingListingStatus.Reserved,
                 HousingListingStatus.Occupied,
                 HousingListingStatus.Unavailable,
@@ -67,6 +73,7 @@ public static class HousingListingStatusTransitions
             // Every unit held. A cancelled, declined or expired reservation brings it back.
             [HousingListingStatus.Reserved] =
             [
+                HousingListingStatus.Published,
                 HousingListingStatus.Available,
                 HousingListingStatus.Occupied,
                 HousingListingStatus.Unavailable,
@@ -76,6 +83,7 @@ public static class HousingListingStatusTransitions
             // Somebody lives there. Tenancies end, so this is not terminal — see the summary.
             [HousingListingStatus.Occupied] =
             [
+                HousingListingStatus.Published,
                 HousingListingStatus.Available,
                 HousingListingStatus.Unavailable,
                 HousingListingStatus.Archived
@@ -88,6 +96,7 @@ public static class HousingListingStatusTransitions
             [
                 HousingListingStatus.Available,
                 HousingListingStatus.Published,
+                HousingListingStatus.Reserved,
                 HousingListingStatus.Draft,
                 HousingListingStatus.Archived
             ],

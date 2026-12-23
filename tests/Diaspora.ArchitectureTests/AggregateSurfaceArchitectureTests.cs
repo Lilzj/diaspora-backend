@@ -70,15 +70,16 @@ public sealed class AggregateSurfaceArchitectureTests
         // what a reviewer wrote about it had to go as well; 1,798 until 24 Dec 2026, when one past its closing date
         // could be published again (Publish).
         ("JobPosting", 1830),
+        // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
+        // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification). 1,518 until PR 5b,
+        // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,
+        // ForgetLandlord), and a unit held on a deleted one had to come back (SettleUnits); 1,574 until 24 Dec 2026,
+        // when one that had been let got its units back by being published again (EnsurePublishable, Publish).
+        ("HousingListing", 1644),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
         // when opening one to everybody began to announce it (SetVisibility, Announce).
         ("CommunityEvent", 1621),
-        // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
-        // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification). 1,518 until PR 5b,
-        // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,
-        // ForgetLandlord), and a unit held on a deleted one had to come back (SettleUnits).
-        ("HousingListing", 1574),
         // 1,409 until 23 Dec 2026, when an erasure needed to take what a reviewer wrote off one that stays because
         // other members built on it (HoldsAnUngrantedCheck, ForgetUngrantedCheck).
         ("Guide", 1438),

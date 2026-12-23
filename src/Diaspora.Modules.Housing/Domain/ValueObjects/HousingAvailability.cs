@@ -159,6 +159,9 @@ public sealed class HousingAvailability : ValueObject
         (AvailableFrom is not { } from || moment >= from)
         && (AvailableUntil is not { } until || moment <= until);
 
+    /// <summary>Whether the day it stops being available has passed.</summary>
+    public bool HasEnded(DateTimeOffset moment) => AvailableUntil is { } until && moment > until;
+
     /// <summary>Whether a stay of this many nights fits the landlord's terms.</summary>
     public bool AcceptsStay(int nights)
     {
