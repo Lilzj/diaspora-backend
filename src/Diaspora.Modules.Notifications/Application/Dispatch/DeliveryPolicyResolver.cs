@@ -20,7 +20,8 @@ namespace Diaspora.Modules.Notifications.Application.Dispatch;
 /// on push and ignoring them on email.
 /// </para>
 /// <para>
-/// <b>The order of the checks is the policy.</b> Critical override first, because everything after
+/// <b>The order of the checks is the policy.</b> An unsubscribe before the Critical override, because it is
+/// the one choice Critical does not pass (owner, 23 Dec 2026). Critical override next, because everything after
 /// it is a member preference that Critical ignores. Then the rule's own suppression, because a rule
 /// that says "record only" should not consult a preference at all. Then the member's switches, then
 /// timing. Reordering any two of these changes what the platform does at three in the morning.
@@ -116,8 +117,17 @@ public sealed class DeliveryPolicyResolver
             return ChannelPlan.Suppress(channel, SuppressionReasons.SilentPriority, now);
         }
 
-        // ── 3. The member's own switches ────────────────────────────────────────────────────
-        // Skipped entirely for Critical, and skipped for the inbox, which cannot be switched off.
+        // ── 3. The member's own choices ─────────────────────────────────────────────────────
+        // "Unsubscribe" first, and for account mail and Critical as well: each of those emails carries the link,
+        // so what somebody answers with it has to hold for each of them. Only a mandatory category has none.
+        if (channel == NotificationChannelKind.Email
+            && category?.IsMandatory != true
+            && recipient.Preference?.HasUnsubscribedFrom(rule.CategoryKey) == true)
+        {
+            return ChannelPlan.Suppress(channel, SuppressionReasons.Unsubscribed, now);
+        }
+
+        // Then the switches. Skipped entirely for Critical, and skipped for the inbox, which cannot be switched off.
         if (!isCritical
             && channel != NotificationChannelKind.InApp
             && recipient.Preference is { } preference)

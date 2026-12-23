@@ -30,4 +30,7 @@ public static class SuppressionReasons
 
     /// <summary>What it was going to remind them of is not happening, or not at that time (22 Dec 2026).</summary>
     public const string CalledOff = "CalledOff";
+
+    /// <summary>They stopped every email of this kind with the link in one (23 Dec 2026).</summary>
+    public const string Unsubscribed = "Unsubscribed";
 }

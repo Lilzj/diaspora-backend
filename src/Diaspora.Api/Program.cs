@@ -547,6 +547,10 @@ EmailConfirmationPages.Map(hostEndpoints);
 // diaspora://{route}. Only routes on the client's route table are served. See AppOpenPages.
 AppOpenPages.Map(hostEndpoints);
 
+// The page behind "Unsubscribe from these emails", and where a mail app's own unsubscribe button sends its
+// request. Opening it changes nothing. See UnsubscribePages.
+UnsubscribePages.Map(hostEndpoints);
+
 // Android App Links: which app may open this host's links directly. Release keys only; see
 // AppLinkOptions for why the debug key never belongs here.
 AppLinkAssociation.Map(hostEndpoints);
