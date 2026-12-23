@@ -123,6 +123,12 @@ public sealed class VerificationSubmissionCoordinator
             return Result.Failure<VerificationRequest>(TrustErrors.VerificationTypeUnsupported);
         }
 
+        // Asked here and not at each way in, so that none of them can leave it out.
+        if (input.AskedBy != handler.WhoMayAsk)
+        {
+            return Result.Failure<VerificationRequest>(TrustErrors.VerificationNotRequestable);
+        }
+
         if (await _erased.IsErasedAsync(input.UserId.Value, cancellationToken))
         {
             return Result.Failure<VerificationRequest>(TrustErrors.ProfileNotFound);
@@ -308,6 +314,12 @@ public sealed record VerificationSubmissionInput
     public required UserId UserId { get; init; }
 
     public required VerificationType Type { get; init; }
+
+    /// <summary>
+    /// Who is asking. Required, so that a new way in has to say. <see cref="RequestedBy"/> is only a name for
+    /// the reviewer to read.
+    /// </summary>
+    public required VerificationAsker AskedBy { get; init; }
 
     public string? Nationality { get; init; }
 

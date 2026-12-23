@@ -630,6 +630,7 @@ public sealed class CreatorDataExportProvider : IDataExportProvider
                 .ToList()),
             ("decisionReason", application.DecisionReason),
             ("hasAppealed", application.HasAppealed),
+            ("appealReason", application.AppealReason),
             ("startedAt", application.StartedAt),
             ("submittedAt", application.SubmittedAt),
             ("decidedAt", application.DecidedAt),

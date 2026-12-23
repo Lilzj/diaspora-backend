@@ -3,7 +3,7 @@ using Diaspora.Contracts.Media.V1;
 namespace Diaspora.Modules.Media.Extensibility.Access;
 
 /// <summary>
-/// A vertical's answer to "may this member read that file?".
+/// A vertical's answer to "may this member read that file?", and to "may they change the thing it belongs to?".
 /// <para>
 /// <b>The seam that stops Media becoming a second authorisation system.</b> Media knows an
 /// asset belongs to <c>HousingListing 7f3c…</c> and nothing else about housing listings. It
@@ -37,6 +37,11 @@ namespace Diaspora.Modules.Media.Extensibility.Access;
 /// decision standing.
 /// </para>
 /// <para>
+/// <b>The second question is about the thing, not about a file</b> (23 Dec 2026). Whoever may change a listing
+/// arranges the collection of its files, and Media cannot know who that is either: see
+/// <see cref="CanManageOwnerAsync"/>. The answer is no until a policy gives one.
+/// </para>
+/// <para>
 /// <b>Implementing one.</b> Put it in your module's assembly; Media scans every
 /// <c>Diaspora.*</c> assembly for implementations exactly as Location scans for nearby
 /// providers. Media never learns your module exists.
@@ -59,4 +64,15 @@ public interface IMediaAccessPolicy
     /// </summary>
     Task<MediaAccessDecision> EvaluateAsync(
         MediaAccessRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether the signed-in member may change the thing itself, and so arrange the files that belong to it.
+    /// <para>
+    /// The module's own rule for editing it, never its rule for seeing it: a listing that a member may look at is
+    /// not theirs to arrange. A policy that does not answer says no, so nobody arranges files for something whose
+    /// module has not said who may change it.
+    /// </para>
+    /// </summary>
+    Task<bool> CanManageOwnerAsync(Guid ownerId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }

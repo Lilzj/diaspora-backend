@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Diaspora.Contracts.CommunityLife.V1.Events;
+using Diaspora.Contracts.Creator.V1.Events;
 using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Guides.V1.Events;
 using Diaspora.Contracts.Housing.V1.Events;
@@ -313,6 +314,16 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 23 Dec 2026 appended to the answer to a creator's application, so that they can be told whether it can
+    /// be appealed and when an approval ends. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] CreatorAnswerEnrichments =
+    [
+        (typeof(CreatorVerificationDecidedIntegrationEvent), "CanAppeal"),
+        (typeof(CreatorVerificationDecidedIntegrationEvent), "ApprovalEndsAt")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -325,6 +336,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(HiringEndingEnrichments)
                      .Concat(ListingEndingEnrichments)
                      .Concat(FindabilityEnrichments)
+                     .Concat(CreatorAnswerEnrichments)
                      .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;

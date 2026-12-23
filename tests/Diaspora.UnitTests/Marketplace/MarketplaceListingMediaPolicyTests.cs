@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Marketplace.Application.Services;
+using Diaspora.Modules.Marketplace.Domain.Identifiers;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Media.Extensibility.Access;
@@ -125,6 +126,23 @@ public sealed class MarketplaceListingMediaPolicyTests
     }
 
     [Fact]
+    public async Task Only_its_seller_changes_a_listing_and_only_while_they_may_trade()
+    {
+        var seller = MarketplaceFixtures.Seller(ownerId: Seller);
+        var listing = MarketplaceFixtures.ActiveListing(sellerId: seller.Id);
+
+        (await ChangesAsync(Seller)).Should().BeTrue();
+        (await ChangesAsync(Stranger)).Should().BeFalse("seeing a listing is not a reason to change it");
+        (await ChangesAsync(Stranger, "Admin")).Should().BeFalse("staff act on one through its moderation case");
+
+        seller.Suspend("Reported twice.", UserId.New(), MarketplaceFixtures.Now).IsSuccess.Should().BeTrue();
+        (await ChangesAsync(Seller)).Should().BeFalse();
+
+        Task<bool> ChangesAsync(UserId caller, string? role = null) =>
+            Policy(listing, caller, role, seller).CanManageOwnerAsync(listing.Id.Value);
+    }
+
+    [Fact]
     public void It_speaks_only_for_marketplace_listings()
     {
         Policy(MarketplaceFixtures.ActiveListing(), Stranger)
@@ -133,22 +151,25 @@ public sealed class MarketplaceListingMediaPolicyTests
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
-    private static MarketplaceListingMediaPolicy Policy(MarketplaceListing listing, UserId caller)
+    private static MarketplaceListingMediaPolicy Policy(
+        MarketplaceListing listing, UserId caller, string? role = null, SellerProfile? seller = null)
     {
         var listings = Substitute.For<IMarketplaceListingRepository>();
         listings.GetForReadAsync(Arg.Any<MarketplaceListingId>(), Arg.Any<CancellationToken>())
             .Returns(listing);
 
-        return new MarketplaceListingMediaPolicy(listings, Authorization(caller));
+        return new MarketplaceListingMediaPolicy(listings, Authorization(caller, role, seller));
     }
 
-    private static MarketplaceAuthorizationService Authorization(UserId caller)
+    private static MarketplaceAuthorizationService Authorization(
+        UserId caller, string? role = null, SellerProfile? seller = null)
     {
         var currentUser = Substitute.For<Diaspora.Platform.Services.Abstractions.ICurrentUser>();
         currentUser.UserId.Returns(caller);
-        currentUser.Role.Returns((string?)null);
+        currentUser.Role.Returns(role);
 
         var sellers = Substitute.For<ISellerProfileRepository>();
+        sellers.GetAsync(Arg.Any<SellerProfileId>(), Arg.Any<CancellationToken>()).Returns(seller);
 
         return new MarketplaceAuthorizationService(currentUser, sellers, new FakeLeavingMembers());
     }

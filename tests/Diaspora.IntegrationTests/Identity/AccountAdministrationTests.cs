@@ -454,6 +454,40 @@ public sealed class AccountAdministrationTests : PooledIdentityTestBase
         notice.Body.Should().Contain("The reason Diaspora gave: Joining the moderation team for Lagos.");
     }
 
+    /// <summary>
+    /// Suspended by mistake and let back at once, by somebody who signed up minutes ago. All three are changes to
+    /// one account within the hour, and the member used to be told of the first alone.
+    /// </summary>
+    [Fact]
+    public async Task A_member_suspended_and_let_back_within_the_hour_is_told_both()
+    {
+        var (phone, auth) = await RegisterVerifiedMemberAsync();
+        var member = auth.User.Id;
+
+        await SignInAsStaffAsync(UserRole.Moderator);
+        var proposal = await IdentityApiClient.ReadDataAsync<AccountActionProposalResponse>(
+            await ProposeSuspensionAsync(member));
+
+        await SignInAsStaffAsync(UserRole.Moderator);
+        (await ConfirmAsync(proposal.Id)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await HttpClient.PostAsJsonAsync(
+                $"{Root}/{member}/reinstate", new { notes = "The reports were withdrawn." }, JsonOptions))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await Factory.DrainOutboxAsync();
+
+        Api.ClearAuthentication();
+        var signIn = await IdentityApiClient.ReadDataAsync<AuthenticationResponse>(
+            await Api.LoginAsync(new LoginRequest { Email = EmailFor(phone), Password = ValidPassword }));
+        Authenticate(signIn.Tokens.AccessToken);
+
+        var notices = await SecurityInboxAsync();
+
+        notices.Should().ContainSingle(notice => notice.Body.Contains(SuspensionNote.TrimEnd('.')));
+        notices.Should().ContainSingle(notice => notice.Body.Contains("The reports were withdrawn"));
+    }
+
     [Fact]
     public async Task The_sweep_ends_a_suspension_whose_date_has_passed()
     {

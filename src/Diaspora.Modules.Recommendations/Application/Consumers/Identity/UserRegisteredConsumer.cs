@@ -75,8 +75,8 @@ public sealed class UserRegisteredConsumer
                 keyKind: InterestKind.Language));
         }
 
-        // Registration is not the end of onboarding. Recorded explicitly so the onboarding policy
-        // has something to read for a member who never gets any further.
+        // Registration is not the end of onboarding. Recorded as one more thing known about them; whether
+        // they have finished since is asked of Identity when it matters.
         drafts.Add(Signal(
             userId, SignalKind.Onboarding, integrationEvent.OccurredAt, key: "incomplete"));
 

@@ -53,6 +53,13 @@ How far a decision reaches (23 December 2026):
   hears either way, because a member who asked again is waiting for an answer.
 - **Part of an approval gives nothing.** A reviewer who approves only part of a check says what is
   still missing, and Trust sends `Unchanged`. `Granted` comes when the rest is approved.
+- **Only a check on the person gives them their money back.** Financial restricts an account when
+  its owner stops being verified, and opens it again on an approval that verifies them. An account
+  that was never restricted opens on any whole approval, a confirmed phone number included.
+
+Two kinds of check go the other way. Identity is who sees a member confirm a phone number or an
+email address, and Trust takes its word without a reviewer. So only Identity opens a check on one.
+Every kind says who may ask for it (`IVerificationTypeHandler.WhoMayAsk`).
 
 ## Enforcement
 

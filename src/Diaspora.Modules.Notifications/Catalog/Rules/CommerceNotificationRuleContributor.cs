@@ -140,6 +140,8 @@ public sealed class CommerceNotificationRuleContributor : INotificationRuleContr
             Channels = InAppAndPush
         };
 
+        // The platform's hour for a viewing and for its reminder, and it holds nothing back: a viewing is given
+        // its time once and cannot be moved. If it ever can, do what the interview rules and their consumer do.
         yield return new NotificationRuleSeed
         {
             Key = "housing.viewing.scheduled",
@@ -148,8 +150,7 @@ public sealed class CommerceNotificationRuleContributor : INotificationRuleContr
             TemplateKey = NotificationTemplateKeys.HousingViewingScheduled,
             CategoryKey = NotificationCategoryKeys.Housing,
             Priority = NotificationPriority.High,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         yield return new NotificationRuleSeed
@@ -165,8 +166,7 @@ public sealed class CommerceNotificationRuleContributor : INotificationRuleContr
             // Three hours before. A viewing is local and short-notice in a way an interview is not,
             // and a day-before reminder is one somebody has already forgotten by the morning.
             Offset = TimeSpan.FromHours(-3),
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         // 22 Dec 2026. What ends a viewing without the person reading it having done anything. One that was

@@ -2,6 +2,7 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.Logging;
 
@@ -51,6 +52,7 @@ public sealed class EmailVerificationMirrorConsumer
         {
             UserId = UserId.From(integrationEvent.UserId),
             Type = VerificationType.Email,
+            AskedBy = VerificationAsker.IdentityModule,
             CorrelationId = MirrorCorrelationFor(integrationEvent.UserId),
             RequestedBy = "identity-email-mirror"
         };

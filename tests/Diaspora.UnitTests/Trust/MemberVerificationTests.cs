@@ -144,6 +144,20 @@ public sealed class MemberVerificationTests
             : []);
     }
 
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task An_approval_says_whether_it_verifies_the_member(VerificationType type)
+    {
+        var request = Queued(type);
+        request.Approve(Reviewer, "Compliance", null, Now);
+
+        await HandleAsync<VerificationApprovedDomainEvent>(
+            new VerificationApprovedEventHandler(_outbox, _identity), request);
+
+        _outbox.Published.OfType<VerificationApprovedIntegrationEvent>().Should().ContainSingle()
+            .Which.VerifiesMember.Should().Be(type.VerifiesTheMember());
+    }
+
     // ── Part of a check ───────────────────────────────────
 
     /// <summary>
@@ -163,6 +177,7 @@ public sealed class MemberVerificationTests
             .Which.Should().BeOfType<VerificationApprovedIntegrationEvent>().Subject;
         told.Partial.Should().BeTrue();
         told.Details.Should().Be(StillNeeded);
+        told.VerifiesMember.Should().BeFalse();
     }
 
     [Theory]

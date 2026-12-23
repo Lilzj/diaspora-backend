@@ -49,6 +49,15 @@ public sealed record PersonalizationContext
     public required bool IsColdStart { get; init; }
 
     /// <summary>
+    /// Whether the member has finished joining, as Identity says at the moment this is assembled.
+    /// <para>
+    /// Not on <see cref="Profile"/>, which is built from what was announced: a member whose account never moves
+    /// again would keep whatever was understood of the last announcement.
+    /// </para>
+    /// </summary>
+    public required bool HasCompletedOnboarding { get; init; }
+
+    /// <summary>
     /// The member's access tier, as the caller's claims reported it.
     /// <para>
     /// Passed in rather than resolved here because this module must not reference Identity, and

@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Identity.V1;
 using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Enums;
@@ -9,31 +10,31 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Identity;
 /// <summary>
 /// A member's account state moved.
 /// <para>
-/// <b>Consumed for one thing: whether onboarding is finished.</b> That single fact decides whether
-/// the onboarding policy demotes the transactional target types, which is the difference between a
-/// half-registered member seeing a page of jobs they cannot apply for and a page of guides
-/// explaining how to become able to.
+/// <b>Recorded as one more thing known about them.</b> Enough of those take a new member off the first page
+/// that everybody starts with. The record is in their download too, so what it says has to be true.
 /// </para>
 /// <para>
-/// <b>The state names are Identity's, and this module deliberately does not model them.</b> B2.0.1
-/// established that the nine-state machine is Identity's and the coarse tier is what everybody else
-/// reasons about; matching on a single well-known name here is the narrowest possible dependency on
-/// somebody else's vocabulary, and it degrades to "not finished" rather than throwing if Identity
-/// renames a state.
+/// <b>Not how this module learns whether they have finished joining.</b> That is asked of Identity whenever it
+/// matters (<see cref="IMemberOnboarding"/>), here included. Until 23 Dec 2026 this compared the new state with
+/// a name that no state has, and took "no match" for "not finished": every member was recorded as still
+/// joining, and nothing failed.
 /// </para>
 /// </summary>
 public sealed class UserAccessStateChangedConsumer
     : RecommendationEventConsumer<UserAccessStateChangedIntegrationEvent>
 {
-    /// <summary>Identity's name for a finished account. See the class summary.</summary>
-    private const string OnboardedState = "Active";
+    private readonly IMemberOnboarding _onboarding;
 
-    public UserAccessStateChangedConsumer(CandidateProjector projector, ISignalStore signals)
-        : base(projector, signals) { }
+    public UserAccessStateChangedConsumer(
+        CandidateProjector projector, ISignalStore signals, IMemberOnboarding onboarding)
+        : base(projector, signals)
+    {
+        _onboarding = onboarding;
+    }
 
     protected override SignalSource Source => SignalSource.Identity;
 
-    protected override Task HandleAsync(
+    protected override async Task HandleAsync(
         UserAccessStateChangedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
@@ -45,18 +46,17 @@ public sealed class UserAccessStateChangedConsumer
                 UserAccessStateChangedIntegrationEvent.AccountErasedReason,
                 StringComparison.Ordinal))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        var complete = string.Equals(
-            integrationEvent.ToState, OnboardedState, StringComparison.OrdinalIgnoreCase);
+        var hasCompleted = await _onboarding.HasCompletedAsync(integrationEvent.UserId, cancellationToken);
 
-        return RecordAsync(
+        await RecordAsync(
             Signal(
                 UserId.From(integrationEvent.UserId),
                 SignalKind.Onboarding,
                 integrationEvent.OccurredAt,
-                key: complete ? "complete" : "incomplete"),
+                key: hasCompleted ? "complete" : "incomplete"),
             cancellationToken);
     }
 }

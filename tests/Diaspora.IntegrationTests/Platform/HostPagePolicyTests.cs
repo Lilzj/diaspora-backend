@@ -11,9 +11,9 @@ namespace Diaspora.IntegrationTests.Platform;
 /// <summary>
 /// The host's own pages, and the Content-Security-Policy each is sent with (BSEC-010).
 /// <para>
-/// Four surfaces serve HTML from this host: the open-route hand-off, the two Stripe Checkout return
-/// pages and the email confirmation pages. They run script, they are reached from email, and none
-/// had a policy. These facts read only what a browser reads, the header and the page, and hold each
+/// Five surfaces serve HTML from this host: the open-route hand-off, the two Stripe Checkout return
+/// pages, the email confirmation pages and the unsubscribe page. They run script, they are reached from
+/// email, and none had a policy. These facts read only what a browser reads, the header and the page, and hold each
 /// page to three things. Every inline stylesheet and script on it is admitted by the hash a browser
 /// would compute, so the page renders as written. Nothing else is admitted, so a block that escaped
 /// encoding would not run. And the page may do nothing it does not need: load nothing, post only
@@ -39,6 +39,8 @@ public sealed partial class HostPagePolicyTests : PooledIdentityTestBase
         { "GET", "/email/change?token=not-a-token" },
         { "GET", "/email/change" },
         { "POST", "/email/change" },
+        { "GET", "/unsubscribe/not-a-token" },           // a link that does not work, which offers nothing
+        { "POST", "/unsubscribe/not-a-token" },
     };
 
     [Theory]

@@ -7,7 +7,6 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityProgramme.Domain.Communities;
 using Diaspora.Modules.CommunityProgramme.Domain.Identifiers;
-using Diaspora.Modules.Notifications.Application.Delivery;
 using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Extensibility.Channels;
 using Diaspora.Persistence;
@@ -32,7 +31,8 @@ namespace Diaspora.IntegrationTests.Modules;
 /// <see cref="OrganizationOwnershipTests"/> is the same for an organization, which is another module.
 /// </para>
 /// </summary>
-public sealed class CommunityOwnershipTests : IdentityTestBase<EmailRecordingWebApplicationFactory>
+[Collection(EmailCollection.Name)]
+public sealed class CommunityOwnershipTests : IdentityTestCore<EmailRecordingWebApplicationFactory>
 {
     private const string Root = "/api/v1/communities";
 
@@ -55,11 +55,11 @@ public sealed class CommunityOwnershipTests : IdentityTestBase<EmailRecordingWeb
         var helper = await HelperAsync(owner, community);
 
         // What signing up sends goes out first, and leaves them the settings everybody starts with.
-        await DeliverAsync();
+        await Factory.DeliverAsync();
         (await EmailIsOnAsync(helper)).Should().BeFalse();
 
         await OfferAsync(owner, community, helper);
-        await DeliverAsync();
+        await Factory.DeliverAsync();
 
         var email = OffersMailedTo(helper, community).Should().ContainSingle().Subject;
         email.Subject.Should().Be($"You have been asked to take over {community.Name}");
@@ -68,7 +68,7 @@ public sealed class CommunityOwnershipTests : IdentityTestBase<EmailRecordingWeb
         // Taken back and made again, as often as the owner likes. The first one leads to whichever stands.
         await SucceedsAsync(await owner.Client.DeleteAsync(Offers(community)));
         await OfferAsync(owner, community, helper);
-        await DeliverAsync();
+        await Factory.DeliverAsync();
 
         OffersMailedTo(helper, community).Should().ContainSingle();
         (await NoticesAsync(helper, community, email.Subject)).Should().Be(1);
@@ -77,7 +77,7 @@ public sealed class CommunityOwnershipTests : IdentityTestBase<EmailRecordingWeb
         await SucceedsAsync(await owner.Client.DeleteAsync(Offers(community)));
         await OfferAsync(owner, community, helper);
         Factory.Clock.MoveTo(DateTimeOffset.UtcNow.AddHours(25));
-        await DeliverAsync();
+        await Factory.DeliverAsync();
 
         OffersMailedTo(helper, community).Should().HaveCount(2);
     }
@@ -397,15 +397,6 @@ public sealed class CommunityOwnershipTests : IdentityTestBase<EmailRecordingWeb
 
         return inbox.GetProperty("items").EnumerateArray().Count(item =>
             item.GetProperty("title").GetString() == title && item.GetProperty("entityId").GetString() == about);
-    }
-
-    private async Task DeliverAsync()
-    {
-        await Factory.DrainOutboxAsync();
-
-        using var scope = Factory.Services.CreateScope();
-
-        await scope.ServiceProvider.GetRequiredService<NotificationDeliveryRunner>().RunAsync(batchSize: 500);
     }
 
     private static async Task SucceedsAsync(HttpResponseMessage response) =>

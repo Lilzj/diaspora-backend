@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Notifications.V1;
+using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Domain.Enums;
 using Diaspora.Modules.Notifications.Domain.Policies;
 using FluentAssertions;
@@ -128,6 +129,30 @@ public class NotificationDeliveryTests
         notification.Suppress(Guid.NewGuid(), NotificationChannelKind.Push, "CategoryMuted", Now);
 
         notification.Requeue(NotificationChannelKind.Push, Now).IsFailure.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A member can say no while an email waits for another attempt, and then there is none. One that could not
+    /// be stopped there would stay due for ever.
+    /// </summary>
+    [Fact]
+    public void A_delivery_waiting_for_another_attempt_can_be_suppressed()
+    {
+        var notification = NotificationLifecycleTests.Build(NotificationPriority.High);
+
+        notification.Queue(Guid.NewGuid(), NotificationChannelKind.Email, Now, Now);
+        notification.BeginDelivery(NotificationChannelKind.Email, Now);
+        notification.RecordFailure(
+            NotificationChannelKind.Email, Guid.NewGuid(), "Timeout", null, isPermanent: false, Now);
+
+        var delivery = notification.DeliveryFor(NotificationChannelKind.Email)!;
+        delivery.Status.Should().Be(DeliveryStatus.Retrying);
+
+        notification.Suppress(
+            Guid.NewGuid(), NotificationChannelKind.Email, SuppressionReasons.Unsubscribed, Now);
+
+        delivery.Status.Should().Be(DeliveryStatus.Suppressed);
+        delivery.NextAttemptAt.Should().BeNull();
     }
 
     [Fact]

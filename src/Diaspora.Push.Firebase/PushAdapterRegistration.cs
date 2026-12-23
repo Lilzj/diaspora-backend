@@ -94,7 +94,6 @@ public static class PushAdapterRegistration
         // Scoped, matching the placeholder it replaces, so the channel's lifetime expectations are
         // unchanged. The credential above is the singleton, which is what holds the cached token.
         services.AddScoped<IPushNotificationSender>(provider => new CloudMessagingPushSender(
-            provider.GetRequiredService<IOptionsMonitor<PushProviderOptions>>(),
             provider.GetRequiredService<ServiceAccountCredential>(),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient(SendClientName),
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<CloudMessagingPushSender>>()));

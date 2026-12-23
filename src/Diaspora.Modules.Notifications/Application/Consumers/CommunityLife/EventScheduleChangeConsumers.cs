@@ -214,6 +214,13 @@ public sealed class EventOccurrenceRescheduledConsumer
                 integrationEvent.RescheduledAt),
             cancellationToken);
 
+        // A date saved at the start it already had is published as a move too (23 Dec 2026). The message says
+        // when it starts now, so there is nothing to tell; one that only ends later has the ordinary notice.
+        if (integrationEvent.CurrentStartsAt == integrationEvent.PreviousStartsAt)
+        {
+            return;
+        }
+
         var attendees = await EventAudience.ResolveAsync(
             _channels, integrationEvent.CommunityEventId, _logger, cancellationToken);
 

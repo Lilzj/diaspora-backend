@@ -197,8 +197,73 @@ public static class CreatorMapper
                 : null,
             CanResubmit = application?.CanResubmit ?? false,
             CanAppeal = application?.CanAppeal ?? false,
-            RespondByAt = application?.RespondByAt
+
+            // The application keeps the date for whoever reads the answer. Shown to the member after
+            // they have answered, it would be a deadline for something they have already done.
+            RespondByAt = application?.State == CreatorVerificationState.MoreInformationRequired
+                ? application.RespondByAt
+                : null
         };
+
+    /// <summary>
+    /// The application as somebody deciding it sees it.
+    /// <para>
+    /// <b>The audit trail is absent here too.</b> What a reviewer needs from it, how long the creator
+    /// has waited and what they said when they appealed, the application answers itself, and neither
+    /// answer names a colleague.
+    /// </para>
+    /// </summary>
+    public static CreatorVerificationReviewResponse ToReviewResponse(
+        this CreatorVerificationApplication application,
+        CreatorProfile creator,
+        IReadOnlyList<CreatorRequirement> requirements,
+        Guid readerUserId)
+    {
+        ArgumentNullException.ThrowIfNull(application);
+        ArgumentNullException.ThrowIfNull(creator);
+        ArgumentNullException.ThrowIfNull(requirements);
+
+        var isAppeal = application.State == CreatorVerificationState.AppealPending;
+        var allowed = application.MayBeDecidedBy(readerUserId);
+
+        return new CreatorVerificationReviewResponse
+        {
+            ApplicationId = application.Id.Value,
+            State = application.State.ToString(),
+            WaitingSince = application.WaitingSince,
+            SubmittedAt = application.SubmittedAt,
+            ReviewStartedAt = application.ReviewStartedAt,
+            Creator = new CreatorApplicantResponse
+            {
+                CreatorId = creator.Id.Value,
+                UserId = creator.UserId,
+                DisplayName = creator.DisplayName,
+                Handle = creator.Handle,
+                AvatarUrl = creator.AvatarUrl,
+                Bio = creator.Bio,
+                CountryCode = creator.CountryCode,
+                Status = creator.Status.ToString(),
+                Categories = creator.TagValues(CreatorTagKind.Category),
+                Expertise = creator.TagValues(CreatorTagKind.Expertise),
+                JoinedAt = creator.JoinedAt
+            },
+            Requirements = requirements.ToResponses(),
+            Evidence = application.Evidence.Select(ToResponse).ToList(),
+            InformationRequests = application.InformationRequests
+                .Select(request => new CreatorInformationRequestResponse
+                {
+                    Text = request.Text,
+                    RequestedAt = request.RequestedAt
+                })
+                .ToList(),
+            RespondByAt = application.RespondByAt,
+            Note = application.Note,
+            RefusalReason = isAppeal ? application.DecisionReason : null,
+            AppealReason = isAppeal ? application.AppealReason : null,
+            CanDecide = allowed.IsSuccess,
+            CannotDecideReason = allowed.IsFailure ? allowed.Error.Description : null
+        };
+    }
 
     // ── CREATOR-GAP-003 ─────────────────────────────────────────────────────────────────────
 

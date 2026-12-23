@@ -85,7 +85,6 @@ internal static class RecommendationTestData
         string? neighborhoodName = null,
         bool isVerified = false,
         int trustLevel = 0,
-        bool onboardingComplete = true,
         IEnumerable<(InterestKind Kind, string Key, decimal Affinity)>? interests = null,
         int signalCount = 100)
     {
@@ -99,7 +98,6 @@ internal static class RecommendationTestData
         }
 
         profile.SetTrust(trustLevel, isVerified);
-        profile.SetOnboardingComplete(onboardingComplete);
 
         foreach (var (kind, key, affinity) in interests ?? [])
         {
@@ -122,7 +120,8 @@ internal static class RecommendationTestData
         RecommendationSurface surface = RecommendationSurface.HomeFeed,
         RecommendationTargetType? targetType = null,
         bool? isColdStart = null,
-        AccessTier tier = AccessTier.Limited)
+        AccessTier tier = AccessTier.Limited,
+        bool hasCompletedOnboarding = true)
     {
         var resolved = profile ?? Profile();
 
@@ -135,7 +134,8 @@ internal static class RecommendationTestData
             TargetType = targetType,
             AsOf = Now,
             IsColdStart = isColdStart ?? resolved.IsColdStart,
-            AccessTier = tier
+            AccessTier = tier,
+            HasCompletedOnboarding = hasCompletedOnboarding
         };
     }
 

@@ -99,4 +99,13 @@ public sealed class MarketplaceListingMediaPolicy : IMediaAccessPolicy
             ? MediaAccessDecision.Allow("The listing carrying this image is visible to the caller.")
             : MediaAccessDecision.Abstain();
     }
+
+    /// <summary>Whoever may edit the listing: its seller, while they may trade.</summary>
+    public async Task<bool> CanManageOwnerAsync(Guid ownerId, CancellationToken cancellationToken = default)
+    {
+        var listing = await _listings.GetForReadAsync(MarketplaceListingId.From(ownerId), cancellationToken);
+
+        return listing is not null
+            && (await _authorization.RequireListingAccessAsync(listing, cancellationToken)).IsSuccess;
+    }
 }

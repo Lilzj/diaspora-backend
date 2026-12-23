@@ -24,6 +24,10 @@ public sealed record TrustVerificationSubmissionRequest
     /// able to name a type without referencing the module that owns the enum. An unknown name is
     /// refused with <c>trust.verification.type-unsupported</c> rather than guessed at.
     /// </para>
+    /// <para>
+    /// <c>Phone</c> and <c>Email</c> are refused with <c>trust.verification.not-requestable</c>. Identity vouches
+    /// for those when the member confirms them, and nobody can ask for them.
+    /// </para>
     /// </summary>
     public required string VerificationType { get; init; }
 

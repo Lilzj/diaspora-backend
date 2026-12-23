@@ -358,6 +358,81 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         answer.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    // ── What only Identity can vouch for ───────────────────────────────────
+
+    /// <summary>
+    /// A phone number and an email address are verified by confirming them, and Identity is who sees that happen.
+    /// There is nothing for the member to ask for, so nothing is opened and nothing is given.
+    /// </summary>
+    [Theory]
+    [InlineData("Phone", false)]
+    [InlineData("Phone", true)]
+    [InlineData("Email", false)]
+    [InlineData("Email", true)]
+    public async Task A_member_cannot_ask_for_what_Identity_confirms(string kind, bool restricted)
+    {
+        var person = await NewcomerAsync();
+
+        if (restricted)
+        {
+            await LoseTheirPassportCheckAsync(person);
+        }
+
+        var before = await HeldAsync(person);
+        var asked = await ChecksAsync(person);
+
+        var refusal = await person.Client.PostAsJsonAsync(Verifications, new { type = kind }, JsonOptions);
+
+        refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the app shows a 400's reason and replaces a 403's");
+
+        using (var problem = JsonDocument.Parse(await refusal.Content.ReadAsStringAsync()))
+        {
+            problem.RootElement.GetProperty("code").GetString().Should().Be("trust.verification.not-requestable");
+            problem.RootElement.GetProperty("detail").GetString().Should().Be(
+                "You do not need to ask for this. We verify a phone number or an email address when you confirm it.");
+        }
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(before);
+        (await ChecksAsync(person)).Should().Equal(asked);
+    }
+
+    // ── A restriction on their money ───────────────────────────────────
+
+    /// <summary>How a new member comes to use money, before anybody has checked who they are.</summary>
+    [Fact]
+    public async Task A_confirmed_phone_number_opens_a_new_members_account() =>
+        (await HeldAsync(await NewcomerAsync())).Standing.Money.Should().Be(FinancialAccountStatus.Active);
+
+    /// <summary>The address is theirs, so they get what it earns. It does not say who they are.</summary>
+    [Fact]
+    public async Task Confirming_an_email_address_leaves_a_restriction_in_place()
+    {
+        var (_, auth) = await RegisterAndVerifyAsync();
+        var person = SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
+        await LoseTheirPassportCheckAsync(person);
+        var before = await HeldAsync(person);
+
+        await ConfirmEmailAsync(auth.User.Id, auth.User.Email!);
+
+        var after = await HeldAsync(person);
+        after.Badges.Except(before.Badges).Should().Equal(BadgeType.EmailVerified);
+        after.Awards.Except(before.Awards).Should().Equal(ReputationActions.EmailVerified);
+        after.Standing.Money.Should().Be(FinancialAccountStatus.Restricted);
+    }
+
+    [Theory]
+    [InlineData("Business")]
+    [InlineData("Organization")]
+    public async Task A_check_on_something_they_run_leaves_a_restriction_in_place(string kind)
+    {
+        var person = await NewcomerAsync();
+        await LoseTheirPassportCheckAsync(person);
+
+        await DecideAsync(await AskAboutSomethingTheyRunAsync(person, kind), Approve);
+
+        (await StandingAsync(person)).Money.Should().Be(FinancialAccountStatus.Restricted);
+    }
+
     // ── Bringing somebody back ───────────────────────────────────
 
     [Fact]
@@ -399,6 +474,16 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReapplyAsync(passport)).Should().Be(HttpStatusCode.Conflict);
 
         (await AccessAsync(person)).Should().Be("LimitedAccess");
+    }
+
+    /// <summary>Leaves somebody at limited access with their money restricted, the way staff do it.</summary>
+    private async Task LoseTheirPassportCheckAsync(Person person)
+    {
+        var passport = await AskAboutThemselvesAsync(person);
+        await DecideAsync(passport, Approve);
+        await DecideAsync(passport, Withdraw);
+
+        (await StandingAsync(person)).Should().Be(Dropped, "the starting point");
     }
 
     private async Task DecideAppealAsync(Person person, Guid verificationId, string decision)
@@ -549,6 +634,21 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
     private static async Task<VerificationResponse> ReadCheckAsync(Person person, Guid check) =>
         (await IdentityApiClient.ReadDataAsync<VerificationDetailResponse>(
             await person.Client.GetAsync($"{Verifications}/{check}"))).Verification;
+
+    /// <summary>Every check on the person, as their own list names them.</summary>
+    private static async Task<IReadOnlyList<Guid>> ChecksAsync(Person person)
+    {
+        var answer = await person.Client.GetAsync($"{Verifications}?pageSize=50");
+        await SucceededAsync(answer);
+
+        using var list = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+
+        return
+        [
+            .. list.RootElement.GetProperty("data").GetProperty("items").EnumerateArray()
+                .Select(item => item.GetProperty("verificationId").GetGuid())
+        ];
+    }
 
     private sealed record Notice(string Title, string Body);
 

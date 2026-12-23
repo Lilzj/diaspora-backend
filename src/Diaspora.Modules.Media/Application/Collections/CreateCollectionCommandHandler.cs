@@ -1,12 +1,13 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Media.Application.Mapping;
+using Diaspora.Modules.Media.Application.Services;
 using Diaspora.Modules.Media.Application.Uploads;
 using Diaspora.Modules.Media.Contracts.V1.Responses;
-using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Collections;
 using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.Errors;
+using Diaspora.Modules.Media.Domain.Policies;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -20,26 +21,27 @@ namespace Diaspora.Modules.Media.Application.Collections;
 /// asks for <em>the</em> gallery of listing 7f3c…, and a second call after a retry must not
 /// produce a second gallery. The unique index enforces the same thing at the database level.
 /// </para>
+/// <para>
+/// First whether the caller may change the thing, then whether every file named is theirs to use
+/// (<see cref="MediaCollectionGate"/>), and only then is anything made: a refusal leaves everything as it was.
+/// </para>
 /// </summary>
 public sealed class CreateCollectionCommandHandler
     : ICommandHandler<CreateCollectionCommand, MediaCollectionResponse>
 {
     private readonly IMediaCollectionRepository _collections;
-    private readonly IMediaAssetRepository _assets;
-    private readonly CollectionMapper _mapper;
+    private readonly MediaCollectionGate _gate;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
 
     public CreateCollectionCommandHandler(
         IMediaCollectionRepository collections,
-        IMediaAssetRepository assets,
-        CollectionMapper mapper,
+        MediaCollectionGate gate,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _collections = collections;
-        _assets = assets;
-        _mapper = mapper;
+        _gate = gate;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
     }
@@ -74,6 +76,29 @@ public sealed class CreateCollectionCommandHandler
             return Result.Failure<MediaCollectionResponse>(owner.Error);
         }
 
+        var arranges = await _gate.RequireOwnerAsync(owner.Value, cancellationToken);
+
+        if (arranges.IsFailure)
+        {
+            return Result.Failure<MediaCollectionResponse>(arranges.Error);
+        }
+
+        var mediaIds = (request.Request.MediaIds ?? []).Distinct().Select(MediaId.From).ToList();
+        var capacity = MediaLimits.MaxItemsFor(kind.Value);
+
+        // More than it could ever hold is refused by the number, before each of them is looked up.
+        if (mediaIds.Count > capacity)
+        {
+            return Result.Failure<MediaCollectionResponse>(MediaErrors.CollectionFull(capacity));
+        }
+
+        var usable = await _gate.RequireFilesAsync(mediaIds, cancellationToken);
+
+        if (usable.IsFailure)
+        {
+            return Result.Failure<MediaCollectionResponse>(usable.Error);
+        }
+
         var collection = await _collections.GetForOwnerAsync(
             owner.Value, kind.Value, cancellationToken);
 
@@ -91,9 +116,9 @@ public sealed class CreateCollectionCommandHandler
             await _collections.AddAsync(collection, cancellationToken);
         }
 
-        foreach (var mediaId in request.Request.MediaIds)
+        foreach (var mediaId in mediaIds)
         {
-            var added = collection.Add(MediaId.From(mediaId));
+            var added = collection.Add(mediaId);
 
             if (added.IsFailure)
             {
@@ -103,15 +128,6 @@ public sealed class CreateCollectionCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(await ProjectAsync(collection, cancellationToken));
-    }
-
-    private async Task<MediaCollectionResponse> ProjectAsync(
-        MediaCollection collection, CancellationToken cancellationToken)
-    {
-        var ids = collection.Items.Select(item => item.MediaId).ToList();
-        var assets = await _assets.GetManyAsync(ids, cancellationToken);
-
-        return _mapper.ToResponse(collection, assets.ToDictionary(asset => asset.Id));
+        return Result.Success(await _gate.ShowAsync(collection, cancellationToken));
     }
 }

@@ -349,4 +349,20 @@ public static class NotificationTemplateKeys
     public const string AppealUpheld = "trust.appeal.upheld";
     public const string VerificationMoreInformation = "trust.verification.more-information";
     public const string AppealRefused = "trust.appeal.refused";
+
+    // ── Verified creators (23 Dec 2026) ──────────────────────────────────
+    //
+    // The creator programme's own check. The identity check is Trust's, at the top of this file.
+    public const string CreatorVerificationApproved = "creator.verification.approved";
+    public const string CreatorVerificationRefused = "creator.verification.refused";
+
+    /// <summary>A refusal in a later year, when the one appeal has already been used.</summary>
+    public const string CreatorVerificationRefusedWithoutAppeal = "creator.verification.refused-without-appeal";
+    public const string CreatorVerificationAppealRefused = "creator.verification.appeal-refused";
+    public const string CreatorVerificationMoreInformation = "creator.verification.more-information";
+
+    /// <summary>The same with a date to answer by. A template cannot leave out half a sentence.</summary>
+    public const string CreatorVerificationMoreInformationByDate = "creator.verification.more-information-by-date";
+    public const string CreatorVerificationSuspended = "creator.verification.suspended";
+    public const string CreatorVerificationEnded = "creator.verification.ended";
 }

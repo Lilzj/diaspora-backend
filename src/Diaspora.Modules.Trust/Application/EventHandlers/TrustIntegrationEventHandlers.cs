@@ -126,7 +126,8 @@ public sealed class VerificationApprovedEventHandler
                 TargetCountry = domainEvent.TargetCountry,
                 Partial = false,
                 ExpiresAt = domainEvent.ExpiresAt,
-                ApprovedAt = domainEvent.At
+                ApprovedAt = domainEvent.At,
+                VerifiesMember = domainEvent.Type.VerifiesTheMember()
             },
             cancellationToken);
 
@@ -219,7 +220,8 @@ public sealed class VerificationPartiallyApprovedEventHandler
                 TargetCountry = domainEvent.TargetCountry,
                 Partial = true,
                 Details = domainEvent.Details,
-                ApprovedAt = domainEvent.At
+                ApprovedAt = domainEvent.At,
+                VerifiesMember = false
             },
             cancellationToken);
 

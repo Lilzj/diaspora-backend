@@ -10,8 +10,10 @@ using Diaspora.Modules.Notifications.Application.Consumers;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Domain.Templates;
 using Diaspora.Modules.Notifications.Extensibility.Channels;
+using Diaspora.Modules.Notifications.Extensibility.Routing;
 using Diaspora.Platform.Modules.Contributors;
 using FluentAssertions;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NetArchTest.Rules;
 using Xunit;
 
@@ -257,6 +259,28 @@ public class NotificationArchitectureTests
         offenders.Should().BeEmpty(
             "the route prefix is declared once, in NotificationsModuleMetadata. Offenders: "
             + string.Join(", ", offenders));
+    }
+
+    /// <summary>
+    /// <b>No rule says null for its window.</b> It reads as "none" and is the platform's hour, and eighteen
+    /// rules said it by 22 December 2026: a member suspended and let back within the hour never heard the
+    /// second half. Once it runs, a null is the same as a window nobody stated, so only the source can tell.
+    /// </summary>
+    [Fact]
+    public void No_rule_says_null_for_its_window()
+    {
+        var windows = SourceTree.ProductionFiles
+            .SelectMany(file => file.Root
+                .DescendantNodes()
+                .OfType<AssignmentExpressionSyntax>()
+                .Where(stated => stated.Left.ToString() == nameof(NotificationRuleSeed.DeduplicationWindow))
+                .Select(stated => (Place: file.Locate(stated), Window: stated.Right.ToString())))
+            .ToList();
+
+        windows.Should().NotBeEmpty("a scan that matches nothing passes for the worst possible reason");
+
+        windows.Where(rule => rule.Window == "null").Select(rule => rule.Place).Should().BeEmpty(
+            "TimeSpan.Zero is no window, and one left out is the platform's hour");
     }
 
     /// <summary>Every contributor the kernel constructs before the container exists is default-constructible.</summary>

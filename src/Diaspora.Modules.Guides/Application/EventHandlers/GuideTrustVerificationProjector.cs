@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Guides.Domain.Enums;
 using Diaspora.Modules.Guides.Domain.Guides;
 using Diaspora.Modules.Guides.Infrastructure.Trust;
+using Diaspora.Platform.Operations.Privacy;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Guides.Application.EventHandlers;
@@ -33,19 +34,27 @@ namespace Diaspora.Modules.Guides.Application.EventHandlers;
 /// business registration, diaspora eligibility — returns silently. That is the common case in a
 /// healthy system, not an error.
 /// </para>
+/// <para>
+/// <b>No reason is written about an author who has been erased (23 Dec 2026).</b> A guide other members built
+/// on outlives its author with any badge it was granted, and Trust can still take that badge back. The mark
+/// moves; the sentence was for the author, and no later erasure would come to clear it.
+/// </para>
 /// </summary>
 public sealed class GuideTrustVerificationProjector
 {
     private readonly IGuideRepository _guides;
+    private readonly IErasedMemberCheck _erased;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<GuideTrustVerificationProjector> _logger;
 
     public GuideTrustVerificationProjector(
         IGuideRepository guides,
+        IErasedMemberCheck erased,
         IUnitOfWork unitOfWork,
         ILogger<GuideTrustVerificationProjector> logger)
     {
         _guides = guides;
+        _erased = erased;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -69,14 +78,19 @@ public sealed class GuideTrustVerificationProjector
         if (guide is null)
         {
             // Trust decided a guide verification and B8 holds no claim for it. Worth a warning:
-            // it means either a submission this module never recorded, or a guide hard-deleted
-            // between submission and decision.
+            // it means either a submission this module never recorded, or a guide that was erased,
+            // or lost its claim, with its author between submission and decision.
             _logger.LogWarning(
                 "Trust verification {VerificationId} ({Type}) matched no guide claim.",
                 verificationId,
                 verificationType);
 
             return;
+        }
+
+        if (reason is not null && await _erased.IsErasedAsync(guide.AuthorId.Value, cancellationToken))
+        {
+            reason = null;
         }
 
         var applied = guide.ApplyVerificationDecision(

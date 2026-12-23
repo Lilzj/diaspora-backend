@@ -13,6 +13,7 @@ using Diaspora.Modules.Automation.Domain.Scheduling;
 using Diaspora.Modules.CommunityProgramme.Extensibility.Automation;
 using Diaspora.Platform.Messaging;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -640,6 +641,85 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// An automation with these checks is marked as working in full, wherever a member reads it.
+    /// <para>
+    /// Every route that returns an automation is read, because each of them maps it for itself. Until
+    /// 23 Dec 2026 all of them said <c>PARTIAL</c> and the dry run called the checks a gap, while the
+    /// catalogue offered the same five and the engine made them.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task An_automation_with_a_check_another_module_makes_is_connected_wherever_it_is_read()
+    {
+        await NewVerifiedMemberAsync();
+
+        var rule = new
+        {
+            name = "When all of this is true",
+            trigger = new { key = "manual.run" },
+            conditions = new[]
+            {
+                new { key = "walletBalance", @operator = "greaterThan", value = "100" },
+                new { key = "subscriptionActive", @operator = "isTrue", value = "true" },
+                new { key = "creatorStatus", @operator = "equals", value = "VerifiedCreator" },
+                new { key = "metricAbove", @operator = "greaterThan", value = "10" },
+                new { key = "metricBelow", @operator = "lessThan", value = "1000" }
+            },
+            actions = new[] { new { key = "notify.self" } },
+            idempotencyKey = Guid.NewGuid().ToString("N")
+        };
+
+        var created = await ReadAsync<AutomationDto>(
+            await HttpClient.PostAsJsonAsync(Automations, rule, JsonOptions));
+        var address = $"{Automations}/{created.Id}";
+
+        var answers = new Dictionary<string, AutomationDto>
+        {
+            ["saving it"] = created,
+            ["saving it again with the same key"] = await ReadAsync<AutomationDto>(
+                await HttpClient.PostAsJsonAsync(Automations, rule, JsonOptions)),
+            ["opening it"] = await ReadAsync<AutomationDto>(await HttpClient.GetAsync(address)),
+            ["listing it"] = (await ReadAsync<PageDto<AutomationDto>>(
+                await HttpClient.GetAsync(Automations))).Items.Single(),
+            ["renaming it"] = await ReadAsync<AutomationDto>(
+                await HttpClient.PatchAsJsonAsync(address, new { name = "Renamed" }, JsonOptions)),
+            ["turning it on"] = (await ReadAsync<StatusChangedDto>(
+                await HttpClient.PatchAsJsonAsync(
+                    $"{address}/status", new { status = "ACTIVE" }, JsonOptions))).Automation
+        };
+
+        var dryRun = await ReadAsync<SimulationDto>(
+            await HttpClient.PostAsJsonAsync(
+                $"{Automations}/simulate",
+                new { rule.name, rule.trigger, rule.conditions, rule.actions },
+                JsonOptions));
+
+        var catalogue = await ReadAsync<CatalogDto>(
+            await HttpClient.GetAsync($"{Automations}/catalog"));
+
+        using var everyAnswer = new AssertionScope();
+
+        foreach (var (route, automation) in answers)
+        {
+            automation.Support.Should().Be("CONNECTED", "a module answers every check in it ({0})", route);
+            automation.GapIds.Should().BeEmpty("nothing in it is missing ({0})", route);
+        }
+
+        foreach (var check in rule.conditions)
+        {
+            var dependency = dryRun.Dependencies.Single(
+                needed => needed.Kind == "condition" && needed.Label == check.key);
+
+            dependency.State.Should().Be("met", "a module answers {0}", check.key);
+            dependency.Detail.Should().Be("The platform can check this.");
+            dependency.GapId.Should().BeNull();
+
+            catalogue.Conditions.Single(entry => entry.Key == check.key)
+                .IsAvailable.Should().BeTrue("the builder offers {0}", check.key);
+        }
+    }
+
+    /// <summary>
     /// The organization, creator and community scopes are answered by their owning modules.
     /// <para>
     /// Wave 11 shipped both broadcasts working and granted to nobody, because the seam lived in an
@@ -838,7 +918,19 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
 
     private sealed record PageDto<T>(IReadOnlyList<T> Items, string? NextCursor, int? TotalCount);
 
-    private sealed record AutomationDto(string Id, string Name, string Status);
+    private sealed record AutomationDto(
+        string Id, string Name, string Status, string Support, IReadOnlyList<string> GapIds);
+
+    private sealed record StatusChangedDto(AutomationDto Automation);
+
+    private sealed record SimulationDto(IReadOnlyList<DependencyDto> Dependencies);
+
+    private sealed record DependencyDto(
+        string Kind, string Label, string State, string Detail, string? GapId);
+
+    private sealed record CatalogDto(IReadOnlyList<CatalogEntryDto> Conditions);
+
+    private sealed record CatalogEntryDto(string Key, bool IsAvailable);
 
     private sealed record OrganizationDto(Guid OrganizationId);
 

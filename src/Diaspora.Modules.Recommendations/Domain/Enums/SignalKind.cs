@@ -29,7 +29,7 @@ public enum SignalKind
     /// <summary>The member's verification status changed.</summary>
     Verification = 3,
 
-    /// <summary>The member's onboarding state changed. Decides whether cold start applies.</summary>
+    /// <summary>The member's account moved. Whether they have finished joining is asked of Identity.</summary>
     Onboarding = 4,
 
     /// <summary>The member said what they are interested in. Explicit, and weighted as such.</summary>

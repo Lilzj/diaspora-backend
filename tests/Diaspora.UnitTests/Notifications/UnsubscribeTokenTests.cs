@@ -1,4 +1,7 @@
+using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Notifications.Application.Preferences;
+using Diaspora.Modules.Notifications.Domain.Identifiers;
+using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Modules.Notifications.Domain.ValueObjects;
 using Diaspora.Modules.Notifications.Options;
 using Diaspora.SharedKernel.Identity;
@@ -149,6 +152,39 @@ public class UnsubscribeTokenTests
 
         resubscribed.UnsubscribedAt.Should().BeNull();
         resubscribed.UnsubscribeSource.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The settings screen sends one switch for a kind of notice and knows nothing of the link, so a change to
+    /// anything rebuilds all there is for that kind. Until 23 Dec 2026 the unsubscribe was lost in it.
+    /// </summary>
+    [Fact]
+    public void An_unsubscribe_stands_until_email_is_on_again_for_that_kind()
+    {
+        var settings = NotificationPreference.CreateDefault(
+            NotificationPreferenceId.New(), Alice, _clock.UtcNow);
+
+        settings.Unsubscribe(
+            "marketplace", CategoryPreference.Sources.EmailLink, _clock.UtcNow, isMandatory: false);
+
+        var asked = settings.CategoryFor("marketplace").UnsubscribedAt;
+        asked.Should().NotBeNull();
+
+        settings.SetCategory(CategoryPreference.Create("marketplace", push: false));
+        settings.SetCategoryEnabled("marketplace", isEnabled: false);
+        settings.SetCategoryEnabled("marketplace", isEnabled: true);
+
+        // Email for the account as a whole says nothing about one kind.
+        settings.SetChannel(NotificationChannelKind.Email, true);
+
+        settings.CategoryFor("marketplace").UnsubscribedAt.Should().Be(asked);
+        settings.HasUnsubscribedFrom("marketplace").Should().BeTrue();
+        settings.HasUnsubscribedFrom("jobs").Should().BeFalse("they unsubscribed from one kind");
+
+        settings.SetCategoryEnabled("marketplace", isEnabled: true);
+
+        settings.CategoryFor("marketplace").Email.Should().BeTrue();
+        settings.HasUnsubscribedFrom("marketplace").Should().BeFalse("they have asked for these emails since");
     }
 
     private UnsubscribeTokenFactory Build(

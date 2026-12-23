@@ -13,7 +13,8 @@ namespace Diaspora.Modules.Notifications.Application.Dispatch;
 /// <b>Narrow on purpose.</b> This passes only the general email switch. A member who muted the
 /// Verification category, or turned on Do Not Disturb, made a specific choice and is still
 /// respected; quiet hours still defer. Revocation is not listed because it is Critical, which
-/// already overrides every switch.
+/// already overrides every switch. Somebody who used the unsubscribe link in one of these emails gets
+/// none of them, and no Critical one of that kind either (owner, 23 Dec 2026).
 /// </para>
 /// </summary>
 public static class AccountMail
@@ -40,6 +41,16 @@ public static class AccountMail
         // runs out, and whoever made it may be unable to leave until somebody says yes.
         "organizations.ownership.offered",
         "communities.ownership.offered",
+        // The creator programme's own check (23 Dec 2026), for the reason that the identity check is here: the
+        // answer to something the creator asked for, or something they have to do before there can be one.
+        "creator.verification.approved",
+        "creator.verification.refused",
+        "creator.verification.refused-without-appeal",
+        "creator.verification.appeal-refused",
+        "creator.verification.more-information",
+        "creator.verification.more-information-by-date",
+        "creator.verification.suspended",
+        "creator.verification.ended",
     };
 
     /// <summary>Whether a rule's email ignores the member's general email switch.</summary>

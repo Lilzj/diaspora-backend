@@ -20,7 +20,8 @@ namespace Diaspora.Modules.Notifications.Catalog.Rules;
 /// </para>
 /// <para>
 /// Each notice's subject is the decision, not the content, so two decisions on the same advert in an
-/// hour are two notices: the default de-duplication keys on the subject.
+/// hour are two notices: the default de-duplication keys on the subject. The last three are about a case
+/// or an appeal, and each of those stands or is answered once.
 /// </para>
 /// </summary>
 public sealed class ModerationCaseNotificationRuleContributor : INotificationRuleContributor
@@ -53,8 +54,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.ModerationCaseHidden,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.Critical,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         yield return new NotificationRuleSeed
@@ -65,8 +65,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.ModerationCaseHiddenAutomatically,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.Critical,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         yield return new NotificationRuleSeed
@@ -77,8 +76,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.ModerationCaseRemoved,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.Critical,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         yield return new NotificationRuleSeed
@@ -89,8 +87,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.ModerationCaseRestored,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.High,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         yield return new NotificationRuleSeed
@@ -101,8 +98,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.ModerationReportOutcome,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.High,
-            Channels = InAppAndPush,
-            DeduplicationWindow = null
+            Channels = InAppAndPush
         };
 
         // A removal stood: what it cost, by email too (7 Nov 2026).
@@ -114,8 +110,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.ModerationCaseStood,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.Critical,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         // Appeal outcomes: the member hears the answer and the reviewer's explanation, by email
@@ -128,8 +123,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.AppealUpheld,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.Critical,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
 
         yield return new NotificationRuleSeed
@@ -140,8 +134,7 @@ public sealed class ModerationCaseNotificationRuleContributor : INotificationRul
             TemplateKey = NotificationTemplateKeys.AppealRefused,
             CategoryKey = NotificationCategoryKeys.Moderation,
             Priority = NotificationPriority.Critical,
-            Channels = Everywhere,
-            DeduplicationWindow = null
+            Channels = Everywhere
         };
     }
 }

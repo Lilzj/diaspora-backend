@@ -91,8 +91,10 @@ public sealed record DecideCreatorVerificationRequest
     /// <summary><c>review</c>, <c>more-information</c>, <c>approve</c>, <c>reject</c>, <c>suspend</c>.</summary>
     public required string Action { get; init; }
 
+    /// <summary>Shown to the creator. <c>reject</c> and <c>suspend</c> need one.</summary>
     public string? Reason { get; init; }
 
+    /// <summary>What the creator is asked for. <c>more-information</c> needs at least one.</summary>
     public IReadOnlyList<string>? InformationRequested { get; init; }
 
     public DateTimeOffset? RespondBy { get; init; }
