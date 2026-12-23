@@ -37,7 +37,7 @@ namespace Diaspora.ApiTests;
 /// </summary>
 public sealed class UnsubscribePagesTests
 {
-    private const string Token = "dGhlLW1lbWJlcnMtb3duLXRva2Vu";
+    private const string Token = "the-members-own-token";
     private const string Address = "/unsubscribe/" + Token;
 
     [Fact]
@@ -194,8 +194,10 @@ public sealed class UnsubscribePagesTests
                        app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
                    }))
         {
-            using var body = Body("one-click");
-            using var response = await host.GetTestClient().PostAsync(Address, body);
+            using var sent = new HttpRequestMessage(HttpMethod.Post, Address) { Content = Body("one-click") };
+            sent.Headers.Add("traceparent", trace.Parent);
+
+            using var response = await host.GetTestClient().SendAsync(sent);
 
             response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
         }
@@ -308,17 +310,25 @@ public sealed class UnsubscribePagesTests
             + logEvent.Exception);
     }
 
-    /// <summary>The trace of the request, once it is over.</summary>
+    /// <summary>
+    /// The trace of one request, once it is over. Whoever listens hears every host in the process, those of the
+    /// tests running beside this one included, so the request takes a number along to be known by.
+    /// </summary>
     private sealed class KeptTrace : BaseProcessor<Activity>
     {
+        private readonly ActivityTraceId _number = ActivityTraceId.CreateRandom();
+
         private readonly TaskCompletionSource<Activity> _request =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>What the request has to say in its <c>traceparent</c> header.</summary>
+        public string Parent => $"00-{_number}-{ActivitySpanId.CreateRandom()}-01";
 
         public Task<Activity> Request => _request.Task;
 
         public override void OnEnd(Activity data)
         {
-            if (data.Kind == ActivityKind.Server)
+            if (data.Kind == ActivityKind.Server && data.TraceId == _number)
             {
                 _request.TrySetResult(data);
             }

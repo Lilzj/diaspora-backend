@@ -38,3 +38,7 @@ a9b15f73abd6db9a1f865bb2cb32e8cf53a46ad4:tests/Diaspora.UnitTests/Maps/GoogleMap
 
 # A capability key, psr-1.2.budgeted-capability: a name, not a credential.
 7eaa36884f3444495ab631aa3aca11f87ad1992c:tests/Diaspora.UnitTests/Trust/TrustPlatformPortTests.cs:generic-api-key:213
+
+# Added 23 December 2026. The token UnsubscribePagesTests asked with: "the-members-own-token" in
+# base64url. Nothing signed it, and a stand-in reads it there.
+f4678302a23bb38f4d2458e1d3037d6b86643a59:tests/Diaspora.ApiTests/UnsubscribePagesTests.cs:generic-api-key:40
