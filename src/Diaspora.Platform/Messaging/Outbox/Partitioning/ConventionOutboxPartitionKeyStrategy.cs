@@ -105,10 +105,14 @@ public sealed class ConventionOutboxPartitionKeyStrategy : IOutboxPartitionKeySt
     /// contract, and no two messages share it. A contract about an event that people go to spells its
     /// subject out, as <c>CommunityEventId</c>.
     /// </para>
+    /// <para>
+    /// <b>"Housing" names a module and not a subject.</b> Its contracts are about a home, and call it a
+    /// listing.
+    /// </para>
     /// </summary>
     private static bool Identifies(PropertyInfo property, string noun)
     {
-        var identifier = $"{noun}Id";
+        var identifier = noun == "Housing" ? "ListingId" : $"{noun}Id";
 
         return identifier == nameof(IIntegrationEvent.EventId)
             ? property.Name != identifier && property.Name.EndsWith(identifier, StringComparison.Ordinal)
