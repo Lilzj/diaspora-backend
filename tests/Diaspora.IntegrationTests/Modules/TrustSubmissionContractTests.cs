@@ -234,6 +234,50 @@ public sealed class TrustSubmissionContractTests : TrustOutcomeTestBase
     }
 
     /// <summary>
+    /// The one repeat that is not one (23 Dec 2026): the reviewer asked for more, and this brings it.
+    /// </summary>
+    [Fact]
+    public async Task A_submission_that_brings_what_the_reviewer_asked_for_is_the_answer()
+    {
+        var member = await RegisteredMemberAsync();
+        var providerId = Guid.NewGuid();
+        var first = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(BusinessClaim(member, providerId, Guid.NewGuid())));
+        await DecideAsync(first.Value.VerificationId, AskForMore);
+
+        var answer = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(BusinessClaim(member, providerId, Guid.NewGuid())));
+
+        answer.Value.VerificationId.Should().Be(first.Value.VerificationId);
+        answer.Value.IsAnswer.Should().BeTrue();
+        answer.Value.IsDuplicate.Should().BeFalse("something was done with it");
+        answer.Value.Status.Should().Be(nameof(VerificationStatus.Pending));
+        (await CheckAsync(first.Value.VerificationId)).Documents.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// Trust hears of a deletion just after it. What a module sends for the member in between is not kept.
+    /// </summary>
+    [Fact]
+    public async Task Nobody_answers_for_somebody_who_has_deleted_their_account()
+    {
+        var member = await RegisteredMemberAsync();
+        var providerId = Guid.NewGuid();
+        var first = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(BusinessClaim(member, providerId)));
+        await DecideAsync(first.Value.VerificationId, AskForMore);
+        await Factory.EraseAccountAsync(member);
+        var waiting = await RecordOfAsync(first.Value.VerificationId);
+
+        var answer = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(BusinessClaim(member, providerId)));
+
+        answer.IsFailure.Should().BeTrue();
+        answer.Error.Should().Be(TrustErrors.ProfileNotFound);
+        (await RecordOfAsync(first.Value.VerificationId)).Should().Equal(waiting);
+    }
+
+    /// <summary>
     /// The identifier says that it is the same message, whatever is in it, so a queue that delivers it late never puts a
     /// check back in front of a reviewer (23 Dec 2026).
     /// </summary>

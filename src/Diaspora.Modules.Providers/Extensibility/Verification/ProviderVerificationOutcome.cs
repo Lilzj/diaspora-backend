@@ -22,6 +22,12 @@ public sealed record ProviderVerificationOutcome
     /// </summary>
     public Guid? ExternalVerificationId { get; init; }
 
+    /// <summary>
+    /// Whether the claim answered a reviewer who had asked for more (23 Dec 2026).
+    /// <see cref="ExternalVerificationId"/> is then the case that was waiting.
+    /// </summary>
+    public bool IsAnswer { get; init; }
+
     /// <summary>When a grant lapses. Null when it does not.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
 
@@ -44,9 +50,10 @@ public sealed record ProviderVerificationOutcome
     };
 
     /// <summary>Handed to a queue. Somebody will decide later.</summary>
-    public static ProviderVerificationOutcome Deferred(Guid externalVerificationId) => new()
+    public static ProviderVerificationOutcome Deferred(Guid externalVerificationId, bool isAnswer = false) => new()
     {
         State = ProviderVerificationState.Pending,
-        ExternalVerificationId = externalVerificationId
+        ExternalVerificationId = externalVerificationId,
+        IsAnswer = isAnswer
     };
 }

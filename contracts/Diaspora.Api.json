@@ -128779,6 +128779,12 @@
           "verification": {
             "$ref": "#/components/schemas/VerificationResponse"
           },
+          "supportingNotes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "documents": {
             "type": "array",
             "items": {
@@ -128917,6 +128923,13 @@
           },
           "submittedAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           },
           "reviewDueAt": {

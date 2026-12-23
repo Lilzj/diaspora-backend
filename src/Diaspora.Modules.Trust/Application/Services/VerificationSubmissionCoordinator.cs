@@ -11,7 +11,8 @@ using Diaspora.SharedKernel.Results;
 namespace Diaspora.Modules.Trust.Application.Services;
 
 /// <summary>
-/// Opens a verification case. The one implementation of that workflow in the module.
+/// Opens a verification case, or takes the answer to one whose reviewer asked for more. The one implementation of
+/// that workflow in the module.
 /// <para>
 /// <b>Extracted in B3.0.2 so the HTTP route and the in-process contract cannot drift.</b> Before
 /// this existed there was one submission path, in a command handler, and adding a second entry
@@ -26,6 +27,10 @@ namespace Diaspora.Modules.Trust.Application.Services;
 /// making a mistake and gets a 409; a module retrying after a timeout is doing the right thing
 /// and gets the original case back. Same detection, different answer, and the difference belongs
 /// with the caller rather than buried here.
+/// </para>
+/// <para>
+/// <b>A form that answers a reviewer is not a duplicate (23 Dec 2026).</b> It was refused as one, so nobody could send
+/// what they had been asked for. <see cref="IsAnswer"/> tells the two apart, for either caller.
 /// </para>
 /// </summary>
 public sealed class VerificationSubmissionCoordinator
@@ -101,6 +106,29 @@ public sealed class VerificationSubmissionCoordinator
     }
 
     /// <summary>
+    /// Whether a form that would repeat this check is the answer to its reviewer instead (23 Dec 2026).
+    /// <para>
+    /// The reviewer has to have asked for more, the form has to come from the person they asked, and it has to bring
+    /// something they have not had: a file, or words. A message that is delivered twice brings neither, and one that
+    /// carries the check's own correlation identifier is the first form again, whatever it brings.
+    /// </para>
+    /// </summary>
+    public static bool IsAnswer(VerificationSubmissionInput input, VerificationRequest check)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(check);
+
+        return check.Status == VerificationStatus.NeedMoreInfo
+            && check.UserId == input.UserId
+            && (input.CorrelationId is null || input.CorrelationId != check.CorrelationId)
+            && (input.Documents.Any(document => !check.HasFile(document.StorageKey))
+                || input.Evidence.Any(evidence =>
+                    !check.HasFile(VerificationDocument.MediaStorageKey(evidence.MediaId)))
+                || !check.HasFile(input.SelfieReference)
+                || !check.HasWords(input.SupportingNotes));
+    }
+
+    /// <summary>
     /// Runs the submission: opens the request, attaches evidence, lets the type's handler check
     /// it, queues it, gives the type's rule a chance to decide, records the timeline entry and
     /// saves. Transactional, and re-entrant — a module submitting from inside its own
@@ -111,8 +139,36 @@ public sealed class VerificationSubmissionCoordinator
     /// else would stop it, and it would bring back the checks, the profile and the badge that were just deleted.
     /// </para>
     /// </summary>
-    public async Task<Result<VerificationRequest>> SubmitAsync(
-        VerificationSubmissionInput input, CancellationToken cancellationToken = default)
+    public Task<Result<VerificationRequest>> SubmitAsync(
+        VerificationSubmissionInput input, CancellationToken cancellationToken = default) =>
+        SendAsync(input, waiting: null, cancellationToken);
+
+    /// <summary>
+    /// Takes a form as the answer to a reviewer (23 Dec 2026): puts what it brings on the check they asked about,
+    /// leaves what it does not mention as it was, and sends the check back to the queue.
+    /// <para>
+    /// <b>A rule that refuses a first form refuses this one, and leaves the check waiting.</b> Refusing the check would
+    /// throw away everything the reviewer has read, over a document that the person can replace in a minute. No rule
+    /// approves an answer: a reviewer is waiting for it.
+    /// </para>
+    /// <para>
+    /// The check is the one <see cref="FindDuplicateAsync"/> gave, and <see cref="IsAnswer"/> has said that this
+    /// answers it.
+    /// </para>
+    /// </summary>
+    public Task<Result<VerificationRequest>> AnswerAsync(
+        VerificationSubmissionInput input,
+        VerificationRequest waiting,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(waiting);
+
+        return SendAsync(input, waiting, cancellationToken);
+    }
+
+    /// <summary>Both ways through one door, so that whoever may not send a form may not send an answer either.</summary>
+    private async Task<Result<VerificationRequest>> SendAsync(
+        VerificationSubmissionInput input, VerificationRequest? waiting, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
 
@@ -133,6 +189,11 @@ public sealed class VerificationSubmissionCoordinator
             {
                 var now = _clock.UtcNow;
 
+                if (waiting is not null)
+                {
+                    return await TakeAnswerAsync(input, waiting, handler, now, token);
+                }
+
                 // The member must have a trust profile before anything references it.
                 await _provisioner.GetOrCreateBothAsync(input.UserId, token);
 
@@ -145,38 +206,7 @@ public sealed class VerificationSubmissionCoordinator
                     input.RequestedBy,
                     input.Metadata);
 
-                if (!string.IsNullOrWhiteSpace(input.Nationality)
-                    && !string.IsNullOrWhiteSpace(input.ResidenceCountry))
-                {
-                    verification.WithDiasporaClaim(
-                        input.Nationality, input.ResidenceCountry, input.SupportingNotes);
-                }
-
-                if (!string.IsNullOrWhiteSpace(input.TargetCountry))
-                {
-                    verification.WithResidencyClaim(
-                        input.TargetCountry, input.ArrivalDate, input.ExpertiseAreas);
-                }
-
-                verification.WithSelfie(input.SelfieReference);
-
-                foreach (var submission in input.Documents)
-                {
-                    verification
-                        .AttachDocument(submission.DocumentType, submission.StorageKey, now)
-                        .WithFileMetadata(
-                            submission.FileName, submission.ContentType, submission.SizeInBytes)
-                        .WithDocumentDetails(
-                            submission.DocumentNumber,
-                            submission.IssuingCountry,
-                            submission.IssuedOn,
-                            submission.ExpiresOn);
-                }
-
-                foreach (var evidence in input.Evidence)
-                {
-                    verification.AttachMediaEvidence(evidence.MediaId, evidence.DocumentType, now);
-                }
+                Fill(verification, input, now);
 
                 // The handler checks its own type's requirements before anything is queued, so
                 // a submission missing its selfie is refused here rather than wasting a review
@@ -185,10 +215,7 @@ public sealed class VerificationSubmissionCoordinator
 
                 if (problems.Count > 0)
                 {
-                    return Result.Failure<VerificationRequest>(
-                        Error.Validation(
-                            TrustErrorCodes.VerificationTypeUnsupported,
-                            string.Join(" ", problems)));
+                    return Unfit(problems);
                 }
 
                 await _verifications.AddAsync(verification, token);
@@ -243,6 +270,128 @@ public sealed class VerificationSubmissionCoordinator
             },
             cancellationToken);
     }
+
+    private async Task<Result<VerificationRequest>> TakeAnswerAsync(
+        VerificationSubmissionInput input,
+        VerificationRequest waiting,
+        IVerificationTypeHandler handler,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var form = Complete(input, waiting);
+
+        // Tried on a copy, because whatever is written on the check itself is saved with the next thing that is. What
+        // the person sent before counts towards what the kind needs, and not against it: a first document that has run
+        // out since is what the new one is for.
+        var copy = VerificationRequest.Open(input.UserId, input.Type, now);
+        Fill(copy, form with { Documents = [.. StillStanding(waiting), .. form.Documents] }, now);
+
+        var problems = handler.Validate(copy);
+
+        if (problems.Count > 0)
+        {
+            return Unfit(problems);
+        }
+
+        if (handler.Evaluate(copy, now) is { Kind: AutomaticDecisionKind.Reject, Details: var refusal })
+        {
+            return Unfit([refusal ?? TrustErrors.DocumentExpired.Description]);
+        }
+
+        Fill(waiting, form, now);
+        waiting.Answer(input.SupportingNotes, now, handler.ReviewSla);
+
+        await _timeline.AddAsync(
+            TrustEvent.Record(
+                input.UserId,
+                TrustEventTypes.VerificationSubmitted,
+                $"{Humanize(input.Type)} verification updated",
+                now,
+                "What you added was sent for compliance review.",
+                TrustEventTypes.IconFor(TrustEventTypes.VerificationSubmitted),
+                waiting.TargetCountry),
+            cancellationToken);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        TrustTelemetrySource.VerificationsAnswered.Add(
+            1,
+            new KeyValuePair<string, object?>("type", input.Type.ToString()),
+            new KeyValuePair<string, object?>(
+                "source", input.RequestedBy ?? TrustSubmissionDefaults.SelfServiceSource));
+
+        return Result.Success(waiting);
+    }
+
+    /// <summary>Writes what a form says on a check.</summary>
+    private static void Fill(
+        VerificationRequest verification, VerificationSubmissionInput form, DateTimeOffset now)
+    {
+        if (!string.IsNullOrWhiteSpace(form.Nationality) && !string.IsNullOrWhiteSpace(form.ResidenceCountry))
+        {
+            verification.WithDiasporaClaim(form.Nationality, form.ResidenceCountry);
+        }
+
+        if (!string.IsNullOrWhiteSpace(form.TargetCountry))
+        {
+            verification.WithResidencyClaim(form.TargetCountry, form.ArrivalDate, form.ExpertiseAreas);
+        }
+
+        verification.WithNotes(form.SupportingNotes).WithSelfie(form.SelfieReference);
+
+        foreach (var submission in form.Documents)
+        {
+            verification
+                .AttachDocument(submission.DocumentType, submission.StorageKey, now)
+                .WithFileMetadata(submission.FileName, submission.ContentType, submission.SizeInBytes)
+                .WithDocumentDetails(
+                    submission.DocumentNumber,
+                    submission.IssuingCountry,
+                    submission.IssuedOn,
+                    submission.ExpiresOn);
+        }
+
+        foreach (var evidence in form.Evidence)
+        {
+            verification.AttachMediaEvidence(evidence.MediaId, evidence.DocumentType, now);
+        }
+    }
+
+    /// <summary>
+    /// An answer with everything it leaves out filled in from the check, and without the documents the check has
+    /// already. The words stay those of the first form: an answer's own go into the history, beside the question.
+    /// </summary>
+    private static VerificationSubmissionInput Complete(
+        VerificationSubmissionInput form, VerificationRequest check)
+    {
+        return form with
+        {
+            Nationality = Either(form.Nationality, check.Nationality),
+            ResidenceCountry = Either(form.ResidenceCountry, check.ResidenceCountry),
+            TargetCountry = Either(form.TargetCountry, check.TargetCountry),
+            ArrivalDate = form.ArrivalDate ?? check.ArrivalDate,
+            ExpertiseAreas = form.ExpertiseAreas is { Count: > 0 } areas ? areas : [.. check.ExpertiseAreas],
+            SelfieReference = Either(form.SelfieReference, check.SelfieStorageKey),
+            SupportingNotes = check.SupportingNotes,
+            Documents = [.. form.Documents.Where(document => !check.HasFile(document.StorageKey))]
+        };
+
+        static string? Either(string? said, string? known) => string.IsNullOrWhiteSpace(said) ? known : said;
+    }
+
+    /// <summary>The documents of a check that nothing has replaced, by kind alone.</summary>
+    private static IEnumerable<Verifications.DocumentSubmission> StillStanding(VerificationRequest check) =>
+        check.Documents
+            .Where(document => document.Status != VerificationDocumentStatus.Superseded)
+            .Select(document => new Verifications.DocumentSubmission
+            {
+                DocumentType = document.DocumentType,
+                StorageKey = document.StorageKey
+            });
+
+    private static Result<VerificationRequest> Unfit(IEnumerable<string> problems) =>
+        Result.Failure<VerificationRequest>(
+            Error.Validation(TrustErrorCodes.VerificationTypeUnsupported, string.Join(" ", problems)));
 
     /// <summary>
     /// Gives the type's rule a chance to decide without a human. Most defer.

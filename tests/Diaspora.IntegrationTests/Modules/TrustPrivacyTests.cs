@@ -1259,7 +1259,8 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         var at = DateTimeOffset.UtcNow.AddDays(-9);
         var check = VerificationRequest.Open(UserId.From(member), VerificationType.Business, at)
             .WithSubject(about, Guid.NewGuid(), requestedBy: "Marketplace", metadata: "displayName=Mensah Fabrics")
-            .WithDiasporaClaim("GH", "FR", "I am the treasurer.")
+            .WithDiasporaClaim("GH", "FR")
+            .WithNotes("I am the treasurer.")
             .WithResidencyClaim("BE", new DateOnly(2015, 6, 4), ["Tailoring"]);
         check.AttachMediaEvidence(Guid.NewGuid(), VerificationDocumentType.BusinessRegistration, at);
         check.Queue(at);

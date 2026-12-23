@@ -308,11 +308,12 @@ public sealed class SubmitAuthorityVerificationCommandHandler
             return Result.Failure<IssuingAuthorityResponse>(submitted.Error);
         }
 
-        // The same case again means that it is still open.
+        // The same case again means that it is still open, or that this answered its reviewer (23 Dec 2026).
         if (submitted.Value.CaseId == authority.VerificationCaseId)
         {
-            return Result.Failure<IssuingAuthorityResponse>(
-                IntelligenceErrors.VerificationAlreadyPending);
+            return submitted.Value.IsAnswer
+                ? Result.Success(IntelligenceCatalogueMapper.ToResponse(authority, forEditor: true))
+                : Result.Failure<IssuingAuthorityResponse>(IntelligenceErrors.VerificationAlreadyPending);
         }
 
         // The write the whole integration depends on.

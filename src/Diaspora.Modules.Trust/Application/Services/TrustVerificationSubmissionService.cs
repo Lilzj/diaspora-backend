@@ -136,7 +136,16 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
         // a second reviewer looking at the same evidence.
         var existing = await _submissions.FindDuplicateAsync(input, cancellationToken);
 
-        if (existing is not null)
+        // Unless its reviewer asked for more, and this is what they asked for (23 Dec 2026). Only about something the
+        // member runs: a check on the member themselves is answered on their own screen, and an ask that happens to
+        // meet one has not read the question.
+        var waiting = existing is not null
+            && input.SubjectType is not null
+            && VerificationSubmissionCoordinator.IsAnswer(input, existing)
+                ? existing
+                : null;
+
+        if (existing is not null && waiting is null)
         {
             TrustTelemetrySource.SubmissionsDuplicate.Add(
                 1,
@@ -146,7 +155,9 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
             return Result.Success(Describe(existing, isDuplicate: true));
         }
 
-        var submitted = await _submissions.SubmitAsync(input, cancellationToken);
+        var submitted = waiting is null
+            ? await _submissions.SubmitAsync(input, cancellationToken)
+            : await _submissions.AnswerAsync(input, waiting, cancellationToken);
 
         if (submitted.IsFailure)
         {
@@ -156,6 +167,11 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
                 new KeyValuePair<string, object?>("source", Source(request)));
 
             return Failure(submitted.Error);
+        }
+
+        if (waiting is not null)
+        {
+            return Result.Success(Describe(submitted.Value, isDuplicate: false) with { IsAnswer = true });
         }
 
         TrustTelemetrySource.SubmissionsAccepted.Add(

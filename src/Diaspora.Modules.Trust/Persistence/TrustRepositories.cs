@@ -41,6 +41,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
 
         return await Requests
             .Include(request => request.Documents)
+            .Include(request => request.Reviews)
             .FirstOrDefaultAsync(
                 request => request.UserId == userId
                     && request.Type == type
@@ -65,6 +66,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
 
         return await Requests
             .Include(request => request.Documents)
+            .Include(request => request.Reviews)
             .FirstOrDefaultAsync(
                 request => request.Type == type
                     && request.SubjectType == subjectType
@@ -173,9 +175,14 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
             .OrderBy(request => request.ReviewDueAt == null)
             .ThenBy(request => request.ReviewDueAt)
             .ThenBy(request => request.SubmittedAt)
+
+            // The documents and the history are read in queries of their own, and each has to pick the same page.
+            .ThenBy(request => request.Id)
             .Skip(pagination.Skip)
             .Take(pagination.PageSize)
             .Include(request => request.Documents)
+            .Include(request => request.Reviews)
+            .AsSplitQuery()
             .ToListAsync(cancellationToken);
 
         return PagedResult<VerificationRequest>.Create(

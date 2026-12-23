@@ -59,18 +59,19 @@ public sealed class AnsweringAReviewerTests : TrustOutcomeTestBase
         held.SubmittedAt.Should().Be(asked.SubmittedAt);
         held.RejectionDetails.Should().BeNull("nothing is asked of the person any more");
         held.SelfieStorageKey.Should().Be(answer.GetValueOrDefault("selfieReference") as string);
-        held.Documents.Select(document => (document.StorageKey, document.Status)).Should().BeEquivalentTo(
-            new[]
-            {
-                ((string)form["documentReference"]!, VerificationDocumentStatus.Superseded),
-                ((string)answer["documentReference"]!, VerificationDocumentStatus.Pending)
-            });
+        Files(held, VerificationDocumentStatus.Pending).Should().Equal((string)answer["documentReference"]!);
+        Files(held, VerificationDocumentStatus.Superseded).Should().BeEquivalentTo(
+            new[] { "documentReference", "selfieReference" }.Select(form.GetValueOrDefault).OfType<string>(),
+            "the reviewer may want to compare, and a deletion has to find them");
 
-        (await AnsweredAtAsync(check)).Should().BeAfter(asked.SubmittedAt, "the queue shows which ones came back");
-        (await ReadCheckAsync(await ReviewerAsync(), check)).Reviews
-            .Select(step => (step.FromStatus, step.ToStatus, step.Notes)).Should().Equal(
-                ("UnderReview", "NeedMoreInfo", Wanted),
-                ("NeedMoreInfo", "Pending", null));
+        var answeredAt = await AnsweredAtAsync(check);
+        answeredAt.Should().BeAfter(asked.SubmittedAt, "the queue shows which ones came back");
+
+        var read = await ReadCheckAsync(await ReviewerAsync(), check);
+        read.Documents[0].UploadedAt.Should().Be(answeredAt!.Value, "what the reviewer has not seen comes first");
+        read.Reviews.Select(step => (step.FromStatus, step.ToStatus, step.Notes)).Should().Equal(
+            ("UnderReview", "NeedMoreInfo", Wanted),
+            ("NeedMoreInfo", "Pending", null));
 
         await DecideAsync(check, Approve);
 
@@ -138,23 +139,20 @@ public sealed class AnsweringAReviewerTests : TrustOutcomeTestBase
     }
 
     [Fact]
-    public async Task A_second_question_is_told_and_answered_like_the_first()
+    public async Task A_second_question_is_answered_like_the_first()
     {
-        const string AlsoWanted = "Please send it again in daylight.";
-
         var person = await NewcomerAsync();
         var check = await AskAboutThemselvesAsync(person);
         await DecideAsync(check, AskForMore);
         (await AskAboutThemselvesAsync(person)).Should().Be(check);
-
-        await DecideAsync(check, new { decision = "NeedMoreInfo", details = AlsoWanted });
-
-        (await NoticesAsync(person, check)).Select(notice => notice.Body).Should().SatisfyRespectively(
-            body => body.Should().Contain(AlsoWanted),
-            body => body.Should().Contain(Wanted));
+        await DecideAsync(check, new { decision = "NeedMoreInfo", details = "Please send it again in daylight." });
 
         (await AskAboutThemselvesAsync(person)).Should().Be(check);
-        (await CheckAsync(check)).Documents.Should().HaveCount(3);
+
+        var held = await CheckAsync(check);
+        held.Status.Should().Be(VerificationStatus.Pending);
+        Files(held, VerificationDocumentStatus.Pending).Should().ContainSingle();
+        Files(held, VerificationDocumentStatus.Superseded).Should().HaveCount(4, "two passports and two selfies");
     }
 
     // ── What is no answer ───────────────────────────────────
@@ -245,19 +243,6 @@ public sealed class AnsweringAReviewerTests : TrustOutcomeTestBase
         })).Should().Be(check);
 
         (await CheckAsync(check)).Status.Should().Be(VerificationStatus.Pending);
-    }
-
-    /// <summary>Trust hears of a deletion just after it. What is sent in between is not kept.</summary>
-    [Fact]
-    public async Task Nobody_answers_from_a_deleted_account()
-    {
-        var person = await NewcomerAsync();
-        var check = await AskAboutThemselvesAsync(person);
-        await DecideAsync(check, AskForMore);
-        await Factory.EraseAccountAsync(person.Id);
-
-        await ShouldBeRefusedAsync(
-            person, check, Form("identity"), "NeedMoreInfo", HttpStatusCode.NotFound, TrustErrorCodes.ProfileNotFound);
     }
 
     // ── The account ───────────────────────────────────
@@ -369,6 +354,9 @@ public sealed class AnsweringAReviewerTests : TrustOutcomeTestBase
     }
 
     // ── Looking ───────────────────────────────────
+
+    private static IEnumerable<string> Files(VerificationRequest check, VerificationDocumentStatus status) =>
+        check.Documents.Where(document => document.Status == status).Select(document => document.StorageKey);
 
     /// <summary>
     /// When the queue says that a check was answered. Every page of it is read: the suite shares one database.

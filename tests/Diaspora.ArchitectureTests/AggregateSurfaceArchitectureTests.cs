@@ -97,6 +97,11 @@ public sealed class AggregateSurfaceArchitectureTests
         // 971 until 22 Dec 2026 (PR 6), when an erasure needed to take the organiser's name, contact details and
         // pictures off a fundraiser people had given to (NamesOrganizer, ForgetOrganizer).
         ("Campaign", 1028),
+        // Under the ceiling until 23 Dec 2026, when part of an approval became a decision of its own
+        // (PartiallyApprove), and an erasure needed to take what the member sent off a check that stays
+        // (WasEverGranted, ForgetWhatWasSent, DropAppeal, ForgetReviewer). 840 until later that day, when a reviewer
+        // who asks for more could be answered (Answer, HasFile, HasWords).
+        ("VerificationRequest", 913),
         ("CandidateProfile", 906),
         // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
         // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
@@ -107,10 +112,6 @@ public sealed class AggregateSurfaceArchitectureTests
         ("CommunityPost", 873),
         // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
         ("EventSeries", 867),
-        // Under the ceiling until 23 Dec 2026, when part of an approval became a decision of its own
-        // (PartiallyApprove), and an erasure needed to take what the member sent off a check that stays
-        // (WasEverGranted, ForgetWhatWasSent, DropAppeal, ForgetReviewer).
-        ("VerificationRequest", 840),
         // 794, and so not on this list, until 22 Dec 2026 (PR 6), when an erasure needed to clear the words and the
         // picture of an ad whose cost stays on the books (HoldsAdvertisersWords, ForgetWords).
         ("AdCampaign", 833),
