@@ -32,20 +32,17 @@ public sealed class GuideViewMilestoneConsumer
 
     protected override SignalSource Source => SignalSource.Guides;
 
-    protected override async Task HandleAsync(
+    protected override Task HandleAsync(
         GuideViewMilestoneReachedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        await Projector.ProjectAsync(
-            new CandidateProjectionRequest
-            {
-                TargetType = RecommendationTargetType.Guide,
-                TargetId = integrationEvent.GuideId,
-                SourceModule = SourceModule,
-                PopularityScore = ToScore(integrationEvent.TotalViews),
-                EngagementCount = integrationEvent.TotalViews
-            },
+        return Projector.RateAsync(
+            RecommendationTargetType.Guide,
+            integrationEvent.GuideId,
+            ToScore(integrationEvent.TotalViews),
+            integrationEvent.TotalViews,
+            asOf: null,
             cancellationToken);
     }
 
