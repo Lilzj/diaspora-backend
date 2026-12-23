@@ -79,9 +79,6 @@ public sealed class PersonalizationProfile : AggregateRoot<PersonalizationProfil
 
     public bool IsVerified { get; private set; }
 
-    /// <summary>False keeps the member on the onboarding-aware feed. From Identity.</summary>
-    public bool HasCompletedOnboarding { get; private set; }
-
     /// <summary>See the class summary — stored rather than derived, on purpose.</summary>
     public bool IsColdStart { get; private set; }
 
@@ -179,12 +176,6 @@ public sealed class PersonalizationProfile : AggregateRoot<PersonalizationProfil
     {
         TrustLevel = Math.Max(0, trustLevel);
         IsVerified = isVerified;
-        Touch();
-    }
-
-    public void SetOnboardingComplete(bool hasCompleted)
-    {
-        HasCompletedOnboarding = hasCompleted;
         Touch();
     }
 

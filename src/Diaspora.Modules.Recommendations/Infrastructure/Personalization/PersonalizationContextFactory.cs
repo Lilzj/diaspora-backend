@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Authorization;
+using Diaspora.Contracts.Identity.V1;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Domain.Preferences;
 using Diaspora.Modules.Recommendations.Domain.Profiles;
@@ -11,7 +12,7 @@ namespace Diaspora.Modules.Recommendations.Infrastructure.Personalization;
 /// <summary>
 /// Assembles the context every strategy and policy reads.
 /// <para>
-/// <b>Two reads, once, and the whole generation shares them.</b> Nineteen components resolving a
+/// <b>Three reads, once, and the whole generation shares them.</b> Nineteen components resolving a
 /// profile independently would be nineteen reads of one row per request — and worse, two of them
 /// could see different values if a concurrent fold committed between them, so the page would be
 /// ranked against one profile and explained against another.
@@ -28,15 +29,18 @@ public sealed class PersonalizationContextFactory
 {
     private readonly IPersonalizationProfileRepository _profiles;
     private readonly IPersonalizationPreferenceRepository _preferences;
+    private readonly IMemberOnboarding _onboarding;
     private readonly IClock _clock;
 
     public PersonalizationContextFactory(
         IPersonalizationProfileRepository profiles,
         IPersonalizationPreferenceRepository preferences,
+        IMemberOnboarding onboarding,
         IClock clock)
     {
         _profiles = profiles;
         _preferences = preferences;
+        _onboarding = onboarding;
         _clock = clock;
     }
 
@@ -67,6 +71,7 @@ public sealed class PersonalizationContextFactory
             TargetType = targetType,
             AsOf = _clock.UtcNow,
             AccessTier = accessTier,
+            HasCompletedOnboarding = await _onboarding.HasCompletedAsync(userId.Value, cancellationToken),
 
             // The one place this is decided. See the class summary.
             IsColdStart = profile.IsColdStart ||
