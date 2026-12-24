@@ -28,12 +28,12 @@ public static class JobClosingTestDriver
     public const double JobLatitude = -4.6191;
     public const double JobLongitude = 55.4513;
 
-    public static async Task<JsonElement> SendAsync(this ListingPerson person, string path, object body) =>
+    public static async Task<JsonElement> SendToJobsAsync(this ListingPerson person, string path, object body) =>
         await DataAsync(await person.PostAsync(path, body));
 
-    public static async Task<JobEmployer> EmployerAsync(this ListingPerson owner)
+    public static async Task<JobEmployer> HiringEmployerAsync(this ListingPerson owner)
     {
-        var profile = await owner.SendAsync(
+        var profile = await owner.SendToJobsAsync(
             $"{JobsRoot}/employers",
             new { displayName = "The Integration Suite", organizationType = "Company", countryCode = JobCountry });
 
@@ -45,7 +45,7 @@ public static class JobClosingTestDriver
     {
         ArgumentNullException.ThrowIfNull(employer);
 
-        var job = (await employer.Owner.SendAsync($"{JobsRoot}/", new
+        var job = (await employer.Owner.SendToJobsAsync($"{JobsRoot}/", new
         {
             employerId = employer.Id,
             title = "Night porter",
@@ -61,7 +61,7 @@ public static class JobClosingTestDriver
 
         if (publish)
         {
-            await employer.Owner.SendAsync(
+            await employer.Owner.SendToJobsAsync(
                 $"{JobsRoot}/{job}/publish",
                 new { closingAt = closes ? DateTimeOffset.UtcNow.AddDays(14) : (DateTimeOffset?)null });
         }

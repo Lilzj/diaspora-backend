@@ -21,7 +21,7 @@ public sealed class JobsCloseOnTimePostgresTests : IdentityTestBase<PostgresWebA
     [PostgresFact]
     public async Task On_postgres_a_job_whose_date_has_passed_is_closed_and_an_open_one_is_left_alone()
     {
-        var employer = await Factory.Person((await RegisterVerifiedMemberAsync()).Auth).EmployerAsync();
+        var employer = await Factory.Person((await RegisterVerifiedMemberAsync()).Auth).HiringEmployerAsync();
         var ended = await employer.JobAsync();
         var open = await employer.JobAsync();
 

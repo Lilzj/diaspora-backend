@@ -87,8 +87,8 @@ public sealed class JobsCloseOnTimeTests : PooledIdentityTestBase
         await (what switch
         {
             "somebody who applied accepts an offer" => HireAsync(employer, applicant, application),
-            "its last place is counted off" => employer.Owner.SendAsync($"{JobsRoot}/{job}/places/fill", new { }),
-            "its employer says so" => employer.Owner.SendAsync($"{JobsRoot}/{job}/close", new { outcome = "filled" }),
+            "its last place is counted off" => employer.Owner.SendToJobsAsync($"{JobsRoot}/{job}/places/fill", new { }),
+            "its employer says so" => employer.Owner.SendToJobsAsync($"{JobsRoot}/{job}/close", new { outcome = "filled" }),
             _ => throw new ArgumentOutOfRangeException(nameof(what), what, "Not a way of filling a job.")
         });
 
@@ -178,32 +178,32 @@ public sealed class JobsCloseOnTimeTests : PooledIdentityTestBase
         return Factory.Person(auth);
     }
 
-    private async Task<JobEmployer> EmployerAsync() => await (await PersonAsync()).EmployerAsync();
+    private async Task<JobEmployer> EmployerAsync() => await (await PersonAsync()).HiringEmployerAsync();
 
     /// <summary>Somebody who can save jobs, which takes a candidate profile.</summary>
     private async Task<ListingPerson> SaverAsync()
     {
         var person = await PersonAsync();
-        await person.SendAsync($"{JobsRoot}/candidate/profile", new { countryCode = JobCountry });
+        await person.SendToJobsAsync($"{JobsRoot}/candidate/profile", new { countryCode = JobCountry });
 
         return person;
     }
 
     private static async Task<Guid> ApplyAsync(ListingPerson applicant, Guid job) =>
-        (await applicant.SendAsync($"{JobsRoot}/{job}/apply", new { })).GetProperty("applicationId").GetGuid();
+        (await applicant.SendToJobsAsync($"{JobsRoot}/{job}/apply", new { })).GetProperty("applicationId").GetGuid();
 
     private static async Task SaveAsync(ListingPerson person, Guid job) =>
         await DataAsync(await person.Client.PutAsJsonAsync(
             $"{JobsRoot}/{job}/save", new { remindBeforeClosing = true }, JsonOptions));
 
     private static Task<JsonElement> DecideAsync(JobEmployer employer, Guid application, string status) =>
-        employer.Owner.SendAsync($"{JobsRoot}/applications/{application}/decide", new { status });
+        employer.Owner.SendToJobsAsync($"{JobsRoot}/applications/{application}/decide", new { status });
 
     private static async Task<JsonElement> HireAsync(JobEmployer employer, ListingPerson applicant, Guid application)
     {
         await DecideAsync(employer, application, "Shortlisted");
 
-        var offer = await employer.Owner.SendAsync($"{JobsRoot}/applications/{application}/offers", new
+        var offer = await employer.Owner.SendToJobsAsync($"{JobsRoot}/applications/{application}/offers", new
         {
             salaryAmount = 90_000,
             currencyCode = "SCR",
@@ -212,7 +212,7 @@ public sealed class JobsCloseOnTimeTests : PooledIdentityTestBase
             extendImmediately = true
         });
 
-        return await applicant.SendAsync(
+        return await applicant.SendToJobsAsync(
             $"{JobsRoot}/offers/{offer.GetProperty("offerId").GetGuid()}/respond", new { accept = true });
     }
 
