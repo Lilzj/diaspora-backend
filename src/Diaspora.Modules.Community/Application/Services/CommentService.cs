@@ -65,6 +65,18 @@ public sealed class CommentService : ICommunityCommentService
             return Result.Failure<Comment>(text.Error);
         }
 
+        if (!_references.TakesComments(content.Type))
+        {
+            return Result.Failure<Comment>(CommunityErrors.CommentsClosed);
+        }
+
+        // Asked before whether this one is closed to new comments: whoever may not open the page is told that it is
+        // not there, and nothing else about it.
+        if (!await _references.CanReadAsync(content, cancellationToken))
+        {
+            return Result.Failure<Comment>(CommunityErrors.ContentNotFound);
+        }
+
         var descriptor = await _references.DescribeAsync(content, cancellationToken);
 
         if (descriptor is null || !descriptor.Exists)
@@ -84,8 +96,11 @@ public sealed class CommentService : ICommunityCommentService
             parent = await _comments.GetAsync(parentCommentId, cancellationToken);
 
             // Nobody reads what is written under the comment of somebody who waits for their account to be
-            // deleted, and an answer would put the comment back in the thread as one that says nothing.
-            if (parent is null || await _leaving.IncludesAsync(parent.AuthorId, cancellationToken))
+            // deleted, and an answer would put the comment back in the thread as one that says nothing. Nor does
+            // anybody read an answer beneath a comment that staff took down.
+            if (parent is null
+                || await _leaving.IncludesAsync(parent.AuthorId, cancellationToken)
+                || !await _comments.IsInThreadAsync(parent.Id, cancellationToken))
             {
                 return Result.Failure<Comment>(CommunityErrors.CommentNotFound);
             }
@@ -135,6 +150,7 @@ public sealed class CommentService : ICommunityCommentService
             : await _comments.ListRepliesAsync(
                 roots.Items.Select(comment => comment.Id).ToList(),
                 CommunityLimits.MaxFeedPageSize,
+                includeHidden,
                 cancellationToken);
 
         return CommentThread.Assemble(content, [.. roots.Items, .. replies]);

@@ -9,7 +9,6 @@ using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Modules.Community.Integration;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
-using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Community.Application.Comments;
@@ -20,6 +19,10 @@ namespace Diaspora.Modules.Community.Application.Comments;
 /// Two queries, not two per root: a page of top-level comments, then every reply to that page in
 /// one batch. A thread of two hundred comments is two round trips, and the shape does not change
 /// as it grows.
+/// </para>
+/// <para>
+/// The comments under a page are part of it (24 Dec 2026). To somebody who may not open the page the thread says
+/// what it says under something that was never there, also when they wrote in it themselves.
 /// </para>
 /// </summary>
 public sealed class GetCommentThreadQueryHandler
@@ -63,28 +66,21 @@ public sealed class GetCommentThreadQueryHandler
             return Result.Failure<CommentThreadResponse>(reference.Error);
         }
 
-        var leaving = await _leaving.ListAsync(cancellationToken);
-        var descriptor = await _references.DescribeAsync(reference.Value, cancellationToken);
-
-        // The comments on a post go with it when its author's account is deleted, so while the author waits for
-        // that they are out of sight with it. Staff deciding a case still read them.
-        if (reference.Value.Type == CommunityContentType.Post
-            && descriptor is { Exists: false, AuthorId: { } author }
-            && leaving.Contains(UserId.From(author))
-            && !_currentUser.Permissions.Contains(CommunityPermissions.ModerationRead, StringComparer.Ordinal))
+        // Nothing of this kind takes comments, so there is nothing to look for.
+        if (!_references.TakesComments(reference.Value.Type))
         {
-            return Result.Success(new CommentThreadResponse
-            {
-                ContentType = CommunityWireNames.ToWire(reference.Value.Type),
-                ContentId = reference.Value.Id,
-                Comments = [],
-                TotalCount = 0,
-                NextCursor = null,
-                HasMore = false,
-                CommentsClosed = false
-            });
+            return Result.Success(Empty(reference.Value, commentsClosed: true));
         }
 
+        // Staff deciding a case read a thread under a page they may not open.
+        if (!_currentUser.Permissions.Contains(CommunityPermissions.ModerationRead, StringComparer.Ordinal)
+            && !await _references.CanReadAsync(reference.Value, cancellationToken))
+        {
+            return Result.Success(Empty(reference.Value, commentsClosed: false));
+        }
+
+        var leaving = await _leaving.ListAsync(cancellationToken);
+        var descriptor = await _references.DescribeAsync(reference.Value, cancellationToken);
         var viewer = await _viewers.ResolveAsync(cancellationToken);
 
         var roots = await _comments.ListRootsAsync(
@@ -99,6 +95,7 @@ public sealed class GetCommentThreadQueryHandler
             : await _comments.ListRepliesAsync(
                 roots.Items.Select(comment => comment.Id).ToList(),
                 CommunityLimits.MaxFeedPageSize,
+                includeHidden: false,
                 cancellationToken);
 
         var all = new List<Comment>(roots.Items);
@@ -113,7 +110,7 @@ public sealed class GetCommentThreadQueryHandler
         var names = await _authorNames.ResolveAsync(
             all.Select(comment => comment.AuthorId), cancellationToken);
 
-        var goingReplies = await _comments.CountRepliesByLeavingAsync(
+        var repliesLeftOut = await _comments.CountRepliesLeftOutAsync(
             all.Select(comment => comment.Id).ToList(), cancellationToken);
 
         return Result.Success(new CommentThreadResponse
@@ -121,7 +118,7 @@ public sealed class GetCommentThreadQueryHandler
             ContentType = CommunityWireNames.ToWire(reference.Value.Type),
             ContentId = reference.Value.Id,
             Comments = thread.Roots
-                .Select(node => CommentMapper.ToResponse(node, viewer, social, names, leaving, goingReplies))
+                .Select(node => CommentMapper.ToResponse(node, viewer, social, names, leaving, repliesLeftOut))
                 .ToList(),
             TotalCount = await _comments.CountAsync(reference.Value, cancellationToken),
             NextCursor = roots.NextCursor,
@@ -129,4 +126,15 @@ public sealed class GetCommentThreadQueryHandler
             CommentsClosed = descriptor is not null && !descriptor.AcceptsComments
         });
     }
+
+    private static CommentThreadResponse Empty(ContentReference content, bool commentsClosed) => new()
+    {
+        ContentType = CommunityWireNames.ToWire(content.Type),
+        ContentId = content.Id,
+        Comments = [],
+        TotalCount = 0,
+        NextCursor = null,
+        HasMore = false,
+        CommentsClosed = commentsClosed
+    };
 }

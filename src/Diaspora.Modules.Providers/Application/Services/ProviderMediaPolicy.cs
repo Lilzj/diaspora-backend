@@ -1,7 +1,6 @@
 using Diaspora.Contracts.Media.V1;
 using Diaspora.Contracts.Providers.V1;
 using Diaspora.Modules.Media.Extensibility.Access;
-using Diaspora.Modules.Providers.Domain.Enums;
 using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
 
@@ -12,8 +11,7 @@ namespace Diaspora.Modules.Providers.Application.Services;
 /// <para>
 /// <b>Added 14 Oct 2026.</b> Uploads are private, and Media lets others read a private asset only
 /// when the owning module says so. Housing and Marketplace said so; Providers had no policy, so a
-/// business's photographs were visible to the member who uploaded them and nobody else. Same
-/// rules as reading the provider itself (<c>GetProviderQueryHandler.CanSee</c>).
+/// business's photographs were visible to the member who uploaded them and nobody else.
 /// </para>
 /// </summary>
 public sealed class ProviderMediaPolicy : IMediaAccessPolicy
@@ -53,23 +51,7 @@ public sealed class ProviderMediaPolicy : IMediaAccessPolicy
 
         var provider = await _providers.GetForReadAsync(ProviderId.From(request.OwnerId), cancellationToken);
 
-        if (provider is null)
-        {
-            return MediaAccessDecision.Abstain();
-        }
-
-        if (_authorization.CanSeeUnpublished(provider))
-        {
-            return MediaAccessDecision.Allow("The caller manages this provider.");
-        }
-
-        var visible = !provider.IsDeleted
-            && provider.Visibility.Level != ProviderVisibilityLevel.Private
-            && provider.Status is not (ProviderStatus.Draft or ProviderStatus.Archived or ProviderStatus.Suspended)
-            && (provider.Visibility.Level == ProviderVisibilityLevel.Public || _authorization.CallerId is not null)
-            && !await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken);
-
-        return visible
+        return provider is not null && await _authorization.CanOpenAsync(provider, cancellationToken)
             ? MediaAccessDecision.Allow("The provider carrying this image is visible to the caller.")
             : MediaAccessDecision.Abstain();
     }

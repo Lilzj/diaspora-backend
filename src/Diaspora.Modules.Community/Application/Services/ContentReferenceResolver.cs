@@ -25,13 +25,18 @@ public sealed class ContentReferenceResolver
 {
     private readonly CommunityContentSourceRegistry _sources;
     private readonly ICommunityPostReader _posts;
+    private readonly VisibilityService _visibility;
     private readonly ILeavingMembers _leaving;
 
     public ContentReferenceResolver(
-        CommunityContentSourceRegistry sources, ICommunityPostReader posts, ILeavingMembers leaving)
+        CommunityContentSourceRegistry sources,
+        ICommunityPostReader posts,
+        VisibilityService visibility,
+        ILeavingMembers leaving)
     {
         _sources = sources;
         _posts = posts;
+        _visibility = visibility;
         _leaving = leaving;
     }
 
@@ -65,6 +70,31 @@ public sealed class ContentReferenceResolver
             .Distinct()
             .OrderBy(type => (int)type)
             .ToList();
+
+    /// <summary>Whether things of this kind take comments. One of them may still be closed to new ones.</summary>
+    public bool TakesComments(CommunityContentType type) =>
+        type == CommunityContentType.Post || _sources.Find(type) is ICommentableContentSource;
+
+    /// <summary>
+    /// Whether the caller may open the page this refers to, by the rule the page itself asks. The comments under it
+    /// and the pictures in them ask this. No for what does not exist, and for what takes no comments.
+    /// </summary>
+    public async Task<bool> CanReadAsync(
+        ContentReference reference, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+
+        if (reference.Type != CommunityContentType.Post)
+        {
+            return _sources.Find(reference.Type) is ICommentableContentSource source
+                && await source.CanReadAsync(reference.Id, cancellationToken);
+        }
+
+        var post = await _posts.GetUntrackedAsync(CommunityPostId.From(reference.Id), cancellationToken);
+
+        return post is not null
+            && (await _visibility.RequirePostReadAsync(post, cancellationToken)).IsSuccess;
+    }
 
     /// <summary>
     /// Describes a reference, using Community's own data for its own types and the owning

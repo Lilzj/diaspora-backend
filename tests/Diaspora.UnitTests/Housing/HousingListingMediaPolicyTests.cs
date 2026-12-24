@@ -3,6 +3,8 @@ using Diaspora.Modules.Housing.Application.Services;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
+using Diaspora.Modules.Housing.Domain.Reservations;
+using Diaspora.Modules.Housing.Domain.Viewings;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.UnitTests.Common;
@@ -155,7 +157,12 @@ public sealed class HousingListingMediaPolicyTests
         var landlords = Substitute.For<ILandlordProfileRepository>();
         landlords.GetAsync(Arg.Any<LandlordProfileId>(), Arg.Any<CancellationToken>()).Returns(landlord);
 
-        return new HousingAuthorizationService(currentUser, landlords, new FakeLeavingMembers());
+        return new HousingAuthorizationService(
+            currentUser,
+            landlords,
+            Substitute.For<IHousingViewingRepository>(),
+            Substitute.For<IHousingReservationRepository>(),
+            new FakeLeavingMembers());
     }
 
     private static MediaAccessRequest Request(HousingListing listing) => new()

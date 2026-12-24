@@ -158,28 +158,17 @@ public sealed class GetOfficialNoticeQueryHandler
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var isEditor = _authorization.IsEditor;
+        var notice = await _notices.GetIncludingArchivedAsync(
+            OfficialNoticeId.From(query.OfficialNoticeId), cancellationToken);
 
-        // An editor may read an archived notice; a reader may not know it exists. Reading past the
-        // filter only for an editor is what keeps a 404 from becoming an existence oracle.
-        var noticeId = OfficialNoticeId.From(query.OfficialNoticeId);
-
-        var notice = isEditor
-            ? await _notices.GetIncludingArchivedAsync(noticeId, cancellationToken)
-            : await _notices.GetAsync(noticeId, cancellationToken);
-
-        if (notice is null)
-        {
-            return Result.Failure<OfficialNoticeResponse>(IntelligenceErrors.NoticeNotFound);
-        }
-
-        if (!isEditor && !notice.IsReaderVisible)
+        // An editor may read an archived notice; a reader may not know it exists.
+        if (notice is null || !_authorization.CanOpen(notice))
         {
             return Result.Failure<OfficialNoticeResponse>(IntelligenceErrors.NoticeNotFound);
         }
 
         return Result.Success(
-            await _presenter.PresentAsync(notice, isEditor, query.Locale, cancellationToken));
+            await _presenter.PresentAsync(notice, _authorization.IsEditor, query.Locale, cancellationToken));
     }
 }
 

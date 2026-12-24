@@ -1,6 +1,8 @@
 using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Housing.Application.Services;
 using Diaspora.Modules.Housing.Domain.Landlords;
+using Diaspora.Modules.Housing.Domain.Reservations;
+using Diaspora.Modules.Housing.Domain.Viewings;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
@@ -37,7 +39,11 @@ public sealed class LandlordProfileMediaPolicyTests
         var policy = new LandlordProfileMediaPolicy(
             landlords,
             new HousingAuthorizationService(
-                Substitute.For<ICurrentUser>(), landlords, new FakeLeavingMembers()));
+                Substitute.For<ICurrentUser>(),
+                landlords,
+                Substitute.For<IHousingViewingRepository>(),
+                Substitute.For<IHousingReservationRepository>(),
+                new FakeLeavingMembers()));
 
         return (await policy.EvaluateAsync(new MediaAccessRequest
         {

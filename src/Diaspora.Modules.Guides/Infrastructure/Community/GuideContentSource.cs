@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.Guides.Application.Services;
 using Diaspora.Modules.Guides.Domain.Enums;
 using Diaspora.Modules.Guides.Domain.Guides;
 
@@ -26,13 +27,22 @@ namespace Diaspora.Modules.Guides.Infrastructure.Community;
 /// themselves as private.
 /// </para>
 /// </summary>
-public sealed class GuideContentSource : ICommunityContentSource
+public sealed class GuideContentSource : ICommentableContentSource
 {
     private readonly IGuideReader _guides;
+    private readonly GuideAuthorizationService _authorization;
 
-    public GuideContentSource(IGuideReader guides) => _guides = guides;
+    public GuideContentSource(IGuideReader guides, GuideAuthorizationService authorization)
+    {
+        _guides = guides;
+        _authorization = authorization;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Guide;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _guides.GetForReadAsync(GuideId.From(contentId), cancellationToken) is { } guide
+        && await _authorization.CanSeeAsync(guide, cancellationToken);
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

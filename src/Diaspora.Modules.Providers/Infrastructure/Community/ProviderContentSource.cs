@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.Providers.Application.Services;
 using Diaspora.Modules.Providers.Domain.Enums;
 using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
@@ -34,18 +35,27 @@ namespace Diaspora.Modules.Providers.Infrastructure.Community;
 /// comment on it surface in a feed that has no business showing it.
 /// </para>
 /// </summary>
-public sealed class ProviderContentSource : ICommunityContentSource
+public sealed class ProviderContentSource : ICommentableContentSource
 {
     private readonly IProviderRepository _providers;
     private readonly IProviderMembership _membership;
+    private readonly ProviderAuthorizationService _authorization;
 
-    public ProviderContentSource(IProviderRepository providers, IProviderMembership membership)
+    public ProviderContentSource(
+        IProviderRepository providers,
+        IProviderMembership membership,
+        ProviderAuthorizationService authorization)
     {
         _providers = providers;
         _membership = membership;
+        _authorization = authorization;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Listing;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _providers.GetForReadAsync(ProviderId.From(contentId), cancellationToken) is { } provider
+        && await _authorization.CanOpenAsync(provider, cancellationToken);
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

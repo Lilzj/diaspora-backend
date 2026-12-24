@@ -155,7 +155,7 @@ public abstract partial class HiddenWhileWaitingTestBase : PooledIdentityTestBas
     /// A link to something that is out of sight answers word for word as it does for something that never existed.
     /// </summary>
     /// <param name="path">The route, with <c>{0}</c> where the identifier goes.</param>
-    protected static async Task AnswersAsForNothingAsync(HttpClient reader, string path, Guid hidden) =>
+    internal static async Task AnswersAsForNothingAsync(HttpClient reader, string path, Guid hidden) =>
         (await AnswerAsync(reader, HttpMethod.Get, path, hidden))
             .Should().Be(
                 await AnswerAsync(reader, HttpMethod.Get, path, Guid.NewGuid()),
@@ -163,7 +163,7 @@ public abstract partial class HiddenWhileWaitingTestBase : PooledIdentityTestBas
                 WithoutBraces(path));
 
     /// <summary>So does whatever somebody tries to do with it, such as leaving a comment.</summary>
-    protected static async Task RefusesAsForNothingAsync(
+    internal static async Task RefusesAsForNothingAsync(
         HttpClient reader, HttpMethod method, string path, Guid hidden, object body)
     {
         var refusal = await AnswerAsync(reader, method, path, hidden, body);
@@ -191,7 +191,7 @@ public abstract partial class HiddenWhileWaitingTestBase : PooledIdentityTestBas
     }
 
     /// <summary>What a route answers, apart from what differs between any two requests.</summary>
-    private static async Task<string> AnswerAsync(
+    internal static async Task<string> AnswerAsync(
         HttpClient reader, HttpMethod method, string path, Guid id, object? body = null)
     {
         ArgumentNullException.ThrowIfNull(reader);

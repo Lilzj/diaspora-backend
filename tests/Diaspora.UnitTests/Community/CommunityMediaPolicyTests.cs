@@ -57,38 +57,29 @@ public sealed class CommunityMediaPolicyTests
         (await OpensAsync(PostWithLink(), _file, new Refusal())).Should().BeFalse();
     }
 
-    /// <summary>
-    /// "Members" may be those of one organization, and only the module that holds the content can tell who they are.
-    /// </summary>
+    /// <summary>Only the module that holds a page can tell who may open it, so it is asked.</summary>
     [Theory]
-    [InlineData(VisibilityLevel.Public, true, true)]
-    [InlineData(VisibilityLevel.Public, false, false)]
-    [InlineData(VisibilityLevel.Members, true, false)]
-    [InlineData(VisibilityLevel.Private, true, false)]
-    public async Task Under_what_another_module_holds_a_picture_opens_where_that_is_public(
-        VisibilityLevel audience, bool isThere, bool opens)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Under_what_another_module_holds_a_picture_opens_where_that_module_says_so(bool opens)
     {
         var supper = ContentReference.Create(CommunityContentType.Event, Guid.NewGuid());
-        var events = Substitute.For<ICommunityContentSource>();
+        var events = Substitute.For<ICommentableContentSource>();
         events.ContentType.Returns(CommunityContentType.Event);
-        events.DescribeAsync(supper.Id, Arg.Any<CancellationToken>()).Returns(new ContentDescriptor
-        {
-            Reference = supper,
-            AuthorId = Guid.NewGuid(),
-            Title = "Supper club",
-            Exists = isThere,
-            Visibility = audience
-        });
+        events.CanReadAsync(supper.Id, Arg.Any<CancellationToken>()).Returns(opens);
 
         (await OpensAsync(CommentOn(supper), events)).Should().Be(opens);
     }
 
     [Fact]
-    public async Task Under_what_nobody_can_describe_it_stays_closed()
+    public async Task Under_what_no_module_answers_for_it_stays_closed()
     {
-        var gone = ContentReference.Create(CommunityContentType.Event, Guid.NewGuid());
+        var supper = ContentReference.Create(CommunityContentType.Event, Guid.NewGuid());
+        var events = Substitute.For<ICommunityContentSource>();
+        events.ContentType.Returns(CommunityContentType.Event);
 
-        (await OpensAsync(CommentOn(gone))).Should().BeFalse();
+        (await OpensAsync(CommentOn(supper), events)).Should().BeFalse("it does not say who may open the page");
+        (await OpensAsync(CommentOn(supper))).Should().BeFalse("nobody holds it");
     }
 
     [Fact]
@@ -152,12 +143,13 @@ public sealed class CommunityMediaPolicyTests
     {
         var comments = Substitute.For<ICommentRepository>();
         comments.GetUntrackedAsync(comment.Id, Arg.Any<CancellationToken>()).Returns(comment);
+        comments.IsInThreadAsync(comment.Id, Arg.Any<CancellationToken>()).Returns(true);
+
+        var references = new ContentReferenceResolver(
+            new CommunityContentSourceRegistry(sources), posts, Visibility(), _leaving);
 
         return OpensAsync(
-            new CommentMediaPolicy(
-                comments, posts, new CommunityContentSourceRegistry(sources), Visibility(), _reader, _leaving),
-            comment.Id.Value,
-            file);
+            new CommentMediaPolicy(comments, references, _reader, _leaving), comment.Id.Value, file);
     }
 
     private static async Task<bool> OpensAsync(PageMediaPolicy policy, Guid page, Guid file) =>
