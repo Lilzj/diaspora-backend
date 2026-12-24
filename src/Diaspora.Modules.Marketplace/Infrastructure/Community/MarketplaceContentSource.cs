@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Policies;
@@ -30,21 +31,30 @@ namespace Diaspora.Modules.Marketplace.Infrastructure.Community;
 /// surface in a feed with no business showing it.
 /// </para>
 /// </summary>
-public sealed class MarketplaceContentSource : ICommunityContentSource
+public sealed class MarketplaceContentSource : ICommentableContentSource
 {
     private readonly IMarketplaceListingRepository _listings;
     private readonly ISellerProfileRepository _sellers;
+    private readonly MarketplaceAuthorizationService _authorization;
     private readonly ILeavingMembers _leaving;
 
     public MarketplaceContentSource(
-        IMarketplaceListingRepository listings, ISellerProfileRepository sellers, ILeavingMembers leaving)
+        IMarketplaceListingRepository listings,
+        ISellerProfileRepository sellers,
+        MarketplaceAuthorizationService authorization,
+        ILeavingMembers leaving)
     {
         _listings = listings;
         _sellers = sellers;
+        _authorization = authorization;
         _leaving = leaving;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Marketplace;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _listings.GetForReadAsync(MarketplaceListingId.From(contentId), cancellationToken) is { } listing
+        && await _authorization.CanOpenAsync(listing, cancellationToken);
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

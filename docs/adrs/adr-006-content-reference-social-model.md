@@ -37,6 +37,11 @@ public sealed class ContentReference : ValueObject
 A module makes its content social by registering one `ICommunityContentSource` answering four
 questions: does this exist, who wrote it, what is it called, who may see it.
 
+A module whose pages take comments answers a fifth, through `ICommentableContentSource` (24 Dec 2026): may
+this caller open this page. Whoever may open a page reads the comments under it and may add one, and nobody
+else. Only the module can tell — "members" may be the members of one organization — so it answers with the
+rule its own page asks, and not with a copy of it.
+
 Content types are an **enum with a reserved `Other`**, not a free-form string. A type nobody has
 claimed is **refused**, not accepted.
 

@@ -51,7 +51,7 @@ public sealed class VisibilityService : ICommunityVisibilityService
     }
 
     /// <summary>
-    /// Whether the caller may open a post. Its page and its pictures ask this.
+    /// Whether the caller may open a post. Its page, its pictures and the comments under it ask this.
     /// <para>
     /// Taken down by a moderation case, its author still reads it (to fix it, or to appeal), and so do the staff
     /// deciding about it; for everybody else it is not there. Until 7 Nov 2026 the permalink ignored the status,

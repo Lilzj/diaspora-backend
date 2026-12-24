@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using System.Net;
 using Diaspora.Contracts.Media.V1;
 using Diaspora.IntegrationTests.Common;
@@ -13,7 +12,6 @@ using Diaspora.Modules.Marketplace.Domain.Identifiers;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Media.Extensibility.Access;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Diaspora.IntegrationTests.Common.ListingsTestDriver;
@@ -35,10 +33,8 @@ namespace Diaspora.IntegrationTests.Modules;
 /// </para>
 /// </summary>
 [Collection(AssortedCollection.Name)]
-public sealed class PagePicturesTests : PooledIdentityTestBase
+public sealed class PagePicturesTests : PageReadersTestBase
 {
-    private const string Media = "/api/v1/media";
-
     public PagePicturesTests(CustomWebApplicationFactory factory) : base(factory) { }
 
     public static TheoryData<string> PagesForAnybody => new(OpenToAnybody);
@@ -403,9 +399,6 @@ public sealed class PagePicturesTests : PooledIdentityTestBase
 
     // ── Asking ───────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>Somebody a test asks as. The name is what the test then says about them.</summary>
-    private sealed record Reader(string Name, HttpClient Client);
-
     /// <summary>The names of those a page opens for. Whoever gets the page gets its picture, and nobody else does.</summary>
     private static async Task<List<string>> OpensForAsync(PicturedPage page, params Reader[] readers)
     {
@@ -425,61 +418,4 @@ public sealed class PagePicturesTests : PooledIdentityTestBase
 
         return seenBy;
     }
-
-    private static async Task<List<string>> GotByAsync(Reader[] readers, string path)
-    {
-        var got = new List<string>();
-
-        foreach (var reader in readers)
-        {
-            var answer = await reader.Client.GetAsync(path);
-
-            // A refusal and not a failure: a page that breaks would pass for one that is closed.
-            answer.StatusCode.Should().BeOneOf(
-                [HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound],
-                "{0} asked for {1}",
-                reader.Name,
-                path);
-
-            if (answer.StatusCode == HttpStatusCode.OK)
-            {
-                got.Add(reader.Name);
-            }
-        }
-
-        return got;
-    }
-
-    private static IEnumerable<string> NamesOf(Reader[] readers) => readers.Select(reader => reader.Name);
-
-    // ── People, and what staff decide ────────────────────────────────────────────────────────
-
-    private async Task<ListingPerson> PersonAsync()
-    {
-        var (_, auth) = await RegisterVerifiedMemberAsync();
-
-        return Factory.Person(auth);
-    }
-
-    /// <summary>The readers with nothing to do with a page: a member, a moderator, and a request without a token.</summary>
-    private async Task<Reader[]> OthersAsync()
-    {
-        var stranger = await PersonAsync();
-        var (_, staff) = await SignInAsRoleAsync("Moderator");
-
-        return
-        [
-            new("a stranger", stranger.Client),
-            new("staff", Factory.Person(staff).Client),
-            new("no token", Factory.CreateClient())
-        ];
-    }
-
-    /// <summary>
-    /// What a decision on a moderation case does to a row, and a shop's closing, which only the deletion of its
-    /// owner's account does. How a case is decided is each module's own test.
-    /// </summary>
-    private Task ChangeAsync<TRow>(Expression<Func<TRow, bool>> which, Action<TRow> change)
-        where TRow : class =>
-        Factory.ChangeAsync(async db => change(await db.Set<TRow>().AsSplitQuery().SingleAsync(which)));
 }

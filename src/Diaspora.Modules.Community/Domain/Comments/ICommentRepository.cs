@@ -15,6 +15,12 @@ public interface ICommentRepository
     Task<Comment?> GetUntrackedAsync(CommentId id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether a thread has a place for this comment. Not once staff took it down, or one that it is beneath
+    /// (24 Dec 2026): it is out of the thread until they put that back.
+    /// </summary>
+    Task<bool> IsInThreadAsync(CommentId id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Top-level comments on a piece of content, newest-or-pinned first, cursor-paged.
     /// <para>
     /// Top-level only, deliberately. A thread is fetched a page of roots at a time and replies
@@ -40,15 +46,18 @@ public interface ICommentRepository
     Task<IReadOnlyList<Comment>> ListRepliesAsync(
         IReadOnlyCollection<CommentId> rootIds,
         int maxPerRoot,
+        bool includeHidden,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// How many replies each of these comments has from members waiting for their account to be deleted
-    /// (23 Dec 2026). The stored number of replies counts them until the erasure takes them off.
+    /// How many replies each of these comments has that the thread leaves out: those that staff took down
+    /// (24 Dec 2026), and those of members waiting for their account to be deleted (23 Dec 2026). The stored number
+    /// of replies counts them, because either may come back.
     /// </summary>
-    Task<IReadOnlyDictionary<Guid, int>> CountRepliesByLeavingAsync(
+    Task<IReadOnlyDictionary<Guid, int>> CountRepliesLeftOutAsync(
         IReadOnlyCollection<CommentId> commentIds, CancellationToken cancellationToken = default);
 
+    /// <summary>How many comments the thread has. Not those that staff took down, or what is beneath them.</summary>
     Task<int> CountAsync(
         ContentReference content, CancellationToken cancellationToken = default);
 

@@ -49,6 +49,14 @@ public sealed class CommentRepository : ICommentRepository
             .FirstOrDefaultAsync(comment => comment.Id == id, cancellationToken);
     }
 
+    public async Task<bool> IsInThreadAsync(
+        CommentId id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        return await NotTakenDown(Comments).AnyAsync(comment => comment.Id == id, cancellationToken);
+    }
+
     public async Task<CursorPagedResult<Comment>> ListRootsAsync(
         ContentReference content,
         FeedCursor? cursor,
@@ -149,6 +157,7 @@ public sealed class CommentRepository : ICommentRepository
     public async Task<IReadOnlyList<Comment>> ListRepliesAsync(
         IReadOnlyCollection<CommentId> rootIds,
         int maxPerRoot,
+        bool includeHidden,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(rootIds);
@@ -166,6 +175,11 @@ public sealed class CommentRepository : ICommentRepository
             .Where(comment =>
                 comment.ParentCommentId != null && rootIds.Contains(comment.ParentCommentId));
 
+        if (!includeHidden)
+        {
+            written = written.Where(comment => comment.Status != CommentStatus.Hidden);
+        }
+
         var replies = await InSight(written, await _leaving.ListAsync(cancellationToken))
             .OrderBy(comment => comment.CreatedAt)
             .ToListAsync(cancellationToken);
@@ -176,25 +190,24 @@ public sealed class CommentRepository : ICommentRepository
             .ToList();
     }
 
-    public async Task<IReadOnlyDictionary<Guid, int>> CountRepliesByLeavingAsync(
+    public async Task<IReadOnlyDictionary<Guid, int>> CountRepliesLeftOutAsync(
         IReadOnlyCollection<CommentId> commentIds, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(commentIds);
 
-        var leaving = await _leaving.ListAsync(cancellationToken);
-
-        if (leaving.Count == 0 || commentIds.Count == 0)
+        if (commentIds.Count == 0)
         {
             return new Dictionary<Guid, int>();
         }
 
-        // A deleted reply came off the stored number when it was deleted; one under review stays on it.
+        var leaving = await _leaving.ListAsync(cancellationToken);
+
+        // A deleted reply came off the stored number when it was deleted.
         var parents = await Comments
             .Where(comment => comment.ParentCommentId != null
                 && commentIds.Contains(comment.ParentCommentId)
-                && leaving.Contains(comment.AuthorId)
-                && comment.Status != CommentStatus.Deleted
-                && comment.Status != CommentStatus.Hidden)
+                && (comment.Status == CommentStatus.Hidden
+                    || (comment.Status != CommentStatus.Deleted && leaving.Contains(comment.AuthorId))))
             .Select(comment => comment.ParentCommentId!)
             .ToListAsync(cancellationToken);
 
@@ -206,7 +219,7 @@ public sealed class CommentRepository : ICommentRepository
     {
         ArgumentNullException.ThrowIfNull(content);
 
-        return await InSight(Comments, await _leaving.ListAsync(cancellationToken)).CountAsync(
+        return await InSight(NotTakenDown(Comments), await _leaving.ListAsync(cancellationToken)).CountAsync(
             comment => comment.Content.Type == content.Type && comment.Content.Id == content.Id,
             cancellationToken);
     }
@@ -224,7 +237,7 @@ public sealed class CommentRepository : ICommentRepository
 
         var ids = contents.Select(content => content.Id).Distinct().ToList();
 
-        var rows = await InSight(Comments, await _leaving.ListAsync(cancellationToken))
+        var rows = await InSight(NotTakenDown(Comments), await _leaving.ListAsync(cancellationToken))
             .Where(comment => ids.Contains(comment.Content.Id))
             .GroupBy(comment => new { comment.Content.Type, comment.Content.Id })
             .Select(group => new { group.Key.Type, group.Key.Id, Count = group.Count() })
@@ -252,6 +265,20 @@ public sealed class CommentRepository : ICommentRepository
         await Comments.AddAsync(comment, cancellationToken);
 
     public void Remove(Comment comment) => Comments.Remove(comment);
+
+    /// <summary>
+    /// The comments that staff did not take down, and that are not beneath one they did. A path starts with the
+    /// path of everything above it, and with its own.
+    /// </summary>
+    private IQueryable<Comment> NotTakenDown(IQueryable<Comment> query)
+    {
+        var takenDown = Comments.Where(comment => comment.Status == CommentStatus.Hidden);
+
+        return query.Where(comment => !takenDown.Any(above =>
+            above.Content.Type == comment.Content.Type
+            && above.Content.Id == comment.Content.Id
+            && comment.Path.StartsWith(above.Path)));
+    }
 
     /// <summary>
     /// The comments a thread and its count are made of. What a member waiting for their account to be deleted

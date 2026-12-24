@@ -17,6 +17,10 @@ namespace Diaspora.Modules.Community.Integration;
 /// </summary>
 public interface ICommunityCommentService
 {
+    /// <summary>
+    /// Adds a comment in the name of the caller, who has to be able to open the page it goes under. To anybody else
+    /// the content is not there.
+    /// </summary>
     Task<Result<Comment>> AddAsync(
         ContentReference content,
         UserId authorId,

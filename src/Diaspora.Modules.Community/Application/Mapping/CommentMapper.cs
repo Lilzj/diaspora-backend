@@ -29,7 +29,7 @@ public static class CommentMapper
         IReadOnlyDictionary<string, SocialSummary> social,
         IReadOnlyDictionary<Guid, string>? names = null,
         IReadOnlyList<UserId>? leaving = null,
-        IReadOnlyDictionary<Guid, int>? goingReplies = null)
+        IReadOnlyDictionary<Guid, int>? repliesLeftOut = null)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(social);
@@ -70,9 +70,9 @@ public static class CommentMapper
             Depth = comment.Depth,
             RenderedDepth = node.RenderedDepth,
             Replies = node.Replies
-                .Select(reply => ToResponse(reply, viewer, social, names, leaving, goingReplies))
+                .Select(reply => ToResponse(reply, viewer, social, names, leaving, repliesLeftOut))
                 .ToList(),
-            ReplyCount = Math.Max(0, comment.ReplyCount - (goingReplies?.GetValueOrDefault(comment.Id.Value) ?? 0)),
+            ReplyCount = Math.Max(0, comment.ReplyCount - (repliesLeftOut?.GetValueOrDefault(comment.Id.Value) ?? 0)),
             CanEdit = isOwner && !isTombstoned,
             CreatedAt = comment.CreatedAt,
             UpdatedAt = comment.EditedAt

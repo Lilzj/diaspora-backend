@@ -301,7 +301,8 @@ public class CommunityArchitectureTests
             typeof(Diaspora.Modules.Community.Extensibility.Mentions.IMentionResolver),
             typeof(IVisibilityEvaluator),
             typeof(Diaspora.Modules.Community.Extensibility.Enrichment.IContentEnricher),
-            typeof(ICommunityContentSource)
+            typeof(ICommunityContentSource),
+            typeof(ICommentableContentSource)
         };
 
         seams.Should().OnlyContain(type => type.IsInterface);
