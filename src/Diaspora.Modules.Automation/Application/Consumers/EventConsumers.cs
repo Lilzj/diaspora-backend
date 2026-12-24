@@ -84,8 +84,9 @@ public sealed class EventUpdatedAutomationConsumer
         // reminders would leave the horizon on the old date, to fire while the event is elsewhere.
         //
         // `ArmAsync` replaces rather than duplicates — a horizon already written for an earlier
-        // date is cancelled rather than left pending.
-        if (integrationEvent.StartsAt > _clock.UtcNow && audience is not null)
+        // date is cancelled rather than left pending. A start that has gone by is too near like any
+        // other, so a date that was mistyped can still be put right.
+        if (audience is not null)
         {
             var horizonValues = Values();
 
@@ -99,18 +100,14 @@ public sealed class EventUpdatedAutomationConsumer
                 audience,
                 horizonValues,
                 $"{integrationEvent.Title} is starting soon.",
+                bringBack: false,
                 cancellationToken);
         }
         else
         {
-            // Moved into the past. The same judgement the reminder rebase makes below: cancelled
-            // rather than fired, because a "starting soon" arriving afterwards is worse than
-            // silence. Or there is nobody left it may speak to.
             await _horizons.CancelForSubjectAsync(
                 integrationEvent.CommunityEventId,
-                audience is null
-                    ? "Nobody watching may see the event any more."
-                    : "The event was moved to a time that has already passed.",
+                "Nobody watching may see the event any more.",
                 cancellationToken);
         }
 
@@ -120,7 +117,11 @@ public sealed class EventUpdatedAutomationConsumer
         }
 
         await _reminders.MovePendingAsync(
-            integrationEvent.CommunityEventId, integrationEvent.StartsAt, _clock.UtcNow, cancellationToken);
+            integrationEvent.CommunityEventId,
+            integrationEvent.StartsAt,
+            integrationEvent.EndsAt,
+            _clock.UtcNow,
+            cancellationToken);
     }
 
     protected override IEnumerable<AutomationTriggerContext> Translate(
@@ -330,6 +331,7 @@ public sealed class EventOccurrenceRescheduledAutomationConsumer
         await _reminders.MovePendingAsync(
             integrationEvent.CommunityEventId,
             integrationEvent.CurrentStartsAt,
+            integrationEvent.CurrentEndsAt,
             _clock.UtcNow,
             cancellationToken);
     }

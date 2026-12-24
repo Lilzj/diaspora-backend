@@ -92,12 +92,6 @@ public sealed class JobPublishedAutomationConsumer
 
         await base.HandleAsync(integrationEvent, cancellationToken);
 
-        if (integrationEvent.IsListedPublicly is false)
-        {
-            // The empty owner set below is everybody. It is armed when the job opens to them.
-            return;
-        }
-
         if (integrationEvent.ClosingAt is not { } closingAt)
         {
             // "Null means open until the employer closes it." There is no horizon to remember.
@@ -105,17 +99,28 @@ public sealed class JobPublishedAutomationConsumer
             return;
         }
 
-        await _horizons.ArmJobClosingAsync(
-            integrationEvent.JobId,
-            integrationEvent.Title,
-            closingAt,
-            integrationEvent.CountryCode,
-            integrationEvent.CategoryKey,
-            cancellationToken);
+        IReadOnlyList<Guid> audience = [];
 
-        // Members can have asked for a reminder before the posting was hidden, and it may have been moved since.
-        await _reminders.MovePendingAsync(
-            integrationEvent.JobId, closingAt, _clock.UtcNow, cancellationToken);
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            // The empty owner set of the horizon is everybody. It is armed when the job opens to them.
+            audience = Owners(integrationEvent.EmployerId, integrationEvent.EmployerUserId);
+        }
+        else
+        {
+            await _horizons.ArmJobClosingAsync(
+                integrationEvent.JobId,
+                integrationEvent.Title,
+                closingAt,
+                integrationEvent.CountryCode,
+                integrationEvent.CategoryKey,
+                cancellationToken);
+        }
+
+        // Members can have asked for a reminder before the posting was hidden or closed, and it may have been
+        // moved since.
+        await _reminders.BringBackAsync(
+            integrationEvent.JobId, closingAt, null, audience, _clock.UtcNow, cancellationToken);
     }
 
     protected override SavedSearchCandidate? ToCandidate(JobPublishedIntegrationEvent integrationEvent)
@@ -261,10 +266,21 @@ public sealed class ListingPublishedAutomationConsumer
     : SavedSearchConsumer<ListingPublishedIntegrationEvent>
 {
     private readonly AutomationSubjectHorizonService _horizons;
+    private readonly IAutomationReminderRepository _reminders;
+    private readonly IClock _clock;
 
     public ListingPublishedAutomationConsumer(
-        SavedSearchMatcher matcher, AutomationEngine engine, AutomationSubjectHorizonService horizons)
-        : base(matcher, engine) => _horizons = horizons;
+        SavedSearchMatcher matcher,
+        AutomationEngine engine,
+        AutomationSubjectHorizonService horizons,
+        IAutomationReminderRepository reminders,
+        IClock clock)
+        : base(matcher, engine)
+    {
+        _horizons = horizons;
+        _reminders = reminders;
+        _clock = clock;
+    }
 
     protected override SavedSearchSubject Subject => SavedSearchSubject.Marketplace;
 
@@ -276,6 +292,11 @@ public sealed class ListingPublishedAutomationConsumer
     /// behind it are named. <c>SellerUserId</c> is Wave 12's one appended field on this contract, and
     /// it exists for this: a seller-scoped automation's owner is the <em>member</em>, so a horizon
     /// naming only the profile would match nobody.
+    /// </para>
+    /// <para>
+    /// <b>A listing that is renewed or put back on offer is published again</b>, and that is the only message with
+    /// its new date. What was cancelled when it was filed away is set again, and members' own reminders move with
+    /// it (24 Dec 2026).
     /// </para>
     /// </summary>
     protected override async Task HandleAsync(
@@ -295,6 +316,8 @@ public sealed class ListingPublishedAutomationConsumer
         horizonValues["country"] = integrationEvent.CountryCode;
         horizonValues["listingStatus"] = "active";
 
+        var seller = Owners(integrationEvent.SellerId, integrationEvent.SellerUserId);
+
         await _horizons.ArmAsync(
             "listing.expiring",
             AutomationSubjectKinds.Listing,
@@ -302,9 +325,18 @@ public sealed class ListingPublishedAutomationConsumer
             integrationEvent.Title,
             expiresAt,
             null,
-            Owners(integrationEvent.SellerId, integrationEvent.SellerUserId),
+            seller,
             horizonValues,
             $"{integrationEvent.Title} is about to stop being shown.",
+            bringBack: true,
+            cancellationToken);
+
+        await _reminders.BringBackAsync(
+            integrationEvent.ListingId,
+            expiresAt,
+            null,
+            integrationEvent.IsListedPublicly is false ? seller : [],
+            _clock.UtcNow,
             cancellationToken);
     }
 
@@ -363,7 +395,9 @@ public sealed class OfferCreatedAutomationConsumer
             Owners(integrationEvent.SellerId, integrationEvent.SellerUserId),
             $"You received an offer on {integrationEvent.ListingTitle}.",
             integrationEvent.OccurredAt,
-            "listing",
+
+            // The date below is the offer's. A reminder of it must not move when the listing is renewed.
+            AutomationSubjectKinds.Offer,
             integrationEvent.ListingId,
             integrationEvent.ListingTitle,
             integrationEvent.ExpiresAt,
@@ -385,10 +419,18 @@ public sealed class ListingSoldAutomationConsumer
     : SavedSearchConsumer<ListingSoldIntegrationEvent>
 {
     private readonly AutomationSubjectHorizonService _horizons;
+    private readonly IAutomationReminderRepository _reminders;
 
     public ListingSoldAutomationConsumer(
-        SavedSearchMatcher matcher, AutomationEngine engine, AutomationSubjectHorizonService horizons)
-        : base(matcher, engine) => _horizons = horizons;
+        SavedSearchMatcher matcher,
+        AutomationEngine engine,
+        AutomationSubjectHorizonService horizons,
+        IAutomationReminderRepository reminders)
+        : base(matcher, engine)
+    {
+        _horizons = horizons;
+        _reminders = reminders;
+    }
 
     protected override SavedSearchSubject Subject => SavedSearchSubject.Marketplace;
 
@@ -407,6 +449,9 @@ public sealed class ListingSoldAutomationConsumer
     /// <b>The listing's, only when it sold out.</b> One unit of twenty going is not a listing that
     /// has stopped being shown, and its expiry still matters.
     /// </para>
+    /// <para>
+    /// The reminders that members set on either go with its horizon (24 Dec 2026).
+    /// </para>
     /// </summary>
     protected override async Task HandleAsync(
         ListingSoldIntegrationEvent integrationEvent, CancellationToken cancellationToken)
@@ -419,12 +464,16 @@ public sealed class ListingSoldAutomationConsumer
         {
             await _horizons.CancelForSubjectAsync(
                 reservationId, "The reservation completed in a sale.", cancellationToken);
+
+            await _reminders.CancelPendingAsync(reservationId, cancellationToken);
         }
 
         if (integrationEvent.IsSoldOut)
         {
             await _horizons.CancelForSubjectAsync(
                 integrationEvent.ListingId, "The listing sold.", cancellationToken);
+
+            await _reminders.CancelPendingAsync(integrationEvent.ListingId, cancellationToken);
         }
     }
 
@@ -605,15 +654,31 @@ public sealed class ProviderReviewAutomationConsumer
 /// <c>StartsAt</c> is <c>required</c> on this contract, so there is no null case to defend against
 /// — unlike a job's <c>ClosingAt</c>, which means "open until the employer closes it".
 /// </para>
+/// <para>
+/// <b>An event that comes back is published again</b> — a hide was lifted, or its host took it out of the archive
+/// or the drafts — and it can have another date by then. What was cancelled when it went is set again (24 Dec
+/// 2026).
+/// </para>
 /// </summary>
 public sealed class EventPublishedAutomationConsumer
     : SavedSearchConsumer<EventPublishedIntegrationEvent>
 {
     private readonly AutomationSubjectHorizonService _horizons;
+    private readonly IAutomationReminderRepository _reminders;
+    private readonly IClock _clock;
 
     public EventPublishedAutomationConsumer(
-        SavedSearchMatcher matcher, AutomationEngine engine, AutomationSubjectHorizonService horizons)
-        : base(matcher, engine) => _horizons = horizons;
+        SavedSearchMatcher matcher,
+        AutomationEngine engine,
+        AutomationSubjectHorizonService horizons,
+        IAutomationReminderRepository reminders,
+        IClock clock)
+        : base(matcher, engine)
+    {
+        _horizons = horizons;
+        _reminders = reminders;
+        _clock = clock;
+    }
 
     protected override SavedSearchSubject Subject => SavedSearchSubject.Events;
 
@@ -624,18 +689,18 @@ public sealed class EventPublishedAutomationConsumer
 
         await base.HandleAsync(integrationEvent, cancellationToken);
 
-        // An event that has already started has no "before" left to remind anybody about. A
-        // republished edit of a past event would otherwise arm a horizon in the past, which the
-        // sweep would fire immediately and a member would read as a reminder arriving late.
-        if (integrationEvent.StartsAt <= integrationEvent.OccurredAt)
-        {
-            return;
-        }
-
         var audience = EventAudience.For(
             integrationEvent.IsListedPublicly,
             integrationEvent.OrganizerUserId,
             integrationEvent.OrganizationId);
+
+        await _reminders.BringBackAsync(
+            integrationEvent.CommunityEventId,
+            integrationEvent.StartsAt,
+            integrationEvent.EndsAt,
+            audience,
+            _clock.UtcNow,
+            cancellationToken);
 
         if (audience is null)
         {
@@ -669,6 +734,7 @@ public sealed class EventPublishedAutomationConsumer
             audience,
             horizonValues,
             $"{integrationEvent.Title} is starting soon.",
+            bringBack: true,
             cancellationToken);
     }
 

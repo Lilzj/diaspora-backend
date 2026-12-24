@@ -717,13 +717,16 @@ public sealed class AutomationReminderRepository : IAutomationReminderRepository
             .OrderBy(row => row.OffsetMinutes)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<AutomationReminder>> ListPendingBySubjectAsync(
+    public async Task<IReadOnlyList<AutomationReminder>> ListOpenBySubjectAsync(
         Guid subjectId, CancellationToken cancellationToken = default) =>
         await Reminders
             .Where(row =>
                 row.SubjectId == subjectId &&
                 (row.State == AutomationReminderState.Configured ||
-                 row.State == AutomationReminderState.Scheduled))
+                 row.State == AutomationReminderState.Scheduled ||
+                 (row.State == AutomationReminderState.Cancelled &&
+                  (row.FailureReason == AutomationReminder.SubjectWentAway ||
+                   row.FailureReason == AutomationReminder.DateCameTooNear))))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<AutomationReminder>> ListDueAsync(

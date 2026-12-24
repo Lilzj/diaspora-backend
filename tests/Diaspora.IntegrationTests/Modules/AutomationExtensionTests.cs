@@ -535,10 +535,10 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
 
     /// <summary>Somebody has one reminder of each kind for a thing, as when they set it by hand.</summary>
     [Theory]
-    [InlineData("start", "start")]
-    [InlineData("END", "end")]
-    [InlineData("doors", "start")]
-    public async Task A_rule_sets_one_reminder_of_each_kind(string asked, string anchor)
+    [InlineData("start", "start", 0)]
+    [InlineData("END", "end", 3)]
+    [InlineData("doors", "start", 0)]
+    public async Task A_rule_sets_one_reminder_of_each_kind(string asked, string anchor, int hoursAfterStart)
     {
         await NewVerifiedMemberAsync();
         var step = new
@@ -553,7 +553,7 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         await DeliverAsync(EventEdit(eventId, startsAt));
 
         (await RemindersAsync("event", eventId)).Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new { State = "scheduled", Anchor = anchor, ScheduledFor = startsAt.AddHours(-1) });
+            new { State = "scheduled", Anchor = anchor, ScheduledFor = startsAt.AddHours(hoursAfterStart - 1) });
         (await RunsForAsync(rule.Id)).Items.Should().ContainSingle()
             .Which.ActionOutcomes.Select(outcome => outcome.Status)
             .Should().BeEquivalentTo("succeeded", "suppressed");
@@ -586,6 +586,28 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
 
         (await RemindersAsync(kind, id)).Should().ContainSingle().Which.Should().BeEquivalentTo(
             new { State = "scheduled", ScheduledFor = date.AddDays(5).AddHours(-1) });
+    }
+
+    /// <summary>Somebody can ask to be told before an event ends. That one goes by the end.</summary>
+    [Theory]
+    [InlineData("is moved")]
+    [InlineData("is one of a series and moved alone")]
+    [InlineData("is shown again")]
+    public async Task A_reminder_of_the_end_of_an_event_goes_by_the_end(string how)
+    {
+        await NewVerifiedMemberAsync();
+        var (id, date) = (Guid.NewGuid(), Midnight(inDays: 10));
+        await RemindMeAsync("event", id, date.AddHours(3), anchor: "end");
+
+        await DeliverAsync(how switch
+        {
+            "is moved" => EventEdit(id, date.AddDays(5)),
+            "is shown again" => Publication("event", id, date.AddDays(5), isFirst: false),
+            _ => MovedAlone(id, date, date.AddDays(5))
+        });
+
+        (await RemindersAsync("event", id)).Should().ContainSingle()
+            .Which.ScheduledFor.Should().Be(date.AddDays(5).AddHours(2));
     }
 
     /// <summary>It is cancelled and not sent, and they can see that.</summary>
@@ -662,7 +684,8 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
 
     /// <summary>
     /// A rule can remind a seller of an offer before it runs out. An offer has a date of its own, so the reminder
-    /// stays where it is when the listing is renewed. It goes with the listing, and comes back with it.
+    /// stays where it is when the listing is renewed. A sale ends the offers, so it does not come back with the
+    /// listing.
     /// </summary>
     [Fact]
     public async Task The_reminder_of_an_offer_goes_by_the_date_of_the_offer()
@@ -681,12 +704,11 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         (await PendingAsync(listing)).Should().ContainSingle()
             .Which.ScheduledFor.Should().Be(runsOut.AddHours(-1));
 
-        await DeliverAsync(Gone("listing", "is filed away", listing));
+        await DeliverAsync(Gone("listing", "is sold out", listing));
         (await PendingAsync(listing)).Should().BeEmpty();
 
         await DeliverAsync(Publication("listing", listing, Midnight(inDays: 50), isFirst: false));
-        (await PendingAsync(listing)).Should().ContainSingle()
-            .Which.ScheduledFor.Should().Be(runsOut.AddHours(-1));
+        (await PendingAsync(listing)).Should().BeEmpty();
     }
 
     /// <summary>
@@ -772,6 +794,33 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         };
     }
 
+    /// <summary>
+    /// An event can come back with a date that leaves no time to remind anybody, or one that has gone by. Nobody is
+    /// told, and when it is put right they are told of the new one.
+    /// </summary>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(-60)]
+    public async Task An_event_that_comes_back_too_near_is_remembered_once_it_is_put_off(int minutesAway)
+    {
+        await NewVerifiedMemberAsync();
+        var (id, date) = (Guid.NewGuid(), Midnight(inDays: 10));
+        await DeliverAsync(Publication("event", id, date, isFirst: true));
+        await RemindMeAsync("event", id, date);
+        await DeliverAsync(Gone("event", "is taken back to a draft", id));
+
+        await DeliverAsync(
+            Publication("event", id, DateTimeOffset.UtcNow.AddMinutes(minutesAway), isFirst: false));
+        (await RememberedAsync(id)).Should().BeEmpty();
+        (await RemindersAsync("event", id)).Should().ContainSingle().Which.State.Should().Be("cancelled");
+
+        await DeliverAsync(EventEdit(id, date.AddDays(5)));
+        (await RememberedAsync(id)).Should().ContainSingle()
+            .Which.SubjectMoment.Should().Be(date.AddDays(5));
+        (await RemindersAsync("event", id)).Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { State = "scheduled", ScheduledFor = date.AddDays(5).AddHours(-1) });
+    }
+
     /// <summary>Whoever does not want to be reminded is not reminded, whatever becomes of the event.</summary>
     [Theory]
     [InlineData("before it goes")]
@@ -800,32 +849,56 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// An event can come back for some people only. Whoever set a reminder may not be one of them, and nothing here
-    /// says who is. So a reminder comes back for the date that they know, and only the host is told a new one.
+    /// A thing can come back for some people only. Whoever set a reminder may not be one of them, and nothing here
+    /// says who is. So a reminder comes back for the date that they know, and a new one is for whoever it belongs to.
     /// </summary>
     [Theory]
-    [InlineData("a guest", "the same date", "scheduled")]
-    [InlineData("a guest", "another date", "cancelled")]
-    [InlineData("the host", "another date", "scheduled")]
-    public async Task An_event_that_comes_back_for_some_people_only_tells_its_new_date_to_the_host(
-        string who, string when, string state)
+    [InlineData("event", "is taken back to a draft", "a guest", "the same date", "scheduled")]
+    [InlineData("event", "is taken back to a draft", "a guest", "another date", "cancelled")]
+    [InlineData("event", "is taken back to a draft", "its owner", "another date", "scheduled")]
+    [InlineData("event", "is hidden", "a guest", "another date", "cancelled")]
+    [InlineData("job", "closes", "a guest", "another date", "cancelled")]
+    [InlineData("job", "closes", "its owner", "another date", "scheduled")]
+    [InlineData("listing", "is filed away", "a guest", "another date", "cancelled")]
+    [InlineData("listing", "is filed away", "its owner", "another date", "scheduled")]
+    public async Task What_comes_back_for_some_people_only_tells_its_new_date_to_its_owner(
+        string kind, string how, string who, string when, string state)
     {
         var member = await NewVerifiedMemberAsync();
         var (id, date) = (Guid.NewGuid(), Midnight(inDays: 10));
-        var host = who == "the host" ? member : Organiser;
-        await DeliverAsync(EventPublication(id, date) with { OrganizerUserId = host });
-        await RemindMeAsync("event", id, date);
+        var owner = who == "its owner" ? member : Guid.NewGuid();
+        await DeliverAsync(Published(date, isForEverybody: true));
+        await RemindMeAsync(kind, id, date);
 
-        await DeliverAsync(Gone("event", "is taken back to a draft", id));
-        await DeliverAsync(EventPublication(id, when == "the same date" ? date : date.AddDays(5)) with
+        await DeliverAsync(Gone(kind, how, id));
+        await DeliverAsync(Published(when == "the same date" ? date : date.AddDays(5), isForEverybody: false));
+
+        (await RemindersAsync(kind, id)).Should().ContainSingle().Which.State.Should().Be(state);
+        (await RememberedAsync(id)).Should().HaveCount(
+            kind == "job" ? 0 : 1, "that of a job is for everybody or nobody");
+        (await RememberedAsync(id)).All(horizon => horizon.Owners().Contains(owner)).Should().BeTrue();
+
+        IIntegrationEvent Published(DateTimeOffset moment, bool isForEverybody) => kind switch
         {
-            OrganizerUserId = host,
-            IsListedPublicly = false,
-            IsFirstPublication = false
-        });
-
-        (await RememberedAsync(id)).Should().ContainSingle().Which.Owners().Should().Equal(host);
-        (await RemindersAsync("event", id)).Should().ContainSingle().Which.State.Should().Be(state);
+            "job" => JobPublication(id, moment) with
+            {
+                EmployerUserId = owner,
+                IsListedPublicly = isForEverybody,
+                IsFirstPublication = isForEverybody
+            },
+            "event" => EventPublication(id, moment) with
+            {
+                OrganizerUserId = owner,
+                IsListedPublicly = isForEverybody,
+                IsFirstPublication = isForEverybody
+            },
+            _ => ListingPublication(id, moment) with
+            {
+                SellerUserId = owner,
+                IsListedPublicly = isForEverybody,
+                IsFirstPublication = isForEverybody
+            }
+        };
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -1200,9 +1273,11 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
     {
         using var scope = Factory.Services.CreateScope();
 
-        return await scope.ServiceProvider
+        var reminders = await scope.ServiceProvider
             .GetRequiredService<IAutomationReminderRepository>()
-            .ListPendingBySubjectAsync(subjectId);
+            .ListOpenBySubjectAsync(subjectId);
+
+        return [.. reminders.Where(reminder => reminder.IsPending)];
     }
 
     /// <summary>What says that people can find something, for the first time or again.</summary>
@@ -1462,7 +1537,7 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         new(DateTime.UtcNow.Date.AddDays(inDays), TimeSpan.Zero);
 
     /// <summary>Sets a reminder an hour before, as the current member.</summary>
-    private async Task RemindMeAsync(string kind, Guid subjectId, DateTimeOffset date)
+    private async Task RemindMeAsync(string kind, Guid subjectId, DateTimeOffset date, string anchor = "start")
     {
         await ReadAsync<ReminderDto>(await HttpClient.PostAsJsonAsync(
             $"{Automations}/reminders",
@@ -1473,7 +1548,7 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
                 subjectTitle = "Something to remember",
                 subjectMoment = date,
                 offsetMinutes = 60,
-                anchor = "start",
+                anchor,
                 timeZoneId = "UTC",
                 idempotencyKey = Guid.NewGuid().ToString("N")
             },
@@ -1520,7 +1595,7 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         using var scope = Factory.Services.CreateScope();
         var reminders = scope.ServiceProvider.GetRequiredService<IAutomationReminderRepository>();
 
-        foreach (var reminder in await reminders.ListPendingBySubjectAsync(subjectId))
+        foreach (var reminder in await reminders.ListOpenBySubjectAsync(subjectId))
         {
             reminder.MarkSent(DateTimeOffset.UtcNow);
         }

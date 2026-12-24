@@ -175,9 +175,9 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// automation twice. Two automations that reach the same conclusion each say so.
 /// </para>
 /// <para>
-/// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a reminder, a saved-search
-/// alert, one about the automation itself. A run's messages are grouped on the run, and B13 does not apply
-/// a window to a message with a group key, so on the other six rules it has no effect.
+/// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a saved-search alert, one about
+/// the automation itself, and a reminder, which must not have one. A run's messages are grouped on the run, and
+/// B13 does not apply a window to a message with a group key, so on the other six rules it has no effect.
 /// </para>
 /// <para>
 /// <b>Nothing is <c>Critical</c>.</b> B13's critical override exists for suspensions and security
@@ -250,10 +250,12 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             Policy = DeliveryPolicy.Immediate,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
 
-            // An hour, keyed on the reminder's own subject. A reminder is scheduled once per
-            // (member, subject, offset, anchor) and a second delivery inside an hour is a redelivery
-            // rather than a second intention.
-            DeduplicationWindow = TimeSpan.FromHours(1)
+            // None (24 Dec 2026), and it says so because a rule that says nothing has an hour. One that went
+            // out can be set again, by its member or by a rule of theirs that runs when an event is moved. For
+            // 19:00 it goes at 18:00, and when the event is put off to 19:45 it is due again at 18:45. That was
+            // dropped as a repeat, and the member saw that it had been sent. A request that arrives twice is
+            // still one message.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed
