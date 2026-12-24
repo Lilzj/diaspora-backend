@@ -126,6 +126,9 @@ public sealed class GetVerificationQueryHandler
             return Result.Failure<VerificationDetailResponse>(TrustErrors.VerificationNotFound);
         }
 
+        // Nobody decides their own check, so staff read theirs as the member it is about.
+        var forStaff = isStaff && !isOwner;
+
         // Links are minted per request and only for callers entitled to the file. When no
         // storage provider is registered the map comes back empty and every DocumentUrl is
         // null, which the response type already models.
@@ -139,12 +142,12 @@ public sealed class GetVerificationQueryHandler
                 cancellationToken)
             : new Dictionary<Guid, string>();
 
-        var detail = verification.ToDetailResponse(urls, forStaff: isStaff) with
+        var detail = verification.ToDetailResponse(urls, forStaff) with
         {
             WhatProvesIt = _handlers.For(verification.Type)?.WhatProvesIt
         };
 
-        if (!isStaff)
+        if (!forStaff)
         {
             return Result.Success(detail);
         }
