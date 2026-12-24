@@ -1,4 +1,5 @@
 using System.Globalization;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Extensibility;
@@ -117,6 +118,7 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
             AskedBy = VerificationAsker.Member,
             TargetCountry = request.CountryCode,
             SupportingNotes = request.SupportingNotes,
+            SelfieReference = request.SelfieMediaId is { } selfie ? MediaFileReference.To(selfie) : null,
             Evidence = evidence,
 
             // "Member" is stored as no subject at all, so a module submitting on a member's own
@@ -140,11 +142,11 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
         // a second reviewer looking at the same evidence.
         var existing = await _submissions.FindDuplicateAsync(input, cancellationToken);
 
-        // Unless its reviewer asked for more, and this is what they asked for (23 Dec 2026). Only about something the
-        // member runs: a check on the member themselves is answered on their own screen, and an ask that happens to
-        // meet one has not read the question.
+        // Unless its reviewer asked for more, and this is what they asked for (23 Dec 2026). A check on the member
+        // themselves is answered with the form that takes a selfie, and an ask that brings one is that form
+        // (24 Dec 2026). One without, that happens to meet their check, has not read the question.
         var waiting = existing is not null
-            && input.SubjectType is not null
+            && (input.SubjectType is not null || input.SelfieReference is not null)
             && VerificationSubmissionCoordinator.IsAnswer(input, existing)
                 ? existing
                 : null;

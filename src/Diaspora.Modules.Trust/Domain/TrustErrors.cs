@@ -50,6 +50,14 @@ public static class TrustErrors
         "You do not need to ask for this. We verify a phone number or an email address when you confirm it.");
 
     /// <summary>
+    /// A check on a home or an item that does not say which one (24 Dec 2026). Trust's own form has no way to say it, and
+    /// the page fills it in by itself.
+    /// </summary>
+    public static readonly Error VerificationNeedsItsPage = Error.Validation(
+        TrustErrorCodes.VerificationNotRequestable,
+        "Ask for this check on the page of the home or the item it is about.");
+
+    /// <summary>
     /// A module tried to submit a verification for somebody other than the acting member.
     /// <para>
     /// Added in B3.0.2 with the in-process submission contract. It cannot be reached from any

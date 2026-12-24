@@ -20,6 +20,8 @@ public abstract class VerificationTypeHandlerBase : IVerificationTypeHandler
 
     public virtual bool RequiresDocument => true;
 
+    public virtual string? WhatProvesIt => null;
+
     public virtual bool RequiresSelfie => false;
 
     public virtual TimeSpan? GrantLifetime => null;

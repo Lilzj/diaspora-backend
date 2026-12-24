@@ -15,18 +15,26 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Trust;
 /// is what opens a part of the platform rather than merely improving its ordering.
 /// </para>
 /// <para>
+/// <b>Only an approval that verifies the member does that (24 Dec 2026).</b> One for a home or a business is about
+/// something they run, and its withdrawal says nothing about them either. Null is a message from before Trust said
+/// which, and counts as verifying them.
+/// </para>
+/// <para>
 /// <b>Approving part of a claim records nothing.</b> It gives the member nothing until the rest is
 /// approved, so it opens no verified-only content and says nothing about where they live.
 /// </para>
 /// <para>
 /// The target country is recorded as a location signal. Somebody who verified their residency in a
 /// country is, by that act, telling the platform where they are — often more reliably than the
-/// registration form did.
+/// registration form did. Every other kind of check names a country for a reason of its own: that of a home is
+/// where the home is.
 /// </para>
 /// </summary>
 public sealed class VerificationApprovedConsumer
     : RecommendationEventConsumer<VerificationApprovedIntegrationEvent>
 {
+    private const string CountryVerificationType = "Country";
+
     public VerificationApprovedConsumer(CandidateProjector projector, ISignalStore signals)
         : base(projector, signals) { }
 
@@ -43,12 +51,15 @@ public sealed class VerificationApprovedConsumer
         }
 
         var userId = UserId.From(integrationEvent.UserId);
-        var drafts = new List<SignalDraft>(2)
-        {
-            Signal(userId, SignalKind.Verification, integrationEvent.OccurredAt, key: "verified")
-        };
+        var drafts = new List<SignalDraft>(2);
 
-        if (!string.IsNullOrWhiteSpace(integrationEvent.TargetCountry))
+        if (integrationEvent.VerifiesMember != false)
+        {
+            drafts.Add(Signal(userId, SignalKind.Verification, integrationEvent.OccurredAt, key: "verified"));
+        }
+
+        if (string.Equals(integrationEvent.VerificationType, CountryVerificationType, StringComparison.Ordinal)
+            && !string.IsNullOrWhiteSpace(integrationEvent.TargetCountry))
         {
             drafts.Add(Signal(
                 userId,

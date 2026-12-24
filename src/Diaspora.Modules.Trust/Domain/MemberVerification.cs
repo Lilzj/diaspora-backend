@@ -1,6 +1,6 @@
 namespace Diaspora.Modules.Trust.Domain;
 
-/// <summary>Which checks verify the member, as opposed to something they run or do.</summary>
+/// <summary>Which checks verify the member, and which are about something they run or offer.</summary>
 public static class MemberVerification
 {
     /// <summary>
@@ -17,4 +17,15 @@ public static class MemberVerification
     /// </summary>
     public static bool VerifiesTheMember(this VerificationType type) =>
         type is VerificationType.Diaspora or VerificationType.Identity or VerificationType.Country;
+
+    /// <summary>
+    /// Whether a check of this kind is about one page, a home or an item on sale, and not about its owner (24 Dec 2026).
+    /// <para>
+    /// The badge is the page's. Its owner is given nothing for it, no badge, no points and no step up, so there is
+    /// nothing to take from them when it is withdrawn, and one page answers for no other. An organisation's and a
+    /// business's check still badge whoever asked for them.
+    /// </para>
+    /// </summary>
+    public static bool IsAboutAPage(this VerificationType type) =>
+        type is VerificationType.HousingListing or VerificationType.MarketplaceListing;
 }

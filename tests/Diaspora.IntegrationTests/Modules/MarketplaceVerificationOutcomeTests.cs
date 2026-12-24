@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Marketplace;
 using Diaspora.Modules.Marketplace.Domain.Enums;
@@ -7,6 +8,7 @@ using Diaspora.Modules.Marketplace.Domain.Identifiers;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Marketplace.Domain.ValueObjects;
+using Diaspora.Modules.Trust.Domain;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
@@ -27,6 +29,10 @@ namespace Diaspora.IntegrationTests.Modules;
 /// Who is told how a check stands is in <see cref="ListingVerificationDisclosureTests"/>. A seller's page has no
 /// field for it, so here the state is read from the row.
 /// </para>
+/// <para>
+/// An item for sale has a kind of check of its own since 24 Dec 2026. It is about the item: whatever is decided, it
+/// says nothing about the person who sells it.
+/// </para>
 /// </summary>
 [Collection(WorkCollection.Name)]
 public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
@@ -35,6 +41,10 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     private const string Seller = "seller";
     private const string Listing = "listing";
 
+    /// <summary>What proves an item, as its seller is told and as the reviewer reads it beside the papers.</summary>
+    private const string WhatProvesAnItem =
+        "Any one of these is enough: a receipt, a registration certificate, or a photo of the serial number.";
+
     /// <summary>What a page says when nothing stands behind it, whatever has been asked or decided.</summary>
     private static readonly Told NothingProven = new(false, null);
 
@@ -42,7 +52,7 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
 
     [Theory]
     [InlineData(Seller, "Business")]
-    [InlineData(Listing, "Organization")]
+    [InlineData(Listing, "MarketplaceListing")]
     public async Task An_approved_check_is_shown_to_everybody(string kind, string badge)
     {
         var subject = await SubjectAsync(kind);
@@ -225,9 +235,220 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         (await MarkAsync(seller)).State.Should().Be(ListingVerificationState.Pending, "that case is still open");
     }
 
+    // ── What proves an item ──────────────────────────────────────────────────────────────────
+
+    /// <summary>Any one paper is enough, so the seller does not have to say which one a file is.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_item_is_checked_as_an_item(bool named)
+    {
+        var listing = await SubjectAsync(Listing);
+
+        var check = await CheckAsync(await AskAsync(listing, named
+            ? await PapersAsync(listing.Owner, "ProofOfOwnership")
+            : await EvidenceAsync(listing.Owner)));
+
+        check.Type.ToString().Should().Be("MarketplaceListing");
+        check.Documents.Single().DocumentType.ToString().Should().Be("ProofOfOwnership");
+    }
+
+    [Fact]
+    public async Task A_paper_about_the_person_does_not_prove_the_item()
+    {
+        var listing = await SubjectAsync(Listing);
+
+        var refusal = await listing.Owner.Client.PostAsJsonAsync(
+            listing.Ask, await PapersAsync(listing.Owner, "Passport"));
+
+        refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refusal.Content.ReadAsStringAsync()).Should().Contain(WhatProvesAnItem);
+        (await MarkAsync(listing)).State.Should().Be(ListingVerificationState.None, "a refused ask changes nothing");
+    }
+
+    /// <summary>A receipt is compared with an item, and until 24 Dec 2026 nothing said which one it was for.</summary>
+    [Fact]
+    public async Task The_reviewer_is_told_which_item_it_is_and_what_proves_it()
+    {
+        var listing = await SubjectAsync(Listing);
+        var asked = await AskAsync(listing);
+
+        var reviewer = await ReadSheetAsync(await ReviewerAsync(), asked);
+
+        reviewer.Verification.Should().Be(
+            new About { SubjectType = "MarketplaceListing", SubjectId = listing.ListingId });
+        reviewer.SubjectDetails.Should().Contain("listingTitle=Road bicycle");
+        reviewer.WhatProvesIt.Should().Be(WhatProvesAnItem);
+
+        var seller = await ReadSheetAsync(listing.Owner, asked);
+
+        seller.Should().Be(reviewer with { SubjectDetails = null }, "the rest is about their own listing");
+    }
+
+    // ── What it says about the seller ────────────────────────────────────────────────────────
+
     /// <summary>
-    /// Somebody selling as themselves is checked as a person, and that needs a selfie, which one module cannot
-    /// send for another. So the ask joins the identity check the member has open.
+    /// Trust gives by the kind of check, and an item was checked as an organisation. So approving one put "Verified
+    /// organisation" on the profile of whoever sells it, and withdrawing it took that from somebody who does run one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_check_on_an_item_changes_nothing_on_the_sellers_own_profile(bool runsAnOrganisation)
+    {
+        var listing = await SubjectAsync(Listing);
+
+        if (runsAnOrganisation)
+        {
+            await DecideAsync(await AskAboutSomethingTheyRunAsync(listing.Owner, "Organization"), Approve);
+        }
+
+        var before = await ProfileAsync(listing.Owner);
+        before.Badges.Any(badge => badge.Type == "VerifiedOrganization").Should().Be(runsAnOrganisation, "the starting point");
+
+        var asked = await AskAsync(listing);
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), listing)).IsVerified.Should().BeTrue();
+        (await ProfileAsync(listing.Owner)).Should().BeEquivalentTo(before);
+
+        await DecideAsync(asked, Withdraw);
+
+        (await ReadAsync(SignedOut(), listing)).Should().Be(NothingProven);
+        (await ProfileAsync(listing.Owner)).Should().BeEquivalentTo(before);
+    }
+
+    // ── Somebody who sells as themselves ─────────────────────────────────────────────────────
+
+    /// <summary>They are checked as a person, and Trust may have done that already.</summary>
+    [Fact]
+    public async Task An_individual_whose_identity_is_verified_sends_nothing_again()
+    {
+        var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
+        var identity = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(identity, Approve);
+
+        (await AskAsync(subject, new { })).Should().Be(identity, "no second check is opened");
+
+        var mark = await MarkAsync(subject);
+        mark.VerifiedAt.Should().Be((await CheckAsync(identity)).ReviewedAt, "that is when Trust decided it");
+        (await ReadAsync(SignedOut(), subject)).Should().Be(new Told(true, "Identity"));
+
+        (await AskAsync(subject, new { })).Should().Be(identity, "asking again is not refused");
+        (await MarkAsync(subject)).Should().Be(mark);
+
+        await DecideAsync(identity, Withdraw);
+
+        (await MarkAsync(subject)).State.Should().Be(ListingVerificationState.Revoked, "the page rests on that check");
+        (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
+    }
+
+    /// <summary>A new passport is a second check. Their page names one of the two, and used to go with that one.</summary>
+    [Fact]
+    public async Task An_individual_stays_verified_while_another_identity_check_stands()
+    {
+        var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
+        var first = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(first, Approve);
+        (await AskAsync(subject, new { })).Should().Be(first);
+
+        var second = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(second, Approve);
+        await DecideAsync(first, Withdraw);
+
+        (await ReadAsync(SignedOut(), subject)).Should().Be(new Told(true, "Identity"));
+        (await MarkAsync(subject)).VerifiedAt.Should().Be(
+            (await CheckAsync(second)).ReviewedAt, "the page rests on the other check now");
+
+        await DecideAsync(second, Withdraw);
+
+        (await MarkAsync(subject)).State.Should().Be(ListingVerificationState.Revoked);
+        (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
+    }
+
+    [Fact]
+    public async Task An_individual_whose_identity_is_not_verified_sends_a_selfie_with_the_ask()
+    {
+        var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
+        var licence = await subject.Owner.Client.UploadIdentityPhotoAsync();
+        var selfie = await subject.Owner.Client.UploadIdentityPhotoAsync();
+
+        var check = await CheckAsync(await AskAsync(subject, new
+        {
+            documents = new[] { new { mediaId = licence, documentType = "DriverLicense" } },
+            selfieMediaId = selfie
+        }));
+
+        check.Type.Should().Be(VerificationType.Identity);
+        check.SelfieStorageKey.Should().Be(MediaFileReference.To(selfie));
+
+        var sent = check.Documents.Single();
+        sent.MediaId.Should().Be(licence);
+        sent.DocumentType.Should().Be(
+            VerificationDocumentType.DriverLicense, "the reviewer is told what they said it is");
+
+        (await MarkAsync(subject)).State.Should().Be(ListingVerificationState.Pending);
+
+        await DecideAsync(check.Id.Value, Approve);
+
+        (await ReadAsync(SignedOut(), subject)).Should().Be(new Told(true, "Identity"));
+    }
+
+    /// <summary>
+    /// The page takes a selfie, so it takes a better one as well, whichever form the check was opened with.
+    /// </summary>
+    [Theory]
+    [InlineData("this page")]
+    [InlineData("the Trust Centre")]
+    public async Task An_individual_sends_a_reviewer_a_better_selfie_from_this_page(string openedOn)
+    {
+        var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
+        var asked = openedOn == "this page"
+            ? await AskAsync(subject, new
+            {
+                evidenceMediaIds = new[] { await subject.Owner.Client.UploadIdentityPhotoAsync() },
+                selfieMediaId = await subject.Owner.Client.UploadIdentityPhotoAsync()
+            })
+            : await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(asked, AskForMore);
+
+        var better = await subject.Owner.Client.UploadIdentityPhotoAsync();
+        (await AskAsync(subject, new { selfieMediaId = better })).Should().Be(asked, "it is the same check");
+
+        var check = await CheckAsync(asked);
+        check.Status.Should().Be(VerificationStatus.Pending, "it is with the reviewer again");
+        check.SelfieStorageKey.Should().Be(MediaFileReference.To(better));
+        (await MarkAsync(subject)).State.Should().Be(ListingVerificationState.Pending);
+
+        (await subject.Owner.Client.PostAsJsonAsync(subject.Ask, new { selfieMediaId = better }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict, "nobody is waiting for it any more");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), subject)).Should().Be(new Told(true, "Identity"));
+    }
+
+    /// <summary>
+    /// The page was waiting for that very check, so it cannot be told apart from one that is still open by its number.
+    /// </summary>
+    [Fact]
+    public async Task An_identity_approval_nobody_heard_is_repaired_by_asking_again()
+    {
+        var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
+        var identity = await AskAboutThemselvesAsync(subject.Owner);
+        (await AskAsync(subject)).Should().Be(identity);
+        await DecideUnheardAsync(identity);
+
+        (await MarkAsync(subject)).State.Should().Be(ListingVerificationState.Pending);
+
+        (await AskAsync(subject, new { })).Should().Be(identity);
+
+        (await ReadAsync(SignedOut(), subject)).IsVerified.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Asked without a selfie, it is refused and says so. While an identity check of theirs is open, the ask joins that
+    /// one instead of opening a second.
     /// </summary>
     [Fact]
     public async Task An_individual_seller_is_verified_by_their_own_identity_check()
@@ -267,10 +488,11 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     }
 
     /// <summary>Asks, and finds the case Trust opened: the route answers without naming it.</summary>
-    private async Task<Guid> AskAsync(Subject subject)
+    private async Task<Guid> AskAsync(Subject subject) => await AskAsync(subject, await EvidenceAsync(subject.Owner));
+
+    private async Task<Guid> AskAsync(Subject subject, object sent)
     {
-        await SucceededAsync(await subject.Owner.Client.PostAsJsonAsync(
-            subject.Ask, await EvidenceAsync(subject.Owner)));
+        await SucceededAsync(await subject.Owner.Client.PostAsJsonAsync(subject.Ask, sent));
 
         return (await MarkAsync(subject)).VerificationId!.Value;
     }

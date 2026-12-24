@@ -132,6 +132,45 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
             items, pagination.Page, pagination.PageSize, total);
     }
 
+    public async Task<IReadOnlyDictionary<VerificationType, VerificationStatus>> ListLatestStatusesAsync(
+        UserId userId, CancellationToken cancellationToken = default)
+    {
+        var aboutAPage = Enum.GetValues<VerificationType>().Where(type => type.IsAboutAPage()).ToArray();
+
+        var checks = await Requests
+            .AsNoTracking()
+            .Where(request => request.UserId == userId && !aboutAPage.Contains(request.Type))
+            .OrderByDescending(request => request.SubmittedAt)
+            .Select(request => new { request.Type, request.Status })
+            .ToListAsync(cancellationToken);
+
+        return checks
+            .DistinctBy(check => check.Type)
+            .ToDictionary(check => check.Type, check => check.Status);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListAnsweredByTheirPageAsync(
+        IReadOnlyCollection<Guid> refused, DateTimeOffset asOf, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+
+        var ids = refused.Select(VerificationRequestId.From).ToList();
+
+        var answered = await Requests
+            .AsNoTracking()
+            .Where(request => ids.Contains(request.Id)
+                && Requests.Any(approved => approved.Type == request.Type
+                    && approved.SubjectType == request.SubjectType
+                    && approved.SubjectId == request.SubjectId
+                    && approved.Status == VerificationStatus.Approved
+                    && approved.ReviewedAt >= request.ReviewedAt
+                    && (approved.ExpiresAt == null || approved.ExpiresAt > asOf)))
+            .Select(request => request.Id)
+            .ToListAsync(cancellationToken);
+
+        return [.. answered.Select(id => id.Value)];
+    }
+
     public async Task<PagedResult<VerificationRequest>> ListQueueAsync(
         PaginationRequest pagination,
         VerificationType? type = null,

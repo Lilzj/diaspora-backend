@@ -90,6 +90,10 @@ public sealed class GetMyTrustProfileQueryHandler
     /// it" and showed the second to every member for every type. <c>Pending</c> now means a real
     /// open case. <c>NotStarted</c> is a value of this map only, never a stored status.
     /// </para>
+    /// <para>
+    /// <b>The member's homes and items are not on it (24 Dec 2026).</b> One row could not answer for several pages, and
+    /// each page says how its own check stands.
+    /// </para>
     /// </summary>
     internal const string NotStarted = "NotStarted";
 
@@ -98,20 +102,15 @@ public sealed class GetMyTrustProfileQueryHandler
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var type in _handlers.SupportedTypes)
+        foreach (var type in _handlers.SupportedTypes.Where(type => !type.IsAboutAPage()))
         {
             map[type.ToString()] = NotStarted;
         }
 
-        var page = await _verifications.ListForUserAsync(
-            userId,
-            new PaginationRequest { Page = 1, PageSize = PaginationRequest.MaxPageSize },
-            cancellationToken: cancellationToken);
-
-        // Newest wins: a member who was rejected and later approved shows Approved.
-        foreach (var verification in page.Items.OrderBy(item => item.SubmittedAt))
+        // The latest of each kind: a member who was rejected and later approved shows Approved.
+        foreach (var (type, status) in await _verifications.ListLatestStatusesAsync(userId, cancellationToken))
         {
-            map[verification.Type.ToString()] = verification.Status.ToString();
+            map[type.ToString()] = status.ToString();
         }
 
         return map;

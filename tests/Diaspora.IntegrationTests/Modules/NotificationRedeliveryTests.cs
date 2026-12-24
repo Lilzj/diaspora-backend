@@ -545,16 +545,18 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
     private static TFact Sample<TFact>() where TFact : IIntegrationEvent => (TFact)Sample(typeof(TFact));
 
     /// <summary>A fact with every field filled. Each identifier in it is new, so nobody in it is anybody else.</summary>
-    private static IIntegrationEvent Sample(Type contract)
-    {
-        var fact = (IIntegrationEvent)Activator.CreateInstance(contract)!;
+    private static IIntegrationEvent Sample(Type contract) => State((IIntegrationEvent)Filled(contract));
 
-        foreach (var property in contract.GetProperties().Where(property => property.CanWrite))
+    private static object Filled(Type record)
+    {
+        var filled = Activator.CreateInstance(record)!;
+
+        foreach (var property in record.GetProperties().Where(property => property.CanWrite))
         {
-            property.SetValue(fact, MadeUp(property.PropertyType));
+            property.SetValue(filled, MadeUp(property.PropertyType));
         }
 
-        return State(fact);
+        return filled;
     }
 
     /// <summary>
@@ -600,6 +602,9 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         var kind when kind == typeof(TimeSpan) => TimeSpan.FromHours(1),
         var kind when kind == typeof(IReadOnlyList<Guid>) => new[] { Guid.NewGuid() },
         var kind when kind == typeof(IReadOnlyList<string>) => new[] { "sample" },
+
+        // A record inside the fact, such as the check that a withdrawn one leaves standing.
+        var kind when kind.IsClass => Filled(kind),
         var kind => Convert.ChangeType(1, kind, CultureInfo.InvariantCulture)
     };
 

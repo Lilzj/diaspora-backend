@@ -1,11 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Housing;
 using Diaspora.Modules.Housing.Domain.Enums;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Housing.Domain.ValueObjects;
+using Diaspora.Modules.Trust.Application.Services;
+using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
@@ -25,6 +29,10 @@ namespace Diaspora.IntegrationTests.Modules;
 /// A decision against somebody is between them and the safety team. Every reader is told what Trust stands
 /// behind; the landlord and staff are told the rest.
 /// </para>
+/// <para>
+/// A home has a kind of check of its own since 24 Dec 2026, with the papers the owner of the platform named. It is
+/// about the home: whatever is decided, it says nothing about the person who lets it.
+/// </para>
 /// </summary>
 [Collection(HousingCollection.Name)]
 public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
@@ -33,6 +41,12 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
     private const string Landlord = "landlord";
     private const string Home = "home";
 
+    /// <summary>What proves a home, as its landlord is told and as the reviewer reads it beside the papers.</summary>
+    private const string WhatProvesAHome =
+        "Any one of these is enough: a title deed, a tenancy or management agreement that allows the landlord to let "
+        + "the home, or a bill for a tax that only owners pay. UK council tax does not count, because tenants pay it. "
+        + "A water or electricity bill can be added, but is never enough alone.";
+
     /// <summary>What a reader is told about a page nothing stands behind, whatever has been asked or decided.</summary>
     private static readonly Mark NothingProven = new() { State = "Unverified" };
 
@@ -40,7 +54,7 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
 
     [Theory]
     [InlineData(Landlord, "Business")]
-    [InlineData(Home, "Organization")]
+    [InlineData(Home, "HousingListing")]
     public async Task An_approved_check_reads_verified_to_everybody(string kind, string badge)
     {
         var subject = await SubjectAsync(kind);
@@ -132,7 +146,7 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         var subject = await SubjectAsync(kind);
         var asked = await AskAsync(subject);
 
-        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner));
+        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await ProofAsync(subject));
 
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await again.Content.ReadAsStringAsync()).Should().Contain(HousingErrorCodes.VerificationAlreadyPending);
@@ -151,7 +165,7 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         var asked = await AskAsync(subject);
 
         await SendWhatWasAskedForAsync(subject.Owner, asked, document =>
-            subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence(document)));
+            subject.Owner.Client.PostAsJsonAsync(subject.Ask, subject.Proof(document)));
 
         (await ReadAsync(subject.Owner, subject)).State.Should().Be("Pending", "it is with the reviewer again");
 
@@ -232,9 +246,265 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(home.Owner, landlord)).State.Should().Be("Pending", "that case is still open");
     }
 
+    // ── What proves a home ───────────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("TitleDeed")]
+    [InlineData("AgreementAllowingLetting")]
+    [InlineData("OwnerOnlyTaxBill")]
+    [InlineData("TitleDeed", "UtilityBill")]
+    public async Task One_of_three_papers_proves_a_home(params string[] papers)
+    {
+        var home = await SubjectAsync(Home);
+
+        var check = await CheckAsync(await AskAsync(home, await PapersAsync(home.Owner, papers)));
+
+        check.Type.ToString().Should().Be("HousingListing");
+        check.Documents.Select(document => document.DocumentType.ToString()).Should().BeEquivalentTo(papers);
+    }
+
     /// <summary>
-    /// Somebody letting their own home is checked as a person, and that needs a selfie, which one module
-    /// cannot send for another. So the ask joins the identity check the member has open.
+    /// A tenant has a water bill and a passport too. A file that nobody named could be either, so it does not count.
+    /// </summary>
+    [Theory]
+    [InlineData("UtilityBill")]
+    [InlineData("Passport")]
+    [InlineData(null)]
+    public async Task Without_one_of_them_the_landlord_is_told_what_is_needed(string? paper)
+    {
+        var home = await SubjectAsync(Home);
+
+        var refusal = await home.Owner.Client.PostAsJsonAsync(home.Ask, paper is null
+            ? await EvidenceAsync(home.Owner)
+            : await PapersAsync(home.Owner, paper));
+
+        refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refusal.Content.ReadAsStringAsync()).Should().Contain(WhatProvesAHome);
+        (await ReadAsync(home.Owner, home)).Should().Be(NothingProven, "a refused ask changes nothing");
+    }
+
+    /// <summary>A deed is compared with a home, and until 24 Dec 2026 nothing said which one it was for.</summary>
+    [Fact]
+    public async Task The_reviewer_is_told_which_home_it_is_and_what_proves_it()
+    {
+        var home = await SubjectAsync(Home);
+        var asked = await AskAsync(home);
+
+        var reviewer = await ReadSheetAsync(await ReviewerAsync(), asked);
+
+        reviewer.Verification.Should().Be(new About { SubjectType = "HousingListing", SubjectId = home.PageId });
+        reviewer.SubjectDetails.Should().Contain("listingTitle=Two-bedroom flat");
+        reviewer.WhatProvesIt.Should().Be(WhatProvesAHome);
+
+        var landlord = await ReadSheetAsync(home.Owner, asked);
+
+        landlord.Should().Be(reviewer with { SubjectDetails = null }, "the rest is about their own home");
+    }
+
+    // ── What it says about the landlord ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Trust gives by the kind of check, and a home was checked as an organisation. So approving one put "Verified
+    /// organisation" on the profile of whoever lets it, and withdrawing it took that from somebody who does run one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_check_on_a_home_changes_nothing_on_the_landlords_own_profile(bool runsAnOrganisation)
+    {
+        var home = await SubjectAsync(Home);
+
+        if (runsAnOrganisation)
+        {
+            await DecideAsync(await AskAboutSomethingTheyRunAsync(home.Owner, "Organization"), Approve);
+        }
+
+        var before = await ProfileAsync(home.Owner);
+        before.Badges.Any(badge => badge.Type == "VerifiedOrganization").Should().Be(runsAnOrganisation, "the starting point");
+
+        var asked = await AskAsync(home);
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), home)).State.Should().Be("Verified");
+        (await ProfileAsync(home.Owner)).Should().BeEquivalentTo(before);
+
+        await DecideAsync(asked, Withdraw);
+
+        (await ReadAsync(SignedOut(), home)).Should().Be(NothingProven);
+        (await ProfileAsync(home.Owner)).Should().BeEquivalentTo(before);
+    }
+
+    /// <summary>
+    /// A paper refused as a forgery counts against whoever sent it. It stops when that home is approved after all, and
+    /// another home of theirs that is in order says nothing about this one.
+    /// </summary>
+    [Fact]
+    public async Task A_forgery_is_answered_by_the_same_home_and_by_no_other()
+    {
+        var refused = await SubjectAsync(Home);
+        var other = await AnotherHomeAsync(refused);
+
+        await DecideAsync(await AskAsync(refused), Refuse);
+        (await RiskAsync(refused.Owner)).Should().Contain(RiskFactor.Failed_Verification);
+
+        await DecideAsync(await AskAsync(other), Approve);
+        (await RiskAsync(refused.Owner)).Should().Contain(RiskFactor.Failed_Verification);
+
+        await DecideAsync(await AskAsync(refused), Approve);
+        (await RiskAsync(refused.Owner)).Should().BeEmpty();
+    }
+
+    // ── Somebody who lets as themselves ──────────────────────────────────────────────────────
+
+    /// <summary>They are checked as a person, and Trust may have done that already.</summary>
+    [Fact]
+    public async Task An_individual_whose_identity_is_verified_sends_nothing_again()
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var identity = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(identity, Approve);
+
+        (await AskAsync(subject, new { })).Should().Be(identity, "no second check is opened");
+
+        var mark = await ReadAsync(SignedOut(), subject);
+        mark.State.Should().Be("Verified");
+        mark.Badge.Should().Be("Identity");
+        mark.DecidedAt.Should().Be((await CheckAsync(identity)).ReviewedAt, "that is when Trust decided it");
+
+        (await AskAsync(subject, new { })).Should().Be(identity, "asking again is not refused");
+        (await ReadAsync(SignedOut(), subject)).Should().Be(mark);
+
+        await DecideAsync(identity, Withdraw);
+
+        (await ReadAsync(subject.Owner, subject)).State.Should().Be("Revoked", "the page rests on that check");
+        (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
+    }
+
+    /// <summary>A new passport is a second check. Their page names one of the two, and used to go with that one.</summary>
+    [Fact]
+    public async Task An_individual_stays_verified_while_another_identity_check_stands()
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var first = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(first, Approve);
+        (await AskAsync(subject, new { })).Should().Be(first);
+
+        var second = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(second, Approve);
+        await DecideAsync(first, Withdraw);
+
+        var mark = await ReadAsync(SignedOut(), subject);
+        mark.State.Should().Be("Verified");
+        mark.DecidedAt.Should().Be((await CheckAsync(second)).ReviewedAt, "the page rests on the other check now");
+
+        await DecideAsync(second, Withdraw);
+
+        (await ReadAsync(subject.Owner, subject)).State.Should().Be("Revoked");
+        (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
+    }
+
+    [Fact]
+    public async Task An_individual_whose_identity_is_not_verified_sends_a_selfie_with_the_ask()
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var passport = await subject.Owner.Client.UploadIdentityPhotoAsync();
+        var selfie = await subject.Owner.Client.UploadIdentityPhotoAsync();
+
+        var asked = await AskAsync(subject, new
+        {
+            documents = new[] { new { mediaId = passport, documentType = "Passport" } },
+            selfieMediaId = selfie
+        });
+
+        var check = await CheckAsync(asked);
+        check.Type.Should().Be(VerificationType.Identity);
+        check.SelfieStorageKey.Should().Be(MediaFileReference.To(selfie));
+
+        var sent = check.Documents.Single();
+        sent.MediaId.Should().Be(passport);
+        sent.DocumentType.Should().Be(VerificationDocumentType.Passport, "the reviewer is told what they said it is");
+
+        (await ReadAsync(subject.Owner, subject)).State.Should().Be("Pending");
+
+        await DecideAsync(asked, Approve);
+
+        var mark = await ReadAsync(SignedOut(), subject);
+        mark.State.Should().Be("Verified");
+        mark.Badge.Should().Be("Identity");
+    }
+
+    /// <summary>
+    /// The page takes a selfie, so it takes a better one as well, whichever form the check was opened with.
+    /// </summary>
+    [Theory]
+    [InlineData("this page")]
+    [InlineData("the Trust Centre")]
+    public async Task An_individual_sends_a_reviewer_a_better_selfie_from_this_page(string openedOn)
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var asked = openedOn == "this page"
+            ? await AskAsync(subject, new
+            {
+                evidenceMediaIds = new[] { await subject.Owner.Client.UploadIdentityPhotoAsync() },
+                selfieMediaId = await subject.Owner.Client.UploadIdentityPhotoAsync()
+            })
+            : await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(asked, AskForMore);
+
+        var better = await subject.Owner.Client.UploadIdentityPhotoAsync();
+        (await AskAsync(subject, new { selfieMediaId = better })).Should().Be(asked, "it is the same check");
+
+        var check = await CheckAsync(asked);
+        check.Status.Should().Be(VerificationStatus.Pending, "it is with the reviewer again");
+        check.SelfieStorageKey.Should().Be(MediaFileReference.To(better));
+        (await ReadAsync(subject.Owner, subject)).State.Should().Be("Pending");
+
+        (await subject.Owner.Client.PostAsJsonAsync(subject.Ask, new { selfieMediaId = better }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict, "nobody is waiting for it any more");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), subject)).State.Should().Be("Verified");
+    }
+
+    [Fact]
+    public async Task A_selfie_that_somebody_else_uploaded_is_refused()
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var stranger = await MemberAsync();
+
+        var refusal = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, new
+        {
+            evidenceMediaIds = new[] { await subject.Owner.Client.UploadIdentityPhotoAsync() },
+            selfieMediaId = await stranger.Client.UploadIdentityPhotoAsync()
+        });
+
+        refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refusal.Content.ReadAsStringAsync()).Should().Contain("We could not find one of the files you added");
+        (await ReadAsync(subject.Owner, subject)).Should().Be(NothingProven);
+    }
+
+    /// <summary>
+    /// The page was waiting for that very check, so it cannot be told apart from one that is still open by its number.
+    /// </summary>
+    [Fact]
+    public async Task An_identity_approval_nobody_heard_is_repaired_by_asking_again()
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var identity = await AskAboutThemselvesAsync(subject.Owner);
+        (await AskAsync(subject)).Should().Be(identity);
+        await DecideUnheardAsync(identity);
+
+        (await ReadAsync(subject.Owner, subject)).State.Should().Be("Pending");
+
+        (await AskAsync(subject, new { })).Should().Be(identity);
+
+        (await ReadAsync(SignedOut(), subject)).State.Should().Be("Verified");
+    }
+
+    /// <summary>
+    /// Asked without a selfie, it is refused and says so. While an identity check of theirs is open, the ask joins that
+    /// one instead of opening a second.
     /// </summary>
     [Fact]
     public async Task An_individual_landlord_is_verified_by_their_own_identity_check()
@@ -267,14 +537,38 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
     // ── Asking and reading ───────────────────────────────────────────────────────────────────
 
     /// <summary>Something Trust can be asked about: where to ask, where to read the answer, and who may ask.</summary>
-    private sealed record Subject(Person Owner, string Ask, string Page, string LandlordPage);
+    private sealed record Subject(Person Owner, string Ask, string Page, string LandlordPage)
+    {
+        public Guid PageId => Guid.Parse(Page[(Page.LastIndexOf('/') + 1)..]);
 
-    private static async Task<Guid> AskAsync(Subject subject) =>
-        await IdentityApiClient.ReadDataAsync<Guid>(
-            await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner)));
+        /// <summary>What proves it. A home has to say which paper it is, and a landlord does not.</summary>
+        public object Proof(Guid document) =>
+            Page == LandlordPage ? Evidence(document) : Papers((document, "TitleDeed"));
+    }
+
+    private static async Task<object> ProofAsync(Subject subject) =>
+        subject.Proof(await subject.Owner.Client.UploadIdentityPhotoAsync());
+
+    private static async Task<Guid> AskAsync(Subject subject) => await AskAsync(subject, await ProofAsync(subject));
+
+    private static async Task<Guid> AskAsync(Subject subject, object sent) =>
+        await IdentityApiClient.ReadDataAsync<Guid>(await subject.Owner.Client.PostAsJsonAsync(subject.Ask, sent));
 
     private static async Task<Mark> ReadAsync(Person reader, Subject subject) =>
         (await IdentityApiClient.ReadDataAsync<Page>(await reader.Client.GetAsync(subject.Page))).Trust;
+
+    /// <summary>What counts against somebody, worked out the way the hourly sweep does it.</summary>
+    private async Task<IReadOnlyCollection<RiskFactor>> RiskAsync(Person person)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var member = UserId.From(person.Id);
+
+        (await services.GetRequiredService<MemberRiskAssessor>().ReassessAsync(member, CancellationToken.None))
+            .Should().BeTrue();
+
+        return (await services.GetRequiredService<ITrustProfileRepository>().GetByUserAsync(member))!.Risk.Factors;
+    }
 
     // ── Seeding ──────────────────────────────────────────────────────────────────────────────
 
@@ -290,9 +584,17 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
             return new Subject(owner, $"{Root}/landlords/me/verification", page, page);
         }
 
-        var home = $"{Root}/listings/{await PublishAsync(owner, landlord.Id)}";
+        return await HomeAsync(owner, page, landlord.Id);
+    }
 
-        return new Subject(owner, $"{home}/verification", home, page);
+    private async Task<Subject> AnotherHomeAsync(Subject home) =>
+        await HomeAsync(home.Owner, home.LandlordPage, (home with { Page = home.LandlordPage }).PageId);
+
+    private async Task<Subject> HomeAsync(Person owner, string landlordPage, Guid landlordId)
+    {
+        var home = $"{Root}/listings/{await PublishAsync(owner, landlordId)}";
+
+        return new Subject(owner, $"{home}/verification", home, landlordPage);
     }
 
     /// <summary>A published home, written directly: the create route's body is not what this suite is about.</summary>

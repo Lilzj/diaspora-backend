@@ -38,7 +38,9 @@ public static class TrustMappers
             ArrivalDate = request.ArrivalDate,
             ExpertiseAreas = request.ExpertiseAreas,
             DocumentCount = request.Documents.Count,
-            CanAppeal = VerificationWorkflow.IsAppealable(request.Status)
+            CanAppeal = VerificationWorkflow.IsAppealable(request.Status),
+            SubjectType = request.SubjectType,
+            SubjectId = request.SubjectId
         };
 
     /// <summary>
@@ -57,6 +59,7 @@ public static class TrustMappers
         {
             Verification = request.ToResponse(),
             SupportingNotes = forStaff ? request.SupportingNotes : null,
+            SubjectDetails = forStaff ? request.SubmissionMetadata : null,
 
             // Newest first: after an answer (23 Dec 2026) that is what the reviewer has not seen yet.
             Documents = request.Documents

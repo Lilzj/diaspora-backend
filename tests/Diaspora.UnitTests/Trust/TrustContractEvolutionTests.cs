@@ -2,6 +2,7 @@ using System.Text.Json;
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Trust.V1.Events;
+using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Modules.Trust.Application.EventHandlers;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
@@ -309,6 +310,37 @@ public sealed class TrustContractEvolutionTests
 
         JsonSerializer.Deserialize<VerificationApprovedIntegrationEvent>(approved, WireJson)!
             .VerifiesMember.Should().BeNull("it did not say, and a consumer has to choose what that means");
+    }
+
+    /// <summary>Added on 24 Dec 2026, and written only when it says something: any other withdrawal reads as it did.</summary>
+    [Fact]
+    public void A_withdrawal_names_the_check_that_a_residency_rests_on_only_when_there_is_one()
+    {
+        var ended = new VerificationRevokedIntegrationEvent
+        {
+            VerificationId = Guid.NewGuid(),
+            UserId = Member.Value,
+            VerificationType = "Country",
+            TargetCountry = "GB",
+            Reason = "Evidence forged",
+            RevokedAt = Now
+        };
+        var kept = ended with
+        {
+            ResidencyRestsOn = new StandingVerification
+            {
+                VerificationId = Guid.NewGuid(),
+                VerificationType = "Country",
+                ApprovedAt = Now.AddYears(-1),
+                ExpiresAt = Now.AddYears(1)
+            }
+        };
+
+        JsonSerializer.Serialize(ended, WireJson).Should().NotContain("residencyRestsOn");
+
+        JsonSerializer.Deserialize<VerificationRevokedIntegrationEvent>(
+                JsonSerializer.Serialize(kept, WireJson), WireJson)!
+            .ResidencyRestsOn.Should().Be(kept.ResidencyRestsOn);
     }
 
     /// <summary>

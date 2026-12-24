@@ -305,8 +305,7 @@ public sealed class ReviewVerificationCommandHandler
                         country,
                         verification.RejectionDetails ?? "Revoked.",
                         now,
-                        anotherStands: granted.Any(check =>
-                            check.Id != verification.Id && check.Type == verification.Type));
+                        others: [.. granted.Where(check => check.Id != verification.Id)]);
                 }
 
                 await _timeline.AddAsync(

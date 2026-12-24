@@ -1,4 +1,6 @@
 using Diaspora.Contracts.Trust.V1.Submission;
+using Diaspora.Contracts.Trust.V1.Verification;
+using Diaspora.Modules.Housing.Contracts.V1.Requests;
 using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
@@ -17,10 +19,10 @@ namespace Diaspora.Modules.Housing.Infrastructure.Trust;
 /// referencing the module that decides.
 /// </para>
 /// <para>
-/// <b>What it may do is ask.</b> Approval, rejection, revocation, badge assignment and outcome
-/// publication are Trust's alone and are not reachable from here — which is why the methods return
-/// a case identifier rather than a decision, and why nothing in this file can set a
-/// <c>HousingTrustMark</c> to verified. Beside it they say whether the ask answered a reviewer who had wanted more.
+/// <b>What it may do is ask, and read what Trust decided before (24 Dec 2026).</b> Approval, rejection,
+/// revocation, badge assignment and outcome publication are Trust's alone and are not reachable from
+/// here — which is why the methods return a <see cref="HousingVerificationCase"/> rather than a decision,
+/// and why nothing in this file can set a <c>HousingTrustMark</c> to verified.
 /// </para>
 /// <para>
 /// <b>Why a verified landlord matters more here than a verified seller does in B10.</b> A
@@ -39,19 +41,39 @@ namespace Diaspora.Modules.Housing.Infrastructure.Trust;
 /// </summary>
 public sealed class HousingTrustVerificationProvider
 {
+    /// <summary>The check on a person, which is the check on somebody who lets as themselves.</summary>
+    private const string Identity = "Identity";
+
     private readonly ITrustVerificationSubmission? _submission;
+    private readonly IMemberVerificationReader? _verifications;
     private readonly ILogger<HousingTrustVerificationProvider> _logger;
 
     public HousingTrustVerificationProvider(
         ILogger<HousingTrustVerificationProvider> logger,
-        ITrustVerificationSubmission? submission = null)
+        ITrustVerificationSubmission? submission = null,
+        IMemberVerificationReader? verifications = null)
     {
         _submission = submission;
+        _verifications = verifications;
         _logger = logger;
     }
 
     /// <summary>Whether this deployment has a verification engine at all.</summary>
     public bool IsAvailable => _submission is not null;
+
+    /// <summary>
+    /// The approved check that verifies this landlord, or null when none stands (24 Dec 2026). Only somebody who lets as
+    /// themselves can have one: a business may have changed since it was checked.
+    /// </summary>
+    public async Task<StandingVerification?> FindStandingAsync(
+        LandlordProfile landlord, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(landlord);
+
+        return landlord.IsBusiness || _verifications is null
+            ? null
+            : await _verifications.FindStandingAsync(landlord.OwnerUserId.Value, Identity, cancellationToken);
+    }
 
     /// <summary>
     /// Asks Trust to verify a landlord.
@@ -61,9 +83,9 @@ public sealed class HousingTrustVerificationProvider
     /// individual — exactly the gap B3.0.2's subject model closed.
     /// </para>
     /// <para>
-    /// <b>An individual is checked as a person, which needs a selfie, and the contract cannot carry
-    /// one.</b> Trust refuses that claim on its own. It is answered with the member's own identity
-    /// check when they have one open, and the profile then hears that decision.
+    /// <b>An individual is checked as a person, and once is enough (24 Dec 2026).</b> Somebody whose identity
+    /// Trust has approved is answered with that check. Anybody else sends a selfie with their document, or
+    /// asks while an identity check of theirs is open, and the profile then hears that decision.
     /// </para>
     /// <para>
     /// The registration number and legal name go in the opaque metadata bag, where Trust displays
@@ -71,16 +93,15 @@ public sealed class HousingTrustVerificationProvider
     /// have learned what a landlord is, and the next vertical would need a Trust change.
     /// </para>
     /// </summary>
-    public async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitLandlordAsync(
+    public async Task<Result<HousingVerificationCase>> SubmitLandlordAsync(
         LandlordProfile landlord,
         UserId requestedBy,
-        IReadOnlyList<Guid> evidenceMediaIds,
-        string? notes,
+        SubmitHousingVerificationRequest sent,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(landlord);
         ArgumentNullException.ThrowIfNull(requestedBy);
-        ArgumentNullException.ThrowIfNull(evidenceMediaIds);
+        ArgumentNullException.ThrowIfNull(sent);
 
         var isBusiness = landlord.IsBusiness;
 
@@ -104,15 +125,16 @@ public sealed class HousingTrustVerificationProvider
         return await SubmitAsync(
             new TrustVerificationSubmissionRequest
             {
-                VerificationType = isBusiness ? "Business" : "Identity",
+                VerificationType = isBusiness ? "Business" : Identity,
                 SubmittedBy = requestedBy.Value,
                 Subject = TrustVerificationSubject.For(
                     isBusiness
                         ? TrustVerificationSubjectTypes.Business
                         : TrustVerificationSubjectTypes.Member,
                     isBusiness ? landlord.Id.Value : landlord.OwnerUserId.Value),
-                Evidence = Documents(evidenceMediaIds, isBusiness ? "BusinessRegistration" : "NationalId"),
-                SupportingNotes = notes,
+                Evidence = Evidence(sent, isBusiness ? "BusinessRegistration" : "NationalId"),
+                SelfieMediaId = isBusiness ? null : sent.SelfieMediaId,
+                SupportingNotes = sent.Notes,
                 RequestedBy = HousingModuleMetadata.Name,
                 CountryCode = landlord.PrimaryCountryCode,
                 Metadata = metadata
@@ -123,28 +145,37 @@ public sealed class HousingTrustVerificationProvider
     /// <summary>
     /// Asks Trust to vouch for a particular property.
     /// <para>
-    /// Submitted as <c>Organization</c> against the listing's identifier. A property-level claim is
-    /// a narrower thing than a landlord-level one — it says "this particular home exists and is
-    /// this landlord's to let", which is the claim that matters on a high-value let or one a
-    /// member is taking sight-unseen from another country — and keeping the subjects distinct is
-    /// what lets a verified landlord still have one property reviewed.
+    /// A property-level claim is a narrower thing than a landlord-level one — it says "this particular
+    /// home exists and is this landlord's to let", which is the claim that matters on a high-value let
+    /// or one a member is taking sight-unseen from another country — and keeping the subjects distinct
+    /// is what lets a verified landlord still have one property reviewed.
+    /// </para>
+    /// <para>
+    /// <b>A kind of its own since 24 Dec 2026.</b> It was filed as an <c>Organization</c>, and Trust badges a
+    /// member by the kind of check they passed, so a home would have made an organisation of its landlord.
+    /// </para>
+    /// <para>
+    /// Only the landlord knows which of the papers they sent. One without a name goes to Trust without one,
+    /// and Trust answers with what it needs.
     /// </para>
     /// </summary>
-    public async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitListingAsync(
+    public async Task<Result<HousingVerificationCase>> SubmitListingAsync(
         HousingListing listing,
-        UserId requestedBy,
-        IReadOnlyList<Guid> evidenceMediaIds,
-        string? notes,
+        LandlordProfile landlord,
+        SubmitHousingVerificationRequest sent,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(listing);
-        ArgumentNullException.ThrowIfNull(requestedBy);
-        ArgumentNullException.ThrowIfNull(evidenceMediaIds);
+        ArgumentNullException.ThrowIfNull(landlord);
+        ArgumentNullException.ThrowIfNull(sent);
 
         var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["listingTitle"] = listing.Title.Value,
             ["landlordId"] = listing.LandlordId.Value.ToString(),
+
+            // Whose name the papers should carry.
+            ["landlordName"] = landlord.Identity.VerifiableName,
             ["accommodationType"] = listing.AccommodationTypeKey,
             ["slug"] = listing.Slug.Value
         };
@@ -161,12 +192,12 @@ public sealed class HousingTrustVerificationProvider
         return await SubmitAsync(
             new TrustVerificationSubmissionRequest
             {
-                VerificationType = "Organization",
-                SubmittedBy = requestedBy.Value,
+                VerificationType = "HousingListing",
+                SubmittedBy = landlord.OwnerUserId.Value,
                 Subject = TrustVerificationSubject.For(
-                    TrustVerificationSubjectTypes.Organization, listing.Id.Value),
-                Evidence = Documents(evidenceMediaIds, "OrganizationDocument"),
-                SupportingNotes = notes,
+                    TrustVerificationSubjectTypes.HousingListing, listing.Id.Value),
+                Evidence = Evidence(sent, unnamed: null),
+                SupportingNotes = sent.Notes,
                 RequestedBy = HousingModuleMetadata.Name,
                 CountryCode = listing.Location.CountryCode,
                 Metadata = metadata
@@ -175,28 +206,53 @@ public sealed class HousingTrustVerificationProvider
     }
 
     /// <summary>
-    /// The evidence, named as the kind of document that proves the claim. Trust refuses every other kind, and
-    /// reads one sent without a name as "Other", which none of these claims accepts.
+    /// The papers, each named as what it is, or as <paramref name="unnamed"/> when nobody said. Trust refuses every
+    /// kind that does not prove the claim, and reads one sent without a name as "Other", which none of these claims
+    /// accepts.
     /// </summary>
-    private static IReadOnlyList<TrustVerificationEvidence> Documents(
-        IReadOnlyList<Guid> mediaIds, string documentType) =>
-        [.. mediaIds.Select(mediaId => TrustVerificationEvidence.Document(mediaId, documentType))];
+    private static IReadOnlyList<TrustVerificationEvidence> Evidence(
+        SubmitHousingVerificationRequest sent, string? unnamed) =>
+    [
+        .. (sent.Documents ?? []).Select(document => new TrustVerificationEvidence
+        {
+            MediaId = document.MediaId,
+            DocumentType = string.IsNullOrWhiteSpace(document.DocumentType) ? unnamed : document.DocumentType
+        }),
+        .. (sent.EvidenceMediaIds ?? []).Select(mediaId => new TrustVerificationEvidence
+        {
+            MediaId = mediaId,
+            DocumentType = unnamed
+        })
+    ];
 
     /// <summary>
     /// Sends the claim, with no correlation identifier. Trust already answers a repeated ask with the open
     /// case for the same subject. An identifier made from the profile or the property would find a decided
     /// case as well, so whoever was refused once could never be checked again.
     /// </summary>
-    private async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitAsync(
+    private async Task<Result<HousingVerificationCase>> SubmitAsync(
         TrustVerificationSubmissionRequest request, CancellationToken cancellationToken)
     {
         if (_submission is null)
         {
-            return Result.Failure<(Guid, bool)>(HousingErrors.VerificationUnavailable);
+            return Result.Failure<HousingVerificationCase>(HousingErrors.VerificationUnavailable);
         }
 
         try
         {
+            // Only for a person. A business may have changed since it was checked, and a home is not its landlord.
+            if (request.VerificationType == Identity
+                && _verifications is not null
+                && await _verifications.FindStandingAsync(
+                    request.SubmittedBy, Identity, cancellationToken) is { } standing)
+            {
+                return Result.Success(new HousingVerificationCase
+                {
+                    VerificationId = standing.VerificationId,
+                    Standing = standing
+                });
+            }
+
             var result = await _submission.SubmitAsync(request, cancellationToken);
 
             if (result.IsFailure)
@@ -209,10 +265,14 @@ public sealed class HousingTrustVerificationProvider
 
                 // Trust's own refusal reason is passed through unchanged. Replacing it with a
                 // generic message would leave the claimant unable to fix what was wrong.
-                return Result.Failure<(Guid, bool)>(result.Error);
+                return Result.Failure<HousingVerificationCase>(result.Error);
             }
 
-            return Result.Success((result.Value.VerificationId, result.Value.IsAnswer));
+            return Result.Success(new HousingVerificationCase
+            {
+                VerificationId = result.Value.VerificationId,
+                IsAnswer = result.Value.IsAnswer
+            });
         }
         catch (OperationCanceledException)
         {
@@ -226,8 +286,24 @@ public sealed class HousingTrustVerificationProvider
                 "Submitting a {Type} verification to Trust failed.",
                 request.VerificationType);
 
-            return Result.Failure<(Guid, bool)>(HousingErrors.VerificationUnavailable);
+            return Result.Failure<HousingVerificationCase>(HousingErrors.VerificationUnavailable);
         }
 #pragma warning restore CA1031
     }
+}
+
+/// <summary>The case that an ask is on (24 Dec 2026).</summary>
+public sealed record HousingVerificationCase
+{
+    /// <summary>Trust's identifier for it. How a decision finds the page again.</summary>
+    public required Guid VerificationId { get; init; }
+
+    /// <summary>Whether the ask answered a reviewer who had wanted more.</summary>
+    public bool IsAnswer { get; init; }
+
+    /// <summary>
+    /// The check itself, when Trust had approved it before anybody asked from here. There is then no decision to wait
+    /// for. Null while a reviewer still has to read it.
+    /// </summary>
+    public StandingVerification? Standing { get; init; }
 }

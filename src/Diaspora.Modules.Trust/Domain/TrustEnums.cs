@@ -55,7 +55,16 @@ public enum VerificationType
     CommunityGuide = 11,
 
     /// <summary>Contributor eligibility — the right to publish guides.</summary>
-    Contributor = 12
+    Contributor = 12,
+
+    /// <summary>
+    /// Whether one home on Housing is its landlord's to let. About the page and not the person (24 Dec 2026): until
+    /// then a home was checked as an <see cref="Organization"/>, which badged its landlord.
+    /// </summary>
+    HousingListing = 13,
+
+    /// <summary>Whether one item on the Marketplace is its seller's. About the page as well (24 Dec 2026).</summary>
+    MarketplaceListing = 14
 }
 
 /// <summary>
@@ -157,7 +166,26 @@ public enum VerificationDocumentType
     /// A selfie that a later one has replaced (23 Dec 2026). Nobody sends one as a document: the selfie of a check
     /// has a place of its own, and this is where the one before it is kept.
     /// </summary>
-    Selfie = 19
+    Selfie = 19,
+
+    /// <summary>Says who owns a home (24 Dec 2026).</summary>
+    TitleDeed = 20,
+
+    /// <summary>
+    /// A tenancy or management agreement that allows whoever signed it to let the home (24 Dec 2026). One that only
+    /// lets them live there does not.
+    /// </summary>
+    AgreementAllowingLetting = 21,
+
+    /// <summary>
+    /// A bill for a tax that only owners pay (24 Dec 2026). Not UK council tax: tenants pay it.
+    /// </summary>
+    OwnerOnlyTaxBill = 22,
+
+    /// <summary>
+    /// A receipt, a registration certificate or a photo of the serial number, for something on sale (24 Dec 2026).
+    /// </summary>
+    ProofOfOwnership = 23
 }
 
 /// <summary>The lifecycle of one attached document.</summary>

@@ -158,6 +158,7 @@ public sealed class ReportUpheldReputationTests
                 new ActivityReputationScorer(Service, provisioner, UnitOfWork),
                 new MemberRiskAssessor(
                     Substitute.For<IRiskSignalRepository>(),
+                    Substitute.For<IVerificationRequestRepository>(),
                     profiles,
                     provisioner,
                     new FakeErasedMembers(),

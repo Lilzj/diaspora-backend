@@ -356,6 +356,7 @@ public sealed class RiskHoldTests
 
             Assessor = new MemberRiskAssessor(
                 Signals,
+                Substitute.For<IVerificationRequestRepository>(),
                 profiles,
                 provisioner,
                 Erased,

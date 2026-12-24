@@ -50,31 +50,29 @@ public sealed class SubmitListingVerificationCommandHandler
             return Result.Failure<Guid>(listing.Error);
         }
 
-        var caller = _authorization.RequireCaller();
+        // The caller, whom the gate has let through because the property is theirs. A reviewer compares their name with
+        // the one on the papers.
+        var landlord = await _authorization.RequireLandlordAsync(cancellationToken);
 
-        if (caller.IsFailure)
+        if (landlord.IsFailure)
         {
-            return Result.Failure<Guid>(caller.Error);
+            return Result.Failure<Guid>(landlord.Error);
         }
 
         var submitted = await _trust.SubmitListingAsync(
-            listing.Value,
-            caller.Value,
-            command.Request.EvidenceMediaIds ?? [],
-            command.Request.Notes,
-            cancellationToken);
+            listing.Value, landlord.Value, command.Request, cancellationToken);
 
         if (submitted.IsFailure)
         {
             return Result.Failure<Guid>(submitted.Error);
         }
 
-        var (verificationId, isAnswer) = submitted.Value;
+        var verificationId = submitted.Value.VerificationId;
 
         // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        var marked = isAnswer && listing.Value.TrustMark.VerificationId == verificationId
+        var marked = submitted.Value.IsAnswer && listing.Value.TrustMark.VerificationId == verificationId
             ? Result.Success()
-            : listing.Value.SubmitForVerification(verificationId, caller.Value, _clock.UtcNow);
+            : listing.Value.SubmitForVerification(verificationId, landlord.Value.OwnerUserId, _clock.UtcNow);
 
         if (marked.IsFailure)
         {

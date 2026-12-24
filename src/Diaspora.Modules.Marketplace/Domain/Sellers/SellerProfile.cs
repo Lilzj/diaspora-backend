@@ -524,7 +524,7 @@ public sealed class SellerProfile
     /// <summary>
     /// Applies an outcome Trust decided. Reachable only from a handler for a Trust integration
     /// event, and guarded on the decision timestamp because delivery is at-least-once and
-    /// unordered.
+    /// unordered. Beside <see cref="ApplyStandingVerification"/>, the only route to a verified seller.
     /// </summary>
     public Result ApplyVerificationDecision(
         ListingVerificationState state,
@@ -568,6 +568,38 @@ public sealed class SellerProfile
         }
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Applies a check that Trust had approved before this seller asked for one, or before the one they were verified
+    /// by was withdrawn (24 Dec 2026).
+    /// <para>
+    /// The mark keeps the moment Trust decided, so that a withdrawal counts whenever it arrives. The change is
+    /// reported as of now, because that is when the page changed.
+    /// </para>
+    /// </summary>
+    public void ApplyStandingVerification(
+        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now)
+    {
+        var previous = TrustMark.State;
+
+        TrustMark = ListingTrustMark.Verified(verificationId, badge, approvedAt);
+
+        if (previous == ListingVerificationState.Verified)
+        {
+            return;
+        }
+
+        RaiseDomainEvent(new SellerVerificationChangedDomainEvent
+        {
+            SellerId = Id,
+            PreviousState = previous,
+            CurrentState = TrustMark.State,
+            VerificationId = verificationId,
+            Badge = badge,
+            Reason = null,
+            ChangedAt = now
+        });
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════

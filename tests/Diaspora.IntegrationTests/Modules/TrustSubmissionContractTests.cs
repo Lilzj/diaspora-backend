@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Trust.Domain;
@@ -320,6 +321,33 @@ public sealed class TrustSubmissionContractTests : TrustOutcomeTestBase
         joined.Value.VerificationId.Should().Be(check);
         joined.Value.IsDuplicate.Should().BeTrue();
         (await RecordOfAsync(check)).Should().Equal(waiting);
+    }
+
+    /// <summary>With their selfie it is that form, and what it brings is the answer (24 Dec 2026).</summary>
+    [Fact]
+    public async Task A_module_that_sends_the_members_selfie_brings_their_answer()
+    {
+        var person = await NewcomerAsync();
+        var check = await AskAboutThemselvesAsync(person);
+        await DecideAsync(check, AskForMore);
+
+        var ask = await BusinessClaimAsync(person, evidence: []);
+        var selfie = await person.Client.UploadIdentityPhotoAsync();
+        var answer = await WithSubmissionAsync(submission =>
+            submission.SubmitAsync(ask with { VerificationType = "Identity", SelfieMediaId = selfie }));
+
+        answer.Value.VerificationId.Should().Be(check);
+        answer.Value.IsAnswer.Should().BeTrue();
+
+        var answered = await CheckAsync(check);
+        answered.Status.Should().Be(VerificationStatus.Pending);
+        answered.SelfieStorageKey.Should().Be(MediaFileReference.To(selfie));
+        answered.Documents.Select(document => (document.DocumentType, document.Status)).Should().BeEquivalentTo(
+            [
+                (VerificationDocumentType.Passport, VerificationDocumentStatus.Pending),
+                (VerificationDocumentType.Selfie, VerificationDocumentStatus.Superseded)
+            ],
+            "what it leaves out stays as it was, and a reviewer can still see the selfie it replaces");
     }
 
     [Fact]

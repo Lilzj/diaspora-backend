@@ -95370,6 +95370,24 @@
           }
         }
       },
+      "HousingVerificationDocumentRequest": {
+        "required": [
+          "mediaId"
+        ],
+        "type": "object",
+        "properties": {
+          "mediaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "HousingViewingResponse": {
         "required": [
           "id",
@@ -102107,6 +102125,22 @@
               "format": "uuid"
             }
           },
+          "documents": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceVerificationDocumentRequest"
+            }
+          },
+          "selfieMediaId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "notes": {
             "type": [
               "null",
@@ -102307,6 +102341,24 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "MarketplaceVerificationDocumentRequest": {
+        "required": [
+          "mediaId"
+        ],
+        "type": "object",
+        "properties": {
+          "mediaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentType": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -123145,6 +123197,22 @@
               "format": "uuid"
             }
           },
+          "documents": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/HousingVerificationDocumentRequest"
+            }
+          },
+          "selfieMediaId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "notes": {
             "type": [
               "null",
@@ -129061,6 +129129,18 @@
               "string"
             ]
           },
+          "subjectDetails": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "whatProvesIt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "documents": {
             "type": "array",
             "items": {
@@ -129350,6 +129430,19 @@
           },
           "canAppeal": {
             "type": "boolean"
+          },
+          "subjectType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

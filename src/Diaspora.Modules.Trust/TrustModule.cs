@@ -90,6 +90,11 @@ public sealed class TrustModule : IPlatformModule
         services.AddScoped<
             Diaspora.Contracts.Trust.V1.Reputation.IMemberReputationReader,
             Application.Services.MemberReputationReader>();
+
+        // 24 Dec 2026. Whether somebody has been checked already, for the modules that would ask them again.
+        services.AddScoped<
+            Diaspora.Contracts.Trust.V1.Verification.IMemberVerificationReader,
+            Application.Services.MemberVerificationReader>();
     }
 
     private static void RegisterRepositories(IServiceCollection services)

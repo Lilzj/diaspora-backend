@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.SharedKernel.Identity;
@@ -22,7 +21,7 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Trust;
 /// confirmed, and what is missing. Telling them "approved" would send them to a door that is still shut.
 /// </para>
 /// </summary>
-public sealed partial class VerificationApprovedConsumer
+public sealed class VerificationApprovedConsumer
     : ModuleEventConsumer<VerificationApprovedIntegrationEvent>
 {
     public VerificationApprovedConsumer(INotificationDispatcher dispatcher) : base(dispatcher) { }
@@ -35,7 +34,7 @@ public sealed partial class VerificationApprovedConsumer
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
         var values = Values();
-        values["verificationType"] = InWords(integrationEvent.VerificationType);
+        values["verificationType"] = KindOfCheck.InWords(integrationEvent.VerificationType);
 
         if (integrationEvent.Partial)
         {
@@ -63,21 +62,4 @@ public sealed partial class VerificationApprovedConsumer
         // Something they run or do, or an approval from before Trust said which of them verify the person.
         _ => "member"
     };
-
-    /// <summary>
-    /// A kind of check, as a sentence names it. Trust sends its own name for it, such as "CommunityGuide", and one
-    /// that it adds later becomes words in the same way.
-    /// </summary>
-    private static string InWords(string kind) => kind switch
-    {
-        "Diaspora" => kind,
-
-        // What the app's Trust Centre calls it.
-        "Country" => "country residency",
-        "Organization" => "organisation",
-        _ => Capital().Replace(kind, " $0").TrimStart().ToLowerInvariant()
-    };
-
-    [GeneratedRegex("[A-Z]")]
-    private static partial Regex Capital();
 }

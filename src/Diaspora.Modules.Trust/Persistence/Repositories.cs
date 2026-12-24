@@ -67,6 +67,24 @@ public interface IVerificationRequestRepository
         VerificationStatus? status = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// How the latest check of each kind stands that the member asked for about themselves or something they run, and
+    /// not about a page (24 Dec 2026).
+    /// <para>
+    /// Every kind, however many checks there are: this was read off the newest fifty, and a letting agency that has
+    /// fifty homes checked would have pushed its own identity off the list.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyDictionary<VerificationType, VerificationStatus>> ListLatestStatusesAsync(
+        UserId userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Those of these refused checks on a page that the same page has answered since, with one that was approved and
+    /// still stands (24 Dec 2026). It may be the same check, after an appeal.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListAnsweredByTheirPageAsync(
+        IReadOnlyCollection<Guid> refused, DateTimeOffset asOf, CancellationToken cancellationToken = default);
+
     /// <summary>The staff review queue, oldest-due first.</summary>
     Task<PagedResult<VerificationRequest>> ListQueueAsync(
         PaginationRequest pagination,

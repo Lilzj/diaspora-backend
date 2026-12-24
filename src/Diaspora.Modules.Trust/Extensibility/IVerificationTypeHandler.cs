@@ -41,6 +41,14 @@ public interface IVerificationTypeHandler
     /// <summary>Whether at least one document must be attached before the request may queue.</summary>
     bool RequiresDocument { get; }
 
+    /// <summary>
+    /// What proves the claim, in words, where the names of the documents do not say it (24 Dec 2026).
+    /// <para>
+    /// One text for whoever asks and for whoever decides, so that nobody is refused for something they were not told.
+    /// </para>
+    /// </summary>
+    string? WhatProvesIt { get; }
+
     /// <summary>Whether a biometric selfie is needed for a face match.</summary>
     bool RequiresSelfie { get; }
 

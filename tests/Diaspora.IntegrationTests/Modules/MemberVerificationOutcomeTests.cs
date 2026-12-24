@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.Domain.Identity.Users;
 using Diaspora.IntegrationTests.Common;
@@ -71,6 +72,37 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         (await StandingAsync(person)).Should().Be(Verified);
     }
 
+    /// <summary>
+    /// It is about a home or an item, so nothing that is known about its owner changes (24 Dec 2026): not for somebody
+    /// nobody has checked yet, and not for somebody whose own check was withdrawn.
+    /// </summary>
+    [Theory]
+    [InlineData("HousingListing", "TitleDeed", false)]
+    [InlineData("HousingListing", "TitleDeed", true)]
+    [InlineData("MarketplaceListing", "ProofOfOwnership", false)]
+    [InlineData("MarketplaceListing", "ProofOfOwnership", true)]
+    public async Task A_check_on_a_page_changes_nothing_about_its_owner(string kind, string paper, bool restricted)
+    {
+        var owner = await NewcomerAsync();
+
+        if (restricted)
+        {
+            await LoseTheirPassportCheckAsync(owner);
+        }
+
+        var before = await HeldAsync(owner);
+        before.SuggestedCountry.Should().Be("CA", "that is where they signed up");
+
+        var check = await AskAboutAPageAsync(owner, kind, paper, countryCode: "MU");
+        await DecideAsync(check, Approve);
+
+        (await HeldAsync(owner)).Should().BeEquivalentTo(before);
+
+        await DecideAsync(check, Withdraw);
+
+        (await HeldAsync(owner)).Should().BeEquivalentTo(before);
+    }
+
     // ── One of two checks on themselves ───────────────────────────────────
 
     [Fact]
@@ -103,6 +135,41 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         (await StandingAsync(person)).Should().Be(Verified);
         (await VerifiedCountriesAsync(person)).Should().Equal(
             ["CA"], "the country that was withdrawn is still gone");
+    }
+
+    /// <summary>
+    /// Somebody who renews a permit is checked on one country twice, and lives there on either check (24 Dec 2026).
+    /// Trust took the country away with whichever one was withdrawn, and so did Location.
+    /// </summary>
+    [Theory]
+    [InlineData("the first")]
+    [InlineData("the second")]
+    public async Task Withdrawing_one_of_two_checks_on_a_country_leaves_the_country(string withdrawn)
+    {
+        var person = await NewcomerAsync();
+        var first = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(first, Approve);
+        var second = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(second, Approve);
+
+        var before = await HeldAsync(person);
+        before.Countries.Should().Equal(["MU"], "the starting point");
+        before.Residencies.Should().Equal(["MU"], "the starting point");
+
+        var (lost, kept) = withdrawn == "the first" ? (first, second) : (second, first);
+        await DecideAsync(lost, Withdraw);
+
+        (await HeldAsync(person)).Should().BeEquivalentTo(
+            before, options => options.Excluding(held => held.Awards), "the points go with the check that earned them");
+        (await ResidencyAsync(person)).Should().Be(
+            (kept, (await CheckAsync(kept)).ExpiresAt), "it runs out with the check it still rests on");
+
+        await DecideAsync(kept, Withdraw);
+
+        var after = await HeldAsync(person);
+        after.Countries.Should().BeEmpty("nothing stands for it any more");
+        after.Residencies.Should().BeEmpty();
+        after.Badges.Should().NotContain(BadgeType.CountryVerified);
     }
 
     // ── The last one ───────────────────────────────────
@@ -392,6 +459,41 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         (await ChecksAsync(person)).Should().Equal(asked);
     }
 
+    // ── What only a page can ask for ───────────────────────────────────
+
+    /// <summary>
+    /// A home and an item for sale have a kind of check of their own (24 Dec 2026). Trust's form does not say which
+    /// one it is about, so nobody could be shown the answer, and it is asked for on the page instead.
+    /// </summary>
+    [Theory]
+    [InlineData("HousingListing", "TitleDeed")]
+    [InlineData("MarketplaceListing", "ProofOfOwnership")]
+    public async Task A_check_on_a_page_is_asked_for_on_that_page(string kind, string paper)
+    {
+        var person = await NewcomerAsync();
+        var asked = await ChecksAsync(person);
+
+        var refusal = await person.Client.PostAsJsonAsync(Verifications, new
+        {
+            type = kind,
+            documents = new[]
+            {
+                new { documentType = paper, documentReference = await person.Client.UploadDocumentAsync() }
+            }
+        }, JsonOptions);
+
+        refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using (var problem = JsonDocument.Parse(await refusal.Content.ReadAsStringAsync()))
+        {
+            problem.RootElement.GetProperty("code").GetString().Should().Be("trust.verification.not-requestable");
+            problem.RootElement.GetProperty("detail").GetString().Should().Be(
+                "Ask for this check on the page of the home or the item it is about.");
+        }
+
+        (await ChecksAsync(person)).Should().Equal(asked, "nothing is opened");
+    }
+
     // ── A restriction on their money ───────────────────────────────────
 
     /// <summary>How a new member comes to use money, before anybody has checked who they are.</summary>
@@ -426,7 +528,9 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
 
         await DecideAsync(await AskAboutSomethingTheyRunAsync(person, kind), Approve);
 
-        (await StandingAsync(person)).Money.Should().Be(FinancialAccountStatus.Restricted);
+        var standing = await StandingAsync(person);
+        standing.Money.Should().Be(FinancialAccountStatus.Restricted);
+        standing.Recommended.Should().Be("unverified", "nobody has checked who they are since");
     }
 
     // ── Bringing somebody back ───────────────────────────────────
@@ -574,13 +678,14 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
 
     /// <summary>
     /// Everything a check can give somebody: their standing, their badges, the countries Trust and Location
-    /// each say they live in, and points.
+    /// each say they live in, the one their suggestions come from, and points.
     /// </summary>
     private sealed record Held(
         Standing Standing,
         IReadOnlyList<BadgeType> Badges,
         IReadOnlyList<string> Countries,
         IReadOnlyList<string> Residencies,
+        string? SuggestedCountry,
         IReadOnlyList<string> Awards);
 
     private async Task<Held> HeldAsync(Person person)
@@ -596,6 +701,8 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
 
         var residencies = await services.GetRequiredService<IVerifiedResidencyRepository>().ListByUserAsync(member);
 
+        var signals = await services.GetRequiredService<ISignalStore>().ReadRecentAsync(member, 100);
+
         var points = await services.GetRequiredService<IReputationProfileRepository>()
             .ListEventsAsync(member, new PaginationRequest { PageSize = 50 });
 
@@ -607,7 +714,19 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
                 .. residencies.Where(residency => residency.IsVerifiedAt(DateTimeOffset.UtcNow))
                     .Select(residency => residency.CountryCode.Value)
             ],
+            signals.FirstOrDefault(signal => signal.Kind == SignalKind.Location)?.Context.CountryCode,
             [.. points.Items.Where(entry => entry.SourceType == "verification").Select(entry => entry.ActionType)]);
+    }
+
+    /// <summary>The check that the only country they live in rests on, and when it runs out.</summary>
+    private async Task<(Guid? Check, DateTimeOffset? Until)> ResidencyAsync(Person person)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        var residency = (await scope.ServiceProvider.GetRequiredService<IVerifiedResidencyRepository>()
+            .ListByUserAsync(UserId.From(person.Id))).Single();
+
+        return (residency.VerificationId, residency.ExpiresAt);
     }
 
     /// <summary>Every check on the person, as their own list names them.</summary>
@@ -634,17 +753,21 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         _ => AskAboutSomethingTheyRunAsync(person, kind)
     };
 
-    private static async Task<Guid> AskAboutSomethingTheyRunAsync(Person person, string type) =>
-        await AskAsync(person, Verifications, new
-        {
-            type,
-            documents = new[]
+    /// <summary>A check on a home or an item of theirs, asked for the way the module that shows it does.</summary>
+    private async Task<Guid> AskAboutAPageAsync(Person owner, string kind, string paper, string countryCode)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        var asked = await scope.ServiceProvider.GetRequiredService<ITrustVerificationSubmission>().SubmitAsync(
+            new TrustVerificationSubmissionRequest
             {
-                new
-                {
-                    documentType = "BusinessRegistration",
-                    documentReference = await person.Client.UploadDocumentAsync()
-                }
-            }
-        });
+                VerificationType = kind,
+                SubmittedBy = owner.Id,
+                Subject = TrustVerificationSubject.For(kind, Guid.NewGuid()),
+                Evidence = [TrustVerificationEvidence.Document(await owner.Client.UploadIdentityPhotoAsync(), paper)],
+                CountryCode = countryCode
+            });
+
+        return asked.Value.VerificationId;
+    }
 }

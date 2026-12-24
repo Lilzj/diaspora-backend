@@ -184,9 +184,17 @@ public sealed class ReapplyVerificationOutcomeCommandHandler
     /// verified in one country holds <c>Country</c>, and a type-only check would refuse to
     /// finish an approval for their second one. That case is real — see the relocation flow.
     /// </para>
+    /// <para>
+    /// A check on a page gives the member nothing, so there is never anything left to apply (24 Dec 2026).
+    /// </para>
     /// </summary>
     private static bool AlreadyApplied(TrustProfile profile, VerificationType type, string? country)
     {
+        if (type.IsAboutAPage())
+        {
+            return true;
+        }
+
         if (type is VerificationType.Country or VerificationType.Residence)
         {
             return country is not null

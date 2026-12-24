@@ -43,6 +43,11 @@ public static class RiskPolicy
     /// verification type answers it. A spike is upheld reports against three different pieces of the
     /// member's content within seven days.
     /// </para>
+    /// <para>
+    /// No grant answers for a page (24 Dec 2026): an honest check on one home says nothing about a forged paper for
+    /// another. Only an approval of the same page does, and the caller leaves such a rejection out, because a signal
+    /// does not say which page it was about.
+    /// </para>
     /// </summary>
     public static RiskAssessment Assess(
         IEnumerable<RiskSignal> signals,

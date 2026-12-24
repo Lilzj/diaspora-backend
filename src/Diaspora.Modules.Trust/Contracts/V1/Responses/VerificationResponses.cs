@@ -45,6 +45,18 @@ public sealed record VerificationResponse
 
     /// <summary>Whether the member may appeal this outcome right now.</summary>
     public bool CanAppeal { get; init; }
+
+    /// <summary>
+    /// What the check is about when it is not about the member, such as <c>Business</c>, <c>Organization</c>,
+    /// <c>HousingListing</c> or <c>MarketplaceListing</c> (24 Dec 2026). Null when it is about them.
+    /// </summary>
+    public string? SubjectType { get; init; }
+
+    /// <summary>
+    /// Which one: its identifier on the routes of whoever keeps it, such as the listing's. Null when the check is about
+    /// the member.
+    /// </summary>
+    public Guid? SubjectId { get; init; }
 }
 
 /// <summary>
@@ -63,6 +75,18 @@ public sealed record VerificationDetailResponse
     /// is in the <see cref="Reviews"/> beside the question.
     /// </summary>
     public string? SupportingNotes { get; init; }
+
+    /// <summary>
+    /// What is known about the home, the item or the business being checked, as <c>name=value</c> pairs with "; "
+    /// between them (24 Dec 2026). Staff only, and null for a check on the member themselves.
+    /// </summary>
+    public string? SubjectDetails { get; init; }
+
+    /// <summary>
+    /// What proves a claim of this kind, in the words that whoever asked was given (24 Dec 2026). Null where the names
+    /// of the documents say it.
+    /// </summary>
+    public string? WhatProvesIt { get; init; }
 
     /// <summary>
     /// The newest first. One that a later one replaced is still here, as <c>Superseded</c>, and so is a selfie.

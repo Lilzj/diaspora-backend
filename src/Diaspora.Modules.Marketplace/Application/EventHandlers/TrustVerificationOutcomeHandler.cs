@@ -8,9 +8,10 @@ namespace Diaspora.Modules.Marketplace.Application.EventHandlers;
 /// <summary>
 /// Applies Trust's approval to whichever seller or listing raised the claim.
 /// <para>
-/// <b>The only path to a verified mark anywhere in B10.</b> Nothing a seller does can set one; this
-/// handler is reachable only from a published Trust contract, which is what makes "Marketplace never
-/// owns Trust data" enforceable rather than merely stated.
+/// <b>The only path to a verified mark anywhere in B10,</b> but for a seller whom Trust had approved before
+/// they asked (<c>ApplyStandingVerification</c>). Nothing a seller does can set one; this handler is
+/// reachable only from a published Trust contract, which is what makes "Marketplace never owns Trust
+/// data" enforceable rather than merely stated.
 /// </para>
 /// <para>
 /// The work itself lives in <see cref="TrustOutcomeApplier"/>, shared with the handler for the three

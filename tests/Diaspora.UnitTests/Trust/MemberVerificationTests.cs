@@ -1,6 +1,7 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Trust.V1.Events;
+using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Modules.Trust.Application.EventHandlers;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
@@ -44,6 +45,11 @@ public sealed class MemberVerificationTests
     public void Three_kinds_of_check_verify_the_member() =>
         Enum.GetValues<VerificationType>().Where(type => type.VerifiesTheMember()).Should().BeEquivalentTo(
             [VerificationType.Diaspora, VerificationType.Identity, VerificationType.Country]);
+
+    [Fact]
+    public void Two_kinds_of_check_are_about_a_page_and_not_about_its_owner() =>
+        Enum.GetValues<VerificationType>().Where(type => type.IsAboutAPage()).Should().BeEquivalentTo(
+            [VerificationType.HousingListing, VerificationType.MarketplaceListing]);
 
     // ── Losing a check ───────────────────────────────────
 
@@ -93,6 +99,38 @@ public sealed class MemberVerificationTests
         await WithdrawAsync(withdrawn);
 
         _identity.Told.Should().Equal(TrustDecisionOutcome.Revoked);
+    }
+
+    /// <summary>
+    /// Location keeps one check for each country, so it has to be told which one the residency rests on now
+    /// (24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task A_withdrawn_country_check_names_the_other_one_on_that_country()
+    {
+        var withdrawn = Granted(VerificationType.Country, "MU");
+        var other = Granted(VerificationType.Country, "MU");
+        Holds(withdrawn, Granted(VerificationType.Country, "CA"), other);
+
+        await WithdrawAsync(withdrawn);
+
+        Withdrawal().ResidencyRestsOn.Should().Be(new StandingVerification
+        {
+            VerificationId = other.Id.Value,
+            VerificationType = "Country",
+            ApprovedAt = Now
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task A_withdrawal_names_no_other_check_when_none_is_on_that_country(VerificationType type)
+    {
+        Holds(Granted(type), Granted(VerificationType.Country, "CA"));
+
+        await WithdrawAsync(Granted(type, "MU"));
+
+        Withdrawal().ResidencyRestsOn.Should().BeNull();
     }
 
     [Theory]
@@ -223,18 +261,24 @@ public sealed class MemberVerificationTests
     private void Holds(params VerificationRequest[] granted) =>
         _verifications.ListGrantedAsync(Member, Now, Arg.Any<CancellationToken>()).Returns(granted);
 
-    private static VerificationRequest Queued(VerificationType type)
+    private static VerificationRequest Queued(VerificationType type, string? country = null)
     {
         var request = VerificationRequest.Open(Member, type, Now);
+
+        if (country is not null)
+        {
+            request.WithResidencyClaim(country, arrivalDate: null, expertiseAreas: null);
+        }
+
         request.AttachDocument(VerificationDocumentType.Other, "storage/key", Now);
         request.Queue(Now, TimeSpan.FromHours(48));
 
         return request;
     }
 
-    private static VerificationRequest Granted(VerificationType type)
+    private static VerificationRequest Granted(VerificationType type, string? country = null)
     {
-        var request = Queued(type);
+        var request = Queued(type, country);
         request.Approve(Reviewer, "Compliance", null, Now);
         request.ClearDomainEvents();
 

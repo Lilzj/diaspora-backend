@@ -23,7 +23,7 @@ public sealed class VerificationRevokedConsumer
         VerificationRevokedIntegrationEvent integrationEvent)
     {
         var values = Values();
-        values["verificationType"] = integrationEvent.VerificationType;
+        values["verificationType"] = KindOfCheck.InWords(integrationEvent.VerificationType);
         values["reason"] = integrationEvent.Reason;
         values["revokedAt"] = integrationEvent.RevokedAt;
         values["reasontext"] = string.IsNullOrWhiteSpace(integrationEvent.Reason)

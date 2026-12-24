@@ -18,7 +18,7 @@ public sealed class VerificationMoreInformationConsumer
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
         var values = Values();
-        values["verificationType"] = integrationEvent.VerificationType;
+        values["verificationType"] = KindOfCheck.InWords(integrationEvent.VerificationType);
         values["details"] = integrationEvent.Details.Trim().TrimEnd('.') + ".";
 
         yield return Trigger(

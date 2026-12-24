@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
+using Diaspora.Modules.Marketplace.Infrastructure.Trust;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Marketplace.Application.Services;
@@ -35,17 +36,20 @@ public sealed class TrustOutcomeApplier
 {
     private readonly ISellerProfileRepository _sellers;
     private readonly IMarketplaceListingRepository _listings;
+    private readonly MarketplaceTrustVerificationProvider _trust;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<TrustOutcomeApplier> _logger;
 
     public TrustOutcomeApplier(
         ISellerProfileRepository sellers,
         IMarketplaceListingRepository listings,
+        MarketplaceTrustVerificationProvider trust,
         IUnitOfWork unitOfWork,
         ILogger<TrustOutcomeApplier> logger)
     {
         _sellers = sellers;
         _listings = listings;
+        _trust = trust;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -74,7 +78,20 @@ public sealed class TrustOutcomeApplier
 
         if (seller is not null)
         {
-            seller.ApplyVerificationDecision(state, verificationId, badge, reason, decidedAt);
+            // The badge goes with the last check that gives it (24 Dec 2026). Trust is asked what stands now, because
+            // the events of two checks arrive in no fixed order: the other one may be gone as well by the time this
+            // is read, and nobody here listened to that.
+            if (state is ListingVerificationState.Revoked or ListingVerificationState.None
+                && await _trust.FindStandingAsync(seller, cancellationToken) is { } other)
+            {
+                seller.ApplyStandingVerification(
+                    other.VerificationId, other.VerificationType, other.ApprovedAt, decidedAt);
+            }
+            else
+            {
+                seller.ApplyVerificationDecision(state, verificationId, badge, reason, decidedAt);
+            }
+
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             _logger.LogInformation(

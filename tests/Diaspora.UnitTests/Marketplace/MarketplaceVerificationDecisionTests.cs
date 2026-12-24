@@ -1,5 +1,6 @@
 using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Errors;
+using Diaspora.Modules.Marketplace.Domain.Events;
 using Diaspora.Modules.Marketplace.Domain.ValueObjects;
 using Diaspora.SharedKernel.Results;
 using Diaspora.UnitTests.Marketplace.TestData;
@@ -112,6 +113,25 @@ public sealed class MarketplaceVerificationDecisionTests
 
         seller.IsVerified.Should().BeFalse();
         seller.TrustMark.VerificationId.Should().BeNull("a later approval of it must not find this seller");
+    }
+
+    /// <summary>
+    /// Trust approved it before they asked (24 Dec 2026). The mark keeps that date, so that its withdrawal is never taken
+    /// for an older decision, and the change is dated when the page changed.
+    /// </summary>
+    [Fact]
+    public void A_check_passed_earlier_is_dated_by_trust_and_announced_as_of_now()
+    {
+        var seller = MarketplaceFixtures.Seller();
+        var check = Guid.NewGuid();
+        var passed = Asked.AddMonths(-8);
+
+        seller.ApplyStandingVerification(check, "Identity", passed, Asked);
+        seller.ApplyStandingVerification(check, "Identity", passed, Asked.AddDays(1));
+
+        seller.TrustMark.Should().Be(ListingTrustMark.Verified(check, "Identity", passed));
+        seller.DomainEvents.OfType<SellerVerificationChangedDomainEvent>()
+            .Should().ContainSingle("asking again is no news").Which.ChangedAt.Should().Be(Asked);
     }
 
     // ── The two subjects ─────────────────────────────────────────────────────────────────────

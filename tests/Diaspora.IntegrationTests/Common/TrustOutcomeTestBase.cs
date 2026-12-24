@@ -121,6 +121,21 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
             arrivalDate = new DateOnly(2020, 3, 1)
         });
 
+    /// <summary>A check on a business or an organisation, asked for on Trust's own form.</summary>
+    protected static async Task<Guid> AskAboutSomethingTheyRunAsync(Person person, string type) =>
+        await AskAsync(person, Verifications, new
+        {
+            type,
+            documents = new[]
+            {
+                new
+                {
+                    documentType = "BusinessRegistration",
+                    documentReference = await person.Client.UploadDocumentAsync()
+                }
+            }
+        });
+
     /// <summary>Opens a check and gives its id.</summary>
     protected static async Task<Guid> AskAsync(Person person, string route, object request) =>
         (await IdentityApiClient.ReadDataAsync<Asked>(
@@ -138,6 +153,25 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         Evidence(await person.Client.UploadIdentityPhotoAsync());
 
     protected static object Evidence(Guid document) => new { evidenceMediaIds = new[] { document } };
+
+    /// <summary>The same with the kind of paper each file is, for a check that asks for it (24 Dec 2026).</summary>
+    protected static object Papers(params (Guid File, string Kind)[] papers) => new
+    {
+        documents = papers.Select(paper => new { mediaId = paper.File, documentType = paper.Kind }).ToArray()
+    };
+
+    /// <summary>One new file for each kind of paper.</summary>
+    protected static async Task<object> PapersAsync(Person person, params string[] kinds)
+    {
+        var papers = new List<(Guid File, string Kind)>();
+
+        foreach (var kind in kinds)
+        {
+            papers.Add((await person.Client.UploadIdentityPhotoAsync(), kind));
+        }
+
+        return Papers([.. papers]);
+    }
 
     /// <summary>The reviewer who decides everything in one test.</summary>
     protected async Task<Person> ReviewerAsync() => _reviewer ??= await StaffAsync();
@@ -306,6 +340,39 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
     protected static async Task<VerificationDetailResponse> ReadCheckAsync(Person reader, Guid check) =>
         await IdentityApiClient.ReadDataAsync<VerificationDetailResponse>(
             await reader.Client.GetAsync($"{Verifications}/{check}"));
+
+    /// <summary>What a check says it is about, and what proves that, for whoever has to compare the papers with it.</summary>
+    protected sealed record Sheet
+    {
+        public required About Verification { get; init; }
+
+        public string? SubjectDetails { get; init; }
+
+        public string? WhatProvesIt { get; init; }
+    }
+
+    protected sealed record About
+    {
+        public string? SubjectType { get; init; }
+
+        public Guid? SubjectId { get; init; }
+    }
+
+    protected static async Task<Sheet> ReadSheetAsync(Person reader, Guid check) =>
+        await IdentityApiClient.ReadDataAsync<Sheet>(await reader.Client.GetAsync($"{Verifications}/{check}"));
+
+    /// <summary>
+    /// Everything Trust says about somebody on their own profile: their level, their badges, their countries and one row
+    /// for each kind of check.
+    /// </summary>
+    protected async Task<TrustProfileResponse> ProfileAsync(Person person)
+    {
+        // Confirming a phone number is a check of its own, and a newcomer's has not been delivered yet.
+        await Factory.DrainOutboxAsync();
+
+        return await IdentityApiClient.ReadDataAsync<TrustProfileResponse>(
+            await person.Client.GetAsync("/api/v1/trust/profile"));
+    }
 
     protected static async Task<string> AccessAsync(Person person) =>
         (await IdentityApiClient.ReadDataAsync<AccessStateResponse>(

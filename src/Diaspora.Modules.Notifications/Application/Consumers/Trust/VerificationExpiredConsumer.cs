@@ -23,7 +23,7 @@ public sealed class VerificationExpiredConsumer
         VerificationExpiredIntegrationEvent integrationEvent)
     {
         var values = Values();
-        values["verificationType"] = integrationEvent.VerificationType;
+        values["verificationType"] = KindOfCheck.InWords(integrationEvent.VerificationType);
         values["targetCountry"] = integrationEvent.TargetCountry ?? string.Empty;
         values["expiredAt"] = integrationEvent.ExpiredAt;
 

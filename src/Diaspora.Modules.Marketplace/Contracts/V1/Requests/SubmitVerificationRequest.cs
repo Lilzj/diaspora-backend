@@ -13,8 +13,23 @@ public sealed record SubmitVerificationRequest
     /// <summary>
     /// Media identifiers for the supporting documents — a receipt, a registration certificate, a
     /// serial-number photograph. Uploaded through Media beforehand.
+    /// <para>
+    /// These do not say what they are, so each is taken for what such a check is usually proved with: proof of
+    /// ownership for a listing, a business registration for a business, and an identity card for somebody who sells as
+    /// themselves.
+    /// </para>
     /// </summary>
     public IReadOnlyList<Guid>? EvidenceMediaIds { get; init; }
+
+    /// <summary>The papers, each with what it is (24 Dec 2026).</summary>
+    public IReadOnlyList<MarketplaceVerificationDocumentRequest>? Documents { get; init; }
+
+    /// <summary>
+    /// A photo of the seller's own face, as a Media identifier (24 Dec 2026). Somebody who sells as themselves is checked
+    /// as a person, which takes one, unless Trust has approved their identity already. A business and a listing need
+    /// none.
+    /// </summary>
+    public Guid? SelfieMediaId { get; init; }
 
     /// <summary>Anything the claimant wants the reviewer to read. Trust displays it, never parses it.</summary>
     public string? Notes { get; init; }
