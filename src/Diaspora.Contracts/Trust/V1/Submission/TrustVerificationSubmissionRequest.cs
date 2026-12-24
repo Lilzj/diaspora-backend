@@ -28,6 +28,10 @@ public sealed record TrustVerificationSubmissionRequest
     /// <c>Phone</c> and <c>Email</c> are refused with <c>trust.verification.not-requestable</c>. Identity vouches
     /// for those when the member confirms them, and nobody can ask for them.
     /// </para>
+    /// <para>
+    /// <c>HousingListing</c> and <c>MarketplaceListing</c> are about one page and not about the member (24 Dec 2026).
+    /// They are refused in the same way without a <see cref="Subject"/> that says which page.
+    /// </para>
     /// </summary>
     public required string VerificationType { get; init; }
 
@@ -64,6 +68,12 @@ public sealed record TrustVerificationSubmissionRequest
     /// </summary>
     public IReadOnlyList<TrustVerificationEvidence> Evidence { get; init; } = [];
 
+    /// <summary>
+    /// A photo of the member's own face, as a Media reference (24 Dec 2026). A reviewer compares it with the document,
+    /// so an <c>Identity</c> check is refused without one. A check on something they run has no use for it.
+    /// </summary>
+    public Guid? SelfieMediaId { get; init; }
+
     /// <summary>Free text from the submitter. Truncated by Trust, never interpreted by it.</summary>
     public string? SupportingNotes { get; init; }
 
@@ -81,7 +91,8 @@ public sealed record TrustVerificationSubmissionRequest
 
     /// <summary>
     /// The module raising the claim — <c>Providers</c>, <c>Marketplace</c>. Recorded on the
-    /// request, emitted in telemetry, and shown to the reviewer as the claim's provenance.
+    /// request and emitted in telemetry. A reviewer is shown the <see cref="Subject"/>, which says
+    /// what the claim is about and so where it comes from.
     /// </summary>
     public string? RequestedBy { get; init; }
 

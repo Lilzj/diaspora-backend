@@ -11,7 +11,8 @@ namespace Diaspora.Modules.Housing.Domain.ValueObjects;
 /// constructor a handler can reach that produces a verified mark, and that is the point: a module
 /// that could mark its own landlords verified would be the platform vouching for whoever asked.
 /// The only path to <see cref="HousingVerificationState.Verified"/> is <see cref="FromOutcome"/>,
-/// called from the Trust integration-event handler.
+/// called from the Trust integration-event handler, and with a check that Trust had approved before a landlord
+/// asked for one (24 Dec 2026).
 /// </para>
 /// <para>
 /// <b>It is a cache and it is allowed to be stale, but only in the safe direction.</b> A

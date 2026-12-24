@@ -1,8 +1,10 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Marketplace.Application.Services;
+using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Marketplace.Infrastructure.Trust;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Marketplace.Application.Sellers;
@@ -13,6 +15,10 @@ namespace Diaspora.Modules.Marketplace.Application.Sellers;
 /// Trust is asked first and the profile is stamped second: the case identifier it returns is what
 /// lets the outcome find this seller again, and a claim recorded without one is a claim whose
 /// approval arrives with nowhere to land.
+/// </para>
+/// <para>
+/// <b>Somebody who sells as themselves may have been checked already (24 Dec 2026).</b> They are verified at once, by
+/// that check, and nothing is asked of them or of a reviewer.
 /// </para>
 /// </summary>
 public sealed class SubmitSellerVerificationCommandHandler
@@ -50,23 +56,14 @@ public sealed class SubmitSellerVerificationCommandHandler
         var caller = _authorization.CallerId!;
 
         var submitted = await _trust.SubmitSellerAsync(
-            seller.Value,
-            caller,
-            command.Request?.EvidenceMediaIds ?? [],
-            command.Request?.Notes,
-            cancellationToken);
+            seller.Value, caller, command.Request, cancellationToken);
 
         if (submitted.IsFailure)
         {
             return Result.Failure(submitted.Error);
         }
 
-        var (verificationId, isAnswer) = submitted.Value;
-
-        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        var recorded = isAnswer && seller.Value.TrustMark.VerificationId == verificationId
-            ? Result.Success()
-            : seller.Value.SubmitForVerification(_clock.UtcNow, caller, verificationId);
+        var recorded = Record(seller.Value, caller, submitted.Value);
 
         if (recorded.IsFailure)
         {
@@ -76,5 +73,21 @@ public sealed class SubmitSellerVerificationCommandHandler
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success();
+    }
+
+    private Result Record(SellerProfile seller, UserId caller, MarketplaceVerificationCase asked)
+    {
+        if (asked.Standing is { } standing)
+        {
+            seller.ApplyStandingVerification(
+                standing.VerificationId, standing.VerificationType, standing.ApprovedAt, _clock.UtcNow);
+
+            return Result.Success();
+        }
+
+        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
+        return asked.IsAnswer && seller.TrustMark.VerificationId == asked.VerificationId
+            ? Result.Success()
+            : seller.SubmitForVerification(_clock.UtcNow, caller, asked.VerificationId);
     }
 }

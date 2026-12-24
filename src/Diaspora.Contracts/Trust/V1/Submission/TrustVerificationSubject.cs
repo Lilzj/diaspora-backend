@@ -73,4 +73,10 @@ public static class TrustVerificationSubjectTypes
 
     /// <summary>A professional practising credential.</summary>
     public const string Professional = "Professional";
+
+    /// <summary>One home on Housing, and not its landlord (24 Dec 2026).</summary>
+    public const string HousingListing = "HousingListing";
+
+    /// <summary>One item on the Marketplace, and not its seller (24 Dec 2026).</summary>
+    public const string MarketplaceListing = "MarketplaceListing";
 }

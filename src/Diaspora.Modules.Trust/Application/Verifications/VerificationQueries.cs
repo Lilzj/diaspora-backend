@@ -4,6 +4,7 @@ using Diaspora.Modules.Trust.Application.Mapping;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Extensibility;
 using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
@@ -78,19 +79,22 @@ public sealed class GetVerificationQueryHandler
     private readonly DocumentLinkFactory _links;
     private readonly ReviewFiles _files;
     private readonly IMemberProfileService _members;
+    private readonly VerificationTypeHandlerRegistry _handlers;
 
     public GetVerificationQueryHandler(
         IVerificationRequestRepository verifications,
         ICurrentUser currentUser,
         DocumentLinkFactory links,
         ReviewFiles files,
-        IMemberProfileService members)
+        IMemberProfileService members,
+        VerificationTypeHandlerRegistry handlers)
     {
         _verifications = verifications;
         _currentUser = currentUser;
         _links = links;
         _files = files;
         _members = members;
+        _handlers = handlers;
     }
 
     public async Task<Result<VerificationDetailResponse>> Handle(
@@ -135,7 +139,10 @@ public sealed class GetVerificationQueryHandler
                 cancellationToken)
             : new Dictionary<Guid, string>();
 
-        var detail = verification.ToDetailResponse(urls, forStaff: isStaff);
+        var detail = verification.ToDetailResponse(urls, forStaff: isStaff) with
+        {
+            WhatProvesIt = _handlers.For(verification.Type)?.WhatProvesIt
+        };
 
         if (!isStaff)
         {

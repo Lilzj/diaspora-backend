@@ -72,21 +72,17 @@ public sealed class SubmitListingVerificationCommandHandler
         var caller = _authorization.CallerId!;
 
         var submitted = await _trust.SubmitListingAsync(
-            listing,
-            caller,
-            command.Request?.EvidenceMediaIds ?? [],
-            command.Request?.Notes,
-            cancellationToken);
+            listing, seller.Value, caller, command.Request, cancellationToken);
 
         if (submitted.IsFailure)
         {
             return Result.Failure(submitted.Error);
         }
 
-        var (verificationId, isAnswer) = submitted.Value;
+        var verificationId = submitted.Value.VerificationId;
 
         // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        var recorded = isAnswer && listing.TrustMark.VerificationId == verificationId
+        var recorded = submitted.Value.IsAnswer && listing.TrustMark.VerificationId == verificationId
             ? Result.Success()
             : listing.SubmitForVerification(_clock.UtcNow, caller, verificationId);
 

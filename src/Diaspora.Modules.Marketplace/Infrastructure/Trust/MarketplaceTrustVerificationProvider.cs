@@ -1,4 +1,6 @@
 using Diaspora.Contracts.Trust.V1.Submission;
+using Diaspora.Contracts.Trust.V1.Verification;
+using Diaspora.Modules.Marketplace.Contracts.V1.Requests;
 using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
@@ -17,10 +19,10 @@ namespace Diaspora.Modules.Marketplace.Infrastructure.Trust;
 /// referencing the module that decides.
 /// </para>
 /// <para>
-/// <b>What it may do is ask.</b> Approval, rejection, revocation, badge assignment and outcome
-/// publication are Trust's alone and are not reachable from here — which is why the methods return
-/// a case identifier rather than a decision, and why nothing in this file can set a
-/// <c>ListingTrustMark</c> to verified. Beside it they say whether the ask answered a reviewer who had wanted more.
+/// <b>What it may do is ask, and read what Trust decided before (24 Dec 2026).</b> Approval, rejection,
+/// revocation, badge assignment and outcome publication are Trust's alone and are not reachable from
+/// here — which is why the methods return a <see cref="MarketplaceVerificationCase"/> rather than a
+/// decision, and why nothing in this file can set a <c>ListingTrustMark</c> to verified.
 /// </para>
 /// <para>
 /// <b>The dependency is optional by design.</b> A deployment that does not load Trust has no
@@ -31,19 +33,39 @@ namespace Diaspora.Modules.Marketplace.Infrastructure.Trust;
 /// </summary>
 public sealed class MarketplaceTrustVerificationProvider
 {
+    /// <summary>The check on a person, which is the check on somebody who sells as themselves.</summary>
+    private const string Identity = "Identity";
+
     private readonly ITrustVerificationSubmission? _submission;
+    private readonly IMemberVerificationReader? _verifications;
     private readonly ILogger<MarketplaceTrustVerificationProvider> _logger;
 
     public MarketplaceTrustVerificationProvider(
         ILogger<MarketplaceTrustVerificationProvider> logger,
-        ITrustVerificationSubmission? submission = null)
+        ITrustVerificationSubmission? submission = null,
+        IMemberVerificationReader? verifications = null)
     {
         _submission = submission;
+        _verifications = verifications;
         _logger = logger;
     }
 
     /// <summary>Whether this deployment has a verification engine at all.</summary>
     public bool IsAvailable => _submission is not null;
+
+    /// <summary>
+    /// The approved check that verifies this seller, or null when none stands (24 Dec 2026). Only somebody who sells as
+    /// themselves can have one: a business may have changed since it was checked.
+    /// </summary>
+    public async Task<StandingVerification?> FindStandingAsync(
+        SellerProfile seller, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(seller);
+
+        return seller.Identity.Kind == Domain.Enums.SellerKind.Business || _verifications is null
+            ? null
+            : await _verifications.FindStandingAsync(seller.OwnerUserId.Value, Identity, cancellationToken);
+    }
 
     /// <summary>
     /// Asks Trust to verify a seller.
@@ -53,9 +75,10 @@ public sealed class MarketplaceTrustVerificationProvider
     /// model closed.
     /// </para>
     /// <para>
-    /// An identity check also needs a selfie, and the contract between modules has no field for one.
-    /// So somebody selling as themselves files the check with Trust first, and an ask from here
-    /// joins it while it is open. On its own the ask is refused, and Trust says why.
+    /// <b>Somebody selling as themselves is checked as a person, and once is enough (24 Dec 2026).</b>
+    /// When Trust has approved their identity, they are answered with that check. Anybody else sends a
+    /// selfie with their document, or asks while an identity check of theirs is open, and the profile
+    /// then hears that decision.
     /// </para>
     /// <para>
     /// The registration number and legal name go in the opaque metadata bag, where Trust displays
@@ -63,16 +86,14 @@ public sealed class MarketplaceTrustVerificationProvider
     /// have learned what a marketplace seller is, and the next vertical would need a Trust change.
     /// </para>
     /// </summary>
-    public async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitSellerAsync(
+    public async Task<Result<MarketplaceVerificationCase>> SubmitSellerAsync(
         SellerProfile seller,
         UserId requestedBy,
-        IReadOnlyList<Guid> evidenceMediaIds,
-        string? notes,
+        SubmitVerificationRequest? sent,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(seller);
         ArgumentNullException.ThrowIfNull(requestedBy);
-        ArgumentNullException.ThrowIfNull(evidenceMediaIds);
 
         var isBusiness = seller.Identity.Kind == Domain.Enums.SellerKind.Business;
 
@@ -96,7 +117,7 @@ public sealed class MarketplaceTrustVerificationProvider
         return await SubmitAsync(
             new TrustVerificationSubmissionRequest
             {
-                VerificationType = isBusiness ? "Business" : "Identity",
+                VerificationType = isBusiness ? "Business" : Identity,
                 SubmittedBy = requestedBy.Value,
                 // A business claim names the seller profile, because two shops owned by one member
                 // must be distinguishable — the gap B3.0.2's subject model closed. An individual
@@ -106,8 +127,9 @@ public sealed class MarketplaceTrustVerificationProvider
                         ? TrustVerificationSubjectTypes.Business
                         : TrustVerificationSubjectTypes.Member,
                     isBusiness ? seller.Id.Value : seller.OwnerUserId.Value),
-                Evidence = Documents(evidenceMediaIds, isBusiness ? "BusinessRegistration" : "NationalId"),
-                SupportingNotes = notes,
+                Evidence = Evidence(sent, isBusiness ? "BusinessRegistration" : "NationalId"),
+                SelfieMediaId = isBusiness ? null : sent?.SelfieMediaId,
+                SupportingNotes = sent?.Notes,
                 RequestedBy = MarketplaceModuleMetadata.Name,
                 CountryCode = seller.PrimaryCountryCode,
                 Metadata = metadata
@@ -118,39 +140,45 @@ public sealed class MarketplaceTrustVerificationProvider
     /// <summary>
     /// Asks Trust to vouch for a particular listing.
     /// <para>
-    /// Submitted as <c>Organization</c> against the listing's identifier. A listing-level claim is
-    /// a narrower thing than a seller-level one — it says "this particular item is what it appears
-    /// to be", which is the claim that matters on a high-value or counterfeit-prone item — and
-    /// keeping the two subjects distinct is what lets a verified seller still have one listing
-    /// reviewed.
+    /// A listing-level claim is a narrower thing than a seller-level one — it says "this particular
+    /// item is what it appears to be", which is the claim that matters on a high-value or
+    /// counterfeit-prone item — and keeping the two subjects distinct is what lets a verified seller
+    /// still have one listing reviewed.
+    /// </para>
+    /// <para>
+    /// <b>A kind of its own since 24 Dec 2026.</b> It was filed as an <c>Organization</c>, and Trust badges a
+    /// member by the kind of check they passed, so an item would have made an organisation of its seller.
     /// </para>
     /// </summary>
-    public async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitListingAsync(
+    public async Task<Result<MarketplaceVerificationCase>> SubmitListingAsync(
         MarketplaceListing listing,
+        SellerProfile seller,
         UserId requestedBy,
-        IReadOnlyList<Guid> evidenceMediaIds,
-        string? notes,
+        SubmitVerificationRequest? sent,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(listing);
+        ArgumentNullException.ThrowIfNull(seller);
         ArgumentNullException.ThrowIfNull(requestedBy);
-        ArgumentNullException.ThrowIfNull(evidenceMediaIds);
 
         return await SubmitAsync(
             new TrustVerificationSubmissionRequest
             {
-                VerificationType = "Organization",
+                VerificationType = "MarketplaceListing",
                 SubmittedBy = requestedBy.Value,
                 Subject = TrustVerificationSubject.For(
-                    TrustVerificationSubjectTypes.Organization, listing.Id.Value),
-                Evidence = Documents(evidenceMediaIds, "OrganizationDocument"),
-                SupportingNotes = notes,
+                    TrustVerificationSubjectTypes.MarketplaceListing, listing.Id.Value),
+                Evidence = Evidence(sent, "ProofOfOwnership"),
+                SupportingNotes = sent?.Notes,
                 RequestedBy = MarketplaceModuleMetadata.Name,
                 CountryCode = listing.Location.CountryCode,
                 Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["listingTitle"] = listing.Title.Value,
                     ["sellerId"] = listing.SellerId.Value.ToString(),
+
+                    // Whose name the papers should carry.
+                    ["sellerName"] = seller.Identity.VerifiableName,
                     ["categoryKey"] = listing.CategoryKey,
                     ["slug"] = listing.Slug.Value
                 }
@@ -159,28 +187,46 @@ public sealed class MarketplaceTrustVerificationProvider
     }
 
     /// <summary>
-    /// The evidence, named as the kind of document that proves the claim. Trust reads one sent without
-    /// a name as "Other", which none of these claims accepts.
+    /// The papers, each named as what it is, or as <paramref name="unnamed"/> when nobody said. Trust reads one sent
+    /// without a name as "Other", which none of these claims accepts.
     /// </summary>
-    private static IReadOnlyList<TrustVerificationEvidence> Documents(
-        IReadOnlyList<Guid> mediaIds, string documentType) =>
-        [.. mediaIds.Select(mediaId => TrustVerificationEvidence.Document(mediaId, documentType))];
+    private static IReadOnlyList<TrustVerificationEvidence> Evidence(
+        SubmitVerificationRequest? sent, string unnamed) =>
+    [
+        .. (sent?.Documents ?? []).Select(document => TrustVerificationEvidence.Document(
+            document.MediaId,
+            string.IsNullOrWhiteSpace(document.DocumentType) ? unnamed : document.DocumentType)),
+        .. (sent?.EvidenceMediaIds ?? []).Select(mediaId => TrustVerificationEvidence.Document(mediaId, unnamed))
+    ];
 
     /// <summary>
     /// Sends the claim, with no correlation identifier. Trust already answers a repeated ask with the
     /// open case for the same subject. An identifier made from the profile or the listing would find a
     /// decided case as well, so whoever was refused once could never be checked again.
     /// </summary>
-    private async Task<Result<(Guid VerificationId, bool IsAnswer)>> SubmitAsync(
+    private async Task<Result<MarketplaceVerificationCase>> SubmitAsync(
         TrustVerificationSubmissionRequest request, CancellationToken cancellationToken)
     {
         if (_submission is null)
         {
-            return Result.Failure<(Guid, bool)>(MarketplaceErrors.VerificationUnavailable);
+            return Result.Failure<MarketplaceVerificationCase>(MarketplaceErrors.VerificationUnavailable);
         }
 
         try
         {
+            // Only for a person. A business may have changed since it was checked, and an item is not its seller.
+            if (request.VerificationType == Identity
+                && _verifications is not null
+                && await _verifications.FindStandingAsync(
+                    request.SubmittedBy, Identity, cancellationToken) is { } standing)
+            {
+                return Result.Success(new MarketplaceVerificationCase
+                {
+                    VerificationId = standing.VerificationId,
+                    Standing = standing
+                });
+            }
+
             var result = await _submission.SubmitAsync(request, cancellationToken);
 
             if (result.IsFailure)
@@ -193,10 +239,14 @@ public sealed class MarketplaceTrustVerificationProvider
 
                 // Trust's own refusal reason is passed through unchanged. Replacing it with a
                 // generic message would leave the claimant unable to fix what was wrong.
-                return Result.Failure<(Guid, bool)>(result.Error);
+                return Result.Failure<MarketplaceVerificationCase>(result.Error);
             }
 
-            return Result.Success((result.Value.VerificationId, result.Value.IsAnswer));
+            return Result.Success(new MarketplaceVerificationCase
+            {
+                VerificationId = result.Value.VerificationId,
+                IsAnswer = result.Value.IsAnswer
+            });
         }
         catch (OperationCanceledException)
         {
@@ -210,8 +260,24 @@ public sealed class MarketplaceTrustVerificationProvider
                 "Submitting a {Type} verification to Trust failed.",
                 request.VerificationType);
 
-            return Result.Failure<(Guid, bool)>(MarketplaceErrors.VerificationUnavailable);
+            return Result.Failure<MarketplaceVerificationCase>(MarketplaceErrors.VerificationUnavailable);
         }
 #pragma warning restore CA1031
     }
+}
+
+/// <summary>The case that an ask is on (24 Dec 2026).</summary>
+public sealed record MarketplaceVerificationCase
+{
+    /// <summary>Trust's identifier for it. How a decision finds the page again.</summary>
+    public required Guid VerificationId { get; init; }
+
+    /// <summary>Whether the ask answered a reviewer who had wanted more.</summary>
+    public bool IsAnswer { get; init; }
+
+    /// <summary>
+    /// The check itself, when Trust had approved it before anybody asked from here. There is then no decision to wait
+    /// for. Null while a reviewer still has to read it.
+    /// </summary>
+    public StandingVerification? Standing { get; init; }
 }

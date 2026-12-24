@@ -78,7 +78,7 @@ public sealed class TrustProfileTests
         profile.RecordGrant(VerificationType.Identity, null, Now);
         profile.HasBadge(BadgeType.GovernmentIdVerified).Should().BeTrue();
 
-        profile.RecordGrantLost(VerificationType.Identity, null, "Document expired.", Now, anotherStands: false);
+        profile.RecordGrantLost(VerificationType.Identity, null, "Document expired.", Now, others: []);
 
         profile.HasBadge(BadgeType.GovernmentIdVerified).Should().BeFalse();
     }
@@ -93,7 +93,7 @@ public sealed class TrustProfileTests
         var profile = NewProfile();
         profile.RecordGrant(VerificationType.Diaspora, "GB", Now);
 
-        profile.RecordGrantLost(VerificationType.Diaspora, "GB", "Permit lapsed.", Now, anotherStands: false);
+        profile.RecordGrantLost(VerificationType.Diaspora, "GB", "Permit lapsed.", Now, others: []);
 
         profile.Tier.Should().Be(TrustTier.Provisional);
         profile.CanPublish().Should().BeFalse();
@@ -111,13 +111,94 @@ public sealed class TrustProfileTests
         profile.RecordGrant(VerificationType.Country, "CA", Now);
         profile.RecordGrant(VerificationType.Organization, null, Now);
 
-        profile.RecordGrantLost(VerificationType.Country, "MU", "The bill was altered.", Now, anotherStands: true);
-        profile.RecordGrantLost(VerificationType.Organization, null, "Struck off.", Now, anotherStands: true);
+        profile.RecordGrantLost(
+            VerificationType.Country, "MU", "The bill was altered.", Now, others: [Check(VerificationType.Country, "CA")]);
+        profile.RecordGrantLost(
+            VerificationType.Organization, null, "Struck off.", Now, others: [Check(VerificationType.Organization)]);
 
         profile.Tier.Should().Be(TrustTier.Verified);
         profile.HasBadge(BadgeType.CountryVerified, "CA").Should().BeTrue();
         profile.HasBadge(BadgeType.CountryVerified, "MU").Should().BeFalse("that is the country they lost");
         profile.HasBadge(BadgeType.VerifiedOrganization).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A new permit for the same country is a second check, and until 24 Dec 2026 the country went with either of them.
+    /// The years of residence are counted from the date that the one still standing gives.
+    /// </summary>
+    [Fact]
+    public void Losing_one_of_two_checks_on_a_country_keeps_the_country()
+    {
+        var arrived = new DateOnly(2020, 3, 1);
+        var profile = NewProfile();
+        profile.RecordGrant(VerificationType.Country, "MU", Now, arrived);
+        profile.RecordGrant(VerificationType.Country, "MU", Now, arrived.AddYears(-10));
+
+        profile.RecordGrantLost(
+            VerificationType.Country,
+            "MU",
+            "The permit was altered.",
+            Now,
+            others: [Check(VerificationType.Country, "CA"), Check(VerificationType.Country, "MU", arrived)]);
+
+        profile.Tier.Should().Be(TrustTier.Verified);
+        profile.HasBadge(BadgeType.CountryVerified, "MU").Should().BeTrue();
+        profile.Countries.Single().IsVerified.Should().BeTrue();
+        profile.Countries.Single().ArrivedOn.Should().Be(arrived);
+    }
+
+    /// <summary>
+    /// It was taken and given back in one decision until 24 Dec 2026, so somebody whose check was withdrawn was told of a
+    /// new badge.
+    /// </summary>
+    [Fact]
+    public void A_badge_that_two_kinds_of_check_give_goes_with_the_last_of_them()
+    {
+        var profile = NewProfile();
+        profile.RecordGrant(VerificationType.Professional, null, Now);
+        profile.RecordGrant(VerificationType.Employment, null, Now);
+
+        profile.RecordGrantLost(
+            VerificationType.Professional, null, "Struck off.", Now, others: [Check(VerificationType.Employment)]);
+
+        profile.HasBadge(BadgeType.ProviderVerified).Should().BeTrue();
+        profile.DomainEvents.OfType<BadgeRevokedDomainEvent>().Should().BeEmpty();
+
+        profile.RecordGrantLost(VerificationType.Employment, null, "They have left.", Now, others: []);
+
+        profile.HasBadge(BadgeType.ProviderVerified).Should().BeFalse();
+    }
+
+    public static TheoryData<VerificationType> KindsAboutAPage =>
+        [.. Enum.GetValues<VerificationType>().Where(kind => kind.IsAboutAPage())];
+
+    /// <summary>A home was checked as an organisation, so it made one of whoever let it (24 Dec 2026).</summary>
+    [Theory]
+    [MemberData(nameof(KindsAboutAPage))]
+    public void A_check_on_a_page_gives_its_owner_nothing_and_takes_nothing(VerificationType kind)
+    {
+        var profile = NewProfile();
+        profile.RecordGrant(VerificationType.Organization, null, Now);
+        var tier = profile.Tier;
+        profile.ClearDomainEvents();
+
+        profile.RecordGrant(kind, "MU", Now);
+        profile.RecordGrantLost(kind, "MU", "The deed was altered.", Now, others: []);
+
+        profile.Grants.Should().Equal(VerificationType.Organization);
+        profile.HasBadge(BadgeType.VerifiedOrganization).Should().BeTrue();
+        profile.Countries.Should().BeEmpty();
+        profile.Tier.Should().Be(tier);
+        profile.DomainEvents.Should().BeEmpty();
+    }
+
+    /// <summary>A check of theirs, as far as a profile looks at one.</summary>
+    private static VerificationRequest Check(
+        VerificationType type, string? country = null, DateOnly? arrivedOn = null)
+    {
+        var check = VerificationRequest.Open(Member, type, Now);
+
+        return country is null ? check : check.WithResidencyClaim(country, arrivedOn, expertiseAreas: null);
     }
 
     [Fact]

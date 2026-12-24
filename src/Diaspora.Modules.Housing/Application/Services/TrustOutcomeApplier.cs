@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Housing.Domain.Enums;
 using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
+using Diaspora.Modules.Housing.Infrastructure.Trust;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Housing.Application.Services;
@@ -21,17 +22,20 @@ public sealed class TrustOutcomeApplier
 {
     private readonly ILandlordProfileRepository _landlords;
     private readonly IHousingListingRepository _listings;
+    private readonly HousingTrustVerificationProvider _trust;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<TrustOutcomeApplier> _logger;
 
     public TrustOutcomeApplier(
         ILandlordProfileRepository landlords,
         IHousingListingRepository listings,
+        HousingTrustVerificationProvider trust,
         IUnitOfWork unitOfWork,
         ILogger<TrustOutcomeApplier> logger)
     {
         _landlords = landlords;
         _listings = listings;
+        _trust = trust;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -46,7 +50,19 @@ public sealed class TrustOutcomeApplier
     {
         if (await _landlords.GetByVerificationIdAsync(verificationId, cancellationToken) is { } landlord)
         {
-            landlord.ApplyVerificationOutcome(state, verificationId, badge, reason, decidedAt);
+            // The badge goes with the last check that gives it (24 Dec 2026). Trust is asked what stands now, because
+            // the events of two checks arrive in no fixed order: the other one may be gone as well by the time this
+            // is read, and nobody here listened to that.
+            if (state is HousingVerificationState.Revoked or HousingVerificationState.Unverified
+                && await _trust.FindStandingAsync(landlord, cancellationToken) is { } other)
+            {
+                landlord.ApplyStandingVerification(
+                    other.VerificationId, other.VerificationType, other.ApprovedAt, decidedAt);
+            }
+            else
+            {
+                landlord.ApplyVerificationOutcome(state, verificationId, badge, reason, decidedAt);
+            }
         }
         else if (await _listings.GetByVerificationIdAsync(verificationId, cancellationToken) is { } listing)
         {

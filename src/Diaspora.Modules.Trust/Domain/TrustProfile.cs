@@ -105,6 +105,12 @@ public sealed class TrustProfile : AggregateRoot<TrustProfileId>, IAuditableEnti
         DateTimeOffset at,
         DateOnly? arrivedOn = null)
     {
+        // The badge is the page's, and nothing here is about its owner (24 Dec 2026).
+        if (type.IsAboutAPage())
+        {
+            return;
+        }
+
         _grants.Add(type);
 
         switch (type)
@@ -158,26 +164,48 @@ public sealed class TrustProfile : AggregateRoot<TrustProfileId>, IAuditableEnti
         RederiveTier(at, $"{type} verification granted.");
     }
 
-    /// <summary>Records that a grant was lost — lapsed, revoked, or appealed away.</summary>
-    /// <param name="anotherStands">
-    /// Whether the member holds another granted check of the same kind. The grants are kept by kind, so without
-    /// this somebody verified in two countries lost their tier with either one, and an owner of two
-    /// organisations lost the badge.
+    /// <summary>
+    /// Records that a grant was lost — lapsed, revoked, or appealed away. What another check of theirs shows as well
+    /// stays theirs.
+    /// </summary>
+    /// <param name="others">
+    /// The member's other granted checks. The grants are kept by kind, so without them somebody verified in two
+    /// countries lost their tier with either one, and an owner of two organisations lost the badge. Until
+    /// 24 Dec 2026 somebody who had proved one country twice lost it with either check.
     /// </param>
     public void RecordGrantLost(
-        VerificationType type, string? countryCode, string reason, DateTimeOffset at, bool anotherStands)
+        VerificationType type,
+        string? countryCode,
+        string reason,
+        DateTimeOffset at,
+        IReadOnlyCollection<VerificationRequest> others)
     {
-        if (type is VerificationType.Country or VerificationType.Residence && countryCode is not null)
+        ArgumentNullException.ThrowIfNull(others);
+
+        if (type.IsAboutAPage())
         {
-            StandingIn(countryCode, at).RevokeResidency(at);
-            RevokeBadge(BadgeType.CountryVerified, countryCode, reason, at);
+            return;
         }
 
-        if (!anotherStands)
+        if (type is VerificationType.Country or VerificationType.Residence && countryCode is not null)
+        {
+            if (others.ShowingResidencyIn(countryCode).LongestStanding() is { } other)
+            {
+                StandingIn(countryCode, at).RestResidencyOn(other.ArrivalDate, at);
+            }
+            else
+            {
+                StandingIn(countryCode, at).RevokeResidency(at);
+                RevokeBadge(BadgeType.CountryVerified, countryCode, reason, at);
+            }
+        }
+
+        if (others.All(check => check.Type != type))
         {
             _grants.Remove(type);
 
-            foreach (var badge in BadgesImpliedBy(type))
+            // Two kinds may give one badge. It goes with the last of them.
+            foreach (var badge in BadgesImpliedBy(type).Except(_grants.SelectMany(BadgesImpliedBy)))
             {
                 RevokeBadge(badge, null, reason, at);
             }

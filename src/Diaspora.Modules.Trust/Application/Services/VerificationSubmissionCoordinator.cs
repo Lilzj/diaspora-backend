@@ -196,6 +196,12 @@ public sealed class VerificationSubmissionCoordinator
             return Result.Failure<VerificationRequest>(TrustErrors.VerificationNotRequestable);
         }
 
+        // About one page, so it has to say which.
+        if (input.Type.IsAboutAPage() && input.SubjectId is null)
+        {
+            return Result.Failure<VerificationRequest>(TrustErrors.VerificationNeedsItsPage);
+        }
+
         if (await _erased.IsErasedAsync(input.UserId.Value, cancellationToken))
         {
             return Result.Failure<VerificationRequest>(TrustErrors.ProfileNotFound);

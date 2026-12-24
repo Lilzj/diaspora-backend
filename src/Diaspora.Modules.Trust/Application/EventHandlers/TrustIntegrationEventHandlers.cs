@@ -396,7 +396,12 @@ public sealed class VerificationRevokedEventHandler
 
                 // Carried because no consumer could work it out: they see the kind of check, and not
                 // whether another one still verifies the member.
-                EndedMemberVerification = ended
+                EndedMemberVerification = ended,
+
+                // Part of a check proved no residency, so none can move to another check.
+                ResidencyRestsOn = domainEvent.Partial || ended
+                    ? null
+                    : await _verifications.FindOtherCountryCheckAsync(domainEvent, cancellationToken)
             },
             cancellationToken);
 

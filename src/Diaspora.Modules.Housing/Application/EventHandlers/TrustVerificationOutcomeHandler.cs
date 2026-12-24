@@ -6,7 +6,8 @@ using Diaspora.Modules.Housing.Domain.Enums;
 namespace Diaspora.Modules.Housing.Application.EventHandlers;
 
 /// <summary>
-/// Applies Trust's approval to the landlord or the property that asked. The only path to a verified mark in this module.
+/// Applies Trust's approval to the landlord or the property that asked. The only path to a verified mark in this module,
+/// but for a landlord whom Trust had approved before they asked (<c>ApplyStandingVerification</c>).
 /// </summary>
 public sealed class TrustVerificationOutcomeHandler
     : IntegrationEventHandler<VerificationApprovedIntegrationEvent>

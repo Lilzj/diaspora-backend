@@ -341,8 +341,8 @@ public sealed class LandlordProfile
     }
 
     /// <summary>
-    /// Applies Trust's decision. The only route to a verified landlord, and called only from the
-    /// Trust outcome handler.
+    /// Applies Trust's decision. Called only from the Trust outcome handler, and beside
+    /// <see cref="ApplyStandingVerification"/> the only route to a verified landlord.
     /// <para>
     /// A decision can be delivered late or twice, so one older than the last one applied is ignored: an old
     /// approval must not restore a badge Trust has since withdrawn.
@@ -380,6 +380,41 @@ public sealed class LandlordProfile
             Badge = badge,
             Reason = reason,
             ChangedAt = decidedAt
+        });
+    }
+
+    /// <summary>
+    /// Applies a check that Trust had approved before this landlord asked for one, or before the one they were
+    /// verified by was withdrawn (24 Dec 2026).
+    /// <para>
+    /// The mark keeps the moment Trust decided, so that a withdrawal counts whenever it arrives. The change is
+    /// reported as of now, because that is when the page changed: the notice about it is kept for a while from its
+    /// date, and one dated by a decision from last year would be gone before anybody read it.
+    /// </para>
+    /// </summary>
+    public void ApplyStandingVerification(
+        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now)
+    {
+        var previous = TrustMark.State;
+
+        TrustMark = HousingTrustMark.FromOutcome(
+            HousingVerificationState.Verified, verificationId, badge, approvedAt, reason: null);
+
+        if (previous == HousingVerificationState.Verified)
+        {
+            return;
+        }
+
+        RaiseDomainEvent(new HousingVerificationChangedDomainEvent
+        {
+            LandlordId = Id,
+            ListingId = null,
+            PreviousState = previous,
+            CurrentState = HousingVerificationState.Verified,
+            VerificationId = verificationId,
+            Badge = badge,
+            Reason = null,
+            ChangedAt = now
         });
     }
 

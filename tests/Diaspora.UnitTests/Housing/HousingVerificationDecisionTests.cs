@@ -108,6 +108,26 @@ public sealed class HousingVerificationDecisionTests
         subject.Mark().Should().Be(HousingTrustMark.Submitted(another, Asked));
     }
 
+    /// <summary>
+    /// Trust approved it before they asked (24 Dec 2026). The mark keeps that date, so that its withdrawal is never taken
+    /// for an older decision. The change is dated now: a notice that is as old as the check would have run out unread.
+    /// </summary>
+    [Fact]
+    public void A_check_passed_earlier_is_dated_by_trust_and_announced_as_of_now()
+    {
+        var landlord = HousingFixtures.Landlord();
+        var check = Guid.NewGuid();
+        var passed = Asked.AddMonths(-8);
+
+        landlord.ApplyStandingVerification(check, "Identity", passed, Asked);
+        landlord.ApplyStandingVerification(check, "Identity", passed, Asked.AddDays(1));
+
+        landlord.TrustMark.Should().Be(
+            HousingTrustMark.FromOutcome(HousingVerificationState.Verified, check, "Identity", passed, null));
+        landlord.DomainEvents.OfType<HousingVerificationChangedDomainEvent>()
+            .Should().ContainSingle("asking again is no news").Which.ChangedAt.Should().Be(Asked);
+    }
+
     // ── The two subjects ─────────────────────────────────────────────────────────────────────
 
     private sealed record Subject(

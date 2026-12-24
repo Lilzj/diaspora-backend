@@ -1,4 +1,5 @@
 using System.Globalization;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Modules.Trust.Extensibility;
@@ -117,6 +118,7 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
             AskedBy = VerificationAsker.Member,
             TargetCountry = request.CountryCode,
             SupportingNotes = request.SupportingNotes,
+            SelfieReference = request.SelfieMediaId is { } selfie ? MediaFileReference.To(selfie) : null,
             Evidence = evidence,
 
             // "Member" is stored as no subject at all, so a module submitting on a member's own

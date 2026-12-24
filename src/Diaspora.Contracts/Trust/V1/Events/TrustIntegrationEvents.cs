@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Diaspora.Contracts.Events;
+using Diaspora.Contracts.Trust.V1.Verification;
 
 namespace Diaspora.Contracts.Trust.V1.Events;
 
@@ -203,6 +204,20 @@ public sealed record VerificationRevokedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public bool? EndedMemberVerification { get; init; }
+
+    /// <summary>
+    /// The member's other approved country check on <see cref="TargetCountry"/>. Their residency there did not end with
+    /// this one, and rests on that one instead. Left out when no other stands, and for every other kind of check.
+    /// <para>
+    /// This is how things were at <see cref="RevokedAt"/>. The events of two checks arrive in no fixed order, so do not
+    /// apply it over something decided later.
+    /// </para>
+    /// <para>
+    /// Added on 24 Dec 2026, additive and optional.
+    /// </para>
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StandingVerification? ResidencyRestsOn { get; init; }
 }
 
 public sealed record AppealSubmittedIntegrationEvent : IntegrationEvent

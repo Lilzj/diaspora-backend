@@ -27,6 +27,7 @@ namespace Diaspora.Modules.Trust.Application.Services;
 public sealed class MemberRiskAssessor
 {
     private readonly IRiskSignalRepository _signals;
+    private readonly IVerificationRequestRepository _verifications;
     private readonly ITrustProfileRepository _profiles;
     private readonly TrustProfileProvisioner _provisioner;
     private readonly IErasedMemberCheck _erased;
@@ -36,6 +37,7 @@ public sealed class MemberRiskAssessor
 
     public MemberRiskAssessor(
         IRiskSignalRepository signals,
+        IVerificationRequestRepository verifications,
         ITrustProfileRepository profiles,
         TrustProfileProvisioner provisioner,
         IErasedMemberCheck erased,
@@ -44,6 +46,7 @@ public sealed class MemberRiskAssessor
         IUnitOfWork unitOfWork)
     {
         _signals = signals;
+        _verifications = verifications;
         _profiles = profiles;
         _provisioner = provisioner;
         _erased = erased;
@@ -91,7 +94,7 @@ public sealed class MemberRiskAssessor
             evidence.Add(signal);
         }
 
-        profile.UpdateRisk(RiskPolicy.Assess(evidence, profile.Grants, now));
+        profile.UpdateRisk(await AssessAsync(profile, evidence, now, cancellationToken));
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
@@ -114,8 +117,34 @@ public sealed class MemberRiskAssessor
         var now = _clock.UtcNow;
         var evidence = await _signals.ListSinceAsync(member, now - RiskPolicy.LongestWindow, cancellationToken);
 
-        profile.UpdateRisk(RiskPolicy.Assess(evidence, profile.Grants, now));
+        profile.UpdateRisk(await AssessAsync(profile, evidence, now, cancellationToken));
 
         return true;
+    }
+
+    /// <summary>
+    /// Reads the evidence through the policy, without the refusals of a page that the same page has answered since
+    /// (24 Dec 2026).
+    /// </summary>
+    private async Task<RiskAssessment> AssessAsync(
+        TrustProfile profile,
+        IReadOnlyCollection<RiskSignal> evidence,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var refused = evidence
+            .Where(signal => signal.VerificationType is { } type && type.IsAboutAPage())
+            .Select(signal => signal.VerificationId)
+            .OfType<Guid>()
+            .ToList();
+
+        var answered = refused.Count == 0
+            ? []
+            : await _verifications.ListAnsweredByTheirPageAsync(refused, now, cancellationToken);
+
+        return RiskPolicy.Assess(
+            evidence.Where(signal => signal.VerificationId is not { } id || !answered.Contains(id)),
+            profile.Grants,
+            now);
     }
 }

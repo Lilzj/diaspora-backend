@@ -380,6 +380,29 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
     }
 
+    /// <summary>A new passport is a second check. Their page names one of the two, and used to go with that one.</summary>
+    [Fact]
+    public async Task An_individual_stays_verified_while_another_identity_check_stands()
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var first = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(first, Approve);
+        (await AskAsync(subject, new { })).Should().Be(first);
+
+        var second = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(second, Approve);
+        await DecideAsync(first, Withdraw);
+
+        var mark = await ReadAsync(SignedOut(), subject);
+        mark.State.Should().Be("Verified");
+        mark.DecidedAt.Should().Be((await CheckAsync(second)).ReviewedAt, "the page rests on the other check now");
+
+        await DecideAsync(second, Withdraw);
+
+        (await ReadAsync(subject.Owner, subject)).State.Should().Be("Revoked");
+        (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
+    }
+
     [Fact]
     public async Task An_individual_whose_identity_is_not_verified_sends_a_selfie_with_the_ask()
     {

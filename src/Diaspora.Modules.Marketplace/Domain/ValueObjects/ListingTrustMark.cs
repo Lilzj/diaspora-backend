@@ -8,10 +8,10 @@ namespace Diaspora.Modules.Marketplace.Domain.ValueObjects;
 /// A projection of what Trust decided, held so a card can render a badge without a second read.
 /// <para>
 /// <b>Nothing in this module may construct a <see cref="ListingVerificationState.Verified"/> mark
-/// except from a Trust outcome.</b> The factories below are the only way to make one, and the only
-/// caller of <c>Verified</c> is the aggregate method reachable from a Trust integration event
-/// handler. That is the shape of "Marketplace never owns Trust data": the state is here for
-/// rendering and filtering, and the decision is somewhere else entirely.
+/// except from a Trust outcome.</b> The factories below are the only way to make one, and <c>Verified</c>
+/// is called with what Trust decided: from its integration events, or from a check it had approved before
+/// a seller asked for one (24 Dec 2026). That is the shape of "Marketplace never owns Trust data": the
+/// state is here for rendering and filtering, and the decision is somewhere else entirely.
 /// </para>
 /// <para>
 /// <b><see cref="ChangedAt"/> is persisted because the staleness guard is only as durable as the
@@ -76,7 +76,7 @@ public sealed class ListingTrustMark : ValueObject
     public static ListingTrustMark Pending(DateTimeOffset now, Guid? verificationId) =>
         new(ListingVerificationState.Pending, verificationId, null, null, null, now);
 
-    /// <summary>Reachable only from a handler for a Trust integration event.</summary>
+    /// <summary>Only ever what Trust decided. See the class summary.</summary>
     public static ListingTrustMark Verified(
         Guid? verificationId, string? badge, DateTimeOffset decidedAt) =>
         new(ListingVerificationState.Verified,

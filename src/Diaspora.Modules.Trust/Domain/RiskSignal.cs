@@ -25,6 +25,8 @@ public sealed class RiskSignal : AggregateRoot<RiskSignalId>
     public const int MaxSourceKeyLength = 128;
     public const int MaxContentKeyLength = 200;
 
+    private const string VerificationPrefix = "verification:";
+
     public UserId UserId { get; private set; } = default!;
 
     public RiskSignalKind Kind { get; private set; }
@@ -34,6 +36,13 @@ public sealed class RiskSignal : AggregateRoot<RiskSignalId>
 
     /// <summary>The verification a rejection was for. A later grant of that type answers it.</summary>
     public VerificationType? VerificationType { get; private set; }
+
+    /// <summary>The case that was rejected, read back from the <see cref="SourceKey"/>. Null for a report.</summary>
+    public Guid? VerificationId =>
+        SourceKey.StartsWith(VerificationPrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(SourceKey[VerificationPrefix.Length..], "N", out var id)
+            ? id
+            : null;
 
     /// <summary>
     /// The content an upheld report was about, as <c>{module}/{type}/{id}</c>. A spike counts content,
@@ -68,7 +77,7 @@ public sealed class RiskSignal : AggregateRoot<RiskSignalId>
             RiskSignalId.New(),
             member,
             RiskSignalKind.VerificationRejected,
-            $"verification:{verificationId:N}",
+            $"{VerificationPrefix}{verificationId:N}",
             rejectedAt)
         {
             VerificationType = type
