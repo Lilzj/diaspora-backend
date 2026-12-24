@@ -62,9 +62,15 @@ public sealed class UserAccessStateChangedConsumer
     protected override IEnumerable<NotificationTrigger> Translate(
         UserAccessStateChangedIntegrationEvent integrationEvent)
     {
+        var wasRestricted = IsRestricted(integrationEvent.FromState);
+        var isRestricted = IsRestricted(integrationEvent.ToState);
+        var state = StateOfAccount.InWords(integrationEvent.ToState);
+
         var values = Values();
-        values["previousState"] = integrationEvent.FromState;
-        values["currentState"] = integrationEvent.ToState;
+        values["previousState"] = StateOfAccount.InWords(integrationEvent.FromState);
+
+        // Somebody who is let back in reads that first. "Now verified" would not say that it is over.
+        values["currentState"] = wasRestricted && !isRestricted ? $"open again, and {state}" : state;
         values["reason"] = integrationEvent.Reason;
         values["changedAt"] = integrationEvent.OccurredAt;
 
@@ -81,7 +87,7 @@ public sealed class UserAccessStateChangedConsumer
 
         yield return Trigger(
             UserId.From(integrationEvent.UserId),
-            IsRestricted(integrationEvent.FromState) || IsRestricted(integrationEvent.ToState) ? "member" : Progress,
+            wasRestricted || isRestricted ? "member" : Progress,
             integrationEvent.OccurredAt,
             values,
             subjectType: "account",
