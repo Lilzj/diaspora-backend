@@ -12,9 +12,10 @@ namespace Diaspora.Contracts.CommunityLife.V1.Events;
 /// on. The contract was the missing half, not the fact.
 /// </para>
 /// <para>
-/// <b><see cref="ChangedFields"/> names what moved and not what it moved to.</b> A consumer that
-/// needs the new values reads the event; one that only needs to decide whether to act — most of them
-/// — decides from this alone, and the payload cannot leak a field the reader is not allowed to see.
+/// <b><see cref="ChangedFields"/> names what moved and not what it moved to.</b> A consumer that only
+/// needs to decide whether to act — most of them — decides from this alone. What a suggestion shows is
+/// carried beside it since 24 Dec 2026, and only for an event that anybody can find, so the payload cannot
+/// leak a field the reader is not allowed to see.
 /// </para>
 /// <para>
 /// <b><see cref="IsMaterialChange"/> is the field to switch on.</b> It is true when the event moved
@@ -63,4 +64,25 @@ public sealed record EventUpdatedIntegrationEvent : IntegrationEvent
     /// never inserted; see the publication contract's note. False when unknown.
     /// </summary>
     public bool IsListedPublicly { get; init; }
+
+    // ── 24 Dec 2026: what a suggestion shows, so that it can follow an edit. Appended, never inserted.
+
+    /// <summary>
+    /// What the event is filed under after this change. <b>Null says nothing about this field and those below</b>:
+    /// people cannot find the event, or the message is from before them. With a category, they say how the event
+    /// is now, and one that is empty is empty now.
+    /// </summary>
+    public string? CategoryKey { get; init; }
+
+    public string? Summary { get; init; }
+
+    public Guid? CoverMediaId { get; init; }
+
+    public string? CountryCode { get; init; }
+
+    public string? RegionName { get; init; }
+
+    public string? CityName { get; init; }
+
+    public string? NeighborhoodName { get; init; }
 }

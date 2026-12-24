@@ -208,12 +208,29 @@ public sealed class RecommendationCandidate
     }
 
     /// <summary>
-    /// Re-projects everything a later event carried.
+    /// Takes over all that a card shows, as the subject is now. A field that is empty there is emptied here.
+    /// </summary>
+    public void Rewrite(CandidateCard card)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+
+        Summary = Slug = MediaReference = CategoryKey = LanguageCode = null;
+        CountryCode = RegionName = CityName = NeighborhoodName = null;
+
+        Describe(
+            card.Title, card.Summary, card.Slug, card.MediaReference, card.CategoryKey, card.LanguageCode);
+        Place(card.CountryCode, card.RegionName, card.CityName, card.NeighborhoodName);
+
+        ExpiresAt = card.ExpiresAt;
+    }
+
+    /// <summary>
+    /// Re-projects what a later event carried.
     /// <para>
     /// <b>Every parameter is optional and null means "unchanged", which is the only sound reading
-    /// for a projection.</b> Contracts are not all the same shape: a <c>ListingUpdated</c> event
-    /// carries a title and no location, and treating its silence about location as "the listing has
-    /// no location" would blank the field every time somebody fixed a typo.
+    /// for an event that carries a part.</b> A guide that moves to another category says so and nothing
+    /// else, and treating its silence about the title as "the guide has no title" would blank the card.
+    /// An event that carries all of it goes to <see cref="Rewrite"/>.
     /// </para>
     /// </summary>
     public void Describe(
@@ -232,6 +249,7 @@ public sealed class RecommendationCandidate
         if (!string.IsNullOrWhiteSpace(languageCode)) LanguageCode = languageCode.Trim().ToLowerInvariant();
     }
 
+    /// <summary>A place can have a longer name where it is written than there is room for here.</summary>
     public void Place(
         string? countryCode = null,
         string? regionName = null,
@@ -239,9 +257,9 @@ public sealed class RecommendationCandidate
         string? neighborhoodName = null)
     {
         if (!string.IsNullOrWhiteSpace(countryCode)) CountryCode = countryCode.Trim().ToUpperInvariant();
-        if (!string.IsNullOrWhiteSpace(regionName)) RegionName = regionName.Trim();
-        if (!string.IsNullOrWhiteSpace(cityName)) CityName = cityName.Trim();
-        if (!string.IsNullOrWhiteSpace(neighborhoodName)) NeighborhoodName = neighborhoodName.Trim();
+        if (!string.IsNullOrWhiteSpace(regionName)) RegionName = Truncate(regionName, 128);
+        if (!string.IsNullOrWhiteSpace(cityName)) CityName = Truncate(cityName, 128);
+        if (!string.IsNullOrWhiteSpace(neighborhoodName)) NeighborhoodName = Truncate(neighborhoodName, 128);
     }
 
     public void Attribute(UserId? ownerUserId, bool? isVerified = null, bool? isFeatured = null)

@@ -169,6 +169,33 @@ public sealed class SuggestionsFollowSearchTests : PooledIdentityTestBase
         (await EntryAsync(gathering))!.ExpiresAt.Should().BeCloseTo(startsAt.AddHours(2), TimeSpan.FromSeconds(1));
     }
 
+    /// <summary>Newer things go first, and an event is no newer for being edited.</summary>
+    [Fact]
+    public async Task A_new_summary_a_new_category_and_a_new_place_reach_the_suggestion()
+    {
+        var scene = await SceneAsync("ST");
+        var gathering = await PublishedAsync(scene);
+
+        (await SuggestedAsync(scene, gathering)).Should().BeEquivalentTo(
+            new { gathering.Title, Summary, CategoryKey = Category, Location = new { CityName = "Harbour Town" } });
+        var published = (await EntryAsync(gathering))!;
+
+        await ChangeAsync(scene, gathering, new { summary = "Now with music.", categoryKey = "cultural-celebration" });
+        await SendAsync(scene.Organizer.PostAsJsonAsync(
+            $"{Page(gathering)}/location",
+            new { countryCode = scene.Country, cityName = "Hill Town", venue = new { name = "Library" } },
+            JsonOptions));
+
+        (await SuggestedAsync(scene, gathering)).Should().BeEquivalentTo(new
+        {
+            gathering.Title,
+            Summary = "Now with music.",
+            CategoryKey = "cultural-celebration",
+            Location = new { CityName = "Hill Town" }
+        });
+        (await EntryAsync(gathering)).Should().BeEquivalentTo(new { published.PublishedAt, published.SourceUpdatedAt });
+    }
+
     [Fact]
     public async Task Somebody_coming_makes_an_event_more_popular()
     {

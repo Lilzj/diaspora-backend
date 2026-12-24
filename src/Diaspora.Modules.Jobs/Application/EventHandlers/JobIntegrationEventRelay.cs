@@ -159,12 +159,17 @@ public sealed class JobIntegrationEventRelay
             cancellationToken);
     }
 
+    /// <summary>
+    /// An edit. What the posting says is sent only while people can find it (24 Dec 2026). A draft is its
+    /// employer's.
+    /// </summary>
     public async Task PublishAsync(
         JobPostingUpdatedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
         var posting = await _postings.GetAsync(domainEvent.PostingId, cancellationToken);
+        var found = posting is { IsDiscoverable: true } ? posting : null;
 
         await PublishSafelyAsync(
             new JobUpdatedIntegrationEvent
@@ -174,7 +179,16 @@ public sealed class JobIntegrationEventRelay
                 ChangedBy = domainEvent.ChangedBy?.Value,
                 ChangedFields = domainEvent.ChangedFields,
                 ChangedAt = domainEvent.OccurredAt,
-                IsListedPublicly = posting?.IsDiscoverable ?? false
+                IsListedPublicly = found is not null,
+                Title = found?.Title.Value,
+                Slug = found?.Slug.Value,
+                Summary = found?.Description.Summary,
+                CategoryKey = found?.CategoryKey,
+                CountryCode = found?.Location.CountryCode,
+                RegionName = found?.Location.RegionName,
+                CityName = found?.Location.CityName,
+                ClosingAt = found?.ClosingAt,
+                IsOpen = found is null ? null : found.Status is not (JobStatus.Filled or JobStatus.Expired)
             },
             cancellationToken);
     }

@@ -119,33 +119,8 @@ public sealed class EventUpdatedAutomationConsumer
             return;
         }
 
-        var pending = await _reminders.ListPendingBySubjectAsync(
-            integrationEvent.CommunityEventId, cancellationToken);
-
-        if (pending.Count == 0)
-        {
-            return;
-        }
-
-        var now = _clock.UtcNow;
-
-        foreach (var reminder in pending)
-        {
-            var dueAt = integrationEvent.StartsAt.AddMinutes(-reminder.OffsetMinutes);
-
-            if (dueAt <= now)
-            {
-                // The event moved close enough that the reminder's moment has passed. Cancelled
-                // rather than fired: a "starts in an hour" that arrives after it started is worse
-                // than silence, and the member can see it was cancelled.
-                reminder.Cancel();
-                continue;
-            }
-
-            reminder.Reschedule(integrationEvent.StartsAt, dueAt);
-        }
-
-        await _reminders.SaveChangesAsync(cancellationToken);
+        await _reminders.MovePendingAsync(
+            integrationEvent.CommunityEventId, integrationEvent.StartsAt, _clock.UtcNow, cancellationToken);
     }
 
     protected override IEnumerable<AutomationTriggerContext> Translate(
@@ -214,18 +189,7 @@ public sealed class EventCancelledAutomationConsumer
             "The event was cancelled.",
             cancellationToken);
 
-        var pending = await _reminders.ListPendingBySubjectAsync(
-            integrationEvent.CommunityEventId, cancellationToken);
-
-        foreach (var reminder in pending)
-        {
-            reminder.Cancel();
-        }
-
-        if (pending.Count > 0)
-        {
-            await _reminders.SaveChangesAsync(cancellationToken);
-        }
+        await _reminders.CancelPendingAsync(integrationEvent.CommunityEventId, cancellationToken);
     }
 
     protected override IEnumerable<AutomationTriggerContext> Translate(
@@ -363,30 +327,11 @@ public sealed class EventOccurrenceRescheduledAutomationConsumer
 
         await base.HandleAsync(integrationEvent, cancellationToken);
 
-        var pending = await _reminders.ListPendingBySubjectAsync(
-            integrationEvent.CommunityEventId, cancellationToken);
-
-        if (pending.Count == 0)
-        {
-            return;
-        }
-
-        var now = _clock.UtcNow;
-
-        foreach (var reminder in pending)
-        {
-            var dueAt = integrationEvent.CurrentStartsAt.AddMinutes(-reminder.OffsetMinutes);
-
-            if (dueAt <= now)
-            {
-                reminder.Cancel();
-                continue;
-            }
-
-            reminder.Reschedule(integrationEvent.CurrentStartsAt, dueAt);
-        }
-
-        await _reminders.SaveChangesAsync(cancellationToken);
+        await _reminders.MovePendingAsync(
+            integrationEvent.CommunityEventId,
+            integrationEvent.CurrentStartsAt,
+            _clock.UtcNow,
+            cancellationToken);
     }
 
     protected override IEnumerable<AutomationTriggerContext> Translate(

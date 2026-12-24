@@ -3,11 +3,13 @@ using System.Text.Json;
 using Diaspora.Contracts.Automation.V1.Extensibility;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.Conversations.V1.Events;
+using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Housing.V1.Events;
 using Diaspora.Contracts.Jobs.V1.Events;
 using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Automation.Domain.Catalog;
+using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Repositories;
 using Diaspora.Modules.Automation.Domain.Scheduling;
 using Diaspora.Modules.CommunityProgramme.Extensibility.Automation;
@@ -35,6 +37,9 @@ namespace Diaspora.IntegrationTests.Modules;
 public sealed class AutomationExtensionTests : PooledIdentityTestBase
 {
     private const string Automations = "/api/v1/automations";
+
+    /// <summary>Who holds the events here.</summary>
+    private static readonly Guid Organiser = Guid.NewGuid();
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -364,15 +369,7 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
                 "the horizon is armed before the posting closes");
         }
 
-        await PublishAsync(new JobClosedIntegrationEvent
-        {
-            JobId = jobId,
-            EmployerId = Guid.NewGuid(),
-            Reason = "filled",
-            ClosedAt = DateTimeOffset.UtcNow
-        });
-
-        await Factory.DrainOutboxAsync();
+        await DeliverAsync(Closed(jobId));
 
         using var scope = Factory.Services.CreateScope();
         var repository = scope.ServiceProvider
@@ -446,6 +443,165 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         horizon.TriggerKey.Should().Be("housing.viewingReminder");
         horizon.Owners().Should().ContainSingle().Which.Should().Be(seeker);
         horizon.Owners().Should().NotContain(landlordId, "the landlord arranged it");
+    }
+
+    // ════════════════════════════════════════════════════════════════════════════════════════
+    // A date that moves, and a thing that goes away — 24 Dec 2026.
+    // ════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// While anybody can find an event its reminder is for everybody who watches for one, and otherwise for the
+    /// people who hold it. Which of the two it is can change after the reminder was set.
+    /// </summary>
+    [Fact]
+    public async Task The_reminder_of_an_event_is_for_the_people_who_can_find_it_now()
+    {
+        var (eventId, startsAt) = (Guid.NewGuid(), Midnight(inDays: 30));
+
+        await DeliverAsync(EventPublication(eventId, startsAt));
+        (await RememberedAsync(eventId)).Should().ContainSingle().Which.Owners().Should().BeEmpty();
+
+        await DeliverAsync(EventEdit(eventId, startsAt) with
+        {
+            ChangedFields = ["Visibility"],
+            IsMaterialChange = false,
+            IsListedPublicly = false
+        });
+        (await RememberedAsync(eventId)).Should().ContainSingle().Which.Owners().Should().Equal(Organiser);
+
+        await DeliverAsync(EventEdit(eventId, startsAt));
+        (await RememberedAsync(eventId)).Should().ContainSingle().Which.Owners().Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// An event that is brought forward too far to remind anybody in time is remembered again when it is put off,
+    /// unless it was called off in between.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_event_that_is_put_off_is_remembered_unless_it_was_called_off(bool isCalledOff)
+    {
+        var (eventId, startsAt) = (Guid.NewGuid(), Midnight(inDays: 30));
+
+        await DeliverAsync(EventPublication(eventId, startsAt));
+        await DeliverAsync(EventEdit(eventId, DateTimeOffset.UtcNow.AddHours(2)));
+
+        if (isCalledOff)
+        {
+            await DeliverAsync(EventCancellation(eventId));
+        }
+
+        await DeliverAsync(EventEdit(eventId, startsAt.AddDays(1)));
+
+        (await RememberedAsync(eventId)).Should().HaveCount(isCalledOff ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Somebody has one reminder of each kind for a thing. When it was sent and the thing is put off, that one is
+    /// set again.
+    /// </summary>
+    [Fact]
+    public async Task A_rule_sets_a_reminder_again_when_it_was_sent_and_the_date_moves()
+    {
+        await NewVerifiedMemberAsync();
+        var rule = await CreateAutomationAsync(
+            "Remind me of whatever moves", trigger: "event.updated", action: "reminder.schedule", activate: true);
+        var (eventId, startsAt) = (Guid.NewGuid(), Midnight(inDays: 10));
+
+        await DeliverAsync(EventEdit(eventId, startsAt));
+        var first = (await RemindersAsync("event", eventId)).Should().ContainSingle().Subject;
+        first.ScheduledFor.Should().Be(startsAt.AddHours(-1));
+        await MarkSentAsync(eventId);
+
+        await DeliverAsync(EventEdit(eventId, startsAt.AddDays(20)));
+
+        (await RemindersAsync("event", eventId)).Should().Equal(
+            first with { ScheduledFor = startsAt.AddDays(20).AddHours(-1) });
+        (await RunsForAsync(rule.Id)).Items.Should().HaveCount(2);
+    }
+
+    /// <summary>Somebody has one reminder of each kind for a thing, as when they set it by hand.</summary>
+    [Theory]
+    [InlineData("start", "start")]
+    [InlineData("END", "end")]
+    [InlineData("doors", "start")]
+    public async Task A_rule_sets_one_reminder_of_each_kind(string asked, string anchor)
+    {
+        await NewVerifiedMemberAsync();
+        var step = new
+        {
+            key = "reminder.schedule",
+            parameters = JsonSerializer.Serialize(new { offsetMinutes = 60, anchor = asked }, JsonOptions)
+        };
+        var rule = await CreateAutomationAsync(
+            "Remind me of whatever moves", trigger: "event.updated", steps: [step, step], activate: true);
+        var (eventId, startsAt) = (Guid.NewGuid(), Midnight(inDays: 10));
+
+        await DeliverAsync(EventEdit(eventId, startsAt));
+
+        (await RemindersAsync("event", eventId)).Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { State = "scheduled", Anchor = anchor, ScheduledFor = startsAt.AddHours(-1) });
+        (await RunsForAsync(rule.Id)).Items.Should().ContainSingle()
+            .Which.ActionOutcomes.Select(outcome => outcome.Status)
+            .Should().BeEquivalentTo("succeeded", "suppressed");
+    }
+
+    /// <summary>
+    /// A reminder that somebody set for themself goes as long before the new date as it went before the old one. A
+    /// job that is moved while it is hidden says so when it is shown again.
+    /// </summary>
+    [Theory]
+    [InlineData("job", "is moved")]
+    [InlineData("job", "is shown again")]
+    [InlineData("event", "is moved")]
+    [InlineData("event", "is one of a series and moved alone")]
+    public async Task A_members_own_reminder_goes_by_the_date_that_a_thing_has_now(string kind, string how)
+    {
+        await NewVerifiedMemberAsync();
+        var (id, date) = (Guid.NewGuid(), Midnight(inDays: 10));
+        await RemindMeAsync(kind, id, date);
+
+        await DeliverAsync((kind, how) switch
+        {
+            ("job", "is moved") => JobEdit(id, date.AddDays(5)),
+            ("job", _) => JobPublication(id, date.AddDays(5)) with { IsFirstPublication = false },
+            ("event", "is moved") => EventEdit(id, date.AddDays(5)),
+            _ => MovedAlone(id, date, date.AddDays(5))
+        });
+
+        (await RemindersAsync(kind, id)).Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { State = "scheduled", ScheduledFor = date.AddDays(5).AddHours(-1) });
+    }
+
+    /// <summary>It is cancelled and not sent, and they can see that.</summary>
+    [Theory]
+    [InlineData("job", "closes")]
+    [InlineData("job", "is removed")]
+    [InlineData("job", "does not close any more")]
+    [InlineData("job", "is shown again and does not close any more")]
+    [InlineData("job", "is brought forward")]
+    [InlineData("event", "is called off")]
+    [InlineData("event", "is brought forward")]
+    public async Task A_members_own_reminder_goes_when_there_is_nothing_left_to_remind_them_of(string kind, string how)
+    {
+        await NewVerifiedMemberAsync();
+        var (id, soon) = (Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(30));
+        await RemindMeAsync(kind, id, Midnight(inDays: 10));
+
+        await DeliverAsync((kind, how) switch
+        {
+            ("job", "closes") => Closed(id),
+            ("job", "is removed") => Removed(id),
+            ("job", "does not close any more") => JobEdit(id, null),
+            ("job", "is shown again and does not close any more") =>
+                JobPublication(id, soon) with { IsFirstPublication = false, ClosingAt = null },
+            ("job", _) => JobEdit(id, soon),
+            ("event", "is called off") => EventCancellation(id),
+            _ => EventEdit(id, soon)
+        });
+
+        (await RemindersAsync(kind, id)).Should().ContainSingle().Which.State.Should().Be("cancelled");
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -803,13 +959,16 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         return (await ReadAsync<OrganizationDto>(response)).OrganizationId;
     }
 
+    /// <summary>The reminders that wait for it.</summary>
     private async Task<IReadOnlyList<AutomationSubjectHorizon>> RememberedAsync(Guid subjectId)
     {
         using var scope = Factory.Services.CreateScope();
 
-        return await scope.ServiceProvider
+        var reminders = await scope.ServiceProvider
             .GetRequiredService<IAutomationSubjectHorizonRepository>()
             .ListForSubjectAsync(subjectId);
+
+        return [.. reminders.Where(reminder => reminder.Status == AutomationOccurrenceStatus.Pending)];
     }
 
     private static JobPublishedIntegrationEvent JobPublication(
@@ -837,8 +996,155 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         PublishedAt = DateTimeOffset.UtcNow
     };
 
+    /// <summary>What an edit says of a job that people can find and apply to.</summary>
+    private static JobUpdatedIntegrationEvent JobEdit(Guid jobId, DateTimeOffset? closingAt) =>
+        Edited(jobId, isListedPublicly: true) with
+        {
+            Title = "Software engineer",
+            ClosingAt = closingAt,
+            IsOpen = true
+        };
+
+    private static JobClosedIntegrationEvent Closed(Guid jobId) => new()
+    {
+        JobId = jobId,
+        EmployerId = Guid.NewGuid(),
+        Reason = "filled",
+        ClosedAt = DateTimeOffset.UtcNow
+    };
+
+    private static JobArchivedIntegrationEvent Removed(Guid jobId) => new()
+    {
+        JobId = jobId,
+        EmployerId = Guid.NewGuid(),
+        ArchivedAt = DateTimeOffset.UtcNow
+    };
+
+    private static EventPublishedIntegrationEvent EventPublication(Guid eventId, DateTimeOffset startsAt) => new()
+    {
+        CommunityEventId = eventId,
+        OrganizerUserId = Organiser,
+        IsOrganizerVerified = true,
+        Title = "Harvest supper",
+        Slug = "harvest-supper",
+        CategoryKey = "community",
+        StartsAt = startsAt,
+        EndsAt = startsAt.AddHours(3),
+        TimeZoneId = "UTC",
+        AttendanceMode = "InPerson",
+        CountryCode = "GB",
+        IsFree = true,
+        IsFamilyFriendly = true,
+        IsChildFriendly = true,
+        IsStudentFocused = false,
+        RequiresRsvp = false,
+        IsFirstPublication = true,
+        PublishedAt = DateTimeOffset.UtcNow,
+        IsListedPublicly = true
+    };
+
+    /// <summary>What an edit says of an event that everybody can find.</summary>
+    private static EventUpdatedIntegrationEvent EventEdit(Guid eventId, DateTimeOffset startsAt) => new()
+    {
+        CommunityEventId = eventId,
+        OrganizerUserId = Organiser,
+        Title = "Harvest supper",
+        Slug = "harvest-supper",
+        StartsAt = startsAt,
+        EndsAt = startsAt.AddHours(3),
+        TimeZoneId = "UTC",
+        ChangedFields = ["StartsAt"],
+        IsMaterialChange = true,
+        AffectedAttendeeCount = 0,
+        UpdatedAt = DateTimeOffset.UtcNow,
+        IsListedPublicly = true
+    };
+
+    /// <summary>One date of a series that is moved while the others stay.</summary>
+    private static EventOccurrenceRescheduledIntegrationEvent MovedAlone(
+        Guid eventId, DateTimeOffset from, DateTimeOffset to) => new()
+    {
+        CommunityEventId = eventId,
+        SeriesId = Guid.NewGuid(),
+        Sequence = 1,
+        Title = "Harvest supper",
+        Slug = "harvest-supper",
+        OriginalStartsAt = from,
+        PreviousStartsAt = from,
+        CurrentStartsAt = to,
+        CurrentEndsAt = to.AddHours(3),
+        TimeZoneId = "UTC",
+        AffectedAttendeeCount = 0,
+        OrganizerUserId = Organiser,
+        RescheduledAt = DateTimeOffset.UtcNow,
+        IsListedPublicly = true
+    };
+
+    private static EventCancelledIntegrationEvent EventCancellation(Guid eventId) => new()
+    {
+        CommunityEventId = eventId,
+        OrganizerUserId = Organiser,
+        Title = "Harvest supper",
+        Slug = "harvest-supper",
+        StartsAt = DateTimeOffset.UtcNow.AddHours(2),
+        AffectedAttendeeCount = 0,
+        IsModerationAction = false,
+        CancelledAt = DateTimeOffset.UtcNow,
+        IsListedPublicly = true
+    };
+
+    /// <summary>A whole second, so that it reads the same after a round trip.</summary>
+    private static DateTimeOffset Midnight(int inDays) =>
+        new(DateTime.UtcNow.Date.AddDays(inDays), TimeSpan.Zero);
+
+    /// <summary>Sets a reminder an hour before, as the current member.</summary>
+    private async Task RemindMeAsync(string kind, Guid subjectId, DateTimeOffset date)
+    {
+        await ReadAsync<ReminderDto>(await HttpClient.PostAsJsonAsync(
+            $"{Automations}/reminders",
+            new
+            {
+                subjectKind = kind,
+                subjectId,
+                subjectTitle = "Something to remember",
+                subjectMoment = date,
+                offsetMinutes = 60,
+                anchor = "start",
+                timeZoneId = "UTC",
+                idempotencyKey = Guid.NewGuid().ToString("N")
+            },
+            JsonOptions));
+
+        (await RemindersAsync(kind, subjectId)).Should().ContainSingle()
+            .Which.ScheduledFor.Should().Be(date.AddHours(-1));
+    }
+
+    private async Task<IReadOnlyList<ReminderDto>> RemindersAsync(string kind, Guid subjectId) =>
+        await ReadAsync<IReadOnlyList<ReminderDto>>(await HttpClient.GetAsync(
+            $"{Automations}/reminders?subjectKind={kind}&subjectId={subjectId}"));
+
+    /// <summary>What the sweep does with a reminder whose time has come.</summary>
+    private async Task MarkSentAsync(Guid subjectId)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var reminders = scope.ServiceProvider.GetRequiredService<IAutomationReminderRepository>();
+
+        foreach (var reminder in await reminders.ListPendingBySubjectAsync(subjectId))
+        {
+            reminder.MarkSent(DateTimeOffset.UtcNow);
+        }
+
+        await reminders.SaveChangesAsync();
+    }
+
+    private async Task DeliverAsync(IIntegrationEvent message)
+    {
+        await Factory.PublishFactsAsync(message);
+        await Factory.DrainOutboxAsync();
+    }
+
     private async Task PublishAsync<T>(T integrationEvent)
-        where T : Diaspora.Contracts.Events.IIntegrationEvent
+        where T : IIntegrationEvent
     {
         using var scope = Factory.Services.CreateScope();
 
@@ -880,6 +1186,7 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
         string action = "notify.self",
         bool activate = false,
         object[]? conditions = null,
+        object[]? steps = null,
         string? ownerKind = null,
         Guid? ownerId = null)
     {
@@ -890,7 +1197,7 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
                 name,
                 trigger = new { key = trigger },
                 conditions = conditions ?? [],
-                actions = new[] { new { key = action } },
+                actions = steps ?? [new { key = action }],
                 status = activate ? "ACTIVE" : "DRAFT",
 
                 // The owner travels under `scope`, matching the client's own request shape: an
@@ -933,6 +1240,9 @@ public sealed class AutomationExtensionTests : PooledIdentityTestBase
     private sealed record CatalogEntryDto(string Key, bool IsAvailable);
 
     private sealed record OrganizationDto(Guid OrganizationId);
+
+    private sealed record ReminderDto(
+        string ReminderId, string State, string Anchor, DateTimeOffset? ScheduledFor);
 
     private sealed record RunDto(
         string Id,

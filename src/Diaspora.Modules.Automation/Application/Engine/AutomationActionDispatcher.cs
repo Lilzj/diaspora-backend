@@ -426,7 +426,7 @@ public sealed class AutomationActionDispatcher
 
         var parameters = ReadParameters(action.Parameters);
         var offset = ReadInt(parameters, "offsetMinutes") ?? 60;
-        var anchor = ReadString(parameters, "anchor") ?? "start";
+        var anchor = AutomationReminder.AnchorOf(ReadString(parameters, "anchor"));
 
         // The subject's own zone, never the device's. An event in Lagos does not move because the
         // member flew to London, and a reminder computed in the device's zone would arrive an hour
@@ -475,13 +475,24 @@ public sealed class AutomationActionDispatcher
             return;
         }
 
-        var reminder = AutomationReminder.Configure(
-            recipient, subjectKind, subjectId,
-            context.SubjectTitle ?? AutomationSubjectKinds.FallbackTitle(subjectKind),
-            moment, offset, anchor, zone, now);
+        var reminder = existing;
 
-        reminder.MarkScheduled(dueAt);
-        _reminders.Add(reminder);
+        if (reminder is null)
+        {
+            reminder = AutomationReminder.Configure(
+                recipient, subjectKind, subjectId,
+                context.SubjectTitle ?? AutomationSubjectKinds.FallbackTitle(subjectKind),
+                moment, offset, anchor, zone, now);
+
+            reminder.MarkScheduled(dueAt);
+            _reminders.Add(reminder);
+        }
+        else
+        {
+            // It was sent or cancelled, and there is a new date to count back from. The key is unique, so the same
+            // one is set again, as it is when a member asks for it.
+            reminder.Reschedule(moment, dueAt);
+        }
 
         Record(run, action, action.Key, AutomationActionOutcomeStatus.Succeeded,
             null, AutomationFailureKind.None,

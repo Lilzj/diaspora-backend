@@ -8,6 +8,8 @@ using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.Modules.Automation.Application.Engine;
 using Diaspora.Modules.Automation.Application.Services;
 using Diaspora.Modules.Automation.Domain.Catalog;
+using Diaspora.Modules.Automation.Domain.Repositories;
+using Diaspora.Platform.Services.Abstractions;
 
 namespace Diaspora.Modules.Automation.Application.Consumers;
 
@@ -70,45 +72,162 @@ public abstract class SubjectHorizonConsumer<TIntegrationEvent>
 
 // ── Jobs ────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>A posting closed. Whatever the horizon said, there is nothing left to warn about.</summary>
-public sealed class JobClosedHorizonConsumer
-    : SubjectHorizonConsumer<JobClosedIntegrationEvent>
+/// <summary>
+/// The <c>job.closingSoon</c> horizon, which a publication arms and an edit moves. Written once, so that a
+/// posting is remembered in the same words by both.
+/// </summary>
+internal static class JobClosingHorizon
 {
-    public JobClosedHorizonConsumer(AutomationSubjectHorizonService horizons) : base(horizons) { }
-
-    protected override Task HandleAsync(
-        JobClosedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    /// <summary>
+    /// The owner set is empty, which is everybody, so this is for a posting that everybody may find. See
+    /// <see cref="JobPublishedAutomationConsumer"/>.
+    /// </summary>
+    public static Task ArmJobClosingAsync(
+        this AutomationSubjectHorizonService horizons,
+        Guid jobId,
+        string title,
+        DateTimeOffset closingAt,
+        string? countryCode,
+        string? categoryKey,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(integrationEvent);
+        ArgumentNullException.ThrowIfNull(horizons);
 
-        return Horizons.CancelForSubjectAsync(
-            integrationEvent.JobId, "The posting closed.", cancellationToken);
+        var values = AutomationTriggerContext.NewValues();
+        values["country"] = countryCode;
+        values["category"] = categoryKey;
+
+        return horizons.ArmAsync(
+            "job.closingSoon",
+            AutomationSubjectKinds.Job,
+            jobId,
+            title,
+            closingAt,
+            null,
+            [],
+            values,
+            $"{title} is about to stop taking applications.",
+            cancellationToken);
     }
 }
 
 /// <summary>
-/// People can no longer find a posting: staff hid it, or its employer keeps it for people with the link —
-/// 23 Dec 2026.
+/// A posting closed. Whatever the horizon said, there is nothing left to warn about, nor to remind members of.
+/// </summary>
+public sealed class JobClosedHorizonConsumer
+    : SubjectHorizonConsumer<JobClosedIntegrationEvent>
+{
+    private readonly IAutomationReminderRepository _reminders;
+
+    public JobClosedHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons) => _reminders = reminders;
+
+    protected override async Task HandleAsync(
+        JobClosedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        await Horizons.CancelForSubjectAsync(
+            integrationEvent.JobId, "The posting closed.", cancellationToken);
+
+        await _reminders.CancelPendingAsync(integrationEvent.JobId, cancellationToken);
+    }
+}
+
+/// <summary>
+/// A posting was removed — 24 Dec 2026. One that is still open can be, and then this is the only message that
+/// says it is gone.
+/// </summary>
+public sealed class JobArchivedHorizonConsumer
+    : SubjectHorizonConsumer<JobArchivedIntegrationEvent>
+{
+    private readonly IAutomationReminderRepository _reminders;
+
+    public JobArchivedHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons) => _reminders = reminders;
+
+    protected override async Task HandleAsync(
+        JobArchivedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        await Horizons.CancelForSubjectAsync(
+            integrationEvent.JobId, "The posting was removed.", cancellationToken);
+
+        await _reminders.CancelPendingAsync(integrationEvent.JobId, cancellationToken);
+    }
+}
+
+/// <summary>
+/// A posting was edited.
 /// <para>
-/// The <c>job.closingSoon</c> horizon speaks to anybody watching, as the one for an event does, so it goes for
-/// the reason <see cref="EventArchivedHorizonConsumer"/> gives. A posting that comes back does not get it back:
-/// <see cref="AutomationSubjectHorizonService.ArmAsync"/> leaves a cancelled one alone.
+/// <b>One that people can no longer find is forgotten — 23 Dec 2026.</b> Staff hid it, or its employer keeps it
+/// for people with the link. The <c>job.closingSoon</c> horizon speaks to anybody watching, as the one for an
+/// event does, so it goes for the reason <see cref="EventArchivedHorizonConsumer"/> gives. A posting that comes
+/// back does not get it back: <see cref="AutomationSubjectHorizonService.ArmAsync"/> leaves a cancelled one alone.
+/// </para>
+/// <para>
+/// <b>One that they can is remembered as it is now — 24 Dec 2026.</b> Moving the work of a simple job moves its
+/// closing date with it, and people were told of the date it had before. A member's own reminders move too. Those
+/// stay when the posting is hidden, as they do for an event.
 /// </para>
 /// </summary>
 public sealed class JobUpdatedHorizonConsumer
     : SubjectHorizonConsumer<JobUpdatedIntegrationEvent>
 {
-    public JobUpdatedHorizonConsumer(AutomationSubjectHorizonService horizons) : base(horizons) { }
+    private readonly IAutomationReminderRepository _reminders;
+    private readonly IClock _clock;
 
-    protected override Task HandleAsync(
+    public JobUpdatedHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders, IClock clock)
+        : base(horizons)
+    {
+        _reminders = reminders;
+        _clock = clock;
+    }
+
+    protected override async Task HandleAsync(
         JobUpdatedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        return integrationEvent.IsListedPublicly is false
-            ? Horizons.CancelForSubjectAsync(
-                integrationEvent.JobId, "The posting is no longer shown.", cancellationToken)
-            : Task.CompletedTask;
+        if (integrationEvent.IsListedPublicly is false)
+        {
+            await Horizons.CancelForSubjectAsync(
+                integrationEvent.JobId, "The posting is no longer shown.", cancellationToken);
+
+            return;
+        }
+
+        if (integrationEvent.Title is not { } title || integrationEvent.IsOpen is false)
+        {
+            // The message is from before 24 Dec 2026 and does not say. Or the posting is filled: its employer can
+            // still edit it, and there is nothing left to warn about.
+            return;
+        }
+
+        if (integrationEvent.ClosingAt is not { } closingAt)
+        {
+            await Horizons.CancelForSubjectAsync(
+                integrationEvent.JobId, "The posting has no closing date any more.", cancellationToken);
+
+            await _reminders.CancelPendingAsync(integrationEvent.JobId, cancellationToken);
+
+            return;
+        }
+
+        await Horizons.ArmJobClosingAsync(
+            integrationEvent.JobId,
+            title,
+            closingAt,
+            integrationEvent.CountryCode,
+            integrationEvent.CategoryKey,
+            cancellationToken);
+
+        await _reminders.MovePendingAsync(
+            integrationEvent.JobId, closingAt, _clock.UtcNow, cancellationToken);
     }
 }
 

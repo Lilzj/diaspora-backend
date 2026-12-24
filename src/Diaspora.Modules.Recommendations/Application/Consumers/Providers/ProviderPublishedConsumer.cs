@@ -55,15 +55,13 @@ public sealed class ProviderPublishedConsumer
                 SourceModule = SourceModule,
                 Title = integrationEvent.Name,
 
-                // The key when the publisher had one, the identifier when it did not. See the
-                // class summary — the fallback is what makes this safe to deploy against a
-                // projection built from pre-enrichment payloads.
-                CategoryKey = integrationEvent.CategoryKey ?? integrationEvent.CategoryId.ToString(),
+                CategoryKey = ProviderCandidateMap.CategoryKey(
+                    integrationEvent.CategoryKey, integrationEvent.CategoryId),
                 CountryCode = integrationEvent.CountryCode,
                 OwnerUserId = UserId.From(integrationEvent.OwnerId),
                 PopularityScore = Jobs.JobPublishedConsumer.InitialPopularity,
-                QualityScore = 0.4m,
-                Visibility = MapVisibility(integrationEvent.Visibility),
+                QualityScore = ProviderCandidateMap.InitialQuality,
+                Visibility = ProviderCandidateMap.Visibility(integrationEvent.Visibility),
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,
                 Attributes = [(InterestKind.Tag, integrationEvent.ProviderType)],
@@ -71,19 +69,4 @@ public sealed class ProviderPublishedConsumer
             },
             cancellationToken);
     }
-
-    /// <summary>
-    /// Providers' visibility vocabulary to this module's.
-    /// <para>
-    /// Conservative on anything unrecognised — see the class summary.
-    /// </para>
-    /// </summary>
-    private static CandidateVisibility MapVisibility(string visibility) =>
-        visibility.Trim().ToLowerInvariant() switch
-        {
-            "public" => CandidateVisibility.Public,
-            "verified" or "verifiedonly" => CandidateVisibility.Verified,
-            "country" or "countryonly" => CandidateVisibility.CountryOnly,
-            _ => CandidateVisibility.Members
-        };
 }

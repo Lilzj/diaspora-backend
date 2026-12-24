@@ -247,6 +247,9 @@ public sealed class HousingIntegrationEventRelay
         var carriesRent = domainEvent.ChangedFields.Contains("Price", StringComparer.OrdinalIgnoreCase);
         var listing = await _listings.GetAsync(domainEvent.ListingId, cancellationToken);
 
+        // 24 Dec 2026. What a home says is sent only while people can find it. A draft is its landlord's.
+        var found = listing is { IsDiscoverable: true } ? listing : null;
+
         await PublishSafelyAsync(
             new HousingUpdatedIntegrationEvent
             {
@@ -284,7 +287,14 @@ public sealed class HousingIntegrationEventRelay
                 Bedrooms = listing?.Capacity.Bedrooms,
                 FurnishedStatus = listing?.FurnishedStatus.ToString(),
                 AcceptsShortStay = listing?.StayPolicy.AcceptsShortStay ?? false,
-                IsStudentFriendly = listing?.StayPolicy.IsStudentFriendly ?? false
+                IsStudentFriendly = listing?.StayPolicy.IsStudentFriendly ?? false,
+                Title = found?.Title.Value,
+                Slug = found?.Slug.Value,
+                Summary = found?.Description.Summary,
+                CoverMediaId = found?.CoverImage?.MediaId,
+                RegionName = found?.Location.RegionName,
+                CityName = found?.Location.CityName,
+                NeighborhoodName = found?.Location.NeighborhoodName
             },
             cancellationToken);
     }
