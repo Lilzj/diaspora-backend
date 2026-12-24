@@ -110,54 +110,108 @@ public sealed class TrustNotificationTemplateContributor : INotificationTemplate
             CategoryKey = NotificationCategoryKeys.Trust,
             Priority = NotificationPriority.High,
             RouteTemplate = "/profile/trust-center",
-            Description = "Trust approved a member's verification.",
-            Variables =
-            [
-                new TemplateVariableSeed { Name = "verificationtype", Sample = "Identity" },
-                new TemplateVariableSeed { Name = "targetcountry", IsRequired = false, Sample = "GB" }
-            ],
+            Description = "Trust approved a check on something a member runs or does.",
+            Variables = [new TemplateVariableSeed { Name = "verificationtype", Sample = "business" }],
             Localizations =
             [
                 new TemplateLocalizationSeed
                 {
                     Language = "en",
                     Title = "Verification approved",
-                    Body = "Your {verificationtype} verification has been approved. New capabilities are now unlocked on your account.",
-                    ShortBody = "Your {verificationtype} verification was approved."
+                    Body = "Your {verificationtype} verification was approved."
                 },
                 new TemplateLocalizationSeed
                 {
                     Language = "fr",
                     Title = "Vérification approuvée",
-                    Body = "Votre vérification {verificationtype} a été approuvée. De nouvelles fonctionnalités sont maintenant disponibles sur votre compte.",
-                    ShortBody = "Votre vérification {verificationtype} a été approuvée."
+                    Body = "Votre vérification a été approuvée."
                 }
-            ],
-            // Verification results go by email even with email switched off (AccountMail, 7 Oct
-            // 2026), so this is often the first email a member gets after the welcome. It arrives
-            // without the app around it, so it says what happened and what is now open to them.
-            Variants =
+            ]
+        };
+
+        // Says what verified members can do, and not what this one can: a suspended member's check can be approved
+        // while the suspension stands. Somebody who was verified already gets it too, for a second country.
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.MemberVerified,
+            CategoryKey = NotificationCategoryKeys.Trust,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/profile/trust-center",
+            Description = "Trust approved a check that verifies the member.",
+            Variables = [new TemplateVariableSeed { Name = "verificationtype", Sample = "identity" }],
+            Localizations =
             [
-                new TemplateVariantSeed
+                new TemplateLocalizationSeed
                 {
-                    Channel = NotificationChannelKind.Email,
                     Language = "en",
                     Title = "You are verified on Diaspora",
-                    Body =
-                        "Good news: your {verificationtype} verification has been approved.\n\n"
-                        + "Your account now has full community access. Open the Diaspora app to "
-                        + "post, sell, list a property and message other members."
+                    Body = "Your {verificationtype} verification was approved, and you are a verified member. "
+                        + "Verified members can post, sell, list homes and advertise jobs.",
+                    ShortBody = "Your {verificationtype} verification was approved."
                 },
-                new TemplateVariantSeed
+                new TemplateLocalizationSeed
                 {
-                    Channel = NotificationChannelKind.Email,
                     Language = "fr",
-                    Title = "Vous êtes vérifié sur Diaspora",
-                    Body =
-                        "Bonne nouvelle : votre vérification {verificationtype} a été approuvée.\n\n"
-                        + "Votre compte a désormais un accès complet à la communauté. Ouvrez "
-                        + "l'application Diaspora pour publier, vendre, proposer un logement et "
-                        + "contacter les autres membres."
+                    Title = "Votre compte Diaspora est vérifié",
+                    Body = "Votre vérification a été approuvée et vous faites partie des membres vérifiés. Les membres "
+                        + "vérifiés peuvent publier, vendre, proposer des logements et diffuser des offres d'emploi.",
+                    ShortBody = "Votre vérification a été approuvée."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.PhoneConfirmed,
+            CategoryKey = NotificationCategoryKeys.Trust,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/profile/trust-center",
+            Description = "A member confirmed their phone number.",
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your phone number is confirmed",
+                    Body = "Thank you for confirming it. Your Trust Centre shows your other checks, and what each of "
+                        + "them is for.",
+                    ShortBody = "Your Trust Centre shows your other checks."
+                },
+                new TemplateLocalizationSeed
+                {
+                    Language = "fr",
+                    Title = "Votre numéro de téléphone est confirmé",
+                    Body = "Merci de l'avoir confirmé. Votre centre de confiance présente vos autres vérifications et "
+                        + "explique à quoi sert chacune d'elles.",
+                    ShortBody = "Votre centre de confiance présente vos autres vérifications."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.EmailConfirmed,
+            CategoryKey = NotificationCategoryKeys.Trust,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/profile/trust-center",
+            Description = "A member confirmed their email address.",
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your email address is confirmed",
+                    Body = "Thank you for confirming it. Your Trust Centre shows your other checks, and what each of "
+                        + "them is for.",
+                    ShortBody = "Your Trust Centre shows your other checks."
+                },
+                new TemplateLocalizationSeed
+                {
+                    Language = "fr",
+                    Title = "Votre adresse e-mail est confirmée",
+                    Body = "Merci de l'avoir confirmée. Votre centre de confiance présente vos autres vérifications et "
+                        + "explique à quoi sert chacune d'elles.",
+                    ShortBody = "Votre centre de confiance présente vos autres vérifications."
                 }
             ]
         };

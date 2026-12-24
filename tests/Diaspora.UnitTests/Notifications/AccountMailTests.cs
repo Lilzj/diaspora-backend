@@ -35,6 +35,7 @@ public sealed class AccountMailTests
 
     [Theory]
     [InlineData("trust.verification.approved")]
+    [InlineData("trust.verification.member-verified")]
     [InlineData("trust.verification.approved-in-part")]
     [InlineData("trust.verification.rejected")]
     [InlineData("trust.verification.expired")]
