@@ -1,12 +1,18 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Contracts.Location.V1;
+using Diaspora.Modules.Community.Domain.Enums;
+using Diaspora.Modules.Community.Domain.Errors;
 using Diaspora.Modules.Community.Domain.Identifiers;
+using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Modules.Community.Domain.Visibility;
 using Diaspora.Modules.Community.Extensibility.Visibility;
 using Diaspora.Modules.Community.Integration;
 using Diaspora.Modules.Location.Integration;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Community.Application.Services;
 
@@ -25,17 +31,63 @@ public sealed class VisibilityService : ICommunityVisibilityService
     private readonly ViewerContextResolver _viewers;
     private readonly IVisibilityRuleRepository _rules;
     private readonly ILocationDirectory _location;
+    private readonly ICurrentUser _currentUser;
+    private readonly ILeavingMembers _leaving;
 
     public VisibilityService(
         VisibilityEvaluatorRegistry evaluators,
         ViewerContextResolver viewers,
         IVisibilityRuleRepository rules,
-        ILocationDirectory location)
+        ILocationDirectory location,
+        ICurrentUser currentUser,
+        ILeavingMembers leaving)
     {
         _evaluators = evaluators;
         _viewers = viewers;
         _rules = rules;
         _location = location;
+        _currentUser = currentUser;
+        _leaving = leaving;
+    }
+
+    /// <summary>
+    /// Whether the caller may open a post. Its page and its pictures ask this.
+    /// <para>
+    /// Taken down by a moderation case, its author still reads it (to fix it, or to appeal), and so do the staff
+    /// deciding about it; for everybody else it is not there. Until 7 Nov 2026 the permalink ignored the status,
+    /// so a hidden or removed post stayed readable by anyone in its audience who had the link. A draft, and one
+    /// whose author waits for their account to be deleted (23 Dec 2026), are out of sight in the same way.
+    /// </para>
+    /// <para>After that its audience decides.</para>
+    /// </summary>
+    public async Task<Result> RequirePostReadAsync(
+        CommunityPost post, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+
+        var viewer = await _viewers.ResolveAsync(cancellationToken);
+
+        if ((post.Status is PostStatus.Draft or PostStatus.Hidden or PostStatus.Removed
+                || (await _leaving.ListAsync(cancellationToken)).Hide(post))
+            && viewer.UserId != post.AuthorId
+            && !_currentUser.Permissions.Contains(CommunityPermissions.ModerationRead, StringComparer.Ordinal))
+        {
+            return Result.Failure(CommunityErrors.PostNotFound);
+        }
+
+        var visible = await CanViewAsync(
+            post.Reference,
+            post.AuthorId.Value,
+            post.Audience,
+            viewer,
+            post.Location.CountryCode,
+            post.Location.AreaId,
+            post.Location.HierarchyPath,
+            post.Location.Latitude,
+            post.Location.Longitude,
+            cancellationToken);
+
+        return visible ? Result.Success() : Result.Failure(CommunityErrors.VisibilityDenied);
     }
 
     public async Task<bool> CanViewAsync(

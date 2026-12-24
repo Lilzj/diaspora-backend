@@ -4,7 +4,6 @@ using Diaspora.Modules.Jobs.Application.Services;
 using Diaspora.Modules.Jobs.Contracts.V1.Responses;
 using Diaspora.Modules.Jobs.Domain.Applications;
 using Diaspora.Modules.Jobs.Domain.Employers;
-using Diaspora.Modules.Jobs.Domain.Enums;
 using Diaspora.Modules.Jobs.Domain.Errors;
 using Diaspora.Modules.Jobs.Domain.Identifiers;
 using Diaspora.Modules.Jobs.Domain.Postings;
@@ -68,8 +67,7 @@ public sealed class GetJobQueryHandler : IQueryHandler<GetJobQuery, JobResponse>
         }
 
         // Not-found rather than forbidden. A 403 on a hidden posting confirms it exists.
-        if (!await _authorization.CanSeeAsync(posting, cancellationToken)
-            && !await IsAnApplicantsRecordAsync(posting, cancellationToken))
+        if (!await _authorization.CanOpenAsync(posting, cancellationToken))
         {
             return Result.Failure<JobResponse>(JobErrors.PostingNotFound);
         }
@@ -108,33 +106,6 @@ public sealed class GetJobQueryHandler : IQueryHandler<GetJobQuery, JobResponse>
             providers,
             guides,
             canModerate: _authorization.IsStaff));
-    }
-
-    /// <summary>
-    /// Whether the caller applied to a posting that has since been archived (22 Dec 2026), or whose employer is
-    /// waiting for their account to be deleted (23 Dec 2026).
-    /// <para>
-    /// Either takes a job off every surface but this one: their own list of applications still opens it, and
-    /// until now it opened on "not found", for an employer that closed as for one that only tidied up. Reading
-    /// it is all this allows; applying, saving and reporting ask <c>CanSeeAsync</c>, which still says no. A
-    /// posting a moderator has hidden stays hidden from everybody but its own team.
-    /// </para>
-    /// </summary>
-    private async Task<bool> IsAnApplicantsRecordAsync(
-        JobPosting posting, CancellationToken cancellationToken)
-    {
-        if (posting.IsDeleted
-            || posting.ModerationState == JobModerationState.Hidden
-            || _authorization.CallerId is not { } caller
-            || (posting.Status != JobStatus.Archived
-                && !await _authorization.IsHiddenByLeavingAsync(posting, cancellationToken)))
-        {
-            return false;
-        }
-
-        var applied = await _applications.FindAppliedPostingIdsAsync(caller, [posting.Id], cancellationToken);
-
-        return applied.Contains(posting.Id.Value);
     }
 
     private async Task<JobPosting?> ResolveAsync(

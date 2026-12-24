@@ -70,6 +70,18 @@ public sealed class CommunityPostRepository : ICommunityPostRepository, ICommuni
             .FirstOrDefaultAsync(post => post.Id == id, cancellationToken);
     }
 
+    public async Task<CommunityPost?> GetUntrackedAsync(
+        CommunityPostId id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        return await Posts
+            .AsNoTracking()
+            .Include(post => post.Attachments)
+            .Include(post => post.Poll!.Options)
+            .FirstOrDefaultAsync(post => post.Id == id, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<CommunityPost>> GetManyAsync(
         IReadOnlyCollection<CommunityPostId> ids, CancellationToken cancellationToken = default)
     {

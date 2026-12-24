@@ -286,6 +286,43 @@ public sealed class CommunityLifeAuthorizationService
             : await RequireOrganizationWriteAsync(organization, cancellationToken);
     }
 
+    /// <summary>
+    /// Whether the caller may see this page at all.
+    /// <para>
+    /// A published or active body is public. Anything else — a draft, an archived page, one a
+    /// moderator has hidden — resolves only for somebody who could write to it, or for staff
+    /// reviewing it: a moderator who cannot open a page they hid cannot decide whether to lift it.
+    /// </para>
+    /// <para>
+    /// <b>A published body kept private also opens to the people in it, and to whoever it
+    /// invited.</b> The invitation is answered on this page, and until 22 Dec 2026 the page told
+    /// the person invited that the organization did not exist.
+    /// </para>
+    /// <para>
+    /// One left with nobody but somebody waiting for their account to be deleted closes with it, so it is no
+    /// longer public either.
+    /// </para>
+    /// </summary>
+    public async Task<bool> CanReadOrganizationAsync(
+        Organization organization, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+
+        if (organization is { Status: OrganizationStatus.Published or OrganizationStatus.Active }
+            && organization.ModerationState is CommunityLifeModerationState.Clear
+                or CommunityLifeModerationState.Flagged
+            && (organization.Visibility != OrganizationVisibility.Private
+                || await OpensPrivateOrganizationAsync(organization.Id, cancellationToken))
+            && !await IsHiddenByLeavingAsync(organization, cancellationToken))
+        {
+            return true;
+        }
+
+        var manager = await RequireOrganizationManagementReadAsync(organization, cancellationToken);
+
+        return manager.IsSuccess;
+    }
+
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Event scope
     // ════════════════════════════════════════════════════════════════════════════════════════

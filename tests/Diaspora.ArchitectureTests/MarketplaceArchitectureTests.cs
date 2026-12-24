@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using Diaspora.Contracts.Media.V1;
 using Diaspora.Contracts.Trust.V1.Submission;
 using Diaspora.Modules.Marketplace;
 using Diaspora.Modules.Marketplace.Application.Services;
@@ -116,7 +118,7 @@ public class MarketplaceArchitectureTests
     }
 
     /// <summary>
-    /// The listing media policy is registered for marketplace listings and nothing else.
+    /// The module says who sees the files of a listing and of a seller, and of nothing else.
     /// </summary>
     /// <remarks>
     /// Media resolves one policy per owner type and refuses two claiming the same one. A policy
@@ -124,16 +126,19 @@ public class MarketplaceArchitectureTests
     /// why this is asserted rather than left to the registry to discover at startup.
     /// </remarks>
     [Fact]
-    public void The_listing_media_policy_speaks_only_for_marketplace_listings()
+    public void The_media_policies_speak_only_for_listings_and_sellers()
     {
-        var policies = Types.InAssembly(Module)
-            .That().ImplementInterface(typeof(IMediaAccessPolicy))
-            .GetTypes()
-            .ToList();
-
-        policies.Should().ContainSingle(
-            "one vertical, one owner type, one policy")
-            .Which.Should().Be<MarketplaceListingMediaPolicy>();
+        ModuleAssemblyScanner.FindImplementations<IMediaAccessPolicy>([Module])
+            .ToDictionary(
+                type => type,
+                type => ((IMediaAccessPolicy)RuntimeHelpers.GetUninitializedObject(type)).OwnerType)
+            .Should().BeEquivalentTo(
+                new Dictionary<Type, MediaOwnerType>
+                {
+                    [typeof(MarketplaceListingMediaPolicy)] = MediaOwnerType.MarketplaceListing,
+                    [typeof(SellerProfileMediaPolicy)] = MediaOwnerType.SellerProfile
+                },
+                "one policy for each kind of thing the module puts files on");
     }
 
     /// <summary>

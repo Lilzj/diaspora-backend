@@ -91,7 +91,7 @@ public static class OrganizationMapper
             Media =
             [
                 .. organization.MediaReferences
-                    .Where(media => media.Role != CommunityLifeMediaRole.VerificationEvidence)
+                    .Where(media => media.IsOnThePage)
                     .Select(media => new MediaReferenceResponse
                     {
                         MediaId = media.MediaId,

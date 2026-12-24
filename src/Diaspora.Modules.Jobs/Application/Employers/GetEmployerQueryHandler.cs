@@ -38,7 +38,7 @@ public sealed class GetEmployerQueryHandler : IQueryHandler<GetEmployerQuery, Em
         var employer = await ResolveAsync(query.IdOrSlug, cancellationToken);
 
         // One nobody runs but members waiting for their account to be deleted answers like one that has gone.
-        if (employer is null || await _authorization.IsHiddenByLeavingAsync(employer, cancellationToken))
+        if (employer is null || !await _authorization.CanOpenAsync(employer, cancellationToken))
         {
             return Result.Failure<EmployerResponse>(JobErrors.EmployerNotFound);
         }
