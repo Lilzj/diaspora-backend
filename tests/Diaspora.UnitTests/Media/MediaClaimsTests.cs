@@ -86,6 +86,29 @@ public sealed class MediaClaimsTests : IDisposable
         Held(own).Owner.Should().Be(sharing ? _page : MediaOwner.Unassigned);
     }
 
+    /// <summary>Not even what shares its files with something else gets it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_photo_that_was_uploaded_for_an_appeal_is_on_no_page(bool sharing)
+    {
+        var photo = _host.Asset(uploader: Member);
+        photo.KeepForAppeal();
+        _host.Seed(photo);
+        var own = Stored(Member);
+
+        using (var context = _host.NewContext())
+        {
+            (await ClaimAsync(context, sharing, (photo.Id.Value, "logo"), (own, "banner"))).Error
+                .Should().Be(MediaErrors.NamedFileInUse);
+
+            await context.SaveChangesAsync();
+        }
+
+        Held(photo.Id.Value).Should().Be((MediaOwner.Unassigned, MediaReferenceRoles.Appeal));
+        Held(own).Should().Be((MediaOwner.Unassigned, null), "every one of them or none");
+    }
+
     [Fact]
     public async Task What_a_row_does_not_name_any_more_is_let_go_of()
     {

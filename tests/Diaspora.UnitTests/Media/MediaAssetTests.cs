@@ -400,6 +400,55 @@ public sealed class MediaAssetTests
         asset.AttachTo(MediaOwner.Create(MediaOwnerType.Guide, Guid.NewGuid()), "cover").IsSuccess.Should().BeTrue();
     }
 
+    // ── For an appeal ────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A suspended member may upload for an appeal, and still edits the listings and pages they had (24 Dec 2026). So the
+    /// file says itself what may have it, whoever asks.
+    /// </summary>
+    [Fact]
+    public void What_was_uploaded_for_an_appeal_goes_to_a_review_and_to_nothing_else()
+    {
+        Enum.GetValues<MediaOwnerType>()
+            .Except([MediaOwnerType.Unassigned])
+            .Where(type => ForAnAppeal().AttachTo(MediaOwner.Create(type, Guid.NewGuid()), "cover").IsSuccess)
+            .Should().Equal(MediaOwnerType.Verification);
+    }
+
+    [Fact]
+    public void It_is_for_an_appeal_while_one_has_it_and_after_it_was_let_go_of()
+    {
+        var asset = ForAnAppeal();
+
+        asset.AttachTo(
+            MediaOwner.Create(MediaOwnerType.Verification, Guid.NewGuid()), MediaReferenceRoles.VerificationEvidence)
+            .IsSuccess.Should().BeTrue();
+        asset.IsForAppeal.Should().BeTrue();
+
+        asset.Release();
+
+        asset.Owner.IsAssigned.Should().BeFalse();
+        asset.AttachTo(MediaOwner.Create(MediaOwnerType.Guide, Guid.NewGuid()), "cover").IsFailure.Should().BeTrue();
+    }
+
+    [Fact]
+    public void What_something_has_already_cannot_be_set_aside_for_an_appeal()
+    {
+        var asset = Record()!;
+        asset.AttachTo(MediaOwner.Create(MediaOwnerType.Guide, Guid.NewGuid()), "cover").IsSuccess.Should().BeTrue();
+
+        asset.Invoking(file => file.KeepForAppeal()).Should().Throw<InvalidOperationException>();
+        asset.IsForAppeal.Should().BeFalse();
+    }
+
+    private static MediaAsset ForAnAppeal()
+    {
+        var asset = Record()!;
+        asset.KeepForAppeal();
+
+        return asset;
+    }
+
     // ── Variants ─────────────────────────────────────────────────────────
 
     /// <summary>

@@ -20,10 +20,6 @@ namespace Diaspora.IntegrationTests.Identity;
 [Collection(IdentityCollection.Name)]
 public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
 {
-    private const string Accounts = "/api/v1/admin/accounts";
-    private const string Actions = "/api/v1/admin/account-actions";
-    private const string StaffNote = "Asked three buyers to pay outside the platform.";
-
     /// <summary>What staff read about an account they have suspended.</summary>
     private static readonly Account Suspended = new("Suspended", StaffNote, "FraudOrScam");
 
@@ -35,7 +31,7 @@ public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
     /// They may ask while they are suspended, and what they prove waits for them. Nothing is said to them about
     /// their account until it changes, which is when the suspension is lifted.
     /// <para>
-    /// The photo is one they uploaded before. A suspended member may ask for a check, and may not upload anything.
+    /// The photo is one they uploaded before. A suspended member may ask for a check, and may upload nothing for one.
     /// </para>
     /// </summary>
     [Theory]
@@ -155,9 +151,6 @@ public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
 
     // ── What staff do ───────────────────────────────────
 
-    private Task SuspendAsync(Guid member, Person first, Person second) =>
-        CarryOutAsync($"{Accounts}/{member}/suspend", new { reasonCode = "FraudOrScam", reason = StaffNote }, first, second);
-
     private Task CloseAsync(Guid member, Person first, Person second) =>
         CarryOutAsync($"{Accounts}/{member}/disable", new { reasonCode = "Impersonation", reason = StaffNote }, first, second);
 
@@ -167,18 +160,6 @@ public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
             new { reasonCode = "Impersonation", note = "Appeal upheld: they are who they say they are." },
             first,
             second);
-
-    /// <summary>One member of staff proposes it, and a second confirms it.</summary>
-    private async Task CarryOutAsync(string route, object request, Person first, Person second)
-    {
-        var proposal = await IdentityApiClient.ReadDataAsync<AccountActionProposalResponse>(
-            await first.Client.PostAsJsonAsync(route, request, JsonOptions));
-
-        await SucceededAsync(await second.Client.PostAsJsonAsync(
-            $"{Actions}/{proposal.Id}/confirm", new { note = "Read the reports. Agreed." }, JsonOptions));
-
-        await Factory.DrainOutboxAsync();
-    }
 
     // ── What is said about the account ───────────────────────────────────
 
@@ -200,17 +181,5 @@ public sealed class RestrictedAccountVerificationTests : TrustOutcomeTestBase
             await reader.Client.GetAsync($"{Accounts}/{member}/security-events"));
 
         return [.. events.Where(entry => entry.Type == "TrustDecisionApplied").Select(entry => entry.Description ?? "")];
-    }
-
-    /// <summary>The member, on a session of their own: staff ended the ones they had.</summary>
-    private async Task<Person> SignInAsync(string phone)
-    {
-        using var client = Factory.CreateClient();
-
-        var auth = await IdentityApiClient.ReadDataAsync<AuthenticationResponse>(
-            await new IdentityApiClient(client).LoginAsync(
-                new LoginRequest { Email = EmailFor(phone), Password = ValidPassword }));
-
-        return SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
     }
 }

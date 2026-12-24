@@ -67,6 +67,13 @@ public static class MediaLimits
     /// </summary>
     public static readonly TimeSpan SensitiveSignedUrlLifetime = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// How many files one member may have uploaded for an appeal and not yet sent with one (24 Dec 2026). An appeal
+    /// takes ten. Twice that leaves room to take every photo again, and keeps a member who was suspended from filling
+    /// the storage.
+    /// </summary>
+    public const int MaxWaitingForAppeal = 20;
+
     /// <summary>The largest upload accepted for a given kind.</summary>
     public static ByteSize MaxSizeFor(MediaKind kind) => kind switch
     {

@@ -32,6 +32,9 @@ public sealed class MediaPolicyContributor : IPolicyContributor
             MediaPolicies.UploadVideo, Module, MediaPermissions.UploadVideo);
 
         yield return PolicyDefinition.ForPermission(
+            MediaPolicies.UploadForAppeal, Module, MediaPermissions.UploadForAppeal);
+
+        yield return PolicyDefinition.ForPermission(
             MediaPolicies.Manage, Module, MediaPermissions.Manage);
 
         yield return PolicyDefinition.ForPermission(

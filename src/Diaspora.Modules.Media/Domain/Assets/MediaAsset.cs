@@ -68,6 +68,15 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
     /// <summary>The role the asset plays for its owner: <c>cover</c>, <c>gallery</c>, <c>avatar</c>.</summary>
     public string? Role { get; private set; }
 
+    /// <summary>
+    /// Whether the asset was uploaded for an appeal, and may belong to nothing else (24 Dec 2026).
+    /// <para>
+    /// A suspended member may upload for an appeal, and may still edit the listings and pages they had. Those take
+    /// pictures. So this is not a promise the upload route makes: it stays with the asset for as long as there is one.
+    /// </para>
+    /// </summary>
+    public bool IsForAppeal => Role is MediaReferenceRoles.Appeal;
+
     public StorageLocation Location { get; private set; } = default!;
 
     public MediaContentType ContentType { get; private set; } = default!;
@@ -390,6 +399,9 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
     /// them — the housing listing's photo silently becoming a marketplace listing's photo,
     /// with a different audience.
     /// </para>
+    /// <para>
+    /// One that was uploaded for an appeal goes to a review and to nothing else, and still says so there.
+    /// </para>
     /// </summary>
     public Result AttachTo(MediaOwner owner, string role)
     {
@@ -405,7 +417,12 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
             return Result.Failure(MediaErrors.OwnershipRequired);
         }
 
-        var reference = MediaReference.Create(Id, owner, role);
+        if (!MayBelongTo(owner))
+        {
+            return Result.Failure(MediaErrors.ReferenceOwnerInvalid);
+        }
+
+        var reference = MediaReference.Create(Id, owner, IsForAppeal ? MediaReferenceRoles.Appeal : role);
 
         Owner = owner.Copy();
         Role = reference.Role;
@@ -419,6 +436,25 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
         });
 
         return Result.Success();
+    }
+
+    /// <summary>Whether this kind of thing may have the asset at all, whoever holds it now.</summary>
+    public bool MayBelongTo(MediaOwner owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        return !IsForAppeal || owner.Type is MediaOwnerType.Verification;
+    }
+
+    /// <summary>Sets a new upload aside for an appeal. See <see cref="IsForAppeal"/>.</summary>
+    public void KeepForAppeal()
+    {
+        if (Owner.IsAssigned)
+        {
+            throw new InvalidOperationException("Something has this file already, so it is not for an appeal.");
+        }
+
+        Role = MediaReferenceRoles.Appeal;
     }
 
     /// <summary>
@@ -437,7 +473,7 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
         }
 
         Owner = MediaOwner.Unassigned.Copy();
-        Role = null;
+        Role = IsForAppeal ? Role : null;
     }
 
     /// <summary>Changes who may read the asset.</summary>

@@ -53,8 +53,8 @@ public sealed class ReviewFiles
     /// Keeps what a member sent with a check: their documents and their selfie, all or none.
     /// </summary>
     /// <returns>
-    /// False when one of them names no upload, or one that is not theirs, or one that is gone. Nothing is kept then, and
-    /// the caller refuses the check.
+    /// False when one of them names no upload, or one that is not theirs, or one that is gone, or one they uploaded for an
+    /// appeal. Nothing is kept then, and the caller refuses the check.
     /// </returns>
     public Task<bool> KeepAsync(VerificationRequest verification, CancellationToken cancellationToken = default)
     {
@@ -91,7 +91,11 @@ public sealed class ReviewFiles
         ArgumentNullException.ThrowIfNull(appeal);
 
         return KeepAsync(
-            appeal.Id.Value, appeal.UserId, appeal.EvidenceKeys.Select(MediaFileReference.Read), cancellationToken);
+            appeal.Id.Value,
+            appeal.UserId,
+            appeal.EvidenceKeys.Select(MediaFileReference.Read),
+            isAppeal: true,
+            cancellationToken);
     }
 
     /// <summary>Whether the files of a check are still there to be read.</summary>
@@ -183,11 +187,12 @@ public sealed class ReviewFiles
         var uploads = references.Select(MediaFileReference.Read).ToList();
 
         return uploads.TrueForAll(upload => upload is not null)
-            && await KeepAsync(verification.Id.Value, verification.UserId, uploads, cancellationToken);
+            && await KeepAsync(
+                verification.Id.Value, verification.UserId, uploads, isAppeal: false, cancellationToken);
     }
 
     private async Task<bool> KeepAsync(
-        Guid reviewId, UserId sentBy, IEnumerable<Guid?> uploads, CancellationToken cancellationToken)
+        Guid reviewId, UserId sentBy, IEnumerable<Guid?> uploads, bool isAppeal, CancellationToken cancellationToken)
     {
         var mediaIds = uploads.OfType<Guid>().Distinct().ToList();
 
@@ -201,7 +206,7 @@ public sealed class ReviewFiles
                 "Nothing on this host keeps the files a review is sent with, so they would be deleted before anybody "
                 + "saw them. The Media module does it; check that it is loaded.");
 
-        return await keeper.KeepAsync(reviewId, sentBy.Value, mediaIds, cancellationToken);
+        return await keeper.KeepAsync(reviewId, sentBy.Value, mediaIds, isAppeal, cancellationToken);
     }
 
     private async Task<IReadOnlyList<ReviewFile>> ListNeededAsync(

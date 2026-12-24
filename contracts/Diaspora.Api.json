@@ -45230,6 +45230,32 @@
         ]
       }
     },
+    "/api/v1/media/uploads/appeal": {
+      "post": {
+        "tags": [
+          "Media"
+        ],
+        "summary": "Upload a file for an appeal. A suspended member may, and nothing but an appeal takes it.",
+        "operationId": "UploadMediaForAppeal",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfMediaAssetResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/media/{mediaId}": {
       "get": {
         "tags": [

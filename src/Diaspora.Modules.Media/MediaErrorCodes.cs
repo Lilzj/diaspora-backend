@@ -46,6 +46,7 @@ public static class MediaErrorCodes
     public const string UploadEmpty = "media.upload.empty";
     public const string UploadSizeMismatch = "media.upload.size-mismatch";
     public const string UploadQuotaExceeded = "media.upload.quota-exceeded";
+    public const string TooManyWaitingForAppeal = "media.upload.appeal-full";
 
     // Validation
     public const string ContentTypeNotAllowed = "media.upload.type-not-allowed";
