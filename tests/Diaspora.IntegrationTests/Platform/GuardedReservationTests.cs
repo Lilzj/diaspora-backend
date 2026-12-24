@@ -167,13 +167,16 @@ public sealed class GuardedReservationTests : IntegrationTestBase
     /// <b>Untracked stock counts holds without rationing them, and the guard must not change
     /// that.</b> A listing the seller has told the platform not to count still records interest —
     /// <c>ListingInventory.Hold</c> increments <c>Reserved</c> and refuses nothing — and what
-    /// actually stops it is the aggregate's own <c>AcceptsCommitments</c>, which closes the listing
-    /// once nothing is available. That is B10's behaviour and it is unchanged: the guard recognises
-    /// untracked stock and stands aside rather than imposing arithmetic on a count the seller
-    /// disclaimed.
+    /// actually stops it is its seller, who marks it as sold. The guard recognises untracked stock
+    /// and stands aside rather than imposing arithmetic on a count the seller disclaimed.
+    /// <para>
+    /// Until 24 Dec 2026 the aggregate refused the third of these holds: it asked for a unit that
+    /// was free whether or not they were counted, and a buying request, which has none, was never
+    /// there at all.
+    /// </para>
     /// </summary>
     [Fact]
-    public async Task Untracked_stock_is_rationed_by_the_aggregate_rather_than_the_guard()
+    public async Task Untracked_stock_is_held_for_everybody_who_asks_until_its_seller_closes_it()
     {
         var listingId = await SeedListingAsync(quantity: 2, tracked: false);
 
@@ -185,13 +188,15 @@ public sealed class GuardedReservationTests : IntegrationTestBase
 
         (await guard.HoldAsync(listing, 1, now)).IsSuccess.Should().BeTrue();
         (await guard.HoldAsync(listing, 1, now)).IsSuccess.Should().BeTrue();
-
-        (await guard.HoldAsync(listing, 1, now)).IsFailure.Should().BeTrue(
-            "the listing closes to commitments once nothing is available, tracked or not");
+        (await guard.HoldAsync(listing, 1, now)).IsSuccess.Should().BeTrue("the two were never counted");
 
         await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>().SaveChangesAsync();
 
-        (await ReadInventoryAsync(listingId)).Reserved.Should().Be(2);
+        (await ReadInventoryAsync(listingId)).Reserved.Should().Be(3);
+
+        listing.MarkSold(units: null, now).IsSuccess.Should().BeTrue();
+
+        (await guard.HoldAsync(listing, 1, now)).IsFailure.Should().BeTrue();
     }
 
     /// <summary>

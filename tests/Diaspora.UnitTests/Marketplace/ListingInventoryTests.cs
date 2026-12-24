@@ -93,6 +93,29 @@ public class ListingInventoryTests
         untracked.Hold(50).Should().NotBeNull();
     }
 
+    /// <summary>
+    /// A unit has to be free where they are counted. Where they are not, there is one until the owner says that there is
+    /// not, and from then on it is like anything that sold out.
+    /// </summary>
+    [Fact]
+    public void Untracked_stock_is_there_until_its_owner_closes_it()
+    {
+        ListingInventory.Of(2).Hold(1)!.HasStock.Should().BeTrue();
+        ListingInventory.Of(2).Hold(2)!.HasStock.Should().BeFalse();
+
+        var untracked = ListingInventory.Untracked;
+
+        untracked.HasStock.Should().BeTrue();
+        untracked.Hold(2)!.HasStock.Should().BeTrue();
+        untracked.SellDirectly(2)!.HasStock.Should().BeTrue();
+
+        var closed = untracked.Hold(2)!.SellOut();
+
+        closed.HasStock.Should().BeFalse();
+        closed.IsSoldOut.Should().BeTrue();
+        closed.Reserved.Should().Be(0);
+    }
+
     // ── The aggregate's own stock lifecycle ─────────────────────────────────────────────────
 
     /// <summary>

@@ -20,6 +20,10 @@ namespace Diaspora.Contracts.Marketplace.V1.Events;
 /// A hand-off arranged in person and recorded afterwards has no figure attached, and inferring one
 /// from the asking price would put a number the platform invented into a purchase history.
 /// </para>
+/// <para>
+/// <b>A buying request closes with this too</b>, when its owner has found what they were looking for. It is gone like
+/// something that sold, and nobody sold anything: <see cref="IsBuyingRequest"/> says so.
+/// </para>
 /// </summary>
 public sealed record ListingSoldIntegrationEvent : IntegrationEvent
 {
@@ -52,4 +56,10 @@ public sealed record ListingSoldIntegrationEvent : IntegrationEvent
     public TimeSpan? TimeToSale { get; init; }
 
     public required DateTimeOffset SoldAt { get; init; }
+
+    /// <summary>
+    /// Whether it was somebody looking for one, who has found it. Whoever counts sales, or tells people of them, leaves
+    /// it out. False on a message from before 24 Dec 2026.
+    /// </summary>
+    public bool IsBuyingRequest { get; init; }
 }

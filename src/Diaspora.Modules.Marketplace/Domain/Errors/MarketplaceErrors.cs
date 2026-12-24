@@ -1,4 +1,5 @@
-﻿using Diaspora.Modules.Marketplace.Domain.Listings;
+﻿using Diaspora.Modules.Marketplace.Domain.Enums;
+using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Marketplace.Domain.Errors;
@@ -198,6 +199,17 @@ public static class MarketplaceErrors
     public static readonly Error ListingSold = Error.Conflict(
         MarketplaceErrorCodes.ListingSold,
         "This listing has sold.");
+
+    /// <summary>
+    /// <see cref="ListingSold"/> in the words of its owner. Whoever posted a buying request has not sold anything: they
+    /// have found what they were looking for.
+    /// </summary>
+    public static Error ClosedByItsOwner(ListingType type) => type == ListingType.Wanted
+        ? Error.Conflict(
+            MarketplaceErrorCodes.ListingSold,
+            "This request is closed, because you found what you were looking for. To look for something else, post a "
+            + "new request.")
+        : ListingSold;
 
     public static readonly Error ListingExpired = Error.Conflict(
         MarketplaceErrorCodes.ListingExpired,

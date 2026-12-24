@@ -66,7 +66,11 @@ public sealed record MarketplaceSearchDocument
 
     public required bool IsFree { get; init; }
 
-    public required int AvailableQuantity { get; init; }
+    /// <summary>
+    /// Units a buyer could commit to. Null where they are not counted, as on a buying request, which is there until its
+    /// owner closes it.
+    /// </summary>
+    public required int? AvailableQuantity { get; init; }
 
     /// <summary>ISO 3166-1 alpha-2, upper case.</summary>
     public required string CountryCode { get; init; }

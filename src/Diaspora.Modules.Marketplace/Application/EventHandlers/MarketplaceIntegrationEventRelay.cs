@@ -297,7 +297,8 @@ public sealed class MarketplaceIntegrationEventRelay
                 CountryCode = listing?.Location.CountryCode ?? string.Empty,
                 IsSoldOut = domainEvent.IsSoldOut,
                 TimeToSale = domainEvent.TimeToSale,
-                SoldAt = domainEvent.SoldAt
+                SoldAt = domainEvent.SoldAt,
+                IsBuyingRequest = domainEvent.ListingType == ListingType.Wanted
             },
             cancellationToken);
     }

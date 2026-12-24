@@ -233,6 +233,68 @@ public class ListingLifecycleTests
     }
 
     /// <summary>
+    /// Where nobody counts what is left, one more that went closes nothing. Its seller does, and it stays closed.
+    /// </summary>
+    [Fact]
+    public void An_item_without_a_count_is_there_until_its_seller_closes_it()
+    {
+        var item = MarketplaceFixtures.PublishableListing();
+        item.SetQuantity(0, isTracked: false, baseRevision: null).IsSuccess.Should().BeTrue();
+        item.Publish(Now).IsSuccess.Should().BeTrue();
+
+        item.MarkSold(units: 1, Now).IsSuccess.Should().BeTrue();
+        item.AcceptsCommitments(Now).Should().BeTrue();
+
+        item.MarkSold(units: null, Now).IsSuccess.Should().BeTrue();
+        item.Status.Should().Be(ListingStatus.Sold);
+
+        BackFromTheArchive(item).Publish(Now).Error.Should().Be(MarketplaceErrors.ListingSold);
+    }
+
+    /// <summary>
+    /// A buying request is never counted, so whoever posted it closes it by saying that they have found one, whatever
+    /// the number. They have not sold anything, and read something else than a seller does.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    public void A_buying_request_is_closed_for_good_once_its_owner_has_found_one(int? units)
+    {
+        var request = MarketplaceFixtures.PublishableListing(listingType: ListingType.Wanted);
+        request.Publish(Now).IsSuccess.Should().BeTrue();
+        request.AcceptsCommitments(Now).Should().BeTrue();
+
+        request.MarkSold(units, Now).IsSuccess.Should().BeTrue();
+        request.Status.Should().Be(ListingStatus.Sold);
+
+        BackFromTheArchive(request).Publish(Now).Error.Description.Should().Be(
+            "This request is closed, because you found what you were looking for. To look for something else, post a "
+            + "new request.");
+    }
+
+    /// <summary>A count would hide a request that has none left, and open one that is closed.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(3, true)]
+    [InlineData(1, false)]
+    public void A_buying_request_has_nothing_to_count(int quantity, bool isTracked)
+    {
+        var request = MarketplaceFixtures.PublishableListing(listingType: ListingType.Wanted);
+
+        request.SetQuantity(quantity, isTracked, baseRevision: null).Error
+            .Should().Be(MarketplaceErrors.InventoryNotTracked);
+        request.Inventory.Should().Be(ListingInventory.Untracked);
+    }
+
+    private static MarketplaceListing BackFromTheArchive(MarketplaceListing listing)
+    {
+        listing.MoveTo(ListingStatus.Archived, Now, changedBy: null, reason: null).IsSuccess.Should().BeTrue();
+        listing.MoveTo(ListingStatus.Draft, Now, changedBy: null, reason: null).IsSuccess.Should().BeTrue();
+
+        return listing;
+    }
+
+    /// <summary>
     /// A sold listing is terminal but for archival. Re-listing is a new listing: reopening this one
     /// would silently rewrite the history of everybody who offered on it.
     /// </summary>

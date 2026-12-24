@@ -70,9 +70,9 @@ public sealed class EfListingStockGuard : IListingStockGuard
 
         // Untracked stock is counted but not rationed: the seller told the platform not to keep a
         // count, and ListingInventory.Hold obliges by incrementing Reserved and refusing nothing.
-        // What actually closes such a listing is AcceptsCommitments, above, which the aggregate has
-        // already applied. Imposing the capacity guard here would refuse holds the module has always
-        // allowed — the arithmetic it disclaimed is not arithmetic this layer may reinstate.
+        // What actually closes such a listing is its owner, who marks it as sold. Imposing the
+        // capacity guard here would refuse holds the module has always allowed — the arithmetic it
+        // disclaimed is not arithmetic this layer may reinstate.
         if (!listing.Inventory.IsTracked)
         {
             return Result.Success();

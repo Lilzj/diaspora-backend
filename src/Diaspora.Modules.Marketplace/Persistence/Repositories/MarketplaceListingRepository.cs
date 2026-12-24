@@ -407,10 +407,13 @@ public sealed class MarketplaceListingRepository : IMarketplaceListingRepository
 
         if (filter.AvailableOnly)
         {
+            // ListingInventory.HasStock in SQL. A buying request has no units to count, and is there until its owner
+            // closes it.
             query = query.Where(listing =>
                 listing.Status == ListingStatus.Active
-                && listing.Inventory.Quantity - listing.Inventory.Reserved
-                    - listing.Inventory.Sold > 0);
+                && (!listing.Inventory.IsTracked
+                    || listing.Inventory.Quantity - listing.Inventory.Reserved
+                        - listing.Inventory.Sold > 0));
         }
 
         query = ApplyClassification(query, filter);
