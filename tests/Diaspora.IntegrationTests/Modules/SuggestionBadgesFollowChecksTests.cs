@@ -205,7 +205,7 @@ public sealed class SuggestionBadgesFollowChecksTests : TrustOutcomeTestBase
 
     /// <summary>
     /// Newer things go first, and nothing is newer for what became of a check. What was taken down stays down, and is
-    /// corrected as well, so that it comes back as it is.
+    /// not even touched, because it is deleted 60 days after its last change. It has the badge when it comes back.
     /// </summary>
     [Fact]
     public async Task A_new_badge_is_no_news_and_brings_nothing_back()
@@ -218,7 +218,7 @@ public sealed class SuggestionBadgesFollowChecksTests : TrustOutcomeTestBase
             $"{MarketplaceRoot}/listings/{archived.Id}/archive", new { }, JsonOptions));
 
         (await SuggestedAsync(stranger, archived)).Should().BeNull();
-        var before = await EntryAsync(offered);
+        var (before, hidden) = (await EntryAsync(offered), await EntryAsync(archived));
         var said = await MessagesAboutAsync(offered);
 
         await DecideAsync(await AskAsync(shop), Approve);
@@ -228,7 +228,15 @@ public sealed class SuggestionBadgesFollowChecksTests : TrustOutcomeTestBase
         (await MessagesAboutAsync(offered)).Should().Be(said, "nobody hears of the listing again");
 
         (await SuggestedAsync(stranger, archived)).Should().BeNull();
-        (await EntryAsync(archived)).Should().BeEquivalentTo(new { IsActive = false, IsVerified = true });
+        (await EntryAsync(archived)).Should().BeEquivalentTo(new { IsActive = false, hidden.ModifiedAt });
+
+        foreach (var step in new[] { "restore", "publish" })
+        {
+            await SucceededAsync(await shop.Person.Client.PostAsJsonAsync(
+                $"{MarketplaceRoot}/listings/{archived.Id}/{step}", new { visibility = "Public" }, JsonOptions));
+        }
+
+        (await ShownAsync(stranger, archived)).Should().Be(Verified(Listing));
     }
 
     // ── Messages out of turn ────────────────────────────────────────────────────────────────
@@ -242,18 +250,46 @@ public sealed class SuggestionBadgesFollowChecksTests : TrustOutcomeTestBase
     {
         var now = DateTimeOffset.UtcNow;
         var (landlord, another) = (Guid.NewGuid(), Guid.NewGuid());
-        var (home, elsewhere) = (new Thing("housing", "SR", Guid.NewGuid()), new Thing("housing", "SR", Guid.NewGuid()));
+        var (home, elsewhere) = (SomeHome(), SomeHome());
 
         await HearAsync(LandlordDecided(landlord, isVerified: false, now));
-        await HearAsync(HomePublished(home, landlord, isVerified: true, now.AddSeconds(-5)));
+        await HearAsync(HomePublished(home, landlord, isVerified: true, now.AddMinutes(-5)));
 
         await HearAsync(HomePublished(elsewhere, another, isVerified: true, now));
-        await HearAsync(LandlordDecided(another, isVerified: false, now.AddSeconds(-5)));
+        await HearAsync(LandlordDecided(another, isVerified: false, now.AddMinutes(-5)));
 
         (await EntryAsync(home)).Should().BeEquivalentTo(
             new { IsVerified = false, QualityScore = 0.3m }, "the check was withdrawn after this was published");
         (await EntryAsync(elsewhere)).Should().BeEquivalentTo(
             new { IsVerified = true, QualityScore = 0.8m }, "the landlord was verified again before this was published");
+    }
+
+    /// <summary>
+    /// A request reads the check when it begins, and writes its message when it ends. What is decided in between has
+    /// the older message and is the newer answer: for what is being published, and for all that was there already.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task What_is_decided_while_something_is_being_published_counts(bool isApproved, bool arrivesFirst)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var landlord = Guid.NewGuid();
+        var (before, meanwhile) = (SomeHome(), SomeHome());
+        var decided = LandlordDecided(landlord, isApproved, now.AddSeconds(-5));
+        var published = HomePublished(meanwhile, landlord, isVerified: !isApproved, now);
+
+        await HearAsync(HomePublished(before, landlord, isVerified: !isApproved, now.AddHours(-1)));
+        await HearAsync(arrivesFirst ? decided : published);
+        await HearAsync(arrivesFirst ? published : decided);
+
+        foreach (var home in new[] { before, meanwhile })
+        {
+            (await EntryAsync(home)).Should().BeEquivalentTo(
+                new { IsVerified = isApproved, QualityScore = isApproved ? 0.8m : 0.3m });
+        }
     }
 
     /// <summary>
@@ -265,7 +301,7 @@ public sealed class SuggestionBadgesFollowChecksTests : TrustOutcomeTestBase
     {
         var now = DateTimeOffset.UtcNow;
         var (gone, recent, archived) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var home = HomePublished(new Thing("housing", "SR", Guid.NewGuid()), archived, isVerified: true, now.AddDays(-61));
+        var home = HomePublished(SomeHome(), archived, isVerified: true, now.AddDays(-61));
 
         await HearAsync(LandlordDecided(gone, isVerified: true, now.AddDays(-61)));
         await HearAsync(LandlordDecided(recent, isVerified: true, now.AddDays(-59)));
@@ -470,6 +506,9 @@ public sealed class SuggestionBadgesFollowChecksTests : TrustOutcomeTestBase
         await Factory.PublishFactsAsync(said);
         await Factory.DrainOutboxAsync();
     }
+
+    /// <summary>A home that only messages speak of.</summary>
+    private static Thing SomeHome() => new("housing", "SR", Guid.NewGuid());
 
     private static HousingPublishedIntegrationEvent HomePublished(
         Thing home, Guid landlord, bool isVerified, DateTimeOffset at) => new()

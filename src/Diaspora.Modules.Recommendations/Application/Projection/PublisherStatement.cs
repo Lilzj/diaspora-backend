@@ -9,5 +9,7 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// profile or an organization, and then nobody's check is about it.
 /// </param>
 /// <param name="IsVerified">Whether it stood then. A newer message may have been heard since.</param>
-/// <param name="SaidAt">When the publication was written: <see cref="IIntegrationEvent.OccurredAt"/>.</param>
+/// <param name="SaidAt">
+/// When the publication was written: <see cref="IIntegrationEvent.OccurredAt"/>. The check was read a little earlier.
+/// </param>
 public sealed record PublisherStatement(Guid? PublisherId, bool IsVerified, DateTimeOffset SaidAt);

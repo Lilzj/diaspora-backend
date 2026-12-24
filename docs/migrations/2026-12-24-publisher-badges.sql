@@ -4,10 +4,11 @@
 -- new backend asks for a column that is not there yet. The backend that is running now goes on as before.
 --
 -- It adds a column and an empty table. Then it fills in the column for the suggestions that are there already: which
--- landlord, seller, employer or organisation published each of them. Members see no difference, and nothing is deleted.
+-- landlord, seller, employer or organisation published each of them. Where a suggestion says something else about
+-- their check than their own page does, it puts that right. Members see no other difference, and nothing is deleted.
 --
 -- Run it once more after the deploy, for what was published in between. It can be run as often as you like: what is
--- there already stays as it is.
+-- right already stays as it is.
 
 START TRANSACTION;
 
@@ -80,5 +81,29 @@ WHERE candidate.target_type = 'Event'
   AND candidate.target_id = event."Id"
   AND event."OrganizationId" IS NOT NULL
   AND candidate."PublisherId" IS NULL;
+
+-- What a suggestion says of the check, and the score that belongs to it, where the publisher's own page says otherwise.
+-- On the first run that is what was decided after something was published. On the second it is what was decided about
+-- something that did not name its publisher yet, so that the new backend could not find it.
+
+UPDATE recommendations.recommendation_candidates AS candidate
+SET "IsVerified" = page.is_verified,
+    "QualityScore" = CASE candidate.target_type
+        WHEN 'HousingListing' THEN CASE WHEN page.is_verified THEN 0.8 ELSE 0.3 END
+        WHEN 'MarketplaceListing' THEN CASE WHEN page.is_verified THEN 0.7 ELSE 0.35 END
+        WHEN 'Organization' THEN CASE WHEN page.is_verified THEN 0.75 ELSE 0.4 END
+        ELSE CASE WHEN page.is_verified THEN 0.7 ELSE 0.4 END
+    END
+FROM (
+    SELECT "Id" AS id, verification_state = 'Verified' AS is_verified FROM housing.housing_landlords
+    UNION ALL
+    SELECT "Id", verification_state = 'Verified' FROM marketplace.marketplace_sellers
+    UNION ALL
+    SELECT "Id", verification_state = 'Verified' FROM jobs.job_employer_profiles
+    UNION ALL
+    SELECT "Id", verification_state = 'Verified' FROM community_life.community_life_organizations
+) AS page
+WHERE candidate."PublisherId" = page.id
+  AND candidate."IsVerified" <> page.is_verified;
 
 COMMIT;

@@ -37,7 +37,8 @@ public sealed class PublisherBadgeRepository : IPublisherBadgeRepository
 
         return await Candidates
             .Where(candidate => candidate.PublisherId == badge.PublisherId &&
-                                candidate.IsVerified != badge.IsVerified)
+                                candidate.IsVerified != badge.IsVerified &&
+                                candidate.IsActive)
             .ToListAsync(cancellationToken);
     }
 

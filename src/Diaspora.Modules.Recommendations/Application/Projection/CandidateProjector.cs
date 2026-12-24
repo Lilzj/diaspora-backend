@@ -33,6 +33,12 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// </summary>
 public sealed class CandidateProjector
 {
+    /// <summary>
+    /// How much older than its message the answer of a publication may be. A request reads the check when it begins and
+    /// writes its message when it ends, so what is decided in between is newer, although the message about it is older.
+    /// </summary>
+    private static readonly TimeSpan LongestRequest = TimeSpan.FromMinutes(1);
+
     private readonly IRecommendationCandidateRepository _candidates;
     private readonly IPublisherBadgeRepository _badges;
     private readonly IGuidGenerator _guids;
@@ -96,7 +102,8 @@ public sealed class CandidateProjector
         if (request.Publisher is { } publisher)
         {
             candidate.Vouch(publisher.PublisherId is { } publisherId
-                ? await VouchAsync(publisherId, publisher.IsVerified, publisher.SaidAt, cancellationToken)
+                ? await VouchAsync(
+                    publisherId, publisher.IsVerified, publisher.SaidAt - LongestRequest, cancellationToken)
                 : publisher.IsVerified);
         }
 
@@ -363,15 +370,15 @@ public sealed class CandidateProjector
     /// Records whether the check on a publisher stands, and corrects all of theirs that says otherwise.
     /// <para>
     /// <b>The newest message decides, and not the last one to arrive</b>: see <see cref="PublisherBadge"/>. That goes
-    /// for a publication too, which says how the check stood when it was written.
+    /// for a publication too, which says how the check stood when its request began: see <see cref="LongestRequest"/>.
     /// </para>
     /// <para>
     /// Not through <see cref="ProjectAsync"/>, for the reason <see cref="ChangeOwnerAsync"/> gives. A check is no
-    /// news of what somebody published, so it looks no newer. What is hidden is corrected as well, so that it comes
-    /// back as it is.
+    /// news of what somebody published, so it looks no newer. What is hidden is left alone, because it is deleted 60
+    /// days after its last change. It comes back only by being published again, and gets the badge then.
     /// </para>
     /// </summary>
-    /// <param name="saidAt">When the message was written.</param>
+    /// <param name="saidAt">The moment that the message speaks of.</param>
     /// <returns>Whether the check stands, going by the newest message.</returns>
     public async Task<bool> VouchAsync(
         Guid publisherId, bool isVerified, DateTimeOffset saidAt, CancellationToken cancellationToken = default)

@@ -22,7 +22,7 @@ public sealed class PublisherBadge
 
     public bool IsVerified { get; private set; }
 
-    /// <summary>When the newest message about it was written, and not when it arrived.</summary>
+    /// <summary>The moment that the newest message about it speaks of, and not the one at which it arrived.</summary>
     public DateTimeOffset SaidAt { get; private set; }
 
     /// <summary>One that nothing has been said about yet, so that whatever is said first is the newest.</summary>

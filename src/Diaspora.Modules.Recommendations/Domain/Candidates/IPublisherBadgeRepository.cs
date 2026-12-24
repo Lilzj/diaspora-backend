@@ -7,8 +7,8 @@ public interface IPublisherBadgeRepository
     Task<PublisherBadge> GetOrAddAsync(Guid publisherId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// What a publisher published that says the opposite about their check, withdrawn or not. For correcting it, so
-    /// the rows are tracked.
+    /// What is suggested of a publisher and says the opposite about their check. For correcting it, so the rows are
+    /// tracked. Nothing that is withdrawn: a change would put off the day on which it is deleted.
     /// </summary>
     Task<IReadOnlyList<RecommendationCandidate>> ListContradictingAsync(
         PublisherBadge badge, CancellationToken cancellationToken = default);
