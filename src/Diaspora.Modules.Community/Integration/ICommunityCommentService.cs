@@ -28,6 +28,10 @@ public interface ICommunityCommentService
         CommentId? parentCommentId = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The thread under a piece of content. It does not ask who will read it: a module that shows it to somebody asks
+    /// its own page's rule first.
+    /// </summary>
     Task<CommentThread> GetThreadAsync(
         ContentReference content,
         int rootLimit,

@@ -15,6 +15,7 @@ using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
+using Diaspora.Modules.Providers.Domain.ValueObjects;
 using FluentAssertions;
 using FluentAssertions.Execution;
 using Microsoft.Extensions.DependencyInjection;
@@ -224,6 +225,24 @@ public sealed class PageCommentsTests : PageReadersTestBase
 
         await author.DoAsync(guide, "archive");
         (await OpensForAsync(page, readers)).Should().Equal(["the author", Staff], "it was put away");
+    }
+
+    /// <summary>No route sets this for a business yet. Its page asks for it all the same.</summary>
+    [Fact]
+    public async Task The_comments_under_a_business_are_for_whoever_the_business_is_for()
+    {
+        var owner = await PersonAsync();
+        var page = await DiscussedAsync("provider", await PublishAsync(owner, "provider"));
+        Reader[] readers = [new("the owner", owner.Client), .. await SignedInAsync()];
+
+        Task ShowItToAsync(ProviderVisibility audience) => ChangeAsync<Provider>(
+            row => row.Id == ProviderId.From(page.Id), row => row.SetVisibility(audience).IsSuccess.Should().BeTrue());
+
+        await ShowItToAsync(ProviderVisibility.Private);
+        (await OpensForAsync(page, readers)).Should().Equal("the owner", Staff);
+
+        await ShowItToAsync(ProviderVisibility.Unlisted);
+        (await OpensForAsync(page, readers)).Should().Equal(NamesOf(readers), "whoever has the link may open it");
     }
 
     /// <summary>What they agreed is theirs too: its page still opens for them, and what was said there with it.</summary>

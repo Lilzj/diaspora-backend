@@ -65,7 +65,7 @@ public sealed class IntelligenceAuthorizationService
     {
         ArgumentNullException.ThrowIfNull(notice);
 
-        return IsEditor || (!notice.IsDeleted && notice.IsReaderVisible);
+        return IsEditor || notice.IsReaderVisible;
     }
 
     /// <summary>Whether the caller may confirm that an authority really issued something.</summary>
