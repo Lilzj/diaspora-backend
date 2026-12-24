@@ -643,12 +643,11 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         return page.Trust ?? new Told(page.IsVerified, page.Badge);
     }
 
-    /// <summary>The page as the shared scenarios see it. A listing's paper says what it is, a seller's need not.</summary>
+    /// <summary>The page as the shared scenarios see it.</summary>
     private CheckedPage PageOf(Subject subject) => new(
         subject.ListingId ?? subject.SellerId,
         subject.Owner,
-        document => subject.Owner.Client.PostAsJsonAsync(
-            subject.Ask, subject.ListingId is null ? Evidence(document) : Papers((document, "ProofOfOwnership"))),
+        document => subject.Owner.Client.PostAsJsonAsync(subject.Ask, subject.Proof(document)),
         async () => (await ReadAsync(SignedOut(), subject)).IsVerified);
 
     // ── Seeding ──────────────────────────────────────────────────────────────────────────────
