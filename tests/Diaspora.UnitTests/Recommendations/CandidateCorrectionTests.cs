@@ -98,6 +98,51 @@ public sealed class CandidateCorrectionTests
         candidate.Attributes.Should().ContainSingle();
     }
 
+    /// <summary>A language that is no longer spoken there is not something to be found by any more.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_edit_that_says_what_a_subject_is_matched_by_replaces_that_as_well(bool isActive)
+    {
+        var candidate = Suggested(isActive);
+        var after = Before with { Title = "After" };
+
+        await Projector().RewriteAsync(
+            RecommendationTargetType.Event,
+            candidate.Target.TargetId,
+            after,
+            [
+                (InterestKind.Language, "Wolof"),
+                (InterestKind.Language, " wolof "),
+                (InterestKind.Language, " "),
+                (InterestKind.Tag, "sabar")
+            ]);
+
+        Shown(candidate).Should().BeEquivalentTo(after);
+        candidate.Attributes.Select(attribute => (attribute.Kind, attribute.Key))
+            .Should().BeEquivalentTo([(InterestKind.Language, "wolof"), (InterestKind.Tag, "sabar")]);
+        candidate.Should().BeEquivalentTo(
+            new { PublishedAt = Published, SourceUpdatedAt = Published, IsActive = isActive });
+    }
+
+    [Theory]
+    [InlineData("4f0a5a52-7c1f-4a53-9d0c-6b1f6a1f2f10", true)]
+    [InlineData("4f0a5a52-7c1f-4a53-9d0c-6b1f6a1f2f10", false)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    public async Task Another_picture_or_none_changes_nothing_else(string? picture, bool isActive)
+    {
+        var candidate = Suggested(isActive);
+
+        await Projector().ChangePictureAsync(
+            RecommendationTargetType.Event, candidate.Target.TargetId, picture);
+
+        Shown(candidate).Should().BeEquivalentTo(Before with { MediaReference = picture });
+        candidate.Attributes.Should().ContainSingle();
+        candidate.Should().BeEquivalentTo(
+            new { PublishedAt = Published, SourceUpdatedAt = Published, IsActive = isActive });
+    }
+
     /// <summary>A home, a listing, a job or an event can be in a place with a name of 200 characters.</summary>
     [Fact]
     public async Task A_place_with_a_longer_name_than_there_is_room_for_is_cut_short()
@@ -121,6 +166,8 @@ public sealed class CandidateCorrectionTests
 
         await CorrectAsync(targetId);
         await Projector().RewriteAsync(RecommendationTargetType.Event, targetId, Before);
+        await Projector().RewriteAsync(RecommendationTargetType.Event, targetId, Before, []);
+        await Projector().ChangePictureAsync(RecommendationTargetType.Event, targetId, Before.MediaReference);
 
         await _candidates.DidNotReceiveWithAnyArgs().GetOrProjectAsync(
             RecommendationTargetType.Event, targetId, string.Empty, string.Empty);

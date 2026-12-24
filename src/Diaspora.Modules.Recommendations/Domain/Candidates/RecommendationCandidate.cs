@@ -224,6 +224,10 @@ public sealed class RecommendationCandidate
         ExpiresAt = card.ExpiresAt;
     }
 
+    /// <summary>Takes over the picture alone. Null when the subject is shown with none now.</summary>
+    public void Illustrate(string? mediaReference) =>
+        MediaReference = string.IsNullOrWhiteSpace(mediaReference) ? null : mediaReference.Trim();
+
     /// <summary>
     /// Re-projects what a later event carried.
     /// <para>

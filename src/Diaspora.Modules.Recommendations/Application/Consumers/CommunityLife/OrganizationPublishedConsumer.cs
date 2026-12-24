@@ -43,10 +43,6 @@ public sealed class OrganizationPublishedConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        // Several at once, so attributes rather than the language field. See the class summary.
-        var attributes = Attributes(InterestKind.Language, integrationEvent.Languages).ToList();
-        attributes.Add((InterestKind.Tag, integrationEvent.OrganizationTypeKey));
-
         await Projector.ProjectAsync(
             new CandidateProjectionRequest
             {
@@ -78,7 +74,10 @@ public sealed class OrganizationPublishedConsumer
                 Visibility = CandidateVisibility.Members,
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,
-                Attributes = attributes,
+
+                // Several languages at once, so attributes rather than the language field. See the class summary.
+                Attributes = OrganizationCandidateMap.Attributes(
+                    integrationEvent.OrganizationTypeKey, integrationEvent.Languages),
                 ReplaceAttributes = true
             },
             cancellationToken);
