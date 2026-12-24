@@ -31,7 +31,7 @@ internal static class PagePicturesTestDriver
         "organization" => owner.OrganizationAsync(),
         "guide" => owner.GuideAsync(),
         "text of a guide" => owner.IllustratedGuideAsync(),
-        "employer" => owner.EmployerAsync(),
+        "employer" => owner.EmployerPageAsync(),
         "shop" => owner.ShopAsync(),
         "landlord" => owner.LandlordPageAsync(),
         "post" => owner.PostWithPhotoAsync(),
@@ -232,7 +232,7 @@ internal static class PagePicturesTestDriver
 
     // ── Work, shops and landlords ────────────────────────────────────────────────────────────
 
-    public static async Task<PicturedPage> EmployerAsync(this ListingPerson owner)
+    public static async Task<PicturedPage> EmployerPageAsync(this ListingPerson owner)
     {
         var id = (await DataAsync(await owner.PostAsync(
                 $"{Jobs}/employers",

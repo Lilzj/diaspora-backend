@@ -313,7 +313,7 @@ public sealed class PagePicturesTests : PooledIdentityTestBase
     {
         var owner = await PersonAsync();
         var applicant = await PersonAsync();
-        var employer = await owner.EmployerAsync();
+        var employer = await owner.EmployerPageAsync();
         var certificate = await applicant.PictureAsync();
         var others = await OthersAsync();
 
