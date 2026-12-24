@@ -614,6 +614,10 @@ public sealed class AutomationSubjectHorizonRepository : IAutomationSubjectHoriz
 
     private DbSet<AutomationSubjectHorizon> Horizons => _dbContext.Set<AutomationSubjectHorizon>();
 
+    public Task<AutomationSubjectHorizon?> GetAsync(
+        AutomationSubjectHorizonId id, CancellationToken cancellationToken = default) =>
+        Horizons.FirstOrDefaultAsync(row => row.Id == id, cancellationToken);
+
     public Task<AutomationSubjectHorizon?> FindAsync(
         string triggerKey, Guid subjectId, CancellationToken cancellationToken = default) =>
         Horizons.FirstOrDefaultAsync(
