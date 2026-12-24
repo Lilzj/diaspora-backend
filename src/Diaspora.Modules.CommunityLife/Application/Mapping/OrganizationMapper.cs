@@ -219,6 +219,7 @@ public static class OrganizationMapper
             MemberCount = organization.Statistics.MemberCount,
             PublishedEventCount = organization.Statistics.PublishedEventCount,
             AcceptsMembership = organization.AcceptsMembership,
+            EventsBlockedBy = EventsBlockedBy(organization),
             IsDiscoverable = organization.IsDiscoverable,
             IsPrivate = organization.Visibility == OrganizationVisibility.Private,
             IsFeatured = organization.IsFeatured,
@@ -226,6 +227,23 @@ public static class OrganizationMapper
             PublishedAt = organization.PublishedAt,
             LastActivityAt = organization.LastActivityAt
         };
+    }
+
+    /// <summary>
+    /// A name for what <see cref="Organization.AcceptsEvents"/> refuses, or null when it does not. What a moderator
+    /// decided comes first: a draft that was taken down cannot be published, so its owner has to hear about that.
+    /// </summary>
+    private static string? EventsBlockedBy(Organization organization)
+    {
+        if (organization.AcceptsEvents)
+        {
+            return null;
+        }
+
+        return organization.ModerationState is CommunityLifeModerationState.Hidden
+                or CommunityLifeModerationState.Suspended
+            ? nameof(OrganizationStatus.Suspended)
+            : organization.Status.ToString();
     }
 
     public static MembershipResponse ToResponse(OrganizationMembership membership)

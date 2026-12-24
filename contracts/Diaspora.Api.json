@@ -104507,6 +104507,12 @@
           "isVerified": {
             "type": "boolean"
           },
+          "eventsBlockedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "capabilities": {
             "$ref": "#/components/schemas/OrganizationCapabilitiesResponse"
           }

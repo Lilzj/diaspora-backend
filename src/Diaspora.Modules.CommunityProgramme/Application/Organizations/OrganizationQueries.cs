@@ -72,13 +72,14 @@ public sealed class ListMyOrganizationsQueryHandler
 
         foreach (var membership in memberships)
         {
-            // An organization that does not resolve — archived, or made undiscoverable — is skipped
-            // rather than rendered as a blank card. The member's role in it survives in B12; what
-            // this list is for is choosing something to administer.
+            // One that does not resolve has been deleted, and is skipped rather than rendered as a
+            // blank card. One that is not live does resolve: somebody still has it to look after.
             if (!organizations.TryGetValue(membership.OrganizationId, out var organization))
             {
                 continue;
             }
+
+            var capabilities = OrganizationCapabilityMap.For(membership.OrganizationId, membership.Role);
 
             rows.Add(new MyOrganizationResponse
             {
@@ -88,8 +89,8 @@ public sealed class ListMyOrganizationsQueryHandler
                 Role = membership.Role,
                 MembershipId = membership.MembershipId,
                 IsVerified = organization.IsVerified,
-                Capabilities = CommunityProgrammeMapper.ToResponse(
-                    OrganizationCapabilityMap.For(membership.OrganizationId, membership.Role))
+                EventsBlockedBy = capabilities.CanManageEvents ? organization.EventsBlockedBy : null,
+                Capabilities = CommunityProgrammeMapper.ToResponse(capabilities)
             });
         }
 
