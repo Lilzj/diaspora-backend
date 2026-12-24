@@ -103,6 +103,7 @@ public sealed class AutomationModule : IPlatformModule
         services.AddScoped<AutomationRuleValidator>();
         services.AddScoped<AutomationAccessService>();
         services.AddScoped<AutomationScheduleService>();
+        services.AddScoped<AutomationReminderRecall>();
         services.AddScoped<AutomationSubjectHorizonService>();
         services.AddScoped<AutomationConditionResolver>();
         services.AddScoped<AutomationConditionAvailability>();

@@ -300,6 +300,19 @@ public interface IAutomationReminderRepository
     Task<IReadOnlyList<AutomationReminder>> ListPendingBySubjectAsync(
         Guid subjectId, CancellationToken cancellationToken = default);
 
+    /// <summary>Every pending reminder one member has, whatever it is about.</summary>
+    Task<IReadOnlyList<AutomationReminder>> ListPendingForMemberAsync(
+        UserId memberId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Each time that the member's own automations asked for one of these reminders.
+    /// <para>
+    /// One that nothing comes back for was set by hand.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<AutomationReminderAsk>> ListAsksAsync(
+        IReadOnlyCollection<AutomationReminder> reminders, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<AutomationReminder>> ListDueAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);
 
