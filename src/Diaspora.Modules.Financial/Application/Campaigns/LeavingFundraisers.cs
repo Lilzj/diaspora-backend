@@ -66,9 +66,17 @@ public sealed class LeavingFundraisers
 
     public async Task<IReadOnlyList<CampaignUpdateResponse>> ShowAsync(
         Campaign campaign, IReadOnlyList<CampaignUpdateResponse> updates, CancellationToken cancellationToken) =>
-        !ReadsEverything && await IsRunByOneAsync(campaign, cancellationToken)
+        await HidesPicturesAsync(campaign, cancellationToken)
             ? [.. updates.Select(update => update with { AuthorName = NoName, MediaReferences = [] })]
             : updates;
+
+    /// <summary>
+    /// Whether whoever is asking reads the fundraiser and its updates without their pictures. The files answer the same
+    /// (<see cref="FundraiserAudience"/>), or a picture that is off the page would still open for whoever has its
+    /// address.
+    /// </summary>
+    public async Task<bool> HidesPicturesAsync(Campaign campaign, CancellationToken cancellationToken) =>
+        !ReadsEverything && await IsRunByOneAsync(campaign, cancellationToken);
 
     /// <summary>
     /// Whether a cause takes no gifts for now. Each fundraiser opened one when it was published, and that is what

@@ -58,8 +58,8 @@ public interface IReviewFileKeeper
 /// Says which uploads a module's own rows still name, before the ones nothing has claimed are deleted (23 Dec 2026).
 /// <para>
 /// <b>The last look.</b> A file is safe because it was claimed, and claiming is something every module has to remember.
-/// Six kinds of file never were. What a row still names is claimed now instead of deleted, whether it was saved before
-/// its module learned to claim or a claim went wrong since.
+/// Several kinds of file never were. What a row still names is claimed now instead of deleted, whether it was saved
+/// before its module learned to claim or a claim went wrong since.
 /// </para>
 /// <para>
 /// A module answers for what it needs now. A file it names and no longer needs is not in the answer.

@@ -99,6 +99,15 @@ public sealed class CampaignRepository : ICampaignRepository
             campaign => campaign.Id == campaignId, cancellationToken);
     }
 
+    public async Task<Campaign?> GetForReadAsync(
+        CampaignId campaignId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(campaignId);
+
+        return await Campaigns.AsNoTracking().FirstOrDefaultAsync(
+            campaign => campaign.Id == campaignId, cancellationToken);
+    }
+
     public async Task<Campaign?> FindByIdempotencyKeyAsync(
         Guid organizerUserId, string idempotencyKey, CancellationToken cancellationToken = default)
     {
@@ -279,6 +288,15 @@ public sealed class CampaignUpdateRepository : ICampaignUpdateRepository
         ArgumentNullException.ThrowIfNull(updateId);
 
         return await Updates.FirstOrDefaultAsync(
+            update => update.Id == updateId, cancellationToken);
+    }
+
+    public async Task<CampaignUpdate?> GetForReadAsync(
+        CampaignUpdateId updateId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(updateId);
+
+        return await Updates.AsNoTracking().FirstOrDefaultAsync(
             update => update.Id == updateId, cancellationToken);
     }
 

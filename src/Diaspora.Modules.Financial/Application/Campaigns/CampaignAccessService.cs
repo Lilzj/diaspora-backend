@@ -136,6 +136,19 @@ public sealed class CampaignAccessService
         return campaign.IsOrganizedBy(caller);
     }
 
+    /// <summary>
+    /// Whether whoever is asking may open a campaign: anybody who may read fundraisers once it is public, and whoever
+    /// runs it whatever state it is in. What every read of one answers with a 404, asked for the files on it
+    /// (23 Dec 2026).
+    /// </summary>
+    public async Task<bool> CanSeeAsync(Campaign campaign, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(campaign);
+
+        return _authorization.Has(FinancialPermissions.GivingRead)
+            && (campaign.IsPubliclyVisible || await CanManageAsync(campaign, CallerOrNull(), cancellationToken));
+    }
+
     /// <summary>The body's display name for the organizer label, or null.</summary>
     public Task<string?> DescribeOrganizationAsync(
         Guid organizationId, CancellationToken cancellationToken) =>
