@@ -4,6 +4,7 @@ using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -297,6 +298,25 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
             creator,
             document => creator.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence(document)),
             async () => (await ReadAsync(SignedOut(), organization)).IsVerified);
+    }
+
+    // ── When whoever runs it is erased ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Approved while the account of the only person running it was going, and heard of once it had gone (24 Dec 2026).
+    /// The check stands and its news names the organisation, which stays without anybody to ask again.
+    /// </summary>
+    [Fact]
+    public async Task An_organisation_whose_only_owner_is_erased_gets_no_badge_afterwards()
+    {
+        var owner = await MemberAsync();
+        var organization = await PublishAsync(owner);
+        var asked = await AskAsync(owner, organization);
+
+        await DecideAsync(asked, Approve, meanwhile: () =>
+            Factory.EraseModuleAsync(CommunityLifeModuleMetadata.Name, owner.Id));
+
+        (await StoredAsync(organization, found => found.TrustMark)).Should().Be(CommunityLifeTrustMark.Unverified);
     }
 
     // ── Asking and reading ───────────────────────────────────────────────────────────────────

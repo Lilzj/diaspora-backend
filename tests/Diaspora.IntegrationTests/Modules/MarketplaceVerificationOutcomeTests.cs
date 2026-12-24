@@ -301,6 +301,26 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
                 $"{Root}/sellers/me", new { displayName = "Port Louis Cycles", countryCode = "MU", kind }));
     }
 
+    // ── When its seller is erased ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Approved while the seller's account was going, and heard of once it had gone (24 Dec 2026). The check stands and
+    /// its news names the listing, which stays because somebody reserved it.
+    /// </summary>
+    [Fact]
+    public async Task A_listing_whose_seller_is_erased_gets_no_badge_afterwards()
+    {
+        var listing = await SubjectAsync(Listing);
+        var buyer = await MemberAsync();
+        var asked = await AskAsync(listing);
+        await new ListingPerson(buyer.Id, "Ana", buyer.Client).ReserveItemAsync(listing.ListingId!.Value);
+
+        await DecideAsync(asked, Approve, meanwhile: () =>
+            Factory.EraseModuleAsync(MarketplaceModuleMetadata.Name, listing.Owner.Id));
+
+        (await MarkAsync(listing)).Should().Be(ListingTrustMark.None);
+    }
+
     // ── What proves an item ──────────────────────────────────────────────────────────────────
 
     [Theory]

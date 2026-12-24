@@ -13,6 +13,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -285,6 +286,28 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
     [InlineData(Home)]
     public async Task The_reviewer_of_a_second_check_is_answered_through_the_page(string kind) =>
         await TheReviewerOfASecondCheckIsAnsweredAsync(PageOf(await SubjectAsync(kind)));
+
+    // ── When its landlord is erased ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Approved while the landlord's account was going, and heard of once it had gone (24 Dec 2026). The check stands
+    /// and its news names the home, which stays because somebody asked to view it.
+    /// </summary>
+    [Fact]
+    public async Task A_home_whose_landlord_is_erased_gets_no_badge_afterwards()
+    {
+        var home = await SubjectAsync(Home);
+        var seeker = await MemberAsync();
+        await new ListingPerson(seeker.Id, "Ana", seeker.Client).AskToViewAsync(home.PageId);
+        var asked = await AskAsync(home);
+
+        await DecideAsync(asked, Approve, meanwhile: () =>
+            Factory.EraseModuleAsync(HousingModuleMetadata.Name, home.Owner.Id));
+
+        (await Factory.ReadAsync(context => context.Set<HousingListing>()
+            .SingleAsync(row => row.Id == HousingListingId.From(home.PageId))))
+            .TrustMark.Should().Be(HousingTrustMark.Unverified);
+    }
 
     // ── What proves a home ───────────────────────────────────────────────────────────────────
 

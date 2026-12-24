@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Guides;
 using Diaspora.Modules.Guides.Contracts.V1.Responses;
 using FluentAssertions;
 using Xunit;
@@ -59,6 +60,23 @@ public sealed class GuideVerificationOutcomeTests : TrustOutcomeTestBase
         (await page.IsVerified()).Should().BeTrue();
     }
 
+    /// <summary>
+    /// Approved while the author's account was going, and heard of once it had gone (24 Dec 2026). The check stands and
+    /// its news names the guide, which stays because somebody else wrote a line of it.
+    /// </summary>
+    [Fact]
+    public async Task A_guide_whose_author_is_erased_gets_no_badge_afterwards()
+    {
+        var page = await PageAsync();
+        await AddALineAsync(page, await MemberAsync());
+        var asked = await AskAboutAsync(page);
+
+        await DecideAsync(asked, Approve, meanwhile: () =>
+            Factory.EraseModuleAsync(GuidesModuleMetadata.Name, page.Owner.Id));
+
+        (await page.IsVerified()).Should().BeFalse();
+    }
+
     private async Task<CheckedPage> PageAsync()
     {
         var author = await MemberAsync();
@@ -71,5 +89,20 @@ public sealed class GuideVerificationOutcomeTests : TrustOutcomeTestBase
                 $"{Root}/{guide}/verification", new { evidence = new[] { new { mediaId = document } } }, JsonOptions),
             async () => (await IdentityApiClient.ReadDataAsync<GuideResponse>(
                 await SignedOut().Client.GetAsync($"{Root}/{guide}"))).TrustMark.State == "Verified");
+    }
+
+    /// <summary>Somebody suggests a line, and the author takes it.</summary>
+    private static async Task AddALineAsync(CheckedPage page, Person reader)
+    {
+        var suggestion = await IdentityApiClient.ReadDataAsync<GuideSuggestionResponse>(
+            await reader.Client.PostAsJsonAsync(
+                $"{Root}/{page.Id}/suggestions",
+                new { proposedContent = "Bring a utility bill.", rationale = "Readers ask." },
+                JsonOptions));
+
+        await SucceededAsync(await page.Owner.Client.PostAsJsonAsync(
+            $"{Root}/suggestions/{suggestion.SuggestionId}/decision",
+            new { accept = true, note = "Thank you." },
+            JsonOptions));
     }
 }
