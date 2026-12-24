@@ -350,18 +350,20 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
     }
 
     /// <summary>A draft has no day of publication, and the next page began after the last one's.</summary>
-    [Fact]
-    public async Task An_employer_reads_on_past_a_draft()
+    [Theory]
+    [InlineData(Home)]
+    [InlineData(Listing)]
+    [InlineData(Job)]
+    public async Task An_owner_reads_on_past_a_draft(string kind)
     {
-        var oldest = await DraftAsync(Job);
-        var published = await DraftAsync(Job, beside: oldest);
+        var oldest = await DraftAsync(kind);
+        var published = await DraftAsync(kind, beside: oldest);
         await PublishAsync(published);
-        var draft = await DraftAsync(Job, beside: oldest);
-        var newest = await DraftAsync(Job, beside: oldest);
+        var draft = await DraftAsync(kind, beside: oldest);
+        var newest = await DraftAsync(kind, beside: oldest);
         await PublishAsync(newest);
 
-        (await JobsOfAsync(oldest.Owner, oldest, pageSize: 1))
-            .Should().Equal(newest.Id, draft.Id, published.Id, oldest.Id);
+        (await MineAsync(oldest, pageSize: 1)).Should().Equal(newest.Id, draft.Id, published.Id, oldest.Id);
     }
 
     // ── Who hears of it ─────────────────────────────────────────────────────────────────────
@@ -455,14 +457,13 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         return Factory.Person(auth);
     }
 
-    /// <summary>With everything it needs to be published. A job can be the same employer's as another.</summary>
+    /// <summary>With everything it needs to be published. It can be the same owner's as another.</summary>
     private async Task<Thing> DraftAsync(string kind, bool simple = false, Thing? beside = null)
     {
         var owner = beside?.Owner ?? await PersonAsync();
-        var employer = beside is null ? (Guid?)null : await EmployerAsync(beside);
         var title = $"Test {Guid.NewGuid():N}";
         var (route, id, _) = Kinds[kind];
-        var created = await SendAsync(owner, route, await DetailsAsync(kind, owner, title, simple, employer));
+        var created = await SendAsync(owner, route, await DetailsAsync(kind, owner, title, simple, beside));
 
         return new Thing(kind, created.GetProperty(id).GetGuid(), title, owner);
     }
@@ -476,14 +477,17 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
     }
 
     private static async Task<object> DetailsAsync(
-        string kind, ListingPerson owner, string title, bool simple, Guid? employer)
+        string kind, ListingPerson owner, string title, bool simple, Thing? beside)
     {
         const string summary = "Created by the integration suite.";
 
         switch (kind)
         {
             case Home:
-                await owner.LandlordAsync("The Integration Suite");
+                if (beside is null)
+                {
+                    await owner.LandlordAsync("The Integration Suite");
+                }
 
                 return new
                 {
@@ -501,7 +505,10 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
                 };
 
             case Listing:
-                await owner.SellerAsync("The Integration Suite");
+                if (beside is null)
+                {
+                    await owner.SellerAsync("The Integration Suite");
+                }
 
                 return new
                 {
@@ -521,10 +528,14 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
                 };
 
             default:
-                employer ??= (await SendAsync(owner, "/api/v1/jobs/employers", new
-                {
-                    displayName = $"The Integration Suite {title}", organizationType = "Company", countryCode = Country
-                })).GetProperty("employerId").GetGuid();
+                var employer = beside is not null
+                    ? await EmployerAsync(beside)
+                    : (await SendAsync(owner, "/api/v1/jobs/employers", new
+                    {
+                        displayName = $"The Integration Suite {title}",
+                        organizationType = "Company",
+                        countryCode = Country
+                    })).GetProperty("employerId").GetGuid();
 
                 return new
                 {
@@ -708,14 +719,27 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         ListingPerson person, Thing job, bool openOnly = false, int pageSize = 50)
     {
         var employerId = await EmployerAsync(job);
+
+        return await PageAfterPageAsync(Job, cursor => SendAsync(
+            person, "/api/v1/jobs/search", new { employerId, openOnly, cursor, limit = pageSize }));
+    }
+
+    /// <summary>All that an owner finds of their own, page after page.</summary>
+    private static Task<List<Guid>> MineAsync(Thing thing, int pageSize) => thing.Kind == Job
+        ? JobsOfAsync(thing.Owner, thing, pageSize: pageSize)
+        : PageAfterPageAsync(thing.Kind, cursor => thing.Owner.GetAsync(
+            $"{Kinds[thing.Kind].Route}/mine?limit={pageSize}"
+            + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}")));
+
+    private static async Task<List<Guid>> PageAfterPageAsync(string kind, Func<string?, Task<JsonElement>> read)
+    {
         var found = new List<Guid>();
         string? cursor = null;
 
         do
         {
-            var page = await SendAsync(
-                person, "/api/v1/jobs/search", new { employerId, openOnly, cursor, limit = pageSize });
-            found.AddRange(Ids(page.GetProperty("items"), Kinds[Job].Id));
+            var page = await read(cursor);
+            found.AddRange(Ids(page.GetProperty("items"), Kinds[kind].Id));
             cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
         }
         while (cursor is not null && found.Count < 20);

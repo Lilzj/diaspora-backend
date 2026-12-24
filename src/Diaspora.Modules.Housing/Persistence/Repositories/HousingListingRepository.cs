@@ -1185,7 +1185,27 @@ public sealed class HousingListingRepository : IHousingListingRepository, IHousi
             // IHousingSearchEngine, and nothing above it changes.
             default:
             {
-                if (cursor?.AsTimestamp() is { } value)
+                var after = cursor?.AsTimestamp();
+
+                // A landlord's own list has drafts in it. One was never published, so it stands where it was
+                // written, as the cursor says of it. Ordered by its missing date PostgreSQL puts every draft
+                // first, and whatever comes after one is lost with the page.
+                if (filter.IncludeNonPublic)
+                {
+                    if (after is { } place)
+                    {
+                        query = query.Where(listing =>
+                            (listing.PublishedAt ?? listing.CreatedAt) < place
+                            || ((listing.PublishedAt ?? listing.CreatedAt) == place
+                                && string.Compare(listing.Slug.Value, cursor!.LastKey) > 0));
+                    }
+
+                    return query
+                        .OrderByDescending(listing => listing.PublishedAt ?? listing.CreatedAt)
+                        .ThenBy(listing => listing.Slug.Value);
+                }
+
+                if (after is { } value)
                 {
                     query = query.Where(listing =>
                         listing.PublishedAt < value
