@@ -40,4 +40,28 @@ public sealed record ProviderStatusChangedIntegrationEvent : IntegrationEvent
     /// <para>Null on events published before B13.1, and null when the provider could not be read.</para>
     /// </summary>
     public Guid? OwnerUserId { get; init; }
+
+    // ── 24 Dec 2026: what a suggestion shows. A provider is announced as published once, so a move back into
+    // ── Active is the only word that it can be suggested again. Appended, never inserted.
+
+    /// <summary>
+    /// What the provider is called now. <b>Null says nothing about the provider</b>: it is neither active nor
+    /// paused, or the message is from before this field. With a name, the fields below are as
+    /// <see cref="ProviderPublishedIntegrationEvent"/> would carry them now.
+    /// </summary>
+    public string? Name { get; init; }
+
+    public string? ProviderType { get; init; }
+
+    public Guid? CategoryId { get; init; }
+
+    /// <summary>The category's own key. Null with an identifier when the category could not be read.</summary>
+    public string? CategoryKey { get; init; }
+
+    public string? CountryCode { get; init; }
+
+    public string? Visibility { get; init; }
+
+    /// <summary>When it was first published, however often it has been away since.</summary>
+    public DateTimeOffset? PublishedAt { get; init; }
 }

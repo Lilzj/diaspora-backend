@@ -324,6 +324,61 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 24 Dec 2026 appended, so that whoever shows a copy of something published can keep it as the thing is
+    /// now. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] CardEnrichments =
+    [
+        (typeof(HousingUpdatedIntegrationEvent), "Title"),
+        (typeof(HousingUpdatedIntegrationEvent), "Slug"),
+        (typeof(HousingUpdatedIntegrationEvent), "Summary"),
+        (typeof(HousingUpdatedIntegrationEvent), "CoverMediaId"),
+        (typeof(HousingUpdatedIntegrationEvent), "RegionName"),
+        (typeof(HousingUpdatedIntegrationEvent), "CityName"),
+        (typeof(HousingUpdatedIntegrationEvent), "NeighborhoodName"),
+        (typeof(ListingUpdatedIntegrationEvent), "Title"),
+        (typeof(ListingUpdatedIntegrationEvent), "Slug"),
+        (typeof(ListingUpdatedIntegrationEvent), "Summary"),
+        (typeof(ListingUpdatedIntegrationEvent), "CoverMediaId"),
+        (typeof(ListingUpdatedIntegrationEvent), "ExpiresAt"),
+        (typeof(JobUpdatedIntegrationEvent), "Title"),
+        (typeof(JobUpdatedIntegrationEvent), "Slug"),
+        (typeof(JobUpdatedIntegrationEvent), "Summary"),
+        (typeof(JobUpdatedIntegrationEvent), "CategoryKey"),
+        (typeof(JobUpdatedIntegrationEvent), "CountryCode"),
+        (typeof(JobUpdatedIntegrationEvent), "RegionName"),
+        (typeof(JobUpdatedIntegrationEvent), "CityName"),
+        (typeof(JobUpdatedIntegrationEvent), "ClosingAt"),
+        (typeof(JobUpdatedIntegrationEvent), "IsOpen"),
+        (typeof(GuideUpdatedIntegrationEvent), "Title"),
+        (typeof(GuideUpdatedIntegrationEvent), "Slug"),
+        (typeof(GuideUpdatedIntegrationEvent), "Summary"),
+        (typeof(GuideUpdatedIntegrationEvent), "CategoryKey"),
+        (typeof(GuideUpdatedIntegrationEvent), "CountryCode"),
+        (typeof(GuideUpdatedIntegrationEvent), "RegionName"),
+        (typeof(GuideUpdatedIntegrationEvent), "CityName"),
+        (typeof(GuideUpdatedIntegrationEvent), "Language"),
+        (typeof(EventUpdatedIntegrationEvent), "CategoryKey"),
+        (typeof(EventUpdatedIntegrationEvent), "Summary"),
+        (typeof(EventUpdatedIntegrationEvent), "CoverMediaId"),
+        (typeof(EventUpdatedIntegrationEvent), "CountryCode"),
+        (typeof(EventUpdatedIntegrationEvent), "RegionName"),
+        (typeof(EventUpdatedIntegrationEvent), "CityName"),
+        (typeof(EventUpdatedIntegrationEvent), "NeighborhoodName"),
+        (typeof(ProviderUpdatedIntegrationEvent), "Name"),
+        (typeof(ProviderUpdatedIntegrationEvent), "CategoryId"),
+        (typeof(ProviderUpdatedIntegrationEvent), "CategoryKey"),
+        (typeof(ProviderUpdatedIntegrationEvent), "CountryCode"),
+        (typeof(ProviderStatusChangedIntegrationEvent), "Name"),
+        (typeof(ProviderStatusChangedIntegrationEvent), "ProviderType"),
+        (typeof(ProviderStatusChangedIntegrationEvent), "CategoryId"),
+        (typeof(ProviderStatusChangedIntegrationEvent), "CategoryKey"),
+        (typeof(ProviderStatusChangedIntegrationEvent), "CountryCode"),
+        (typeof(ProviderStatusChangedIntegrationEvent), "Visibility"),
+        (typeof(ProviderStatusChangedIntegrationEvent), "PublishedAt")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -337,6 +392,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(ListingEndingEnrichments)
                      .Concat(FindabilityEnrichments)
                      .Concat(CreatorAnswerEnrichments)
+                     .Concat(CardEnrichments)
                      .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;
@@ -583,6 +639,7 @@ public sealed class EventContractEnrichmentTests
             .Concat(HiringEndingEnrichments)
             .Concat(ListingEndingEnrichments)
             .Concat(FindabilityEnrichments)
+            .Concat(CardEnrichments)
             .Where(entry => entry.Contract == contract)
             .Select(entry => entry.Property)
             .ToHashSet(StringComparer.Ordinal);

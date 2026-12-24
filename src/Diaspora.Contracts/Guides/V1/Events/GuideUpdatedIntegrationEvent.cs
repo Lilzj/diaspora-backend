@@ -53,4 +53,27 @@ public sealed record GuideUpdatedIntegrationEvent : IntegrationEvent
     /// by others and is not found. Appended on 23 Dec 2026, and null on a message from before it.
     /// </summary>
     public bool? IsListedPublicly { get; init; }
+
+    // ── 24 Dec 2026: what a suggestion shows, so that it can follow an edit. Appended, never inserted.
+
+    /// <summary>
+    /// What the guide is called after this change. <b>Null says nothing about the guide</b>: people cannot find
+    /// it, or the message is from before this field. With a title, the fields below say how the guide is now, and
+    /// one that is empty is empty now.
+    /// </summary>
+    public string? Title { get; init; }
+
+    public string? Slug { get; init; }
+
+    public string? Summary { get; init; }
+
+    public string? CategoryKey { get; init; }
+
+    public string? CountryCode { get; init; }
+
+    public string? RegionName { get; init; }
+
+    public string? CityName { get; init; }
+
+    public string? Language { get; init; }
 }

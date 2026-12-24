@@ -158,24 +158,38 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
     /// <para>
     /// <b>A horizon that already fired is not re-armed.</b> A republished listing whose expiry did not
     /// change must not produce a second "about to expire" — that is the same notification twice, and it
-    /// is the most likely way a redelivered message becomes a duplicate here. Only a pending row is
-    /// rebased; a completed one stays completed, and the member hears once.
+    /// is the most likely way a redelivered message becomes a duplicate here. A completed row stays
+    /// completed, and the member hears once.
+    /// </para>
+    /// <para>
+    /// <b>One that was skipped is (24 Dec 2026).</b> Its date had come too near to say anything, so nobody
+    /// has heard, and the subject is still there.
+    /// </para>
+    /// <para>
+    /// <b>The audience is given anew with the date (24 Dec 2026).</b> Who may find the subject can change
+    /// while this waits. As for a new one, empty means everybody.
     /// </para>
     /// </summary>
     public bool Rebase(
         DateTimeOffset subjectMoment,
         DateTimeOffset dueAt,
+        IReadOnlyList<Guid> concernedOwnerIds,
         string subjectTitle,
         string summary,
         string values)
     {
-        if (Status is not (AutomationOccurrenceStatus.Pending or AutomationOccurrenceStatus.Claimed))
+        ArgumentNullException.ThrowIfNull(concernedOwnerIds);
+
+        if (Status is not (AutomationOccurrenceStatus.Pending
+            or AutomationOccurrenceStatus.Claimed
+            or AutomationOccurrenceStatus.Skipped))
         {
             return false;
         }
 
         SubjectMoment = subjectMoment;
         DueAt = dueAt;
+        ConcernedOwnerIds = Join(concernedOwnerIds);
         SubjectTitle = Cap(subjectTitle, 200) ?? SubjectTitle;
         Summary = Cap(summary, 300) ?? Summary;
         Values = values;
@@ -187,6 +201,14 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
         Revision++;
         return true;
     }
+
+    /// <summary>
+    /// Whether it still has to speak of this very moment. One that fell due waits for the next sweep, so the
+    /// clock alone does not say that it is too late.
+    /// </summary>
+    public bool IsWaitingFor(DateTimeOffset subjectMoment) =>
+        Status is AutomationOccurrenceStatus.Pending or AutomationOccurrenceStatus.Claimed &&
+        SubjectMoment == subjectMoment;
 
     /// <summary>Takes the horizon for this instance. False when somebody holds an unexpired claim.</summary>
     public bool TryClaim(string owner, DateTimeOffset now, TimeSpan claimFor)
@@ -220,9 +242,20 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
         Revision++;
     }
 
-    /// <summary>Too late to be worth firing. The same catch-up policy the occurrence store applies.</summary>
+    /// <summary>
+    /// Too late to be worth firing. The same catch-up policy the occurrence store applies.
+    /// <para>
+    /// Only one that is still waiting can be too late. One that fired stays completed, or
+    /// <see cref="Rebase"/> would let it fire again.
+    /// </para>
+    /// </summary>
     public void Skip(string reason, DateTimeOffset now)
     {
+        if (Status is not (AutomationOccurrenceStatus.Pending or AutomationOccurrenceStatus.Claimed))
+        {
+            return;
+        }
+
         Status = AutomationOccurrenceStatus.Skipped;
         Resolution = Cap(reason, 200);
         CompletedAt = now;

@@ -303,6 +303,10 @@ public sealed class AutomationReminder : AggregateRoot<AutomationReminderId>
         UserId memberId, string subjectKind, Guid subjectId, int offsetMinutes, string anchor) =>
         $"{memberId.Value:N}:{subjectKind}:{subjectId:N}:{offsetMinutes}:{anchor}";
 
+    /// <summary>The word that is kept for what was asked: "end" for the end, and "start" for all else.</summary>
+    public static string AnchorOf(string? asked) =>
+        string.Equals(asked, "end", StringComparison.OrdinalIgnoreCase) ? "end" : "start";
+
     /// <summary>The platform accepted it and knows when it is due.</summary>
     public void MarkScheduled(DateTimeOffset scheduledFor)
     {

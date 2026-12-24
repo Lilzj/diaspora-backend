@@ -82,27 +82,16 @@ public sealed class GuideIntegrationEventRelay
             cancellationToken);
     }
 
-    public async Task PublishAsync(
+    public Task PublishAsync(
         GuideMetadataUpdatedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        var guide = await _guides.GetAsync(domainEvent.GuideId, cancellationToken);
-
-        await PublishSafelyAsync(
-            new GuideUpdatedIntegrationEvent
-            {
-                GuideId = domainEvent.GuideId.Value,
-                ChangedBy = domainEvent.ChangedBy?.Value,
-                ChangedFields = domainEvent.ChangedFields,
-                ChangedAt = domainEvent.OccurredAt,
-                AuthorUserId = guide?.AuthorId.Value,
-
-                // 21 Oct 2026. A draft edit, or one to a guide nobody else may read, is told to
-                // nobody else. A guide that could not be read back is the same: false.
-                IsReadableByOthers = guide?.IsReadableByOthers ?? false,
-                IsListedPublicly = guide?.IsDiscoverable ?? false
-            },
+        return PublishUpdateAsync(
+            domainEvent.GuideId,
+            domainEvent.ChangedBy?.Value,
+            domainEvent.ChangedFields,
+            domainEvent.OccurredAt,
             cancellationToken);
     }
 
@@ -114,23 +103,54 @@ public sealed class GuideIntegrationEventRelay
     /// distinguishes them, and <c>content</c> is the field name a structure replacement reports.
     /// </para>
     /// </summary>
-    public async Task PublishAsync(
+    public Task PublishAsync(
         GuideContentUpdatedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        var guide = await _guides.GetAsync(domainEvent.GuideId, cancellationToken);
+        return PublishUpdateAsync(
+            domainEvent.GuideId,
+            domainEvent.ChangedBy?.Value,
+            ["content"],
+            domainEvent.OccurredAt,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// The guide is read back, so what is said is what is true after the change. What it says is sent only while
+    /// people can find it (24 Dec 2026). A draft is its author's.
+    /// </summary>
+    private async Task PublishUpdateAsync(
+        GuideId guideId,
+        Guid? changedBy,
+        IReadOnlyList<string> changedFields,
+        DateTimeOffset changedAt,
+        CancellationToken cancellationToken)
+    {
+        var guide = await _guides.GetAsync(guideId, cancellationToken);
+        var found = guide is { IsDiscoverable: true } ? guide : null;
 
         await PublishSafelyAsync(
             new GuideUpdatedIntegrationEvent
             {
-                GuideId = domainEvent.GuideId.Value,
-                ChangedBy = domainEvent.ChangedBy?.Value,
-                ChangedFields = ["content"],
-                ChangedAt = domainEvent.OccurredAt,
+                GuideId = guideId.Value,
+                ChangedBy = changedBy,
+                ChangedFields = changedFields,
+                ChangedAt = changedAt,
                 AuthorUserId = guide?.AuthorId.Value,
+
+                // 21 Oct 2026. A draft edit, or one to a guide nobody else may read, is told to
+                // nobody else. A guide that could not be read back is the same: false.
                 IsReadableByOthers = guide?.IsReadableByOthers ?? false,
-                IsListedPublicly = guide?.IsDiscoverable ?? false
+                IsListedPublicly = found is not null,
+                Title = found?.Title.Value,
+                Slug = found?.Slug.Value,
+                Summary = found?.Summary?.Summary,
+                CategoryKey = found?.CategoryKey,
+                CountryCode = found?.Location.CountryCode,
+                RegionName = found?.Location.RegionName,
+                CityName = found?.Location.CityName,
+                Language = found?.Language.Code
             },
             cancellationToken);
     }

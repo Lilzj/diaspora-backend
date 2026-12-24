@@ -28,8 +28,8 @@ namespace Diaspora.Modules.Automation.Application.Services;
 /// <b>An erased member is nobody's audience (21 Dec 2026).</b> A fact about a subject of theirs can
 /// still arrive after their erasure — a viewing another module scheduled, an event it moved — and a
 /// horizon armed for it would hold their identifier again, the day after the erasure took it out. So a
-/// new horizon leaves erased members out of its owners, and one that would concern nobody else is not
-/// armed: an empty owner list means "anybody watching", the opposite of what it was.
+/// horizon leaves erased members out of its owners, and one that would concern nobody else is not armed,
+/// or is cancelled if it was: an empty owner list means "anybody watching", the opposite of what it was.
 /// </para>
 /// </summary>
 public sealed class AutomationSubjectHorizonService
@@ -96,19 +96,36 @@ public sealed class AutomationSubjectHorizonService
 
         var existing = await _horizons.FindAsync(triggerKey, subjectId, cancellationToken);
 
-        if (dueAt <= now)
+        // One that fell due in time and waits for the next sweep is not too late: an edit that leaves the date
+        // alone must not take it back.
+        if (dueAt <= now && existing?.IsWaitingFor(subjectMoment) != true)
         {
             // Too late to give the member the lead the trigger promises. Firing now would tell somebody
             // a job closes "soon" when it closes in an hour, or has already closed — and the frontend's
             // own wording for all four of these is "a set time before".
             //
-            // A horizon already written for an earlier date is cancelled rather than left pending, so a
-            // listing whose expiry was brought forward stops being remembered.
+            // A horizon already written for a later date is skipped rather than left pending, so a
+            // listing whose expiry was brought forward stops being remembered. Skipped and not cancelled:
+            // the subject is still there, and if its date is put off again there is time to say so.
             if (existing is not null)
             {
-                existing.Cancel(
+                existing.Skip(
                     "The subject's date moved to within the platform's notice period.", now);
 
+                await _horizons.SaveChangesAsync(cancellationToken);
+            }
+
+            return false;
+        }
+
+        var owners = await WithoutErasedAsync(concernedOwnerIds, cancellationToken);
+
+        if (concernedOwnerIds.Count > 0 && owners.Count == 0)
+        {
+            // Everybody this concerned has been erased. See the class summary.
+            if (existing is not null)
+            {
+                existing.Cancel("Nobody it concerned is here any more.", now);
                 await _horizons.SaveChangesAsync(cancellationToken);
             }
 
@@ -119,7 +136,8 @@ public sealed class AutomationSubjectHorizonService
 
         if (existing is not null)
         {
-            var rebased = existing.Rebase(subjectMoment, dueAt, subjectTitle, summary, serialized);
+            var rebased = existing.Rebase(
+                subjectMoment, dueAt, owners, subjectTitle, summary, serialized);
 
             if (rebased)
             {
@@ -129,14 +147,6 @@ public sealed class AutomationSubjectHorizonService
             // False when it had already fired or been cancelled: a redelivered publication must not
             // re-arm a horizon the member has already heard about.
             return rebased;
-        }
-
-        var owners = await WithoutErasedAsync(concernedOwnerIds, cancellationToken);
-
-        if (concernedOwnerIds.Count > 0 && owners.Count == 0)
-        {
-            // Everybody this concerned has been erased. See the class summary.
-            return false;
         }
 
         _horizons.Add(AutomationSubjectHorizon.Schedule(
@@ -177,7 +187,7 @@ public sealed class AutomationSubjectHorizonService
     }
 
     /// <summary>
-    /// The subject went away. Cancels every pending horizon on it, whatever the trigger.
+    /// The subject went away. Cancels every horizon on it that could still speak, whatever the trigger.
     /// <para>
     /// By subject rather than by trigger key, and that is the point: a listing that sold has both an
     /// expiry horizon and a reservation-ending horizon, and a caller that had to name each one would

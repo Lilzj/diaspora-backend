@@ -98,4 +98,25 @@ public sealed record HousingUpdatedIntegrationEvent : IntegrationEvent
     public bool AcceptsShortStay { get; init; }
 
     public bool IsStudentFriendly { get; init; }
+
+    // ── 24 Dec 2026: what a suggestion shows, so that it can follow an edit. Appended, never inserted.
+
+    /// <summary>
+    /// What the home is called after this change. <b>Null says nothing about the home</b>: people cannot find it,
+    /// or the message is from before this field. With a title, the type, the country and the fields below say how
+    /// the home is now, and one that is empty is empty now.
+    /// </summary>
+    public string? Title { get; init; }
+
+    public string? Slug { get; init; }
+
+    public string? Summary { get; init; }
+
+    public Guid? CoverMediaId { get; init; }
+
+    public string? RegionName { get; init; }
+
+    public string? CityName { get; init; }
+
+    public string? NeighborhoodName { get; init; }
 }

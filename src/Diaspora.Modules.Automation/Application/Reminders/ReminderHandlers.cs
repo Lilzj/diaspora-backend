@@ -125,9 +125,7 @@ public sealed class CreateReminderCommandHandler
             return Result.Failure<ReminderResponse>(AutomationErrors.UnknownTimeZone(zone));
         }
 
-        var anchor = string.Equals(request.Anchor, "end", StringComparison.OrdinalIgnoreCase)
-            ? "end"
-            : "start";
+        var anchor = AutomationReminder.AnchorOf(request.Anchor);
 
         var key = AutomationReminder.BuildKey(
             member.Value, request.SubjectKind, request.SubjectId, request.OffsetMinutes, anchor);

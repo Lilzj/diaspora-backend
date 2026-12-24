@@ -33,4 +33,20 @@ public sealed record ProviderUpdatedIntegrationEvent : IntegrationEvent
     /// <para>Null on events published before B13.1, and null when the provider could not be read.</para>
     /// </summary>
     public Guid? OwnerUserId { get; init; }
+
+    // ── 24 Dec 2026: what a suggestion shows, so that it can follow an edit. Appended, never inserted.
+
+    /// <summary>
+    /// What the provider is called after this change. <b>Null says nothing about the provider</b>: it is neither
+    /// active nor paused, or the message is from before this field. With a name, the fields below say how the
+    /// provider is now, and one that is empty is empty now.
+    /// </summary>
+    public string? Name { get; init; }
+
+    public Guid? CategoryId { get; init; }
+
+    /// <summary>The category's own key. Null with an identifier when the category could not be read.</summary>
+    public string? CategoryKey { get; init; }
+
+    public string? CountryCode { get; init; }
 }

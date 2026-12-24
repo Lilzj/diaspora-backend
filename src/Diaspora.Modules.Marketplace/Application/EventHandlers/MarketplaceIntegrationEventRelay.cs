@@ -152,6 +152,9 @@ public sealed class MarketplaceIntegrationEventRelay
     /// <c>IsListedPublicly</c> and the fields a saved search compares; without it the contract says
     /// "not public", which tells nobody.
     /// </para>
+    /// <para>
+    /// What the listing says is sent only while people can find it (24 Dec 2026). A draft is its seller's.
+    /// </para>
     /// </summary>
     public Task PublishAsync(
         ListingUpdatedDomainEvent domainEvent,
@@ -162,6 +165,8 @@ public sealed class MarketplaceIntegrationEventRelay
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
+
+        var found = listing is { IsDiscoverable: true } ? listing : null;
 
         return PublishSafelyAsync(
             new ListingUpdatedIntegrationEvent
@@ -181,7 +186,12 @@ public sealed class MarketplaceIntegrationEventRelay
                 RegionName = listing?.Location.RegionName,
                 CityName = listing?.Location.CityName,
                 ListingType = listing?.ListingType.ToString(),
-                Condition = listing?.Condition.ToString()
+                Condition = listing?.Condition.ToString(),
+                Title = found?.Title.Value,
+                Slug = found?.Slug.Value,
+                Summary = found?.Description.Summary,
+                CoverMediaId = found?.CoverImage?.MediaId,
+                ExpiresAt = found?.ExpiresAt
             },
             cancellationToken);
     }

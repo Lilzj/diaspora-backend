@@ -2,6 +2,7 @@ using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Recommendations.Application.Consumers.Providers;
 
@@ -17,7 +18,8 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Providers;
 /// </para>
 /// <para>
 /// <b>Active brings it back (23 Dec 2026), because nothing else says so.</b> Providers announces a
-/// publication once, so a suspension that is lifted arrives only here.
+/// publication once, so a suspension that is lifted arrives only here. A provider that was away for so long
+/// that its candidate has been deleted is added again from what the message says of it (24 Dec 2026).
 /// </para>
 /// </summary>
 public sealed class ProviderStatusChangedConsumer
@@ -49,8 +51,39 @@ public sealed class ProviderStatusChangedConsumer
         }
         else if (status == ActiveState)
         {
-            await Projector.ReinstateAsync(
-                RecommendationTargetType.Provider, integrationEvent.ProviderId, cancellationToken);
+            await BringBackAsync(integrationEvent, cancellationToken);
         }
     }
+
+    private Task BringBackAsync(
+        ProviderStatusChangedIntegrationEvent integrationEvent, CancellationToken cancellationToken) =>
+        integrationEvent.Name is not { } name
+
+            // From before 24 Dec 2026. It says that the provider is back and not what it is called.
+            ? Projector.ReinstateAsync(
+                RecommendationTargetType.Provider, integrationEvent.ProviderId, cancellationToken)
+            : Projector.ReturnAsync(
+                new CandidateProjectionRequest
+                {
+                    TargetType = RecommendationTargetType.Provider,
+                    TargetId = integrationEvent.ProviderId,
+                    SourceModule = SourceModule,
+                    Title = name,
+                    CategoryKey = ProviderCandidateMap.CategoryKey(
+                        integrationEvent.CategoryKey, integrationEvent.CategoryId),
+                    CountryCode = integrationEvent.CountryCode,
+                    OwnerUserId = integrationEvent.OwnerUserId is { } owner ? UserId.From(owner) : null,
+                    PopularityScore = Jobs.JobPublishedConsumer.InitialPopularity,
+                    QualityScore = ProviderCandidateMap.InitialQuality,
+                    Visibility = ProviderCandidateMap.Visibility(integrationEvent.Visibility),
+
+                    // The day it was first published. Being away does not make it new.
+                    PublishedAt = integrationEvent.PublishedAt,
+                    SourceUpdatedAt = integrationEvent.PublishedAt,
+                    Attributes = Attributes(
+                        InterestKind.Tag,
+                        integrationEvent.ProviderType is { } type ? [type] : null),
+                    ReplaceAttributes = true
+                },
+                cancellationToken);
 }
