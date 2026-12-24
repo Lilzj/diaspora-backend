@@ -654,6 +654,14 @@ public sealed class MediaAsset : AggregateRoot<MediaId>, IAuditableEntity, ISoft
             ? MediaLimits.SensitiveSignedUrlLifetime
             : MediaLimits.SignedUrlLifetime;
 
+    /// <summary>
+    /// Whether the file is here for a review: a check or an appeal holds it, or something else does, such as an
+    /// organisation, in the role that evidence has.
+    /// </summary>
+    public bool IsKeptForReview =>
+        Owner.IsAssigned &&
+        (Owner.Type == MediaOwnerType.Verification || Role == MediaReferenceRoles.VerificationEvidence);
+
     // ── Erasure (22 Dec 2026, PR 5a) ─────────────────────────────────────
 
     /// <summary>

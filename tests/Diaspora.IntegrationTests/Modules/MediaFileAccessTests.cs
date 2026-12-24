@@ -382,14 +382,58 @@ public sealed class MediaFileAccessTests : PooledIdentityTestBase
 
             foreach (var person in people)
             {
-                var response = await person.Client.GetAsync($"{Media}/{picture}/content");
-
-                answers.Add(response.IsSuccessStatusCode ? "OK" : (await Refusal.ReadAsync(response)).Code ?? "no code");
+                answers.Add(await AnswerAsync(await person.Client.GetAsync($"{Media}/{picture}/content")));
             }
 
             return answers;
         }
     }
+
+    /// <summary>
+    /// Whoever holds a link sees the file, and nothing of what became of it since: a file that was withheld is as gone
+    /// for them as one that was deleted. One that only waits for a scanner will open, so they can wait for it.
+    /// </summary>
+    [Fact]
+    public async Task A_link_says_nothing_of_what_became_of_a_file()
+    {
+        var owner = await PersonAsync();
+        var stranger = await PersonAsync();
+        var staff = await ModeratorAsync();
+        var signedOut = Factory.CreateClient();
+
+        using var _ = new AssertionScope();
+
+        foreach (var (state, told, reason) in new[]
+                 {
+                     (Ready, "OK", "OK"),
+                     (NotCleared, MediaErrorCodes.AssetNotReady, MediaErrorCodes.AssetNotReady),
+                     (Withheld, MediaErrorCodes.AssetNotFound, MediaErrorCodes.AssetQuarantined),
+                     (Flagged, MediaErrorCodes.AssetNotFound, MediaErrorCodes.AssetQuarantined)
+                 })
+        {
+            var file = await owner.PictureAsync();
+            var link = (await DataAsync(await owner.PostAsync($"{Media}/{file}/signed-url", new { }))).GetProperty("url").GetString();
+            await BecomesAsync(file, state);
+
+            foreach (var (client, expected) in new[]
+                     {
+                         (signedOut, told), (stranger.Client, told), (owner.Client, reason), (staff.Client, reason)
+                     })
+            {
+                (await AnswerAsync(await client.GetAsync(link))).Should().Be(expected, $"that is for them to know of a file {state}");
+            }
+
+            if (told is MediaErrorCodes.AssetNotFound)
+            {
+                var withheld = await Refusal.ReadAsync(await signedOut.GetAsync(link));
+                await DataAsync(await owner.Client.DeleteAsync($"{Media}/{file}"));
+                withheld.Should().Be(NoSuchFile).And.Be(await Refusal.ReadAsync(await signedOut.GetAsync(link)));
+            }
+        }
+    }
+
+    private static async Task<string> AnswerAsync(HttpResponseMessage response) =>
+        response.IsSuccessStatusCode ? "OK" : (await Refusal.ReadAsync(response)).Code ?? "no code";
 
     private static readonly Refusal NoSuchFile =
         new(HttpStatusCode.NotFound, MediaErrorCodes.AssetNotFound, "That file does not exist.");

@@ -232,7 +232,7 @@ public sealed class MediaAccessGuardTests
         var result = await Guard(caller: null).CanServeSignedAsync(asset, audience: null);
 
         result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be(MediaErrorCodes.AssetQuarantined);
+        result.Error.Code.Should().Be(MediaErrorCodes.AssetNotFound);
     }
 
     [Fact]
@@ -245,7 +245,20 @@ public sealed class MediaAccessGuardTests
         var result = await guard.CanServeSignedAsync(AttachedAsset(), audience: null);
 
         result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be(MediaErrorCodes.AssetAccessDenied);
+        result.Error.Code.Should().Be(MediaErrorCodes.AssetNotFound);
+    }
+
+    [Fact]
+    public async Task A_link_tells_its_holder_to_wait_only_for_what_will_open()
+    {
+        // A link is passed on, so its holder may be anybody. Whoever will see the file once it is cleared can wait
+        // for it. One that its vertical has withdrawn meanwhile is gone for them, cleared or not.
+        var waiting = Attach(NewAsset());
+        var withdrawn = new FakePolicy(MediaOwnerType.MarketplaceListing, MediaAccessDecision.Deny());
+
+        (await Guard(caller: null).CanServeSignedAsync(waiting, audience: null)).Error.Should().Be(MediaErrors.AssetNotReady);
+        (await Guard(caller: null, withdrawn).CanServeSignedAsync(waiting, audience: null)).Error.Should().Be(MediaErrors.AssetNotFound);
+        (await Guard(Uploader, withdrawn).CanServeSignedAsync(waiting, audience: null)).Error.Should().Be(MediaErrors.AssetAccessDenied);
     }
 
     [Fact]
