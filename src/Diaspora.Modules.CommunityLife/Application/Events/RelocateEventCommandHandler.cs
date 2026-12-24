@@ -107,6 +107,7 @@ public sealed class RelocateEventCommandHandler
             return Result.Failure<EventResponse>(venue.Error);
         }
 
+        var revision = communityEvent.Revision;
         var moved = communityEvent.Relocate(
             location.Value,
             venue.Value,
@@ -120,6 +121,7 @@ public sealed class RelocateEventCommandHandler
             return Result.Failure<EventResponse>(moved.Error);
         }
 
+        communityEvent.MarkOwnChange(revision);
         _events.Update(communityEvent);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

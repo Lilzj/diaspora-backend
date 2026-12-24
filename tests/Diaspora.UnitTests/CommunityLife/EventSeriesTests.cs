@@ -218,25 +218,61 @@ public class EventSeriesTests
         series.GeneratesOccurrences.Should().BeFalse();
     }
 
+    /// <summary>
+    /// A series that ends after so many times has nothing further to write once the last of them is, and
+    /// not when so many numbers were given: a changed pattern goes on numbering where the old one stopped.
+    /// </summary>
+    [Fact]
+    public void A_counted_series_generates_until_its_last_date_is_written()
+    {
+        var start = new DateOnly(2026, 8, 3);
+        var series = Build(
+            RecurrenceRule.Create(
+                RecurrenceFrequency.Weekly, 1, endKind: RecurrenceEndKind.AfterCount, count: 3).Value,
+            start).Value;
+
+        series.RecordMaterialisation(40, start.AddDays(7), written: 2, Now);
+        series.GeneratesOccurrences.Should().BeTrue("the third is still to be written");
+
+        series.RecordMaterialisation(41, start.AddDays(14), written: 1, Now);
+        series.GeneratesOccurrences.Should().BeFalse();
+    }
+
     // ── Rebasing ────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Rebasing rewinds the horizon to the point the edit takes effect from, so the expansion
-    /// rewrites the new rule's dates rather than leaving the old rule's standing.
+    /// A new rule takes the horizon back, so that the expansion walks it from its own start. The numbers
+    /// that were given stay given, or a date it adds would share one with a date that is there.
     /// </summary>
     [Fact]
-    public void Rebasing_rewinds_the_horizon_to_the_edit_point()
+    public void A_new_rule_takes_the_horizon_back_and_no_number()
     {
         var series = Draft();
         series.RecordMaterialisation(20, new DateOnly(2027, 1, 1), 20, Now);
 
         var monthly = RecurrenceRule.Create(RecurrenceFrequency.Monthly, 1).Value;
 
-        series.Rebase(monthly, null, fromSequence: 5, baseRevision: null)
-            .IsSuccess.Should().BeTrue();
+        series.Rebase(monthly, null, baseRevision: null).IsSuccess.Should().BeTrue();
 
-        series.LastMaterialisedSequence.Should().Be(4, "the sequence before the first affected one");
         series.MaterialisedThrough.Should().BeNull();
+        series.LastMaterialisedSequence.Should().Be(20);
+    }
+
+    /// <summary>A new time of day leaves the horizon where it is: the days are the ones they were.</summary>
+    [Fact]
+    public void A_new_time_of_day_leaves_the_horizon()
+    {
+        var series = Draft();
+        var written = new DateOnly(2027, 1, 1);
+        series.RecordMaterialisation(20, written, 20, Now);
+
+        var earlier = SeriesSchedule.Create(
+            series.Schedule.FirstLocalDate, new TimeOnly(18, 0), 90, "Europe/London").Value;
+
+        series.Rebase(null, earlier, baseRevision: null).Value
+            .Should().Equal(nameof(EventSeries.Schedule));
+
+        series.MaterialisedThrough.Should().Be(written);
     }
 
     /// <summary>A rebase that would produce nothing is refused, and the old rule stands.</summary>
@@ -252,7 +288,7 @@ public class EventSeriesTests
             endKind: RecurrenceEndKind.OnDate,
             until: new DateOnly(2020, 1, 1)).Value;
 
-        series.Rebase(impossible, null, 1, null).IsFailure.Should().BeTrue();
+        series.Rebase(impossible, null, null).IsFailure.Should().BeTrue();
         series.Recurrence.Should().Be(original);
     }
 
@@ -263,12 +299,37 @@ public class EventSeriesTests
         var series = Draft();
         series.RecordMaterialisation(20, new DateOnly(2027, 1, 1), 20, Now);
 
-        var changed = series.Rebase(series.Recurrence, series.Schedule, 1, null);
+        var changed = series.Rebase(series.Recurrence, series.Schedule, null);
 
         changed.Value.Should().BeEmpty();
-        series.LastMaterialisedSequence.Should().Be(
-            20, "an edit that changed nothing must not regenerate a hundred dates");
+        series.MaterialisedThrough.Should().Be(
+            new DateOnly(2027, 1, 1), "an edit that changed nothing must not walk a hundred dates again");
     }
+
+    // ── The limit on places ─────────────────────────────────────────────────────────────────
+
+    /// <summary>Null leaves the limit, as it leaves everything else, so taking it away is asked for.</summary>
+    [Fact]
+    public void A_limit_on_places_is_taken_away_only_when_asked()
+    {
+        var series = Draft();
+        series.UpdateContent(baseRevision: null, capacityMaximum: 40);
+
+        series.UpdateContent(baseRevision: null, hostName: "The choir");
+        series.CapacityMaximum.Should().Be(40);
+
+        series.UpdateContent(baseRevision: null, clearCapacity: true).Value
+            .Should().Equal(nameof(EventSeries.CapacityMaximum));
+        series.CapacityMaximum.Should().BeNull();
+
+        series.UpdateContent(baseRevision: null, clearCapacity: true).Value.Should().BeEmpty();
+    }
+
+    /// <summary>Nought is not "no limit". It would be an event nobody may come to.</summary>
+    [Fact]
+    public void A_limit_of_nought_is_refused() =>
+        Draft().UpdateContent(baseRevision: null, capacityMaximum: 0)
+            .Error.Code.Should().Be("community-life.capacity.invalid");
 
     // ── Concurrency ─────────────────────────────────────────────────────────────────────────
 

@@ -7,6 +7,7 @@ using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Series;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using Diaspora.Platform.Services.Abstractions;
@@ -84,11 +85,9 @@ public sealed class UpdateOccurrenceCommandHandler
 
         var now = _clock.UtcNow;
 
-        // The generated date, before anything moves. Read from the occurrence's original start when
-        // it has already been moved once, because that — not where it currently sits — is the date
-        // the rule holds.
-        var generatedDate = series.Schedule.ToLocalDate(
-            occurrence.OriginalStartsAt ?? occurrence.Schedule.StartsAt);
+        // The generated date, before anything moves: where it currently sits is not the date the rule
+        // holds once it has been moved.
+        var generatedDate = OccurrenceDay.Of(occurrence);
 
         var applied = string.Equals(
             command.Request.Status?.Trim(), CancelledStatus, StringComparison.OrdinalIgnoreCase)

@@ -80,6 +80,7 @@ public static class CommunityLifeErrorCodes
     public const string VenueNotPermitted = Prefix + ".venue.not-permitted";
     public const string CapacityInvalid = Prefix + ".capacity.invalid";
     public const string CapacityBelowCommitted = Prefix + ".capacity.below-committed";
+    public const string CapacityConflict = Prefix + ".capacity.conflict";
     public const string RegistrationDeadlineInvalid = Prefix + ".registration-deadline.invalid";
     public const string AgendaLimit = Prefix + ".agenda.limit";
     public const string SpeakerLimit = Prefix + ".speaker.limit";

@@ -75,7 +75,7 @@ public sealed class SeriesSchedule : ValueObject
                 new SeriesSchedule(firstLocalDate, localStartTime, durationMinutes, zone.Id));
     }
 
-    /// <summary>The same schedule on a different first date. What "this and future" rebases with.</summary>
+    /// <summary>The same schedule on a different first date. A changed pattern counts from its own.</summary>
     public SeriesSchedule StartingOn(DateOnly firstLocalDate) =>
         new(firstLocalDate, LocalStartTime, DurationMinutes, TimeZoneId);
 
@@ -136,9 +136,12 @@ public sealed class SeriesSchedule : ValueObject
     /// the following day.
     /// </para>
     /// </summary>
-    public DateOnly ToLocalDate(DateTimeOffset instant)
+    public DateOnly ToLocalDate(DateTimeOffset instant) => LocalDateOf(instant, TimeZoneId);
+
+    /// <summary>The same for an instant kept with its own zone, which an occurrence's is.</summary>
+    public static DateOnly LocalDateOf(DateTimeOffset instant, string timeZoneId)
     {
-        var zone = ResolveZone(TimeZoneId) ?? TimeZoneInfo.Utc;
+        var zone = ResolveZone(timeZoneId) ?? TimeZoneInfo.Utc;
 
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
     }

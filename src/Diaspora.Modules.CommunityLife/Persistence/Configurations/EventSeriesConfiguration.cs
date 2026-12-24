@@ -81,6 +81,7 @@ public sealed class EventSeriesConfiguration : IEntityTypeConfiguration<EventSer
 
         builder.Ignore(series => series.DomainEvents);
         builder.Ignore(series => series.GeneratesOccurrences);
+        builder.Ignore(series => series.HasFurtherDates);
         builder.Ignore(series => series.PublishesOccurrences);
         builder.Ignore(series => series.ExceptionDates);
         builder.Ignore(series => series.IsPublishable);

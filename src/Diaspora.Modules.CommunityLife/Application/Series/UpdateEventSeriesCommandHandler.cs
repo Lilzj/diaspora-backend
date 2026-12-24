@@ -31,19 +31,26 @@ namespace Diaspora.Modules.CommunityLife.Application.Series;
 /// refused rather than quietly widened.
 /// </item>
 /// <item>
-/// <b>ThisAndFuture</b> rebases the rule from the named occurrence's sequence and rewrites every
-/// occurrence at or after it that has not already happened.
+/// <b>ThisAndFuture</b> rewrites the template and every occurrence from the named one on that has not
+/// already happened. A new rule counts from the named date.
 /// </item>
 /// <item>
-/// <b>EntireSeries</b> rewrites the template and every occurrence still ahead of the clock. Dates
-/// already held are never touched — an event that happened cannot be moved, and rewriting its
-/// attendance would erase who came.
+/// <b>EntireSeries</b> rewrites the template and every occurrence still ahead of the clock. A new rule
+/// counts from now. Dates already held are never touched — an event that happened cannot be moved, and
+/// rewriting its attendance would erase who came.
 /// </item>
 /// </list>
 /// <para>
-/// <b>Individually edited occurrences are skipped at the two wide scopes.</b> The organizer who moved
-/// one week to a different hall meant it, and a series-wide edit that quietly moved it back would
-/// undo a deliberate act without saying so.
+/// <b>Nobody is ever moved from one day to another (24 Dec 2026).</b> An occurrence and a new rule are
+/// matched by the day. A day both have keeps its occurrence and the people going to it; one the rule no
+/// longer has is called off and they are told; one it adds is a new date. A new time of day moves each
+/// date within its own day. They used to be matched by number, with the rule counted from the series'
+/// first date, and somebody going on 29 December found themselves going on 2 March.
+/// </para>
+/// <para>
+/// <b>Individually edited occurrences are skipped at the two wide scopes</b>, whether they were edited
+/// here or as events of their own. The organizer who moved one week to a different hall meant it, and a
+/// series-wide edit that quietly moved it back would undo a deliberate act without saying so.
 /// </para>
 /// </summary>
 public sealed class UpdateEventSeriesCommandHandler
@@ -56,6 +63,7 @@ public sealed class UpdateEventSeriesCommandHandler
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly CommunityLifeNeighborhoodResolver _neighborhoods;
     private readonly EventSeriesExpansionService _expansion;
+    private readonly EventCancellationService _cancellations;
     private readonly EventSeriesReadContext _read;
     private readonly IClock _clock;
 
@@ -67,6 +75,7 @@ public sealed class UpdateEventSeriesCommandHandler
         CommunityLifeAuthorizationService authorization,
         CommunityLifeNeighborhoodResolver neighborhoods,
         EventSeriesExpansionService expansion,
+        EventCancellationService cancellations,
         EventSeriesReadContext read,
         IClock clock)
     {
@@ -77,6 +86,7 @@ public sealed class UpdateEventSeriesCommandHandler
         _authorization = authorization;
         _neighborhoods = neighborhoods;
         _expansion = expansion;
+        _cancellations = cancellations;
         _read = read;
         _clock = clock;
     }
@@ -109,6 +119,11 @@ public sealed class UpdateEventSeriesCommandHandler
             return Result.Failure<EventSeriesResponse>(CommunityLifeErrors.SeriesScopeInvalid);
         }
 
+        if (request is { ClearCapacity: true, Capacity: not null })
+        {
+            return Result.Failure<EventSeriesResponse>(CommunityLifeErrors.CapacityConflict);
+        }
+
         var anchor = await ResolveAnchorAsync(series, scope, request, cancellationToken);
 
         if (anchor.IsFailure)
@@ -126,8 +141,26 @@ public sealed class UpdateEventSeriesCommandHandler
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await ReleasePlacesAsync(applied.Value, cancellationToken);
 
         return Result.Success(await _read.ToResponseAsync(series, cancellationToken));
+    }
+
+    /// <summary>
+    /// Gives back the places on the dates that were called off, as calling off one event does. After the
+    /// save, and a page at a time with each saved before the next is read.
+    /// </summary>
+    private async Task ReleasePlacesAsync(
+        IReadOnlyList<CommunityEventId> calledOff, CancellationToken cancellationToken)
+    {
+        foreach (var occurrenceId in calledOff)
+        {
+            while (await _cancellations.ReleaseNextAsync(
+                occurrenceId, _clock.UtcNow, cancellationToken) > 0)
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+        }
     }
 
     /// <summary>
@@ -172,7 +205,8 @@ public sealed class UpdateEventSeriesCommandHandler
     /// editing one through a second code path would be two implementations of one act.
     /// </para>
     /// </summary>
-    private async Task<Result> ApplyToOneAsync(
+    /// <returns>The dates it called off, which one date edited on its own never is.</returns>
+    private async Task<Result<IReadOnlyList<CommunityEventId>>> ApplyToOneAsync(
         EventSeries series,
         CommunityEvent occurrence,
         UpdateEventSeriesRequest request,
@@ -181,7 +215,8 @@ public sealed class UpdateEventSeriesCommandHandler
     {
         if (request.Recurrence is not null)
         {
-            return Result.Failure(CommunityLifeErrors.SeriesScopeInvalid);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(
+                CommunityLifeErrors.SeriesScopeInvalid);
         }
 
         var changed = new List<string>();
@@ -190,7 +225,7 @@ public sealed class UpdateEventSeriesCommandHandler
 
         if (content.IsFailure)
         {
-            return Result.Failure(content.Error);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(content.Error);
         }
 
         var updated = occurrence.UpdateContent(
@@ -206,18 +241,18 @@ public sealed class UpdateEventSeriesCommandHandler
 
         if (updated.IsFailure)
         {
-            return Result.Failure(updated.Error);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(updated.Error);
         }
 
         changed.AddRange(updated.Value);
 
-        if (request.Capacity is { } capacity)
+        if (NamesCapacity(request))
         {
-            var set = occurrence.SetCapacity(capacity, baseRevision: null);
+            var set = occurrence.SetCapacity(request.Capacity, baseRevision: null);
 
             if (set.IsFailure)
             {
-                return set;
+                return Result.Failure<IReadOnlyList<CommunityEventId>>(set.Error);
             }
 
             changed.Add(nameof(CommunityEvent.Capacity));
@@ -227,7 +262,7 @@ public sealed class UpdateEventSeriesCommandHandler
 
         if (relocated.IsFailure)
         {
-            return relocated;
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(relocated.Error);
         }
 
         changed.AddRange(relocated.Value);
@@ -236,14 +271,14 @@ public sealed class UpdateEventSeriesCommandHandler
 
         if (moved.IsFailure)
         {
-            return Result.Failure(moved.Error);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(moved.Error);
         }
 
         changed.AddRange(moved.Value);
 
         if (changed.Count == 0)
         {
-            return Result.Success();
+            return Result.Success<IReadOnlyList<CommunityEventId>>([]);
         }
 
         // Marked whatever changed, not only a move: an occurrence whose title or hall the organizer
@@ -260,7 +295,7 @@ public sealed class UpdateEventSeriesCommandHandler
 
         _series.Update(series);
 
-        return Result.Success();
+        return Result.Success<IReadOnlyList<CommunityEventId>>([]);
     }
 
     /// <summary>
@@ -271,7 +306,8 @@ public sealed class UpdateEventSeriesCommandHandler
     /// expansion run before the rebase would write dates from the rule being replaced.
     /// </para>
     /// </summary>
-    private async Task<Result> ApplyToSeriesAsync(
+    /// <returns>The dates it called off.</returns>
+    private async Task<Result<IReadOnlyList<CommunityEventId>>> ApplyToSeriesAsync(
         EventSeries series,
         SeriesEditScope scope,
         CommunityEvent? anchor,
@@ -286,7 +322,7 @@ public sealed class UpdateEventSeriesCommandHandler
 
         if (content.IsFailure)
         {
-            return Result.Failure(content.Error);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(content.Error);
         }
 
         var updated = series.UpdateContent(
@@ -298,11 +334,12 @@ public sealed class UpdateEventSeriesCommandHandler
             request.HostName,
             request.Capacity,
             request.RequiresRsvp,
-            request.IsAttendeeListPublic);
+            request.IsAttendeeListPublic,
+            request.ClearCapacity == true);
 
         if (updated.IsFailure)
         {
-            return Result.Failure(updated.Error);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(updated.Error);
         }
 
         changed.AddRange(updated.Value);
@@ -311,31 +348,36 @@ public sealed class UpdateEventSeriesCommandHandler
 
         if (relocated.IsFailure)
         {
-            return Result.Failure(relocated.Error);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(relocated.Error);
         }
 
         changed.AddRange(relocated.Value);
 
-        var fromSequence = scope == SeriesEditScope.ThisAndFuture
-            ? anchor?.SeriesSequence ?? 1
-            : 1;
+        // Null for the entire series, which has no first day to leave the earlier ones alone before.
+        DateOnly? from = anchor is null ? null : OccurrenceDay.Of(anchor);
 
-        var rebased = Rebase(series, request, fromSequence);
+        var rebased = await RebaseAsync(series, request, from, now, cancellationToken);
 
         if (rebased.IsFailure)
         {
-            return Result.Failure(rebased.Error);
+            return Result.Failure<IReadOnlyList<CommunityEventId>>(rebased.Error);
         }
 
         changed.AddRange(rebased.Value);
 
         if (changed.Count == 0)
         {
-            return Result.Success();
+            return Result.Success<IReadOnlyList<CommunityEventId>>([]);
         }
 
-        var affected = await RewriteOccurrencesAsync(
-            series, fromSequence, now, caller, cancellationToken);
+        var (affected, calledOff) = await RewriteOccurrencesAsync(
+            series,
+            request,
+            from,
+            patternChanged: rebased.Value.Contains(nameof(EventSeries.Recurrence)),
+            now,
+            caller,
+            cancellationToken);
 
         _series.Update(series);
 
@@ -351,119 +393,121 @@ public sealed class UpdateEventSeriesCommandHandler
             isMaterialChange: rebased.Value.Count > 0 || relocated.Value.Count > 0,
             affected);
 
-        return Result.Success();
+        return Result.Success(calledOff);
     }
 
     /// <summary>
-    /// Moves the occurrences the rule now says something different about.
+    /// Restates the occurrences in scope, and calls off the ones a new rule no longer has.
     /// <para>
     /// <b>Only what is still ahead, and only what the rule still owns.</b> Both conditions are in the
     /// query rather than here, so an occurrence that already happened is never loaded and an
     /// individually edited one is never considered.
     /// </para>
+    /// <para>
+    /// <b>Only a new rule calls anything off</b>, because only then is a day missing from it for a reason.
+    /// After "this and future" the earlier dates still follow the rule from before, and a save that
+    /// corrects the title must not take them away.
+    /// </para>
     /// </summary>
-    private async Task<int> RewriteOccurrencesAsync(
+    private async Task<(int Affected, IReadOnlyList<CommunityEventId> CalledOff)> RewriteOccurrencesAsync(
         EventSeries series,
-        int fromSequence,
+        UpdateEventSeriesRequest request,
+        DateOnly? from,
+        bool patternChanged,
         DateTimeOffset now,
         UserId caller,
         CancellationToken cancellationToken)
     {
-        var occurrences = await _communityEventSeries.FindOccurrencesToRewriteAsync(
+        var ahead = await _communityEventSeries.FindOccurrencesToRewriteAsync(
             series.Id,
-            fromSequence,
             now,
             includeExceptions: false,
             CommunityLifeLimits.MaxSeriesOccurrences,
             cancellationToken);
 
+        var occurrences = ahead
+            .Select(occurrence => (Occurrence: occurrence, Day: OccurrenceDay.Of(occurrence)))
+            .Where(date => from is null || date.Day >= from)
+            .ToList();
+
         if (occurrences.Count == 0)
         {
-            return 0;
+            return (0, []);
         }
 
-        var slots = RecurrenceExpander
-            .Expand(
-                series.Recurrence,
-                series.Schedule,
-                series.ExceptionDates,
-                fromSequence,
-                CommunityLifeLimits.MaxSeriesOccurrences)
-            .ToDictionary(slot => slot.Sequence);
+        var pattern = patternChanged
+            ? RecurrenceExpander
+                .Expand(
+                    series.Recurrence,
+                    series.Schedule,
+                    maxSlots: int.MaxValue,
+                    notAfterLocalDate: occurrences.Max(date => date.Day))
+                .Select(slot => slot.LocalDate)
+                .ToHashSet()
+            : null;
 
         var affected = 0;
+        var calledOff = new List<CommunityEventId>();
 
-        foreach (var occurrence in occurrences)
+        foreach (var (occurrence, day) in occurrences)
         {
-            var rewritten = Rewrite(series, occurrence, slots, caller, now);
-
-            if (rewritten)
+            if (pattern?.Contains(day) == false)
             {
+                // Called off rather than left standing: a weekly meeting changed to monthly must not
+                // leave three orphaned Tuesdays on the calendar that belong to nothing and that the
+                // series will never mention again.
+                if (_cancellations.Cancel(
+                        occurrence, caller, WrittenOccurrence.PatternChanged, now, series).IsSuccess)
+                {
+                    calledOff.Add(occurrence.Id);
+                }
+            }
+            else if (Restate(series, occurrence, day, request, caller, now))
+            {
+                _events.Update(occurrence);
                 affected++;
             }
         }
 
-        return affected;
+        return (affected + calledOff.Count, calledOff);
     }
 
     /// <summary>
-    /// One occurrence, restated from the template and the rule.
+    /// One occurrence, given what the request says about every date in scope.
     /// <para>
-    /// A date the rule no longer generates is cancelled rather than left standing: a weekly meeting
-    /// changed to monthly must not leave three orphaned Tuesdays on the calendar that belong to
-    /// nothing and that the series will never mention again.
+    /// <b>Only what the request names.</b> A save that changes the rule alone leaves the dates that stay
+    /// exactly as they are, and tells the people going to them nothing.
     /// </para>
     /// </summary>
-    private bool Rewrite(
+    private static bool Restate(
         EventSeries series,
         CommunityEvent occurrence,
-        Dictionary<int, RecurrenceSlot> slots,
+        DateOnly day,
+        UpdateEventSeriesRequest request,
         UserId caller,
         DateTimeOffset now)
     {
-        if (occurrence.SeriesSequence is not { } sequence
-            || !slots.TryGetValue(sequence, out var slot))
-        {
-            occurrence.Cancel(now, caller, "The repeating event's pattern changed.");
-            _events.Update(occurrence);
-
-            return true;
-        }
-
-        var changed = false;
-
-        var schedule = EventSchedule.Create(
-            slot.StartsAt,
-            slot.EndsAt,
-            series.Schedule.TimeZoneId,
-            registrationDeadline: null,
-            checkInOpensAt: null);
-
-        if (schedule.IsSuccess && schedule.Value != occurrence.Schedule)
-        {
-            // The ordinary reschedule, not the occurrence one: this date is moving because the rule
-            // moved, so it is still where the rule puts it and is not an exception to anything.
-            changed |= occurrence.Reschedule(schedule.Value, null, caller, now).IsSuccess;
-        }
+        var changed = NamesTime(request) && Retime(series.Schedule, occurrence, day, caller, now);
 
         // Fresh value objects, never the series' own instances — handing an owned type to a second
         // aggregate re-parents it rather than copying it. See EventSeriesTemplate.
         var content = occurrence.UpdateContent(
             baseRevision: null,
             caller,
-            EventSeriesTemplate.Title(series),
-            EventSeriesTemplate.Description(series),
-            EventSeriesTemplate.Audience(series),
-            EventSeriesTemplate.Contact(series),
-            series.HostName,
-            series.RequiresRsvp,
-            series.IsAttendeeListPublic);
+            request.Title is null ? null : EventSeriesTemplate.Title(series),
+            NamesDescription(request) ? EventSeriesTemplate.Description(series) : null,
+            audience: null,
+            request.Contact is null ? null : EventSeriesTemplate.Contact(series),
+            request.HostName,
+            request.RequiresRsvp,
+            request.IsAttendeeListPublic);
 
         changed |= content.IsSuccess && content.Value.Count > 0;
 
-        if (occurrence.Location != series.Location
-            || occurrence.Venue != series.Venue
-            || occurrence.AttendanceMode != series.AttendanceMode)
+        if (NamesPlace(request)
+            && (occurrence.Location != series.Location
+                || occurrence.Venue != series.Venue
+                || occurrence.AttendanceMode != series.AttendanceMode))
         {
             changed |= occurrence
                 .Relocate(
@@ -475,74 +519,117 @@ public sealed class UpdateEventSeriesCommandHandler
                 .IsSuccess;
         }
 
-        if (series.CapacityMaximum != occurrence.Capacity.Maximum)
+        if (NamesCapacity(request) && series.CapacityMaximum != occurrence.Capacity.Maximum)
         {
             // Refused below what is already committed, and that refusal is correct even here: a
             // series shrunk to forty seats cannot un-seat the sixty people already told they had one.
             changed |= occurrence.SetCapacity(series.CapacityMaximum, null).IsSuccess;
         }
 
-        if (changed)
-        {
-            _events.Update(occurrence);
-        }
-
         return changed;
     }
 
     /// <summary>
-    /// Restates the rule and the local time, and rewinds the horizon to where the edit takes effect.
+    /// Moves an occurrence to the new time within its own day.
     /// <para>
-    /// Synchronous: nothing here reads anything. The rewind is what makes the expansion service
-    /// rewrite from the scope's first occurrence rather than leave the old rule's dates standing.
+    /// The ordinary reschedule, not the occurrence one: this date is moving because the series moved, so
+    /// it is still where the series puts it and is not an exception to anything.
+    /// </para>
+    /// <para>
+    /// Today's date keeps its time when the new one has gone already. People are on their way to it.
     /// </para>
     /// </summary>
-    private static Result<IReadOnlyList<string>> Rebase(
+    private static bool Retime(
+        SeriesSchedule time, CommunityEvent occurrence, DateOnly day, UserId caller, DateTimeOffset now)
+    {
+        var schedule = EventSchedule.Create(
+            time.ToStart(day),
+            time.ToEnd(day),
+            time.TimeZoneId,
+            registrationDeadline: null,
+            checkInOpensAt: null);
+
+        return schedule.IsSuccess
+            && schedule.Value != occurrence.Schedule
+            && schedule.Value.StartsAt > now
+            && occurrence.Reschedule(schedule.Value, null, caller, now).IsSuccess;
+    }
+
+    /// <summary>
+    /// Restates the rule and the local time.
+    /// <para>
+    /// <b>A new rule starts from now, or from the named date</b>: see <see cref="PatternStart"/>. The same
+    /// rule sent again, or a new time alone, leaves the series counting from where it does.
+    /// </para>
+    /// </summary>
+    private async Task<Result<IReadOnlyList<string>>> RebaseAsync(
         EventSeries series,
         UpdateEventSeriesRequest request,
-        int fromSequence)
+        DateOnly? from,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
-        var recurrence = request.Recurrence is null
-            ? null
-            : RecurrenceRuleFactory.Create(request.Recurrence);
+        var time = SeriesSchedule.Create(
+            series.Schedule.FirstLocalDate,
+            request.StartTime ?? series.Schedule.LocalStartTime,
+            request.DurationMinutes ?? series.Schedule.DurationMinutes,
+            request.TimeZoneId ?? series.Schedule.TimeZoneId);
 
-        if (recurrence is { IsFailure: true })
+        if (time.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<string>>(time.Error);
+        }
+
+        if (request.Recurrence is null)
+        {
+            return series.Rebase(recurrence: null, time.Value, baseRevision: null);
+        }
+
+        var recurrence = RecurrenceRuleFactory.Create(request.Recurrence);
+
+        if (recurrence.IsFailure)
         {
             return Result.Failure<IReadOnlyList<string>>(recurrence.Error);
         }
 
-        var wantsSchedule = request.StartTime is not null
-            || request.DurationMinutes is not null
-            || request.TimeZoneId is not null;
-
-        SeriesSchedule? schedule = null;
-
-        if (wantsSchedule)
+        if (recurrence.Value == series.Recurrence)
         {
-            var built = SeriesSchedule.Create(
-                series.Schedule.FirstLocalDate,
-                request.StartTime ?? series.Schedule.LocalStartTime,
-                request.DurationMinutes ?? series.Schedule.DurationMinutes,
-                request.TimeZoneId ?? series.Schedule.TimeZoneId);
-
-            if (built.IsFailure)
-            {
-                return Result.Failure<IReadOnlyList<string>>(built.Error);
-            }
-
-            schedule = built.Value;
+            return series.Rebase(recurrence: null, time.Value, baseRevision: null);
         }
 
-        return series.Rebase(
-            recurrence?.Value, schedule, fromSequence, baseRevision: null);
+        var written = await _communityEventSeries.FindWrittenOccurrencesAsync(
+            series.Id, cancellationToken);
+
+        return PatternStart.For(series, recurrence.Value, time.Value, from, written, now) is { } first
+            ? series.Rebase(recurrence.Value, time.Value.StartingOn(first), baseRevision: null)
+            : Result.Failure<IReadOnlyList<string>>(CommunityLifeErrors.RecurrenceProducesNothing);
     }
+
+    // What a request says something about. Null means "leave it alone", so a limit on places has a
+    // second field to take it away with.
+
+    private static bool NamesTime(UpdateEventSeriesRequest request) =>
+        request.StartTime is not null
+        || request.DurationMinutes is not null
+        || request.TimeZoneId is not null;
+
+    private static bool NamesPlace(UpdateEventSeriesRequest request) =>
+        request.CountryCode is not null
+        || request.Venue is not null
+        || request.AttendanceMode is not null;
+
+    private static bool NamesDescription(UpdateEventSeriesRequest request) =>
+        request.Summary is not null || request.Description is not null;
+
+    private static bool NamesCapacity(UpdateEventSeriesRequest request) =>
+        request.Capacity is not null || request.ClearCapacity == true;
 
     private async Task<Result<IReadOnlyList<string>>> RelocateSeriesAsync(
         EventSeries series,
         UpdateEventSeriesRequest request,
         CancellationToken cancellationToken)
     {
-        if (request.CountryCode is null && request.Venue is null && request.AttendanceMode is null)
+        if (!NamesPlace(request))
         {
             return Result.Success<IReadOnlyList<string>>([]);
         }
@@ -584,7 +671,7 @@ public sealed class UpdateEventSeriesCommandHandler
         UserId caller,
         CancellationToken cancellationToken)
     {
-        if (request.CountryCode is null && request.Venue is null && request.AttendanceMode is null)
+        if (!NamesPlace(request))
         {
             return Result.Success<IReadOnlyList<string>>([]);
         }
@@ -660,6 +747,7 @@ public sealed class UpdateEventSeriesCommandHandler
         }
 
         var now = _clock.UtcNow;
+        var generatedDate = OccurrenceDay.Of(occurrence);
         var localDate = series.Schedule.ToLocalDate(occurrence.Schedule.StartsAt);
 
         var moved = SeriesSchedule.Create(
@@ -695,7 +783,7 @@ public sealed class UpdateEventSeriesCommandHandler
         }
 
         // The generated date leaves the rule, so the next expansion does not put it back.
-        var excluded = series.AddException(localDate, SeriesExceptionReason.Moved, now);
+        var excluded = series.AddException(generatedDate, SeriesExceptionReason.Moved, now);
 
         return excluded.IsFailure
             ? Result.Failure<IReadOnlyList<string>>(excluded.Error)
@@ -720,7 +808,7 @@ public sealed class UpdateEventSeriesCommandHandler
 
         CommunityLifeDescription? description = null;
 
-        if (request.Summary is not null || request.Description is not null)
+        if (NamesDescription(request))
         {
             var built = CommunityLifeDescription.Create(request.Summary, request.Description);
 

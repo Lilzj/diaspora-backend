@@ -20,11 +20,15 @@ namespace Diaspora.Modules.CommunityLife.Application.Services;
 /// one answer to what an occurrence is stamped with and exactly one place the horizon moves.
 /// </para>
 /// <para>
-/// <b>Idempotent on the sequence number, and that is what makes it safe to retry.</b> Two sweeps
-/// racing, a rebase that rewound the mark, a pass that failed after writing half a batch — all three
-/// end up asking to write a sequence that already exists, and all three skip it. The check reads
-/// deleted rows too, because a soft-deleted occurrence still holds its slug and regenerating the
-/// date would collide with it.
+/// <b>Idempotent on the day, and that is what makes it safe to retry.</b> Two sweeps racing, a rebase
+/// that took the mark back, a pass that failed after writing half a batch — all three end up asking to
+/// write a day that already has an occurrence, and all three skip it. The check reads deleted rows too,
+/// because a date the organizer deleted must not come back.
+/// </para>
+/// <para>
+/// <b>It used to ask by number, and that was wrong as soon as a pattern changed (24 Dec 2026):</b> the
+/// tenth date of the new pattern counted as written because the old one had a tenth, on another day.
+/// A number is now only given, to each new date the next one, and never matched.
 /// </para>
 /// <para>
 /// <b>It does not save.</b> The caller owns the unit of work — a create commits the series and its
@@ -63,7 +67,7 @@ public sealed class EventSeriesExpansionService
     /// <summary>
     /// Writes whatever the series is missing up to the horizon, and records how far it got.
     /// </summary>
-    /// <returns>The occurrences written, in sequence order. Empty when there was nothing to do.</returns>
+    /// <returns>The occurrences written, soonest first. Empty when there was nothing to do.</returns>
     public async Task<IReadOnlyList<CommunityEvent>> ExpandAsync(
         EventSeries series, CancellationToken cancellationToken = default)
     {
@@ -80,31 +84,33 @@ public sealed class EventSeriesExpansionService
         var horizon = DateOnly.FromDateTime(
             now.UtcDateTime.AddDays(Math.Clamp(options.SeriesHorizonDays, 1, 3_650)));
 
-        var written = await _series.FindOccurrenceSequencesAsync(series.Id, cancellationToken);
-        var already = written.ToHashSet();
+        var written = await _series.FindWrittenOccurrencesAsync(series.Id, cancellationToken);
 
         var remaining = Math.Min(
             Math.Clamp(options.MaxOccurrencesPerExpansion, 1, CommunityLifeLimits.MaxSeriesOccurrences),
-            CommunityLifeLimits.MaxSeriesOccurrences - already.Count);
+            CommunityLifeLimits.MaxSeriesOccurrences - written.Count);
 
         if (remaining <= 0)
         {
             return [];
         }
 
-        // Expanded past the batch so a run whose first slots are all already written still finds
-        // the unwritten ones behind them — which is exactly the shape a rewound mark produces.
+        var taken = written.SelectMany(occurrence => occurrence.TakenDays).ToHashSet();
+        var removed = series.ExceptionDates;
+
+        // Expanded past the batch by as many days as may be passed over, so a run whose first days are
+        // all written already still finds the unwritten ones behind them — which is exactly the shape a
+        // changed pattern produces.
         var slots = RecurrenceExpander.Expand(
             series.Recurrence,
             series.Schedule,
-            series.ExceptionDates,
-            fromSequence: series.LastMaterialisedSequence + 1,
-            maxSlots: remaining + already.Count,
+            after: series.MaterialisedThrough,
+            maxSlots: remaining + taken.Count + removed.Count,
             notAfterLocalDate: horizon);
 
         var created = new List<CommunityEvent>();
-        var lastSequence = series.LastMaterialisedSequence;
-        DateOnly? lastDate = null;
+        var sequence = series.LastMaterialisedSequence;
+        DateOnly? through = null;
 
         // The handles this run has issued. The repository can only see committed rows, so without
         // this every occurrence in one batch is offered the same free slug and the insert fails on
@@ -118,34 +124,36 @@ public sealed class EventSeriesExpansionService
 
         foreach (var slot in slots)
         {
-            lastSequence = Math.Max(lastSequence, slot.Sequence);
-            lastDate = lastDate is { } current && current > slot.LocalDate ? current : slot.LocalDate;
-
-            if (already.Contains(slot.Sequence))
+            if (!taken.Contains(slot.LocalDate))
             {
-                continue;
+                // Before the mark moves: the next pass resumes behind it, and a day it had passed
+                // without writing would never get its occurrence.
+                if (created.Count >= remaining)
+                {
+                    break;
+                }
+
+                // A day the organizer removed uses its number up, so the days behind it keep theirs.
+                sequence++;
+
+                if (!removed.Contains(slot.LocalDate)
+                    && await WriteAsync(series, slot, sequence, reserved, now, cancellationToken)
+                        is { } occurrence)
+                {
+                    created.Add(occurrence);
+                }
             }
 
-            if (created.Count >= remaining)
-            {
-                break;
-            }
-
-            var occurrence = await WriteAsync(series, slot, reserved, now, cancellationToken);
-
-            if (occurrence is not null)
-            {
-                created.Add(occurrence);
-            }
+            through = slot.LocalDate;
         }
 
         // The mark moves even when nothing was written. A series whose whole horizon is exceptions
         // would otherwise be re-examined by every sweep pass forever.
-        if (lastDate is { } through)
+        if (through is { } reached)
         {
-            series.RecordMaterialisation(lastSequence, through, created.Count, now);
+            series.RecordMaterialisation(sequence, reached, created.Count, now);
         }
-        else if (slots.Count == 0 && !HasDatesBeyondHorizon(series))
+        else if (!series.HasFurtherDates)
         {
             // The rule itself has run out — not merely the horizon. Nothing more will ever be
             // generated, so the series is finished rather than quiet, and saying so is what stops
@@ -162,35 +170,18 @@ public sealed class EventSeriesExpansionService
     }
 
     /// <summary>
-    /// Whether the rule still has dates past the point the horizon stopped at.
-    /// <para>
-    /// <b>The distinction between "finished" and "as far ahead as we write" — and getting it wrong
-    /// completed every weekly series the moment it was published.</b> A horizon-bounded expansion
-    /// that returns nothing means one of two entirely different things: the rule has run out, or the
-    /// dates up to the horizon are already written. Only the first is completion. This asks the rule
-    /// on its own, with no horizon, which terminates because the expander's walk is bounded.
-    /// </para>
-    /// </summary>
-    private static bool HasDatesBeyondHorizon(EventSeries series) =>
-        RecurrenceExpander.Expand(
-            series.Recurrence,
-            series.Schedule,
-            series.ExceptionDates,
-            fromSequence: series.LastMaterialisedSequence + 1,
-            maxSlots: 1).Count > 0;
-
-    /// <summary>
     /// Stamps one date out of the series template.
     /// <para>
     /// <b>Every failure here is skipped rather than propagated</b>, and the reason is the batch: one
     /// date whose slug allocation collides twelve times, or whose schedule is refused because the
-    /// horizon reached a moment already past, must not abandon the twenty-five dates behind it. A
-    /// skipped slot has no sequence written, so the next pass tries it again.
+    /// horizon reached a moment already past, must not abandon the twenty-five dates behind it. The
+    /// mark moves over a skipped date like over any other, so no later pass tries it again.
     /// </para>
     /// </summary>
     private async Task<CommunityEvent?> WriteAsync(
         EventSeries series,
         RecurrenceSlot slot,
+        int sequence,
         HashSet<string> reserved,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -236,7 +227,7 @@ public sealed class EventSeriesExpansionService
 
         var occurrence = drafted.Value;
 
-        var attached = occurrence.AttachToSeries(series.Id, slot.Sequence);
+        var attached = occurrence.AttachToSeries(series.Id, sequence);
 
         if (attached.IsFailure)
         {

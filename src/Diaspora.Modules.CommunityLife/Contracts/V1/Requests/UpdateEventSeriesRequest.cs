@@ -33,7 +33,10 @@ public sealed record UpdateEventSeriesRequest
 
     public string? HostName { get; init; }
 
-    /// <summary>The new local time of day. Applies from the scope's first occurrence onward.</summary>
+    /// <summary>
+    /// The new local time of day. Applies from the scope's first occurrence onward, to each date within
+    /// its own day. Today's date keeps its time when the new one has gone already.
+    /// </summary>
     public TimeOnly? StartTime { get; init; }
 
     public int? DurationMinutes { get; init; }
@@ -44,6 +47,15 @@ public sealed record UpdateEventSeriesRequest
     /// A replacement rule. Rejected on <c>ThisOccurrence</c>: changing the pattern is not something
     /// one date can do, and accepting it there would apply a series-wide change under a scope that
     /// promised not to.
+    /// <para>
+    /// It counts from now, or from the named date for <c>ThisAndFuture</c>, so a <c>count</c> of five is
+    /// five more dates from there. A date still to come on a day the new rule has stays as it is; one on
+    /// a day it does not have is called off and the people going are told. Dates that were called off,
+    /// moved or edited on their own stay as they are. Refused when it leaves no date at all.
+    /// </para>
+    /// <para>
+    /// Sent only when it is to change: the rule the series has already does nothing.
+    /// </para>
     /// </summary>
     public RecurrenceRuleRequest? Recurrence { get; init; }
 
@@ -59,7 +71,11 @@ public sealed record UpdateEventSeriesRequest
 
     public EventVenueRequest? Venue { get; init; }
 
+    /// <summary>A new limit on places. Null leaves the one there is.</summary>
     public int? Capacity { get; init; }
+
+    /// <summary>True takes the limit on places away. Not together with <see cref="Capacity"/>.</summary>
+    public bool? ClearCapacity { get; init; }
 
     public bool? RequiresRsvp { get; init; }
 

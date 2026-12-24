@@ -71,6 +71,7 @@ public sealed class UpdateEventCommandHandler
             return Result.Failure<EventResponse>(caller.Error);
         }
 
+        var revision = communityEvent.Revision;
         var applied = await ApplyAsync(
             communityEvent, command.Request, caller.Value, cancellationToken);
 
@@ -79,6 +80,7 @@ public sealed class UpdateEventCommandHandler
             return Result.Failure<EventResponse>(applied.Error);
         }
 
+        communityEvent.MarkOwnChange(revision);
         _events.Update(communityEvent);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
