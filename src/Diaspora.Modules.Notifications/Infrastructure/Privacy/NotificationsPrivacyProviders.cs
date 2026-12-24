@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Notifications.Domain.Devices;
 using Diaspora.Modules.Notifications.Domain.Digests;
 using Diaspora.Modules.Notifications.Domain.Inboxes;
@@ -311,7 +312,7 @@ public sealed class NotificationsDataExportProvider : IDataExportProvider
                     ["category"] = category.CategoryKey,
                     ["inApp"] = category.InApp,
                     ["push"] = category.Push,
-                    ["email"] = category.Email,
+                    ["email"] = category.Allows(NotificationChannelKind.Email),
                     ["useDigest"] = category.UseDigest,
                     ["muted"] = category.IsMuted,
                     ["unsubscribedAt"] = category.UnsubscribedAt,

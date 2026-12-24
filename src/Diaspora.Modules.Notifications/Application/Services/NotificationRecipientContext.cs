@@ -14,16 +14,13 @@ namespace Diaspora.Modules.Notifications.Application.Services;
 /// it once and passing this around keeps a dispatch at one preference query however many rules match.
 /// </para>
 /// <para>
-/// <see cref="Preference"/> is null for a member who has never opened the settings screen, which is
-/// most of them. The language and zone fall back to the deployment's defaults, so the absence of a
-/// row never changes what a member receives — only what they can change.
+/// A member may have no row. What they get then is what the defaults say, so the absence of a row never
+/// changes what a member receives — only what they can change.
 /// </para>
 /// </summary>
 public sealed record NotificationRecipientContext
 {
     public required UserId UserId { get; init; }
-
-    public NotificationPreference? Preference { get; init; }
 
     /// <summary>
     /// The member's settings, or what the defaults come to for a member who has saved none. Those are never
@@ -51,7 +48,6 @@ public sealed record NotificationRecipientContext
         return new NotificationRecipientContext
         {
             UserId = userId,
-            Preference = preference,
             Settings = settings,
             Language = settings.Language,
             TimeZoneId = settings.TimeZoneId

@@ -1,24 +1,14 @@
 using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.RegularExpressions;
-using Diaspora.Contracts.Jobs.V1.Events;
-using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Email;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Notifications.Application.Dispatch;
-using Diaspora.Modules.Notifications.Application.Preferences;
-using Diaspora.Modules.Notifications.Contracts.V1.Responses;
 using Diaspora.Modules.Notifications.Domain.Enums;
-using Diaspora.Modules.Notifications.Domain.Notifications;
 using Diaspora.Modules.Notifications.Extensibility.Channels;
 using Diaspora.Platform.Operations.Resilience;
-using Diaspora.SharedKernel.Identity;
 using Diaspora.UnitTests.Common;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -35,7 +25,7 @@ namespace Diaspora.IntegrationTests.Modules;
 /// </para>
 /// </summary>
 [Collection(EmailCollection.Name)]
-public sealed partial class UnsubscribeTests : IdentityTestCore<EmailRecordingWebApplicationFactory>
+public sealed partial class UnsubscribeTests : EmailTestBase
 {
     private const string Verification = "trust";
     private const string Jobs = "jobs";
@@ -190,23 +180,6 @@ public sealed partial class UnsubscribeTests : IdentityTestCore<EmailRecordingWe
 
     // ── Setting up ──────────────────────────────────────────────────────────────────────────────
 
-    private sealed record Person(
-        Guid Id, string Email, HttpClient Client, IReadOnlyCollection<EmailMessage> SentAtSignUp);
-
-    private async Task<Person> PersonAsync()
-    {
-        var (phone, auth) = await RegisterVerifiedMemberAsync();
-
-        var client = Factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", auth.Tokens.AccessToken);
-
-        // What signing up sends goes out first, and is not counted.
-        await Factory.DeliverAsync();
-
-        return new Person(auth.User.Id, EmailFor(phone), client, [.. Factory.Emails.To(EmailFor(phone))]);
-    }
-
     private async Task CheckRanOutAsync(Person person)
     {
         await Factory.PublishFactsAsync(new VerificationExpiredIntegrationEvent
@@ -232,31 +205,6 @@ public sealed partial class UnsubscribeTests : IdentityTestCore<EmailRecordingWe
         });
 
         await Factory.DeliverAsync();
-    }
-
-    private Task InterviewAsync(Person person, DateTimeOffset at) =>
-        Factory.PublishFactsAsync(new InterviewScheduledIntegrationEvent
-        {
-            InterviewId = Guid.NewGuid(),
-            ApplicationId = Guid.NewGuid(),
-            JobId = Guid.NewGuid(),
-            EmployerId = Guid.NewGuid(),
-            CandidateId = Guid.NewGuid(),
-            CandidateUserId = person.Id,
-            JobTitle = "Care assistant",
-            EmployerName = "Leeds Care",
-            Mode = "Video",
-            ScheduledAt = at,
-            DurationMinutes = 30,
-            RoundNumber = 1,
-            IsReschedule = false
-        });
-
-    private static async Task SetAsync(Person person, object settings)
-    {
-        using var response = await person.Client.PutAsJsonAsync("/api/v1/notifications/preferences", settings);
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
     // ── Following the link ──────────────────────────────────────────────────────────────────────
@@ -320,51 +268,6 @@ public sealed partial class UnsubscribeTests : IdentityTestCore<EmailRecordingWe
         page.Should().Contain($"<title>{title}</title>");
 
         return page;
-    }
-
-    private string TokenFor(Person person, string kind)
-    {
-        using var scope = Factory.Services.CreateScope();
-
-        return scope.ServiceProvider.GetRequiredService<UnsubscribeTokenFactory>()
-            .Create(UserId.From(person.Id), kind);
-    }
-
-    // ── Reading back ────────────────────────────────────────────────────────────────────────────
-
-    private List<EmailMessage> EmailsTo(Person person, string kind) =>
-        [.. Factory.Emails.To(person.Email).Except(person.SentAtSignUp).Where(email => email.CategoryKey == kind)];
-
-    /// <summary>What the member's own settings say about emails of this kind.</summary>
-    private static async Task<NotificationSubscriptionResponse> SubscriptionAsync(Person person, string kind)
-    {
-        var answer = await person.Client.GetFromJsonAsync<JsonElement>(
-            "/api/v1/notifications/preferences/subscriptions");
-
-        return answer.GetProperty("data")
-            .Deserialize<List<NotificationSubscriptionResponse>>(JsonSerializerOptions.Web)!
-            .Single(row => row.CategoryKey == kind);
-    }
-
-    private sealed record Notice(string? Rule, DeliveryStatus? InApp, DeliveryStatus? Email, string? WhyNoEmail);
-
-    /// <summary>What became of each notice of this kind, in the app and by email, oldest first.</summary>
-    private Task<List<Notice>> NoticesAsync(Person person, string kind) =>
-        Factory.ReadAsync(async db => (await db.Set<Notification>().AsNoTracking()
-                .Where(row => row.RecipientUserId == UserId.From(person.Id) && row.CategoryKey == kind)
-                .OrderBy(row => row.CreatedAt)
-                .ToListAsync())
-            .Select(row => new Notice(
-                row.RuleKey,
-                row.DeliveryFor(NotificationChannelKind.InApp)?.Status,
-                row.DeliveryFor(NotificationChannelKind.Email)?.Status,
-                row.DeliveryFor(NotificationChannelKind.Email)?.ReasonCode))
-            .ToList());
-
-    protected override void Dispose(bool disposing)
-    {
-        Factory.Clock.Reset();
-        base.Dispose(disposing);
     }
 
     [GeneratedRegex("<form method=\"post\" action=\"(?<address>[^\"]+)\">")]
