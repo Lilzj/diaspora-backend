@@ -149,6 +149,10 @@ public sealed record VerificationDocumentResponse
 
     public int Version { get; init; }
 
+    /// <summary>
+    /// What the reviewer noted for the team. Staff only, and null for the member, who is told about a decision in
+    /// <see cref="VerificationResponse.RejectionReasonDetails"/>.
+    /// </summary>
     public string? ReviewComment { get; init; }
 
     public required DateTimeOffset UploadedAt { get; init; }

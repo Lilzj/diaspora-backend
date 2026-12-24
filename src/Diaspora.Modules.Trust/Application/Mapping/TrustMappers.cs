@@ -67,7 +67,8 @@ public static class TrustMappers
                 .Select(document => document.ToResponse(
                     documentUrls is not null && documentUrls.TryGetValue(document.Id.Value, out var url)
                         ? url
-                        : null))
+                        : null,
+                    forStaff))
                 .ToList(),
             Reviews = request.Reviews
                 .OrderBy(review => review.DecidedAt)
@@ -76,7 +77,7 @@ public static class TrustMappers
         };
 
     public static VerificationDocumentResponse ToResponse(
-        this VerificationDocument document, string? presignedUrl = null) =>
+        this VerificationDocument document, string? presignedUrl, bool forStaff) =>
         new()
         {
             DocumentId = document.Id.Value,
@@ -90,7 +91,7 @@ public static class TrustMappers
             IssuedOn = document.IssuedOn,
             ExpiresOn = document.ExpiresOn,
             Version = document.Version,
-            ReviewComment = document.ReviewComment,
+            ReviewComment = forStaff ? document.ReviewComment : null,
             UploadedAt = document.UploadedAt
         };
 
