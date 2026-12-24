@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Diaspora.IntegrationTests.Common;
 
-/// <summary>The same host with a clock a test can move: a promotion starts and ends on a day of its own.</summary>
+/// <summary>The same host with a clock a test can set back: a promotion starts and ends on a day of its own.</summary>
 public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
 {
     public MovableClock Clock { get; } = new();
