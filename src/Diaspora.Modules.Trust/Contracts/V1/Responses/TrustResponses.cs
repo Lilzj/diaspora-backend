@@ -42,6 +42,12 @@ public sealed record AppealDetailResponse
     public required AppealResponse Appeal { get; init; }
 
     public required IReadOnlyList<AppealReviewResponse> Reviews { get; init; }
+
+    /// <summary>
+    /// A short-lived link to each file that came with the appeal, in the order they were added (23 Dec 2026). Staff
+    /// only. There are fewer than <c>evidenceCount</c> when a file has had its time, or was only ever named.
+    /// </summary>
+    public required IReadOnlyList<string> EvidenceUrls { get; init; }
 }
 
 /// <summary>One step in an appeal's history.</summary>
