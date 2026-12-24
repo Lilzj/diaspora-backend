@@ -85,7 +85,10 @@ public interface IVerificationRequestRepository
     Task<IReadOnlyList<Guid>> ListAnsweredByTheirPageAsync(
         IReadOnlyCollection<Guid> refused, DateTimeOffset asOf, CancellationToken cancellationToken = default);
 
-    /// <summary>The staff review queue, oldest-due first.</summary>
+    /// <summary>
+    /// The staff review queue, oldest-due first. A check that waits for the person comes after those a reviewer can
+    /// decide, and is never overdue (24 Dec 2026).
+    /// </summary>
     Task<PagedResult<VerificationRequest>> ListQueueAsync(
         PaginationRequest pagination,
         VerificationType? type = null,

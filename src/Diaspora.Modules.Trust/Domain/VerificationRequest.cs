@@ -523,9 +523,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
 
         _reviews.Add(VerificationReview.ByReviewer(
             Id, reviewerId, reviewerName, from, VerificationStatus.PartiallyApproved,
-            VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED,
-            string.IsNullOrWhiteSpace(notes) ? told : $"{told}\n\n{notes.Trim()}",
-            occurredAt));
+            VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED, VerificationReview.Entry(told, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationPartiallyApprovedDomainEvent(
             Id, UserId, Type, TargetCountry, told, occurredAt));
@@ -551,12 +549,15 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     }
 
     /// <summary>Refuses the verification. A machine-readable reason is mandatory.</summary>
+    /// <param name="details">What the member is told.</param>
+    /// <param name="notes">Internal notes. Kept in the review, where the member does not see them.</param>
     public void Reject(
         UserId reviewerId,
         string? reviewerName,
         VerificationRejectionReason reason,
         string? details,
-        DateTimeOffset occurredAt)
+        DateTimeOffset occurredAt,
+        string? notes = null)
     {
         ArgumentNullException.ThrowIfNull(reviewerId);
         GuardNotSelfReview(reviewerId);
@@ -569,7 +570,8 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         ReviewedAt = occurredAt;
 
         _reviews.Add(VerificationReview.ByReviewer(
-            Id, reviewerId, reviewerName, from, VerificationStatus.Rejected, reason, details, occurredAt));
+            Id, reviewerId, reviewerName, from, VerificationStatus.Rejected, reason,
+            VerificationReview.Entry(RejectionDetails, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationRejectedDomainEvent(
             Id, UserId, Type, TargetCountry, reason, RejectionDetails, occurredAt));
@@ -598,11 +600,14 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     }
 
     /// <summary>Asks the member for more evidence, naming what is missing.</summary>
+    /// <param name="details">What the member is told.</param>
+    /// <param name="notes">Internal notes. Kept in the review, where the member does not see them.</param>
     public void RequestMoreInformation(
         UserId reviewerId,
         string? reviewerName,
         string details,
-        DateTimeOffset occurredAt)
+        DateTimeOffset occurredAt,
+        string? notes = null)
     {
         ArgumentNullException.ThrowIfNull(reviewerId);
         GuardNotSelfReview(reviewerId);
@@ -616,7 +621,8 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
 
         _reviews.Add(VerificationReview.ByReviewer(
             Id, reviewerId, reviewerName, from, VerificationStatus.NeedMoreInfo,
-            VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED, details, occurredAt));
+            VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED,
+            VerificationReview.Entry(RejectionDetails, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationMoreInformationRequestedDomainEvent(
             Id, UserId, Type, RejectionDetails!, occurredAt));
@@ -656,7 +662,10 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     }
 
     /// <summary>Withdraws an approval for cause, whether it was for the whole claim or for part of it.</summary>
-    public void Revoke(UserId revokedBy, string? revokedByName, string reason, DateTimeOffset occurredAt)
+    /// <param name="reason">What the member is told.</param>
+    /// <param name="notes">Internal notes. Kept in the review, where the member does not see them.</param>
+    public void Revoke(
+        UserId revokedBy, string? revokedByName, string reason, DateTimeOffset occurredAt, string? notes = null)
     {
         ArgumentNullException.ThrowIfNull(revokedBy);
 
@@ -675,7 +684,8 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         ReviewedAt = occurredAt;
 
         _reviews.Add(VerificationReview.ByReviewer(
-            Id, revokedBy, revokedByName, from, VerificationStatus.Revoked, null, reason, occurredAt));
+            Id, revokedBy, revokedByName, from, VerificationStatus.Revoked, null,
+            VerificationReview.Entry(RejectionDetails, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationRevokedDomainEvent(
             Id, UserId, Type, TargetCountry, from == VerificationStatus.PartiallyApproved,
@@ -842,9 +852,12 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     public bool IsGranted(DateTimeOffset asOf) =>
         VerificationWorkflow.IsGrant(Status) && (ExpiresAt is null || ExpiresAt > asOf);
 
-    /// <summary>Whether review has run past its deadline.</summary>
+    /// <summary>
+    /// Whether the reviewers are past their deadline. Not while the person has to send something (24 Dec 2026): their
+    /// answer starts the deadline again.
+    /// </summary>
     public bool IsOverdue(DateTimeOffset asOf) =>
-        VerificationWorkflow.IsOpen(Status) && ReviewDueAt is { } due && due < asOf;
+        VerificationWorkflow.WaitsForReviewers(Status) && ReviewDueAt is { } due && due < asOf;
 
     private void Transition(VerificationStatus to, DateTimeOffset occurredAt)
     {

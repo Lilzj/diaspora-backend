@@ -84,6 +84,7 @@ public sealed class ReviewFilesTests
 
         new[] { check.SelfieStorageKey, check.Documents[0].StorageKey, appeal.EvidenceKeys[0] }
             .Should().OnlyContain(written => written == MediaFileReference.To(upload));
+        check.HasFile(spelled).Should().BeTrue("sent again, it is no answer to a reviewer");
     }
 
     [Fact]
