@@ -113,6 +113,9 @@ public sealed record JobCardResponse
     /// </summary>
     public bool? CanManage { get; init; }
 
+    /// <summary>Whether our team has hidden it. Said only to those who manage it.</summary>
+    public bool IsHeldByStaff { get; init; }
+
     /// <summary>Why this was recommended, on a recommendations surface. Null elsewhere.</summary>
     public string? RecommendationReason { get; init; }
 }

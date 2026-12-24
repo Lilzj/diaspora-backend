@@ -315,7 +315,10 @@ public sealed class MarketplaceListing
         !IsDeleted
         && ListingStatusTransitions.IsPubliclyVisible(Status)
         && Visibility == ListingVisibility.Public
-        && ModerationState is ListingModerationState.Clear or ListingModerationState.Flagged;
+        && !IsHeldByStaff;
+
+    private bool IsHeldByStaff =>
+        ModerationState is ListingModerationState.Hidden or ListingModerationState.Suspended;
 
     /// <summary>
     /// Whether a buyer could commit to it right now. Takes the clock, because a listing past its
@@ -1143,6 +1146,11 @@ public sealed class MarketplaceListing
         if (!ListingStatusTransitions.CanTransition(from, target))
         {
             return Result.Failure(MarketplaceErrors.ListingAlreadyPublished);
+        }
+
+        if (IsHeldByStaff)
+        {
+            return Result.Failure(MarketplaceErrors.ListingHeldByStaff);
         }
 
         var unmet = UnmetPublishRequirements;

@@ -20,8 +20,13 @@ namespace Diaspora.Modules.Marketplace.Application.Listings;
 /// Copies a listing into a new draft.
 /// <para>
 /// <b>Copied:</b> title (prefixed), description, category, listing type, condition, price,
-/// location, fulfilment options and product identity — everything a seller would otherwise retype
-/// for a near-identical item, which is the case that makes this worth building.
+/// location, fulfilment options, product identity and the details of its kind — everything a seller
+/// would otherwise retype for a near-identical item, which is the case that makes this worth building.
+/// </para>
+/// <para>
+/// <b>Among those details are what a swap asks for in return and the cause a donated item goes to</b>
+/// (24 Dec 2026). A swap that does not say what it wants cannot be published, and no screen of the app adds
+/// that to a listing that is there, so a copy without it was never more than a draft.
 /// </para>
 /// <para>
 /// <b>Not copied:</b> publication state (always a draft), the deep-link handle (a fresh one is
@@ -49,6 +54,7 @@ public sealed class DuplicateListingCommandHandler
     private readonly MarketplaceAuthorizationService _authorization;
     private readonly ListingCategoryResolver _categories;
     private readonly ListingSlugAllocator _slugs;
+    private readonly DonationCauseLink _donations;
     private readonly IOptions<MarketplaceOptions> _options;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -61,6 +67,7 @@ public sealed class DuplicateListingCommandHandler
         MarketplaceAuthorizationService authorization,
         ListingCategoryResolver categories,
         ListingSlugAllocator slugs,
+        DonationCauseLink donations,
         IOptions<MarketplaceOptions> options,
         IGuidGenerator guids,
         IClock clock)
@@ -72,6 +79,7 @@ public sealed class DuplicateListingCommandHandler
         _authorization = authorization;
         _categories = categories;
         _slugs = slugs;
+        _donations = donations;
         _options = options;
         _guids = guids;
         _clock = clock;
@@ -252,6 +260,30 @@ public sealed class DuplicateListingCommandHandler
         if (details.IsFailure)
         {
             return Result.Failure<ListingResponse>(details.Error);
+        }
+
+        // The cause is looked up again, as it is for a new listing. One that has closed since is left out: no page
+        // could take it off, so it must not keep the rest from being copied.
+        var carried = source.Attributes
+            .Select(attribute => new ListingAttributeDraft
+            {
+                Key = attribute.Key,
+                Value = attribute.Value,
+                DisplayName = attribute.DisplayName
+            })
+            .ToList();
+
+        var linked = await _donations.ApplyAsync(carried, source.ListingType, cancellationToken);
+
+        var attributes = copy.Value.SetAttributes(
+            linked.IsSuccess
+                ? linked.Value
+                : carried.FindAll(attribute => attribute.Key != DonationTerms.CauseKey),
+            baseRevision: null);
+
+        if (attributes.IsFailure)
+        {
+            return Result.Failure<ListingResponse>(attributes.Error);
         }
 
         await _listings.AddAsync(copy.Value, cancellationToken);

@@ -78,6 +78,7 @@ public sealed class MarketplaceStaffBoundaryTests : PooledIdentityTestBase
         var seen = await ReadListingAsync(listingId);
 
         seen.Status.Should().Be("Draft", "the archive was refused");
+        seen.CanManage.Should().BeFalse("none of the above is theirs to do, so their screen should not offer it");
         seen.Tags.Should().NotContain("edited-by-staff", "the edit was refused");
 
         // The seller, on the same listing and the same routes.
@@ -101,6 +102,7 @@ public sealed class MarketplaceStaffBoundaryTests : PooledIdentityTestBase
         var mine = await ReadListingAsync(listingId);
 
         mine.Status.Should().Be("Archived");
+        mine.CanManage.Should().BeTrue();
         mine.Tags.Should().Contain("vintage");
     }
 
@@ -214,6 +216,8 @@ public sealed class MarketplaceStaffBoundaryTests : PooledIdentityTestBase
         public List<string> Tags { get; init; } = [];
 
         public string? ModerationState { get; init; }
+
+        public bool? CanManage { get; init; }
     }
 
     private sealed record CaseShape

@@ -92,6 +92,18 @@ public sealed record JobResponse
     /// <summary>Why the employer closed it. Applicants are owed an explanation.</summary>
     public string? ClosureReason { get; init; }
 
+    /// <summary>
+    /// When its last place was taken, for the employer's team and staff. It is still there once the job was
+    /// removed, and a filled job cannot be published again.
+    /// </summary>
+    public DateTimeOffset? FilledAt { get; init; }
+
+    /// <summary>
+    /// Whether our team has hidden it. Then only the employer's team and staff can open it, and it cannot be
+    /// published.
+    /// </summary>
+    public bool IsHeldByStaff { get; init; }
+
     // ── References and questions ────────────────────────────────────────────────────────────
 
     public required IReadOnlyList<JobMediaReferenceResponse> Media { get; init; }

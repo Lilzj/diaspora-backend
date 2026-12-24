@@ -95,6 +95,9 @@ internal static class ListingMapper
     {
         ArgumentNullException.ThrowIfNull(listing);
 
+        // Staff read what only its seller reads, and it is still not theirs to manage.
+        var readsAll = canManage || isStaff;
+
         return new ListingResponse
         {
             ListingId = listing.Id.Value,
@@ -113,11 +116,11 @@ internal static class ListingMapper
             Condition = listing.Condition.ToString(),
             Status = listing.Status.ToString(),
             Visibility = listing.Visibility.ToString(),
-            Price = ToPrice(listing.Price, includeMinimum: canManage),
+            Price = ToPrice(listing.Price, includeMinimum: readsAll),
             Inventory = ToInventory(listing.Inventory),
             Location = ToLocation(listing.Location) with { Latitude = listing.Latitude, Longitude = listing.Longitude },
             Fulfillment = ToFulfillment(listing.Fulfillment),
-            Product = ToProduct(listing.Product, canManage),
+            Product = ToProduct(listing.Product, readsAll),
             Attributes = ToAttributes(listing.Attributes, definitions),
             Tags = [.. listing.Tags.Select(tag => tag.Slug)],
             Media = [.. listing.MediaReferences.Select(ToMedia)],
@@ -128,8 +131,8 @@ internal static class ListingMapper
             Seller = seller is null
                 ? SellerMapper.UnknownSeller(listing.SellerId.Value)
                 : SellerMapper.ToSummary(seller),
-            Engagement = ToEngagement(listing.Engagement, canManage),
-            Trust = ToTrust(listing.TrustMark, canManage || isStaff),
+            Engagement = ToEngagement(listing.Engagement, readsAll),
+            Trust = ToTrust(listing.TrustMark, readsAll),
             ContactPreference = listing.ContactPreference.ToString(),
             IsFeatured = listing.IsFeatured,
             PublishedAt = listing.PublishedAt,
@@ -144,7 +147,7 @@ internal static class ListingMapper
             IsSaved = isSaved,
             MyOpenOfferId = myOpenOfferId,
             MyReservationId = myReservationId,
-            ModerationState = canManage || isStaff ? listing.ModerationState.ToString() : null,
+            ModerationState = readsAll ? listing.ModerationState.ToString() : null,
             ReportCount = isStaff ? listing.ReportCount : null
         };
     }

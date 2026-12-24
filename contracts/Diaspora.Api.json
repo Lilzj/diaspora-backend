@@ -96917,6 +96917,9 @@
               "boolean"
             ]
           },
+          "isHeldByStaff": {
+            "type": "boolean"
+          },
           "recommendationReason": {
             "type": [
               "null",
@@ -97740,6 +97743,16 @@
               "null",
               "string"
             ]
+          },
+          "filledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isHeldByStaff": {
+            "type": "boolean"
           },
           "media": {
             "type": "array",

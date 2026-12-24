@@ -36,5 +36,8 @@ public sealed record HousingListingPublishedDomainEvent : DomainEvent
     /// <summary>False when the property is coming back after being let. See the class summary.</summary>
     public required bool IsFirstPublication { get; init; }
 
+    /// <summary>Whether every unit of it was let until now.</summary>
+    public required bool WasLet { get; init; }
+
     public required DateTimeOffset PublishedAt { get; init; }
 }

@@ -74,7 +74,11 @@ public sealed record SearchJobsRequest
 
     public bool FeaturedOnly { get; init; }
 
-    /// <summary>Only postings taking applications. Defaults true — a closed job wastes time.</summary>
+    /// <summary>
+    /// Only postings taking applications. Defaults true — a closed job wastes time. When it is false and
+    /// <see cref="EmployerId"/> is an employer the caller works for, their drafts are found as well, and what
+    /// was removed or hidden.
+    /// </summary>
     public bool OpenOnly { get; init; } = true;
 
     public decimal? MinimumSalary { get; init; }

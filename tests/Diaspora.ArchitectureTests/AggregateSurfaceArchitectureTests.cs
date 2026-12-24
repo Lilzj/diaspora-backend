@@ -63,19 +63,21 @@ public sealed class AggregateSurfaceArchitectureTests
         // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
         // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification). 1,888 until
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).
-        // 1,940 until 24 Dec 2026, when one that had run out could be published again (Publish).
-        ("MarketplaceListing", 1983),
+        // 1,940 until 24 Dec 2026, when one that had run out could be published again (Publish); 1,983 until later
+        // that day, when one our team had hidden could not.
+        ("MarketplaceListing", 1991),
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner); 1,792 until PR 5b, when
         // what a reviewer wrote about it had to go as well; 1,798 until 24 Dec 2026, when one past its closing date
-        // could be published again (Publish).
-        ("JobPosting", 1830),
+        // could be published again (Publish); 1,830 until later that day, when one our team had hidden could not.
+        ("JobPosting", 1838),
         // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
         // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification). 1,518 until PR 5b,
         // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,
         // ForgetLandlord), and a unit held on a deleted one had to come back (SettleUnits); 1,574 until 24 Dec 2026,
-        // when one that had been let got its units back by being published again (EnsurePublishable, Publish).
-        ("HousingListing", 1644),
+        // when one that had been let got its units back by being published again (EnsurePublishable, Publish);
+        // 1,644 until later that day, when that began to be announced too.
+        ("HousingListing", 1645),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
         // when opening one to everybody began to announce it (SetVisibility, Announce).

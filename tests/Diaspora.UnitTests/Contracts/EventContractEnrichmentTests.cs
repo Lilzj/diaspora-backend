@@ -379,6 +379,15 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 24 Dec 2026 appended so that a home that was let, and is free again, is counted in its country again.
+    /// Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] FreeAgainEnrichments =
+    [
+        (typeof(HousingPublishedIntegrationEvent), "WasLet")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -393,6 +402,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(FindabilityEnrichments)
                      .Concat(CreatorAnswerEnrichments)
                      .Concat(CardEnrichments)
+                     .Concat(FreeAgainEnrichments)
                      .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;

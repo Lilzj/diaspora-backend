@@ -133,7 +133,7 @@ public sealed class GetListingQueryHandler : IQueryHandler<GetListingQuery, List
             listing,
             seller,
             _clock.UtcNow,
-            canManage || _authorization.IsStaff,
+            canManage,
             _authorization.IsStaff,
             viewer.IsSaved,
             viewer.OfferId,

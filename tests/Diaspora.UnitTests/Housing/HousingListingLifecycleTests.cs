@@ -119,8 +119,32 @@ public class HousingListingLifecycleTests
         home.Status.Should().Be(HousingListingStatus.Available);
         home.Revision.Should().BeGreaterThan(revision);
         home.DomainEvents[0].Should().BeOfType<HousingUnitsVacatedDomainEvent>().Which.Units.Should().Be(2);
+        var published = home.DomainEvents.OfType<HousingListingPublishedDomainEvent>().Should().ContainSingle().Subject;
+        published.IsFirstPublication.Should().BeFalse();
+        published.WasLet.Should().BeTrue();
+    }
+
+    /// <summary>Only one with every unit let was taken off the number of homes there are.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Publishing_a_home_with_a_unit_free_does_not_say_that_it_was_let(int occupied)
+    {
+        var home = HousingFixtures.PublishedListing(totalUnits: 2);
+
+        if (occupied > 0)
+        {
+            Settle(home, held: occupied);
+            Settle(home, occupied: occupied);
+        }
+
+        home.MakeUnavailable(Now, null, null).IsSuccess.Should().BeTrue();
+        home.ClearDomainEvents();
+
+        home.Publish(Now).IsSuccess.Should().BeTrue();
+
         home.DomainEvents.OfType<HousingListingPublishedDomainEvent>().Should().ContainSingle()
-            .Which.IsFirstPublication.Should().BeFalse();
+            .Which.WasLet.Should().BeFalse();
     }
 
     [Fact]
