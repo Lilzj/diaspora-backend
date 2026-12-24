@@ -39,7 +39,7 @@ namespace Diaspora.Contracts.Trust.V1.Submission;
 /// member and brings evidence or notes that the case does not have, those are put on it, it goes back to the queue, and
 /// <see cref="TrustVerificationSubmissionResult.IsAnswer"/> is set. Anything else that meets a case is still a repeat:
 /// one with the correlation identifier of the first, one that brings nothing new, one from somebody else, and one for
-/// the member themselves, who answers on their own screen.
+/// the member themselves without their selfie, which is not the form that their reviewer asked about (24 Dec 2026).
 /// </para>
 /// <para>
 /// <b>Registration.</b> The Trust module registers the implementation. A deployment that does not

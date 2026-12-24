@@ -395,6 +395,40 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     }
 
     /// <summary>
+    /// The page takes a selfie, so it takes a better one as well, whichever form the check was opened with.
+    /// </summary>
+    [Theory]
+    [InlineData("this page")]
+    [InlineData("the Trust Centre")]
+    public async Task An_individual_sends_a_reviewer_a_better_selfie_from_this_page(string openedOn)
+    {
+        var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
+        var asked = openedOn == "this page"
+            ? await AskAsync(subject, new
+            {
+                evidenceMediaIds = new[] { await subject.Owner.Client.UploadIdentityPhotoAsync() },
+                selfieMediaId = await subject.Owner.Client.UploadIdentityPhotoAsync()
+            })
+            : await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(asked, AskForMore);
+
+        var better = await subject.Owner.Client.UploadIdentityPhotoAsync();
+        (await AskAsync(subject, new { selfieMediaId = better })).Should().Be(asked, "it is the same check");
+
+        var check = await CheckAsync(asked);
+        check.Status.Should().Be(VerificationStatus.Pending, "it is with the reviewer again");
+        check.SelfieStorageKey.Should().Be(MediaFileReference.To(better));
+        (await MarkAsync(subject)).State.Should().Be(ListingVerificationState.Pending);
+
+        (await subject.Owner.Client.PostAsJsonAsync(subject.Ask, new { selfieMediaId = better }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict, "nobody is waiting for it any more");
+
+        await DecideAsync(asked, Approve);
+
+        (await ReadAsync(SignedOut(), subject)).Should().Be(new Told(true, "Identity"));
+    }
+
+    /// <summary>
     /// The page was waiting for that very check, so it cannot be told apart from one that is still open by its number.
     /// </summary>
     [Fact]
