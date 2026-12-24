@@ -10,6 +10,7 @@ using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Errors;
 using Diaspora.Modules.Automation.Domain.Identifiers;
 using Diaspora.Modules.Automation.Domain.Repositories;
+using Diaspora.Modules.Automation.Domain.SavedSearches;
 using Diaspora.Modules.Automation.Observability;
 using Diaspora.Modules.Automation.Options;
 using Diaspora.Platform.Messaging;
@@ -768,6 +769,7 @@ public sealed class DeleteAutomationCommandHandler
     : ICommandHandler<DeleteAutomationCommand, AutomationDeletedResponse>
 {
     private readonly IAutomationRepository _automations;
+    private readonly ISavedSearchRepository _searches;
     private readonly AutomationAccessService _access;
     private readonly AutomationScheduleService _schedule;
     private readonly AutomationReminderRecall _reminders;
@@ -776,6 +778,7 @@ public sealed class DeleteAutomationCommandHandler
 
     public DeleteAutomationCommandHandler(
         IAutomationRepository automations,
+        ISavedSearchRepository searches,
         AutomationAccessService access,
         AutomationScheduleService schedule,
         AutomationReminderRecall reminders,
@@ -783,6 +786,7 @@ public sealed class DeleteAutomationCommandHandler
         IClock clock)
     {
         _automations = automations;
+        _searches = searches;
         _access = access;
         _schedule = schedule;
         _reminders = reminders;
@@ -832,6 +836,7 @@ public sealed class DeleteAutomationCommandHandler
 
         automation.RecordDeletion(member.Value, authorized.Value.Label, _clock.UtcNow);
         _automations.Remove(automation);
+        await _searches.RemoveMatchesAsync(SavedSearchMatch.FinderId(automation.Id), cancellationToken);
 
         await _publisher.PublishAsync(
             AutomationLifecycle.Changed(

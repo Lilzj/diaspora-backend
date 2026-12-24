@@ -113,6 +113,7 @@ public sealed class AutomationModule : IPlatformModule
         // module that owns the subject, through the contracts-declared `IAutomationSubjectSource`.
         services.AddScoped<AutomationSubjectContextService>();
         services.AddScoped<SavedSearchMatcher>();
+        services.AddScoped<SavedSearchTriggers>();
 
         // B24. The reporter is scoped because it publishes into the caller's unit of work; the
         // classifier is scoped because it holds B17's registered failure classifier, whose lifetime

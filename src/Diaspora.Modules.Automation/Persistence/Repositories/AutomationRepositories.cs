@@ -100,6 +100,29 @@ public sealed class AutomationRepository : IAutomationRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<AutomationWatch>> ListWatchesAsync(
+        string triggerKey, CancellationToken cancellationToken = default) =>
+        await Automations
+            .Where(row => row.TriggerKey == triggerKey && row.Status == AutomationStatus.Active)
+            .Select(row => new AutomationWatch(row.Id, row.OwnerId, row.TriggerParameters))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<AutomationDefinition>> ListWithRulesAsync(
+        IReadOnlyCollection<AutomationId> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var wanted = ids.ToList();
+
+        return await Automations
+            .AsNoTracking()
+            .Include(row => row.Conditions)
+            .Include(row => row.Actions)
+            .AsSplitQuery()
+            .Where(row => wanted.Contains(row.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<CursorPagedResult<AutomationDefinition>> ListAsync(
         AutomationOwnerKind? ownerKind,
         Guid? ownerId,
@@ -259,9 +282,11 @@ public sealed class AutomationRunRepository : IAutomationRunRepository
         AutomationId automationId,
         string triggerEventId,
         CancellationToken cancellationToken = default) =>
-        Runs.FirstOrDefaultAsync(
-            row => row.AutomationId == automationId && row.TriggerEventId == triggerEventId,
-            cancellationToken);
+        Runs
+            .Include(row => row.ActionOutcomes)
+            .FirstOrDefaultAsync(
+                row => row.AutomationId == automationId && row.TriggerEventId == triggerEventId,
+                cancellationToken);
 
     public Task<AutomationRun?> FindForPendingActionAsync(
         AutomationRunId runId, CancellationToken cancellationToken = default) =>
@@ -878,6 +903,67 @@ public sealed class SavedSearchRepository : ISavedSearchRepository
         Matches.AnyAsync(
             row => row.SavedSearchId == savedSearchId && row.MatchedItemId == matchedItemId,
             cancellationToken);
+
+    public async Task<IReadOnlySet<SavedSearchId>> ListMatchedAsync(
+        IReadOnlyCollection<SavedSearchId> finderIds,
+        Guid matchedItemId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(finderIds);
+
+        var finders = finderIds.ToList();
+
+        return finders.Count == 0
+            ? new HashSet<SavedSearchId>()
+            : await Matches
+                .Where(row => finders.Contains(row.SavedSearchId) && row.MatchedItemId == matchedItemId)
+                .Select(row => row.SavedSearchId)
+                .ToHashSetAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// By way of what each member has, because a match is looked up by whatever found it and not by the item.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> ListFoundForAsync(
+        Guid matchedItemId,
+        IReadOnlyCollection<Guid> memberIds,
+        string findingTrigger,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(memberIds);
+
+        if (memberIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ownerIds = memberIds.ToList();
+        var members = ownerIds.Select(UserId.From).ToList();
+
+        var searches = await Searches
+            .Where(row => members.Contains(row.MemberId))
+            .Select(row => new { row.Id, row.MemberId })
+            .ToListAsync(cancellationToken);
+
+        var automations = await _dbContext.Set<AutomationDefinition>()
+            .Where(row => ownerIds.Contains(row.OwnerId) && row.TriggerKey == findingTrigger)
+            .Select(row => new { row.Id, row.OwnerId })
+            .ToListAsync(cancellationToken);
+
+        var owners = searches
+            .Select(row => (Finder: row.Id, Member: row.MemberId.Value))
+            .Concat(automations.Select(row => (Finder: SavedSearchMatch.FinderId(row.Id), Member: row.OwnerId)))
+            .ToDictionary(row => row.Finder, row => row.Member);
+
+        return (await ListMatchedAsync(owners.Keys, matchedItemId, cancellationToken))
+            .Select(finder => owners[finder])
+            .ToHashSet();
+    }
+
+    public async Task RemoveMatchesAsync(SavedSearchId finderId, CancellationToken cancellationToken = default) =>
+        Matches.RemoveRange(await Matches
+            .Where(row => row.SavedSearchId == finderId)
+            .ToListAsync(cancellationToken));
 
     public void Add(SavedSearch savedSearch) => Searches.Add(savedSearch);
 

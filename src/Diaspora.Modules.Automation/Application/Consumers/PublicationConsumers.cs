@@ -24,6 +24,10 @@ namespace Diaspora.Modules.Automation.Application.Consumers;
 // reduce its own contract to a flat bag of the filters that module's own list route already accepts.
 // Nothing here knows what a saved search is.
 //
+// A filter whose field is missing matches nothing, so a consumer hands over everything its contract
+// says. The one for homes left out where the home is until 24 Dec 2026, and no search with a place in
+// it found one.
+//
 // **A saved search must never surface an item the member could not have found by searching**, and
 // the contract says so rather than this file deciding. Something can be published and still not be found:
 // it is unlisted, or it is held until staff have looked at it. The publishing module decides which it is
@@ -54,12 +58,12 @@ public sealed class JobPublishedAutomationConsumer
     private readonly IClock _clock;
 
     public JobPublishedAutomationConsumer(
-        SavedSearchMatcher matcher,
+        SavedSearchTriggers triggers,
         AutomationEngine engine,
         AutomationSubjectHorizonService horizons,
         IAutomationReminderRepository reminders,
         IClock clock)
-        : base(matcher, engine)
+        : base(triggers, engine)
     {
         _horizons = horizons;
         _reminders = reminders;
@@ -127,9 +131,9 @@ public sealed class JobPublishedAutomationConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        // Only a first publication counts. A republished edit is not a new job, and a member told
-        // twice about one posting stops trusting the alert.
-        if (!integrationEvent.IsFirstPublication || integrationEvent.IsListedPublicly is false)
+        // It need not be the first time it is published. That one may have been for people with the link, and
+        // nobody hears of the same job twice.
+        if (integrationEvent.IsListedPublicly is false)
         {
             return null;
         }
@@ -139,6 +143,7 @@ public sealed class JobPublishedAutomationConsumer
         fields["category"] = integrationEvent.CategoryKey;
         fields["city"] = integrationEvent.CityName;
         fields["region"] = integrationEvent.RegionName;
+        fields["neighbourhood"] = AreaNames.List(null, integrationEvent.CityName, integrationEvent.RegionName);
         fields["workplaceType"] = integrationEvent.WorkplaceType;
         fields["jobType"] = integrationEvent.JobType;
         fields["experienceLevel"] = integrationEvent.ExperienceLevel;
@@ -270,12 +275,12 @@ public sealed class ListingPublishedAutomationConsumer
     private readonly IClock _clock;
 
     public ListingPublishedAutomationConsumer(
-        SavedSearchMatcher matcher,
+        SavedSearchTriggers triggers,
         AutomationEngine engine,
         AutomationSubjectHorizonService horizons,
         IAutomationReminderRepository reminders,
         IClock clock)
-        : base(matcher, engine)
+        : base(triggers, engine)
     {
         _horizons = horizons;
         _reminders = reminders;
@@ -356,6 +361,7 @@ public sealed class ListingPublishedAutomationConsumer
         fields["category"] = integrationEvent.CategoryKey;
         fields["city"] = integrationEvent.CityName;
         fields["region"] = integrationEvent.RegionName;
+        fields["neighbourhood"] = AreaNames.List(null, integrationEvent.CityName, integrationEvent.RegionName);
         fields["listingType"] = integrationEvent.ListingType;
         fields["condition"] = integrationEvent.Condition;
 
@@ -409,10 +415,9 @@ public sealed class OfferCreatedAutomationConsumer
 /// <summary>
 /// A listing sold.
 /// <para>
-/// Feeds the availability half of a saved search: the frontend's
-/// <c>savedSearch.availabilityChanged</c> names a <c>ListingStatusChanged</c> contract Marketplace does
-/// not publish, and this is the published fact that answers the same question for a member watching
-/// something they wanted.
+/// Fires <c>savedSearch.availabilityChanged</c>, and the same half of a saved search. The frontend names a
+/// <c>ListingStatusChanged</c> contract for it that Marketplace does not publish, and this is the published
+/// fact that answers the same question for a member watching something they wanted.
 /// </para>
 /// </summary>
 public sealed class ListingSoldAutomationConsumer
@@ -422,11 +427,11 @@ public sealed class ListingSoldAutomationConsumer
     private readonly IAutomationReminderRepository _reminders;
 
     public ListingSoldAutomationConsumer(
-        SavedSearchMatcher matcher,
+        SavedSearchTriggers triggers,
         AutomationEngine engine,
         AutomationSubjectHorizonService horizons,
         IAutomationReminderRepository reminders)
-        : base(matcher, engine)
+        : base(triggers, engine)
     {
         _horizons = horizons;
         _reminders = reminders;
@@ -483,7 +488,7 @@ public sealed class ListingSoldAutomationConsumer
 
         // Only a sold-out listing is an availability change worth telling somebody about. One unit of
         // twenty going is not.
-        if (!integrationEvent.IsSoldOut)
+        if (integrationEvent is not { IsSoldOut: true, IsListedPublicly: true, Title: { } title })
         {
             return null;
         }
@@ -491,10 +496,15 @@ public sealed class ListingSoldAutomationConsumer
         var fields = Fields();
         fields["country"] = integrationEvent.CountryCode;
         fields["category"] = integrationEvent.CategoryKey;
+        fields["city"] = integrationEvent.CityName;
+        fields["region"] = integrationEvent.RegionName;
+        fields["neighbourhood"] = AreaNames.List(null, integrationEvent.CityName, integrationEvent.RegionName);
         fields["listingStatus"] = "sold";
 
-        return new SavedSearchCandidate(
-            integrationEvent.ListingId, "Something you were watching has sold", fields, null);
+        return new SavedSearchCandidate(integrationEvent.ListingId, title, fields, null)
+        {
+            Summary = NoLongerAvailable(title)
+        };
     }
 }
 
@@ -502,8 +512,8 @@ public sealed class ListingSoldAutomationConsumer
 public sealed class HousingPublishedAutomationConsumer
     : SavedSearchConsumer<HousingPublishedIntegrationEvent>
 {
-    public HousingPublishedAutomationConsumer(SavedSearchMatcher matcher, AutomationEngine engine)
-        : base(matcher, engine) { }
+    public HousingPublishedAutomationConsumer(SavedSearchTriggers triggers, AutomationEngine engine)
+        : base(triggers, engine) { }
 
     protected override SavedSearchSubject Subject => SavedSearchSubject.Housing;
 
@@ -518,6 +528,14 @@ public sealed class HousingPublishedAutomationConsumer
         }
 
         var fields = Fields();
+        fields["country"] = integrationEvent.CountryCode;
+        fields["city"] = integrationEvent.CityName;
+        fields["region"] = integrationEvent.RegionName;
+        fields["neighbourhood"] = AreaNames.List(
+            integrationEvent.NeighborhoodAreaId,
+            integrationEvent.NeighborhoodName,
+            integrationEvent.CityName,
+            integrationEvent.RegionName);
         fields["accommodationType"] = integrationEvent.AccommodationTypeKey;
         fields["bedrooms"] = integrationEvent.Bedrooms.ToString(CultureInfo.InvariantCulture);
         fields["furnished"] = integrationEvent.FurnishedStatus;
@@ -542,8 +560,8 @@ public sealed class HousingPublishedAutomationConsumer
 public sealed class HousingOccupiedAutomationConsumer
     : SavedSearchConsumer<HousingOccupiedIntegrationEvent>
 {
-    public HousingOccupiedAutomationConsumer(SavedSearchMatcher matcher, AutomationEngine engine)
-        : base(matcher, engine) { }
+    public HousingOccupiedAutomationConsumer(SavedSearchTriggers triggers, AutomationEngine engine)
+        : base(triggers, engine) { }
 
     protected override SavedSearchSubject Subject => SavedSearchSubject.Housing;
 
@@ -554,19 +572,27 @@ public sealed class HousingOccupiedAutomationConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        if (!integrationEvent.IsFullyOccupied)
+        if (integrationEvent is not { IsFullyOccupied: true, IsListedPublicly: true, Title: { } title })
         {
             return null;
         }
 
         var fields = Fields();
         fields["country"] = integrationEvent.CountryCode;
+        fields["city"] = integrationEvent.CityName;
+        fields["region"] = integrationEvent.RegionName;
+        fields["neighbourhood"] = AreaNames.List(
+            integrationEvent.NeighborhoodAreaId,
+            integrationEvent.NeighborhoodName,
+            integrationEvent.CityName,
+            integrationEvent.RegionName);
         fields["accommodationType"] = integrationEvent.AccommodationTypeKey;
-        fields["neighbourhood"] = integrationEvent.NeighborhoodAreaId?.ToString("D");
         fields["listingStatus"] = "let";
 
-        return new SavedSearchCandidate(
-            integrationEvent.ListingId, "Somewhere you were watching has been let", fields, null);
+        return new SavedSearchCandidate(integrationEvent.ListingId, title, fields, null)
+        {
+            Summary = NoLongerAvailable(title)
+        };
     }
 }
 
@@ -574,8 +600,8 @@ public sealed class HousingOccupiedAutomationConsumer
 public sealed class ProviderPublishedAutomationConsumer
     : SavedSearchConsumer<ProviderPublishedIntegrationEvent>
 {
-    public ProviderPublishedAutomationConsumer(SavedSearchMatcher matcher, AutomationEngine engine)
-        : base(matcher, engine) { }
+    public ProviderPublishedAutomationConsumer(SavedSearchTriggers triggers, AutomationEngine engine)
+        : base(triggers, engine) { }
 
     protected override SavedSearchSubject Subject => SavedSearchSubject.Providers;
 
@@ -668,12 +694,12 @@ public sealed class EventPublishedAutomationConsumer
     private readonly IClock _clock;
 
     public EventPublishedAutomationConsumer(
-        SavedSearchMatcher matcher,
+        SavedSearchTriggers triggers,
         AutomationEngine engine,
         AutomationSubjectHorizonService horizons,
         IAutomationReminderRepository reminders,
         IClock clock)
-        : base(matcher, engine)
+        : base(triggers, engine)
     {
         _horizons = horizons;
         _reminders = reminders;
@@ -862,7 +888,11 @@ public sealed class EventPublishedAutomationConsumer
         fields["category"] = integrationEvent.CategoryKey;
         fields["city"] = integrationEvent.CityName;
         fields["region"] = integrationEvent.RegionName;
-        fields["neighbourhood"] = integrationEvent.NeighborhoodAreaId?.ToString("D");
+        fields["neighbourhood"] = AreaNames.List(
+            integrationEvent.NeighborhoodAreaId,
+            integrationEvent.NeighborhoodName,
+            integrationEvent.CityName,
+            integrationEvent.RegionName);
         fields["attendanceMode"] = integrationEvent.AttendanceMode;
         fields["free"] = integrationEvent.IsFree ? "true" : "false";
         fields["familyFriendly"] = integrationEvent.IsFamilyFriendly ? "true" : "false";

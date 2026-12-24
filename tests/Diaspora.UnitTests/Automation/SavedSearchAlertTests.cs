@@ -2,6 +2,7 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Automation.V1.Events;
 using Diaspora.Contracts.Events;
 using Diaspora.Modules.Automation.Application.Services;
+using Diaspora.Modules.Automation.Catalog;
 using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Repositories;
 using Diaspora.Modules.Automation.Domain.SavedSearches;
@@ -171,6 +172,31 @@ public sealed class SavedSearchAlertTests
         var first = new NotificationStream($"saved-search:{bicycles.Id.Value:N}", HasOwnTiming: true);
         var second = new NotificationStream($"saved-search:{anything.Id.Value:N}", HasOwnTiming: true);
         streams.Should().Equal(first, second, first, second);
+    }
+
+    /// <summary>
+    /// An automation that looks for something can find as many in an hour, so what it finds is one stream too
+    /// (24 Dec 2026). The member said what it does and not how soon, so their digest setting still counts.
+    /// </summary>
+    [Fact]
+    public async Task Everything_one_automation_looked_for_is_one_stream_and_what_else_it_says_is_not()
+    {
+        var found = new AutomationDeliveryRequestedIntegrationEvent
+        {
+            AutomationId = Guid.NewGuid(),
+            RunId = Guid.NewGuid(),
+            ActionId = Guid.NewGuid(),
+            RecipientUserId = Guid.NewGuid(),
+            Audience = AutomationNotificationKeys.OwnerPushAudience,
+            AutomationName = "Bicycles for me",
+            Summary = "Road bike",
+            IsSearchResult = true
+        };
+
+        (await DeliverAsync(found)).Stream
+            .Should().Be(new NotificationStream($"automation:{found.AutomationId:N}"));
+
+        (await DeliverAsync(found with { IsSearchResult = false })).Stream.Should().BeNull();
     }
 
     private List<AutomationDeliveryRequestedIntegrationEvent> Requested =>

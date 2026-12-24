@@ -172,7 +172,8 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// <b>A request delivered twice is one message, and two requests are two.</b> §39 names notification
 /// dispatch as the place a duplicate is most visible. B13 knows a request by its own identifier, and
 /// the engine's idempotency on <c>(automationId, triggerEventId)</c> keeps one trigger from running an
-/// automation twice. Two automations that reach the same conclusion each say so.
+/// automation twice. Two automations that reach the same conclusion each say so, but not about an item that
+/// both were looking for: that is one piece of news (<c>SavedSearchTriggers</c>).
 /// </para>
 /// <para>
 /// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a saved-search alert, one about

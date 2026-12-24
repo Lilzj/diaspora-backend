@@ -88,6 +88,14 @@ public sealed class AutomationRuleValidator
             return Result.Failure(AutomationErrors.InvalidSchedule(triggerFailure!));
         }
 
+        if (AutomationCatalog.MultiSourceTriggers.Contains(trigger.Key) &&
+            SavedSearchTriggers.SubjectOf(triggerParameters) is { } subject &&
+            !Enum.GetNames<SavedSearchSubject>().Contains(subject, StringComparer.OrdinalIgnoreCase))
+        {
+            return Result.Failure(
+                AutomationErrors.InvalidSchedule($"'{subject}' is not something an automation can look for."));
+        }
+
         if (conditions.Count > _options.Value.MaximumConditionsPerAutomation)
         {
             return Result.Failure(

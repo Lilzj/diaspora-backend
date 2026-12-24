@@ -125,6 +125,30 @@ public sealed class AutomationTriggerWiringTests
         historical.IsPriceDisclosed.Should().BeFalse();
     }
 
+    /// <summary>
+    /// The same on 24 Dec 2026 for <c>savedSearch.availabilityChanged</c>, which nothing fired until then.
+    /// </summary>
+    [Fact]
+    public void Sold_and_let_contracts_say_who_may_be_told_and_fail_closed()
+    {
+        var sold = System.Text.Json.JsonSerializer.Deserialize<
+            Diaspora.Contracts.Marketplace.V1.Events.ListingSoldIntegrationEvent>(
+            "{\"ListingId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\","
+            + "\"SellerId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\","
+            + "\"Quantity\":1,\"CategoryKey\":\"bicycles\",\"CountryCode\":\"MU\",\"IsSoldOut\":true,"
+            + "\"SoldAt\":\"2026-12-01T00:00:00Z\"}")!;
+
+        var let = System.Text.Json.JsonSerializer.Deserialize<
+            Diaspora.Contracts.Housing.V1.Events.HousingOccupiedIntegrationEvent>(
+            "{\"ListingId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\","
+            + "\"LandlordId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\","
+            + "\"Units\":1,\"IsFullyOccupied\":true,\"AccommodationTypeKey\":\"apartment\","
+            + "\"CountryCode\":\"MU\",\"OccupiedAt\":\"2026-12-01T00:00:00Z\"}")!;
+
+        sold.IsListedPublicly.Should().BeFalse("a message from before the flag fails closed");
+        let.IsListedPublicly.Should().BeFalse();
+    }
+
     [Fact]
     public void Location_contracts_carry_no_coordinate()
     {

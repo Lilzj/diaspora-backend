@@ -9,6 +9,9 @@ using Diaspora.SharedKernel.Pagination;
 
 namespace Diaspora.Modules.Automation.Domain.Repositories;
 
+/// <summary>Whose automation it is, and what its trigger was set to look for.</summary>
+public sealed record AutomationWatch(AutomationId Id, Guid OwnerId, string TriggerParameters);
+
 /// <summary>How the registry is read and written.</summary>
 public interface IAutomationRepository
 {
@@ -42,6 +45,17 @@ public interface IAutomationRepository
         string triggerKey,
         IReadOnlyCollection<Guid> candidateOwnerIds,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every active automation on one trigger, with no ceiling and no rule: enough to tell which are worth
+    /// loading.
+    /// </summary>
+    Task<IReadOnlyList<AutomationWatch>> ListWatchesAsync(
+        string triggerKey, CancellationToken cancellationToken = default);
+
+    /// <summary>These automations with their conditions and actions, to be read and not changed.</summary>
+    Task<IReadOnlyList<AutomationDefinition>> ListWithRulesAsync(
+        IReadOnlyCollection<AutomationId> ids, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One page of an owner's automations, newest first.
@@ -355,6 +369,25 @@ public interface ISavedSearchRepository
     /// <summary>Whether this search has already matched this item. The once-ever barrier's read half.</summary>
     Task<bool> HasMatchedAsync(
         SavedSearchId savedSearchId, Guid matchedItemId, CancellationToken cancellationToken = default);
+
+    /// <summary>The same for several at once: which of them have this item already.</summary>
+    Task<IReadOnlySet<SavedSearchId>> ListMatchedAsync(
+        IReadOnlyCollection<SavedSearchId> finderIds,
+        Guid matchedItemId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Which of these members this item has been found for: by a search of theirs, or by an automation of
+    /// theirs on <paramref name="findingTrigger"/>, whether or not it is still on.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ListFoundForAsync(
+        Guid matchedItemId,
+        IReadOnlyCollection<Guid> memberIds,
+        string findingTrigger,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Takes out everything one search or automation has found, with the next save.</summary>
+    Task RemoveMatchesAsync(SavedSearchId finderId, CancellationToken cancellationToken = default);
 
     void Add(SavedSearch savedSearch);
 
