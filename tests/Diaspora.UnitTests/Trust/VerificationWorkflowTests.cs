@@ -277,7 +277,7 @@ public sealed class VerificationWorkflowTests
         request.RejectionDetails.Should().Be(StillNeeded);
         request.Documents.Should().OnlyContain(document => document.Status == VerificationDocumentStatus.Pending);
         request.Reviews.Should().ContainSingle()
-            .Which.Notes.Should().Be($"{StillNeeded}\n\nThe name checks out.", "staff read both");
+            .Which.Notes.Should().Be($"{StillNeeded}\n\nNote for the team: The name checks out.", "staff read both");
     }
 
     [Fact]

@@ -42,6 +42,10 @@ public sealed class VerificationReview : Entity<VerificationReviewId>
 
     public VerificationRejectionReason? RejectionReason { get; private set; }
 
+    /// <summary>
+    /// What the person was told, the note for the team, or both as <see cref="Entry"/> puts them together. For staff:
+    /// what the person was told, they read on the request.
+    /// </summary>
     public string? Notes { get; private set; }
 
     public DateTimeOffset DecidedAt { get; private set; }
@@ -115,6 +119,28 @@ public sealed class VerificationReview : Entity<VerificationReviewId>
             Notes = Truncate(notes, MaxNotesLength)
         };
     }
+
+    /// <summary>
+    /// What the person was told and the reviewer's note for the team, as the one entry that keeps both (24 Dec 2026).
+    /// <para>
+    /// The note is announced as one. Staff read the entry as it stands, and would otherwise take the note for something
+    /// that the person knows.
+    /// </para>
+    /// </summary>
+    internal static string? Entry(string? told, string? note)
+    {
+        var said = Truncate(told, MaxNotesLength);
+        var forTheTeam = string.IsNullOrWhiteSpace(note) ? null : $"Note for the team: {note.Trim()}";
+
+        return said is null || forTheTeam is null ? said ?? forTheTeam : $"{said}\n\n{forTheTeam}";
+    }
+
+    /// <summary>
+    /// Whether an entry has room for both. The end of one that is too long is cut off, so the reviewer has to be asked
+    /// first.
+    /// </summary>
+    internal static bool HasRoomFor(string? told, string? note) =>
+        (Entry(told, note)?.Length ?? 0) <= MaxNotesLength;
 
     /// <summary>A note may repeat what the member sent, so it goes with it.</summary>
     internal void ForgetNotes() => Notes = null;

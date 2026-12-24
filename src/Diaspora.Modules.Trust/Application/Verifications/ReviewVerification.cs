@@ -70,8 +70,7 @@ public sealed class ReviewVerificationCommandValidator : AbstractValidator<Revie
 
         RuleFor(command => command.Details)
             .NotEmpty()
-            .When(command => command.Decision is ReviewDecision.Reject or ReviewDecision.PartiallyApprove
-                or ReviewDecision.NeedMoreInfo or ReviewDecision.Revoke)
+            .When(TellsTheMember)
             .WithMessage("An explanation the member can act on is required.");
 
         RuleFor(command => command.Details)
@@ -79,7 +78,19 @@ public sealed class ReviewVerificationCommandValidator : AbstractValidator<Revie
 
         RuleFor(command => command.Notes)
             .MaximumLength(VerificationReview.MaxNotesLength);
+
+        // Refused rather than cut (24 Dec 2026): the end of a note went missing, and nobody was told.
+        RuleFor(command => command.Notes)
+            .Must((command, notes) => VerificationReview.HasRoomFor(command.Details, notes))
+            .When(TellsTheMember)
+            .WithMessage(
+                "What the member is told and the note for the team are kept together, with room for 2,000 characters. "
+                + "Shorten one of them.");
     }
+
+    private static bool TellsTheMember(ReviewVerificationCommand command) =>
+        command.Decision is ReviewDecision.Reject or ReviewDecision.PartiallyApprove
+            or ReviewDecision.NeedMoreInfo or ReviewDecision.Revoke;
 }
 
 public sealed class ReviewVerificationCommandHandler
@@ -177,12 +188,13 @@ public sealed class ReviewVerificationCommandHandler
                         reviewerName,
                         request.RejectionReason ?? VerificationRejectionReason.INVALID_DOCUMENT,
                         request.Details,
-                        now);
+                        now,
+                        request.Notes);
                     break;
 
                 case ReviewDecision.NeedMoreInfo:
                     verification.RequestMoreInformation(
-                        reviewerId, reviewerName, request.Details!, now);
+                        reviewerId, reviewerName, request.Details!, now, request.Notes);
                     break;
 
                 case ReviewDecision.Escalate:
@@ -190,7 +202,7 @@ public sealed class ReviewVerificationCommandHandler
                     break;
 
                 case ReviewDecision.Revoke:
-                    verification.Revoke(reviewerId, reviewerName, request.Details!, now);
+                    verification.Revoke(reviewerId, reviewerName, request.Details!, now, request.Notes);
                     break;
             }
         }

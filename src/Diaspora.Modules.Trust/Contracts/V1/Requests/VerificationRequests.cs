@@ -170,6 +170,9 @@ public sealed record ReviewVerificationRequest
     /// </summary>
     public string? Details { get; init; }
 
-    /// <summary>Internal reviewer notes.</summary>
+    /// <summary>
+    /// The note for the team, which the member never sees. It is kept beside <see cref="Details"/>, and where the
+    /// member is told something the two have room for 2,000 characters between them.
+    /// </summary>
     public string? Notes { get; init; }
 }
