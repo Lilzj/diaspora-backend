@@ -5,6 +5,8 @@ using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Listings;
+using Diaspora.Modules.Marketplace.Domain.Offers;
+using Diaspora.Modules.Marketplace.Domain.Reservations;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Marketplace.Infrastructure.Trust;
 using Diaspora.Platform.Services.Abstractions;
@@ -73,7 +75,12 @@ public sealed class ListingVerificationAskTests
         return await new SubmitListingVerificationCommandHandler(
                 listings,
                 Substitute.For<IUnitOfWork>(),
-                new MarketplaceAuthorizationService(owner, sellers, new FakeLeavingMembers()),
+                new MarketplaceAuthorizationService(
+                    owner,
+                    sellers,
+                    Substitute.For<IListingOfferRepository>(),
+                    Substitute.For<IListingReservationRepository>(),
+                    new FakeLeavingMembers()),
                 new MarketplaceTrustVerificationProvider(
                     NullLogger<MarketplaceTrustVerificationProvider>.Instance, _trust),
                 clock)

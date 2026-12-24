@@ -1,5 +1,7 @@
 using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Marketplace.Application.Services;
+using Diaspora.Modules.Marketplace.Domain.Offers;
+using Diaspora.Modules.Marketplace.Domain.Reservations;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Platform.Services.Abstractions;
@@ -38,7 +40,11 @@ public sealed class SellerProfileMediaPolicyTests
         var policy = new SellerProfileMediaPolicy(
             sellers,
             new MarketplaceAuthorizationService(
-                Substitute.For<ICurrentUser>(), sellers, new FakeLeavingMembers()));
+                Substitute.For<ICurrentUser>(),
+                sellers,
+                Substitute.For<IListingOfferRepository>(),
+                Substitute.For<IListingReservationRepository>(),
+                new FakeLeavingMembers()));
 
         return (await policy.EvaluateAsync(new MediaAccessRequest
         {

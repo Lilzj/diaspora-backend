@@ -3,6 +3,8 @@ using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Housing.Domain.Policies;
+using Diaspora.Modules.Housing.Domain.Reservations;
+using Diaspora.Modules.Housing.Domain.Viewings;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
@@ -45,13 +47,21 @@ public sealed class HousingAuthorizationService
 
     private readonly ICurrentUser _currentUser;
     private readonly ILandlordProfileRepository _landlords;
+    private readonly IHousingViewingRepository _viewings;
+    private readonly IHousingReservationRepository _reservations;
     private readonly ILeavingMembers _leaving;
 
     public HousingAuthorizationService(
-        ICurrentUser currentUser, ILandlordProfileRepository landlords, ILeavingMembers leaving)
+        ICurrentUser currentUser,
+        ILandlordProfileRepository landlords,
+        IHousingViewingRepository viewings,
+        IHousingReservationRepository reservations,
+        ILeavingMembers leaving)
     {
         _currentUser = currentUser;
         _landlords = landlords;
+        _viewings = viewings;
+        _reservations = reservations;
         _leaving = leaving;
     }
 
@@ -252,6 +262,46 @@ public sealed class HousingAuthorizationService
     public async Task<bool> CanOpenAsync(
         LandlordProfile landlord, CancellationToken cancellationToken = default) =>
         !await IsHiddenByLeavingAsync(landlord, cancellationToken);
+
+    /// <summary>
+    /// Whether the caller may open a home's page: whoever may see it, and somebody on whose record it is. The page
+    /// and the comments under it ask this.
+    /// </summary>
+    public async Task<bool> CanOpenAsync(
+        HousingListing listing, CancellationToken cancellationToken = default) =>
+        await CanSeeAsync(listing, cancellationToken)
+        || await IsOnASeekersRecordAsync(listing, cancellationToken);
+
+    /// <summary>
+    /// Whether the caller asked to view this home, asked for it or lives in it, and it has since been archived
+    /// (22 Dec 2026) or its landlord is waiting for their account to be deleted (23 Dec 2026).
+    /// <para>
+    /// Either takes a home off every surface but its own page: their own list of viewings still opens it. Reading it
+    /// is all this allows; a viewing, a request, a message and a report ask <see cref="CanSeeAsync"/>, which still
+    /// says no. How much of the address they read is decided where it always was. One a moderator has taken down
+    /// stays down for everybody but its landlord.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsOnASeekersRecordAsync(
+        HousingListing listing, CancellationToken cancellationToken)
+    {
+        if (CallerId is not { } caller
+            || !(IsArchivedAndNotTakenDown(listing)
+                || await IsHiddenByLeavingAsync(listing, cancellationToken)))
+        {
+            return false;
+        }
+
+        return await _viewings.CountAsync(
+                new ViewingQueryFilter { ListingId = listing.Id, SeekerUserId = caller }, cancellationToken) > 0
+            || await _reservations.CountAsync(
+                new ReservationQueryFilter { ListingId = listing.Id, SeekerUserId = caller }, cancellationToken) > 0;
+    }
+
+    private static bool IsArchivedAndNotTakenDown(HousingListing listing) =>
+        !listing.IsDeleted
+        && listing.Status == HousingListingStatus.Archived
+        && listing.ModerationState is HousingModerationState.Clear or HousingModerationState.Flagged;
 
     private static bool IsOpenByItsLink(HousingListing listing) =>
         listing.ModerationState

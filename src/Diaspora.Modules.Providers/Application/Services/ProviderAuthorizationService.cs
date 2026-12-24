@@ -105,6 +105,37 @@ public sealed class ProviderAuthorizationService
     }
 
     /// <summary>
+    /// Whether the caller may open a provider's page. The page, its photographs and the comments under it ask this.
+    /// <para>
+    /// <b>An unlisted provider is readable by direct link</b> — that is the whole point of unlisted, and it is how a
+    /// provider shares a profile while it fixes its photographs. A private one, a draft, an archived and a suspended
+    /// one open only for their own people and for staff.
+    /// </para>
+    /// </summary>
+    public async Task<bool> CanOpenAsync(Provider provider, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+
+        if (CanSeeUnpublished(provider))
+        {
+            return true;
+        }
+
+        if (provider.IsDeleted
+            || provider.Visibility.Level == ProviderVisibilityLevel.Private
+            || provider.Status is ProviderStatus.Draft or ProviderStatus.Archived or ProviderStatus.Suspended)
+        {
+            return false;
+        }
+
+        // Members-only, country-scoped and area-scoped providers are all readable by any signed-in member on a
+        // direct read. Narrowing further belongs in discovery, where the viewer's own geography is resolved;
+        // applying it here would make a shared link fail for the friend it was shared with.
+        return (provider.Visibility.Level == ProviderVisibilityLevel.Public || CallerId is not null)
+            && !await IsHiddenByLeavingAsync(provider, cancellationToken);
+    }
+
+    /// <summary>
     /// The audiences this caller is eligible for, for a discovery query.
     /// <para>
     /// Computed here and put into the filter rather than evaluated per row, which is what keeps

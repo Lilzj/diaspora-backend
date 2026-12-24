@@ -64,8 +64,9 @@ public sealed class IdentityNotificationRuleContributor : INotificationRuleContr
             DeduplicationWindow = TimeSpan.Zero
         };
 
-        // The member's own way up: signing up, confirming a phone, being verified. Four or five steps in as
-        // many minutes, each one theirs or told by Trust's own notice, so an hour of them is one message.
+        // A check on the member: a reviewer opens it, and it passes or it does not. That can take minutes, and
+        // Trust's own notice gives the answer, so an hour of them is one message. What the member does
+        // themselves never gets here: the consumer leaves it out.
         yield return new NotificationRuleSeed
         {
             Key = "security.access.progressed",

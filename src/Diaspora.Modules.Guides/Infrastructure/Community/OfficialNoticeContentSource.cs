@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.Guides.Application.Intelligence.Services;
 using Diaspora.Modules.Guides.Domain.Enums;
 using Diaspora.Modules.Guides.Domain.Identifiers;
 using Diaspora.Modules.Guides.Domain.Intelligence;
@@ -21,13 +22,23 @@ namespace Diaspora.Modules.Guides.Infrastructure.Community;
 /// none exist today — falls back to an empty id, which matches no member.
 /// </para>
 /// </summary>
-public sealed class OfficialNoticeContentSource : ICommunityContentSource
+public sealed class OfficialNoticeContentSource : ICommentableContentSource
 {
     private readonly IOfficialNoticeRepository _notices;
+    private readonly IntelligenceAuthorizationService _authorization;
 
-    public OfficialNoticeContentSource(IOfficialNoticeRepository notices) => _notices = notices;
+    public OfficialNoticeContentSource(
+        IOfficialNoticeRepository notices, IntelligenceAuthorizationService authorization)
+    {
+        _notices = notices;
+        _authorization = authorization;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Notice;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _notices.GetIncludingArchivedAsync(OfficialNoticeId.From(contentId), cancellationToken) is { } notice
+        && _authorization.CanOpen(notice);
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

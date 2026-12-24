@@ -106,11 +106,13 @@ public sealed class MediaModule : IPlatformModule
 
     private static void RegisterRepositories(IServiceCollection services)
     {
-        // One asset repository behind two roles (21 Dec 2026): an erasure's reads, which find deleted
-        // assets too, are a role of their own rather than two more members on the repository.
+        // One asset repository behind three roles: an erasure's reads (21 Dec 2026), which find deleted
+        // assets too, and what was uploaded for an appeal (24 Dec 2026) are roles of their own rather
+        // than three more members on the repository.
         services.AddScoped<MediaAssetRepository>();
         services.AddScoped<IMediaAssetRepository>(provider => provider.GetRequiredService<MediaAssetRepository>());
         services.AddScoped<IMediaAssetsForErasure>(provider => provider.GetRequiredService<MediaAssetRepository>());
+        services.AddScoped<IMediaAssetsForAppeal>(provider => provider.GetRequiredService<MediaAssetRepository>());
         services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
         services.AddScoped<IMediaCollectionRepository, MediaCollectionRepository>();
         services.AddScoped<IProcessingJobRepository, ProcessingJobRepository>();

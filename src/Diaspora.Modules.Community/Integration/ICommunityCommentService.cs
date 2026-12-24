@@ -17,6 +17,10 @@ namespace Diaspora.Modules.Community.Integration;
 /// </summary>
 public interface ICommunityCommentService
 {
+    /// <summary>
+    /// Adds a comment in the name of the caller, who has to be able to open the page it goes under. To anybody else
+    /// the content is not there.
+    /// </summary>
     Task<Result<Comment>> AddAsync(
         ContentReference content,
         UserId authorId,
@@ -24,6 +28,10 @@ public interface ICommunityCommentService
         CommentId? parentCommentId = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The thread under a piece of content. It does not ask who will read it: a module that shows it to somebody asks
+    /// its own page's rule first.
+    /// </summary>
     Task<CommentThread> GetThreadAsync(
         ContentReference content,
         int rootLimit,

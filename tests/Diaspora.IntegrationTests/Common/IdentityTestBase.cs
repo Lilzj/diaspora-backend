@@ -73,8 +73,6 @@ public abstract class PooledIdentityTestBase : IdentityTestCore<CustomWebApplica
 public abstract class IdentityTestCore<TFactory> : IDisposable
     where TFactory : CustomWebApplicationFactory, new()
 {
-    private static int _phoneCounter;
-
     protected TFactory Factory { get; }
 
     protected HttpClient HttpClient { get; }
@@ -101,7 +99,7 @@ public abstract class IdentityTestCore<TFactory> : IDisposable
     /// tests, and a duplicate number would collide on the unique index.
     /// </summary>
     protected static string NextPhoneNumber() =>
-        $"+23480{Interlocked.Increment(ref _phoneCounter):D8}";
+        $"+23480{PhoneNumbersGivenOut.Next():D8}";
 
     /// <summary>
     /// The address that belongs to a test phone number.
@@ -361,4 +359,19 @@ public abstract class IdentityTestCore<TFactory> : IDisposable
             HttpClient.Dispose();
         }
     }
+}
+
+/// <summary>
+/// The count behind <c>NextPhoneNumber</c>, one for every host.
+/// <para>
+/// <b>It cannot live in <see cref="IdentityTestCore{TFactory}"/>.</b> A static field of a generic class is one for
+/// each type argument, so suites that share a database and reach it through different arguments each counted from
+/// one, and whoever signed up second with a number was refused.
+/// </para>
+/// </summary>
+internal static class PhoneNumbersGivenOut
+{
+    private static int _last;
+
+    public static int Next() => Interlocked.Increment(ref _last);
 }

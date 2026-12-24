@@ -27,7 +27,7 @@ namespace Diaspora.Modules.CommunityLife.Infrastructure.Community;
 /// <c>CommunityEventModerationTarget</c> with the real moderator and their note.
 /// </para>
 /// </summary>
-public sealed class CommunityEventContentSource : ICommunityContentSource
+public sealed class CommunityEventContentSource : ICommentableContentSource
 {
     private readonly ICommunityEventRepository _events;
     private readonly CommunityLifeAuthorizationService _authorization;
@@ -40,6 +40,14 @@ public sealed class CommunityEventContentSource : ICommunityContentSource
     }
 
     public CommunityContentType ContentType => CommunityContentType.Event;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default)
+    {
+        var found = await _events.FindManyAsync([CommunityEventId.From(contentId)], cancellationToken);
+
+        return found.Count == 1
+            && (await _authorization.RequireEventReadAsync(found[0], cancellationToken)).IsSuccess;
+    }
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

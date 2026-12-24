@@ -1,7 +1,9 @@
 using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Errors;
 using Diaspora.Modules.Marketplace.Domain.Listings;
+using Diaspora.Modules.Marketplace.Domain.Offers;
 using Diaspora.Modules.Marketplace.Domain.Policies;
+using Diaspora.Modules.Marketplace.Domain.Reservations;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
@@ -46,13 +48,21 @@ public sealed class MarketplaceAuthorizationService
 
     private readonly ICurrentUser _currentUser;
     private readonly ISellerProfileRepository _sellers;
+    private readonly IListingOfferRepository _offers;
+    private readonly IListingReservationRepository _reservations;
     private readonly ILeavingMembers _leaving;
 
     public MarketplaceAuthorizationService(
-        ICurrentUser currentUser, ISellerProfileRepository sellers, ILeavingMembers leaving)
+        ICurrentUser currentUser,
+        ISellerProfileRepository sellers,
+        IListingOfferRepository offers,
+        IListingReservationRepository reservations,
+        ILeavingMembers leaving)
     {
         _currentUser = currentUser;
         _sellers = sellers;
+        _offers = offers;
+        _reservations = reservations;
         _leaving = leaving;
     }
 
@@ -259,6 +269,46 @@ public sealed class MarketplaceAuthorizationService
         return (seller.Status != SellerStatus.Closed || IsStaff || _currentUser.UserId == seller.OwnerUserId)
             && !await IsHiddenByLeavingAsync(seller, cancellationToken);
     }
+
+    /// <summary>
+    /// Whether the caller may open a listing's page: whoever may see it, and somebody on whose record it is. The
+    /// page and the comments under it ask this.
+    /// </summary>
+    public async Task<bool> CanOpenAsync(
+        MarketplaceListing listing, CancellationToken cancellationToken = default) =>
+        await CanSeeAsync(listing, cancellationToken)
+        || await IsOnABuyersRecordAsync(listing, cancellationToken);
+
+    /// <summary>
+    /// Whether the caller made an offer on this listing or reserved it, and it has since been archived
+    /// (22 Dec 2026) or its seller is waiting for their account to be deleted (23 Dec 2026).
+    /// <para>
+    /// Either takes a listing off every surface but its own page: what they agreed is the buyer's too, and their own
+    /// list of offers and reservations still opens it. Reading it is all this allows; an offer, a reservation, a
+    /// message and a report ask <see cref="CanSeeAsync"/>, which still says no. One a moderator has taken down stays
+    /// down for everybody but its seller.
+    /// </para>
+    /// </summary>
+    private async Task<bool> IsOnABuyersRecordAsync(
+        MarketplaceListing listing, CancellationToken cancellationToken)
+    {
+        if (CallerId is not { } caller
+            || !(IsArchivedAndNotTakenDown(listing)
+                || await IsHiddenByLeavingAsync(listing, cancellationToken)))
+        {
+            return false;
+        }
+
+        return await _offers.CountAsync(
+                new OfferQueryFilter { ListingId = listing.Id, BuyerUserId = caller }, cancellationToken) > 0
+            || await _reservations.CountAsync(
+                new ReservationQueryFilter { ListingId = listing.Id, BuyerUserId = caller }, cancellationToken) > 0;
+    }
+
+    private static bool IsArchivedAndNotTakenDown(MarketplaceListing listing) =>
+        !listing.IsDeleted
+        && listing.Status == ListingStatus.Archived
+        && listing.ModerationState is ListingModerationState.Clear or ListingModerationState.Flagged;
 
     private static bool IsOpenByItsLink(MarketplaceListing listing) =>
         listing.ModerationState

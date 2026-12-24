@@ -66,7 +66,7 @@ public sealed class MediaClaims
 
         var free = found.Values.Where(asset => !asset.Owner.IsAssigned || asset.Owner.Equals(owner)).ToList();
 
-        if (free.Count < found.Count && !sharing)
+        if ((free.Count < found.Count && !sharing) || !found.Values.All(asset => asset.MayBelongTo(owner)))
         {
             return Result.Failure(MediaErrors.NamedFileInUse);
         }

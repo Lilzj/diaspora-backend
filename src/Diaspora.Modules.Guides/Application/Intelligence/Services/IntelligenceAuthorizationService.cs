@@ -1,4 +1,5 @@
 using Diaspora.Modules.Guides.Domain.Errors;
+using Diaspora.Modules.Guides.Domain.Intelligence;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -52,6 +53,20 @@ public sealed class IntelligenceAuthorizationService
     /// </para>
     /// </summary>
     public bool IsEditor => _currentUser.Role is { } role && EditorRoles.Contains(role);
+
+    /// <summary>
+    /// Whether the caller may open a notice's page. The page and the comments under it ask this.
+    /// <para>
+    /// An editor reads every one, archived ones included. To a reader, one that is not published answers like one
+    /// that does not exist.
+    /// </para>
+    /// </summary>
+    public bool CanOpen(OfficialNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+
+        return IsEditor || notice.IsReaderVisible;
+    }
 
     /// <summary>Whether the caller may confirm that an authority really issued something.</summary>
     public bool IsVerifier => _currentUser.Role is { } role && VerifierRoles.Contains(role);

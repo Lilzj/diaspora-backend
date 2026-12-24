@@ -30,14 +30,26 @@ public interface IReviewFileKeeper
     /// A file of the member's that something else already keeps stays where it is. A second check may name what the
     /// first one sent, and an upload belongs to one thing at a time.
     /// </para>
+    /// <para>
+    /// A file that was uploaded for an appeal is kept for an appeal only (24 Dec 2026). A suspended member may ask for a
+    /// check, and may add photos to nothing but their appeal.
+    /// </para>
     /// </summary>
     /// <param name="reviewId">The check or the appeal they came with.</param>
     /// <param name="uploadedBy">The member who sends them. Every one has to be their own upload.</param>
     /// <param name="mediaIds">The uploads.</param>
+    /// <param name="isAppeal">Whether the review is an appeal, and not a check.</param>
     /// <param name="cancellationToken">The usual.</param>
-    /// <returns>False when one of them is not this member's upload, or is gone. Nothing is kept then.</returns>
+    /// <returns>
+    /// False when one of them is not this member's upload, is gone, or is for an appeal and this is not one. Nothing is
+    /// kept then.
+    /// </returns>
     Task<bool> KeepAsync(
-        Guid reviewId, Guid uploadedBy, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default);
+        Guid reviewId,
+        Guid uploadedBy,
+        IReadOnlyCollection<Guid> mediaIds,
+        bool isAppeal,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// What is kept for reviews and was uploaded before a date, oldest first. A page at a time: what is still needed

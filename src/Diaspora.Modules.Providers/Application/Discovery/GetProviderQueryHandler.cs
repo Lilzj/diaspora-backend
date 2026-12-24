@@ -2,7 +2,6 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Providers.Application.Mapping;
 using Diaspora.Modules.Providers.Application.Services;
 using Diaspora.Modules.Providers.Contracts.V1.Responses;
-using Diaspora.Modules.Providers.Domain.Enums;
 using Diaspora.Modules.Providers.Domain.Errors;
 using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
@@ -45,9 +44,7 @@ public sealed class GetProviderQueryHandler : IQueryHandler<GetProviderQuery, Pr
 
         var provider = await LoadAsync(query, cancellationToken);
 
-        if (provider is null
-            || !CanSee(provider)
-            || await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken))
+        if (provider is null || !await _authorization.CanOpenAsync(provider, cancellationToken))
         {
             return Result.Failure<ProviderResponse>(ProviderErrors.NotFound);
         }
@@ -73,39 +70,5 @@ public sealed class GetProviderQueryHandler : IQueryHandler<GetProviderQuery, Pr
         return slug.IsFailure
             ? null
             : await _providers.GetBySlugAsync(slug.Value, cancellationToken);
-    }
-
-    /// <summary>
-    /// Whether this caller may read this provider.
-    /// <para>
-    /// <b>An unlisted provider is readable by direct link</b> — that is the whole point of
-    /// unlisted, and it is how a provider shares a profile while it fixes its photographs. A
-    /// private one, a draft and an archived one are visible only to their own people and to
-    /// staff.
-    /// </para>
-    /// </summary>
-    private bool CanSee(Provider provider)
-    {
-        if (_authorization.CanSeeUnpublished(provider))
-        {
-            return true;
-        }
-
-        if (provider.IsDeleted || provider.Visibility.Level == ProviderVisibilityLevel.Private)
-        {
-            return false;
-        }
-
-        if (provider.Status is ProviderStatus.Draft or ProviderStatus.Archived or ProviderStatus.Suspended)
-        {
-            return false;
-        }
-
-        // Members-only, country-scoped and area-scoped providers are all readable by any
-        // signed-in member on a direct read. Narrowing further belongs in discovery, where the
-        // viewer's own geography is resolved; applying it here would make a shared link fail for
-        // the friend it was shared with.
-        return provider.Visibility.Level == ProviderVisibilityLevel.Public
-            || _authorization.CallerId is not null;
     }
 }

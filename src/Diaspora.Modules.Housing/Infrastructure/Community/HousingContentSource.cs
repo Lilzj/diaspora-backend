@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.Housing.Application.Services;
 using Diaspora.Modules.Housing.Domain.Enums;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Landlords;
@@ -36,21 +37,30 @@ namespace Diaspora.Modules.Housing.Infrastructure.Community;
 /// it surface in a feed with no business showing it.
 /// </para>
 /// </summary>
-public sealed class HousingContentSource : ICommunityContentSource
+public sealed class HousingContentSource : ICommentableContentSource
 {
     private readonly IHousingListingRepository _listings;
     private readonly ILandlordProfileRepository _landlords;
+    private readonly HousingAuthorizationService _authorization;
     private readonly ILeavingMembers _leaving;
 
     public HousingContentSource(
-        IHousingListingRepository listings, ILandlordProfileRepository landlords, ILeavingMembers leaving)
+        IHousingListingRepository listings,
+        ILandlordProfileRepository landlords,
+        HousingAuthorizationService authorization,
+        ILeavingMembers leaving)
     {
         _listings = listings;
         _landlords = landlords;
+        _authorization = authorization;
         _leaving = leaving;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Housing;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _listings.GetForReadAsync(HousingListingId.From(contentId), cancellationToken) is { } listing
+        && await _authorization.CanOpenAsync(listing, cancellationToken);
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

@@ -11,6 +11,8 @@ using Diaspora.Modules.Media.Infrastructure.Storage;
 using Diaspora.Modules.Media.Options;
 using Diaspora.Modules.Media.Observability;
 using Diaspora.Modules.Media.Persistence;
+using Diaspora.Modules.Trust;
+using Diaspora.Modules.Trust.Authorization;
 using Diaspora.Platform.Modules;
 using Diaspora.Platform.Modules.Contributors;
 using Diaspora.Platform.Services.Abstractions;
@@ -306,6 +308,42 @@ public sealed class MediaArchitectureTests
             .GetPermissions()
             .Single(p => p.Key == MediaPermissions.UploadVideo)
             .MinimumTier.Should().Be(AccessTier.Verified);
+    }
+
+    /// <summary>
+    /// A suspended member sees their own screens and may delete what is theirs. They add nothing, with one exception:
+    /// a file for an appeal (24 Dec 2026), which nothing but an appeal takes.
+    /// </summary>
+    [Fact]
+    public void Of_the_uploads_only_the_one_for_an_appeal_survives_a_restriction()
+    {
+        new MediaPermissionContributor()
+            .GetPermissions()
+            .Where(permission => permission.GrantedWhenRestricted)
+            .Select(permission => permission.Key)
+            .Should().BeEquivalentTo(
+            [
+                MediaPermissions.Read,
+                MediaPermissions.SignedAccess,
+                MediaPermissions.Delete,
+                MediaPermissions.UploadForAppeal
+            ]);
+    }
+
+    /// <summary>Whoever may appeal may show what the appeal is about, and nobody else has a use for it.</summary>
+    [Fact]
+    public void Uploading_for_an_appeal_is_open_to_exactly_those_who_may_appeal()
+    {
+        var upload = new MediaPermissionContributor()
+            .GetPermissions()
+            .Single(permission => permission.Key == MediaPermissions.UploadForAppeal);
+        var appeal = new TrustPermissionContributor()
+            .GetPermissions()
+            .Single(permission => permission.Key == TrustPermissions.SubmitAppeal);
+
+        (upload.MinimumTier, upload.MaximumTier, upload.GrantedWhenRestricted, upload.Audience, upload.Roles.Count)
+            .Should().Be(
+                (appeal.MinimumTier, appeal.MaximumTier, appeal.GrantedWhenRestricted, appeal.Audience, appeal.Roles.Count));
     }
 
     [Fact]

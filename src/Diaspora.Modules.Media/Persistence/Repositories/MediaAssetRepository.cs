@@ -21,10 +21,11 @@ namespace Diaspora.Modules.Media.Persistence.Repositories;
 /// </para>
 /// <para>
 /// It also answers <see cref="IMediaAssetsForErasure"/> (21 Dec 2026): the same asset table read without
-/// the soft-delete filter, for an erasure that has to find what a member already deleted.
+/// the soft-delete filter, for an erasure that has to find what a member already deleted. And
+/// <see cref="IMediaAssetsForAppeal"/> (24 Dec 2026), for what was uploaded to appeal with.
 /// </para>
 /// </summary>
-public sealed class MediaAssetRepository : IMediaAssetRepository, IMediaAssetsForErasure
+public sealed class MediaAssetRepository : IMediaAssetRepository, IMediaAssetsForErasure, IMediaAssetsForAppeal
 {
     private readonly DiasporaDbContext _dbContext;
 
@@ -147,6 +148,18 @@ public sealed class MediaAssetRepository : IMediaAssetRepository, IMediaAssetsFo
             .OrderBy(asset => asset.CreatedAt)
             .Take(limit)
             .ToListAsync(cancellationToken);
+
+    public async Task<int> CountWaitingAsync(UserId userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+
+        return await Assets.CountAsync(
+            asset =>
+                asset.UploadedBy == userId &&
+                asset.Owner.Type == MediaOwnerType.Unassigned &&
+                asset.Role == MediaReferenceRoles.Appeal,
+            cancellationToken);
+    }
 
     public async Task<IReadOnlyList<MediaId>> ListKeptForReviewAsync(
         DateTimeOffset uploadedBefore, int skip, int take, CancellationToken cancellationToken = default) =>
