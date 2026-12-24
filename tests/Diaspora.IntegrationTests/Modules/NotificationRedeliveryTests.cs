@@ -277,17 +277,15 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// Signing up and being verified takes minutes. Each step is one the member has just taken or that Trust
-    /// tells them about, and each notice would be an email as well.
+    /// A reviewer can open a check and decide it in minutes. Trust tells the member the answer, and each of
+    /// these would be an email as well.
     /// </summary>
     [Fact]
-    public async Task A_members_own_steps_within_the_hour_are_one_message()
+    public async Task A_check_opened_and_decided_within_the_hour_is_one_message()
     {
         await DeliverAsync<UserAccessStateChangedConsumer>(
-            Moved("RegistrationStarted", "PhoneVerificationPending"),
-            Moved("PhoneVerificationPending", "LimitedAccess"),
-            Moved("LimitedAccess", "VerificationPending"),
-            Moved("VerificationPending", "Verified"));
+            Moved("VerificationPending", "VerificationUnderReview"),
+            Moved("VerificationUnderReview", "Verified"));
 
         (await MessagesForAsync(_person)).Should().ContainSingle();
     }

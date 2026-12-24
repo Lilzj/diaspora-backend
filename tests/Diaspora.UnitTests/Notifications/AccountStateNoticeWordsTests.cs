@@ -134,20 +134,61 @@ public sealed class AccountStateNoticeWordsTests
             + "The reason Diaspora gave: We read your appeal and you were right.");
     }
 
+    // ── What they have just done themselves ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Nobody needs telling that they have just signed up (owner, 24 Dec 2026). Whatever somebody else decides is
+    /// told, and so is a reason that Identity adds, until somebody says that it is the member's own doing.
+    /// </summary>
+    [Fact]
+    public void A_member_is_not_told_what_they_have_just_done_themselves()
+    {
+        AccessStateChangeReason[] theirOwn =
+        [
+            AccessStateChangeReason.Registration,
+            AccessStateChangeReason.PhoneVerified,
+            AccessStateChangeReason.VerificationRequested
+        ];
+
+        // An erasure is told to nobody at all: AccountErasureNoticeTests.
+        foreach (var reason in Enum.GetValues<AccessStateChangeReason>().Except([AccessStateChangeReason.AccountErased]))
+        {
+            Moved("LimitedAccess", "VerificationPending", reason, Substitute.For<IRealtimeNotifier>())
+                .Should().HaveCount(theirOwn.Contains(reason) ? 0 : 1, "that is who decided {0}", reason);
+        }
+    }
+
+    /// <summary>The app that is open on their phone asks what they may do now when it hears of a move.</summary>
+    [Fact]
+    public async Task The_open_app_hears_of_it_all_the_same()
+    {
+        var realtime = Substitute.For<IRealtimeNotifier>();
+
+        Moved("PhoneVerificationPending", "LimitedAccess", AccessStateChangeReason.PhoneVerified, realtime)
+            .Should().BeEmpty();
+
+        await realtime.ReceivedWithAnyArgs(1).SendToUserAsync(default!, default!, default!, default);
+    }
+
     // ── The harness ─────────────────────────────────────────────────────────────────────────────
 
     private sealed record Message(string Title, string Body, string? Phone);
 
-    /// <summary>The one message a move sends, as the member reads it.</summary>
-    private static Message Read(string from, string to, string? note = null, DateTimeOffset? until = null)
+    /// <summary>What the member is told when their account moves, before any of it is put into words.</summary>
+    private static List<NotificationTrigger> Moved(
+        string from,
+        string to,
+        AccessStateChangeReason reason,
+        IRealtimeNotifier realtime,
+        string? note = null,
+        DateTimeOffset? until = null)
     {
         var dispatcher = Substitute.For<INotificationDispatcher>();
         var triggers = new List<NotificationTrigger>();
 
         dispatcher.DispatchAsync(Arg.Do<NotificationTrigger>(triggers.Add), Arg.Any<CancellationToken>());
 
-        new UserAccessStateChangedConsumer(
-                dispatcher, new AccessStateRealtimeRelay(Substitute.For<IRealtimeNotifier>()))
+        new UserAccessStateChangedConsumer(dispatcher, new AccessStateRealtimeRelay(realtime))
             .Handle(
                 new IntegrationEventNotification<UserAccessStateChangedIntegrationEvent>(
                     new UserAccessStateChangedIntegrationEvent
@@ -155,7 +196,7 @@ public sealed class AccountStateNoticeWordsTests
                         UserId = Member,
                         FromState = from,
                         ToState = to,
-                        Reason = "ModerationReinstatement",
+                        Reason = reason.ToString(),
                         Note = note,
                         Until = until
                     }),
@@ -163,7 +204,20 @@ public sealed class AccountStateNoticeWordsTests
             .GetAwaiter()
             .GetResult();
 
-        var trigger = triggers.Should().ContainSingle().Subject;
+        return triggers;
+    }
+
+    /// <summary>The one message a move sends, as the member reads it.</summary>
+    private static Message Read(string from, string to, string? note = null, DateTimeOffset? until = null)
+    {
+        var trigger = Moved(
+                from,
+                to,
+                AccessStateChangeReason.ModerationReinstatement,
+                Substitute.For<IRealtimeNotifier>(),
+                note,
+                until)
+            .Should().ContainSingle().Subject;
 
         var rule = new IdentityNotificationRuleContributor().GetRules()
             .Should().ContainSingle(rule => rule.EventName == trigger.EventName && rule.Audience == trigger.Audience)
