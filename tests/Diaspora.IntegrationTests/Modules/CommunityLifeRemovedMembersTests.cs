@@ -215,8 +215,8 @@ public sealed class CommunityLifeRemovedMembersTests : PooledIdentityTestBase
     }
 
     /// <summary>
-    /// They made no request, and nobody told them they had been removed, so "Your membership has been
-    /// approved" would be about nothing they did.
+    /// They made no request, and nobody told them they had been removed, so "Your request was approved"
+    /// would be about nothing they did.
     /// </summary>
     [Fact]
     public async Task Whoever_is_brought_back_is_told_so_and_is_told_nothing_of_the_removal()
@@ -224,13 +224,12 @@ public sealed class CommunityLifeRemovedMembersTests : PooledIdentityTestBase
         var (owner, member, organizationId, membershipId) = await RemovedAsync();
 
         await Factory.DrainOutboxAsync();
-        (await NoticesAsync(member)).Should().Equal("You are now a member");
+        (await NoticesAsync(member)).Should().BeEmpty("they walked into an open organization by themselves");
 
         await DataAsync(await RestoreAsync(owner, organizationId, membershipId));
 
         await Factory.DrainOutboxAsync();
-        (await NoticesAsync(member)).Should().BeEquivalentTo(
-            "You are now a member", "You are a member again");
+        (await NoticesAsync(member)).Should().Equal("You are a member again");
     }
 
     /// <summary>An organization that greets whoever joins would greet somebody it already knows.</summary>

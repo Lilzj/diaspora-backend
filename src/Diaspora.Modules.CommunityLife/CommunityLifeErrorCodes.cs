@@ -107,6 +107,7 @@ public static class CommunityLifeErrorCodes
     public const string MembershipInviteOnly = Prefix + ".membership.invite-only";
     public const string MembershipRemoved = Prefix + ".membership.removed";
     public const string MembershipNotPending = Prefix + ".membership.not-pending";
+    public const string MembershipRequestAnswered = Prefix + ".membership.request-answered";
     public const string MembershipNotRemoved = Prefix + ".membership.not-removed";
     public const string MembershipRequirementsNotMet = Prefix + ".membership.requirements-not-met";
     public const string MembershipPolicyInvalid = Prefix + ".membership.policy-invalid";

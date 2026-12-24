@@ -343,6 +343,11 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.MembershipNotPending,
         "That membership is not waiting on a decision.");
 
+    /// <summary>For whoever takes a request back. The usual way to meet this is an answer that came first.</summary>
+    public static readonly Error MembershipRequestAnswered = Error.Conflict(
+        CommunityLifeErrorCodes.MembershipRequestAnswered,
+        "That request is not waiting for an answer any more.");
+
     /// <summary>The usual way to meet this is that another administrator got there first.</summary>
     public static readonly Error MembershipNotRemoved = Error.Conflict(
         CommunityLifeErrorCodes.MembershipNotRemoved,
@@ -365,7 +370,7 @@ public static class CommunityLifeErrors
     /// </summary>
     public static readonly Error TooManyMembershipRequests = Error.Conflict(
         CommunityLifeErrorCodes.TooManyMembershipRequests,
-        "You have too many membership requests waiting. Wait for one to be answered first.");
+        "You have too many membership requests waiting. Take one back, or wait for an answer.");
 
     /// <summary>
     /// Deleting an event people are still coming to.

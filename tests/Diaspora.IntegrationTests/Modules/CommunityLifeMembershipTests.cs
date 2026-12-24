@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
@@ -15,8 +16,8 @@ using Xunit;
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
-/// Leaving an organization, coming back to one, the attendance a membership records, and what its
-/// member list tells each reader — over HTTP, and down to the stored row.
+/// Taking back a request to join an organization and answering one, leaving, coming back, the attendance a
+/// membership records, and what its member list tells each reader — over HTTP, and down to the stored row.
 /// <para>
 /// <b>Until 22 Dec 2026 no member could leave: the route answered 409 every time.</b> The handler
 /// changed a membership it had read without tracking, for a permission check, so the save looked for
@@ -32,6 +33,162 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public CommunityLifeMembershipTests(CustomWebApplicationFactory factory) : base(factory) { }
+
+    // ── Taking a request back ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Somebody_who_waits_takes_the_request_back_and_can_ask_again()
+    {
+        var owner = await PersonAsync();
+        var asker = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+        var membershipId = await AskAsync(asker, organizationId, "My mother was a member.");
+
+        // There first, or being gone afterwards proves nothing.
+        (await ListAsync(owner, organizationId, "Requested")).Should().ContainSingle();
+        RequestCount(await ReadAsync(owner, organizationId)).Should().Be(1);
+        (await MyOrganizationsAsync(asker)).Should().Contain(organizationId);
+
+        await DataAsync(await TakeBackAsync(asker, organizationId));
+
+        (await ListAsync(owner, organizationId, "Requested")).Should().BeEmpty();
+        RequestCount(await ReadAsync(owner, organizationId)).Should().Be(0);
+        (await MyOrganizationsAsync(asker)).Should().NotContain(organizationId);
+        Text(await ReadAsync(asker, organizationId), "viewerMembershipStatus").Should().BeNull();
+
+        var stored = await StoredAsync(membershipId);
+
+        stored.RequestMessage.Should().BeNull("it was written for whoever would decide, and nobody will");
+        stored.History.Select(entry => entry.Status).Should().Equal(
+            MembershipStatus.Requested, MembershipStatus.Left);
+
+        (await AskAsync(asker, organizationId)).Should().Be(
+            membershipId, "one person keeps one record in one organization");
+        RequestCount(await ReadAsync(owner, organizationId)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// <b>An answer that came first stands.</b> The app shows a request as waiting until it reads the page
+    /// again, so anybody can press the button a moment late. Whoever was let in must not be out again.
+    /// </summary>
+    [Fact]
+    public async Task A_request_that_was_answered_cannot_be_taken_back()
+    {
+        var owner = await PersonAsync();
+        var approved = await PersonAsync();
+        var declined = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+        var approvedId = await AskAsync(approved, organizationId);
+        var declinedId = await AskAsync(declined, organizationId);
+
+        await DataAsync(await AnswerAsync(owner, organizationId, approvedId, approve: true));
+        await DataAsync(await AnswerAsync(owner, organizationId, declinedId, approve: false));
+
+        // The owner never asked. It is not another way out for them either.
+        foreach (var person in new[] { approved, declined, owner })
+        {
+            await ShouldRefuseAsync(
+                await TakeBackAsync(person, organizationId),
+                HttpStatusCode.Conflict,
+                "community-life.membership.request-answered",
+                "That request is not waiting for an answer any more.");
+        }
+
+        await ShouldFindNoMembershipAsync(await TakeBackAsync(await PersonAsync(), organizationId));
+
+        (await StoredAsync(approvedId)).Status.Should().Be(MembershipStatus.Active);
+        (await StoredAsync(declinedId)).Status.Should().Be(MembershipStatus.Rejected);
+        MemberCount(await ReadAsync(owner, organizationId)).Should().Be(2);
+    }
+
+    /// <summary>Both start from a request that waits, and neither can see what the other has not saved yet.</summary>
+    [Fact]
+    public async Task A_request_approved_while_it_is_being_taken_back_stays_approved()
+    {
+        var owner = await PersonAsync();
+        var asker = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+        var membershipId = await AskAsync(asker, organizationId);
+        var id = OrganizationMembershipId.From(membershipId);
+
+        using var scope = Factory.Services.CreateScope();
+        var theirs = scope.ServiceProvider.GetRequiredService<DiasporaDbContext>();
+        var request = await theirs.Set<OrganizationMembership>().SingleAsync(membership => membership.Id == id);
+
+        await DataAsync(await AnswerAsync(owner, organizationId, membershipId, approve: true));
+
+        request.WithdrawRequest(Guid.NewGuid(), DateTimeOffset.UtcNow)
+            .IsSuccess.Should().BeTrue("it was waiting when it was read");
+
+        await FluentActions.Awaiting(() => theirs.SaveChangesAsync())
+            .Should().ThrowAsync<ConcurrencyConflictException>();
+
+        (await StoredAsync(membershipId)).Status.Should().Be(MembershipStatus.Active);
+    }
+
+    /// <summary>
+    /// A request does not open a private organization, so whoever still waits there cannot see its page. What
+    /// they asked is still theirs to take back.
+    /// </summary>
+    [Fact]
+    public async Task A_request_can_be_taken_back_from_an_organization_that_went_private()
+    {
+        var owner = await PersonAsync();
+        var asker = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+
+        await AskAsync(asker, organizationId);
+        await DataAsync(await owner.Client.PatchAsJsonAsync(
+            $"{Root}/organizations/{organizationId}", new { visibility = "Private" }, JsonOptions));
+
+        (await asker.Client.GetAsync($"{Root}/organizations/{organizationId}"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        await DataAsync(await TakeBackAsync(asker, organizationId));
+
+        (await ListAsync(owner, organizationId, "Requested")).Should().BeEmpty();
+    }
+
+    // ── Answering a request ─────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Whoever decides reads who is asking, and what they wrote. That is for the people who look after the
+    /// members (owner, 24 Dec 2026). The other roles look after something else.
+    /// </summary>
+    [Fact]
+    public async Task Administrators_and_owners_answer_a_request_and_nobody_else_does()
+    {
+        var owner = await PersonAsync();
+        var helper = await PersonAsync();
+        var asker = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, membershipPolicy: "RequestToJoin");
+        var helperId = await AskAsync(helper, organizationId);
+
+        await DataAsync(await AnswerAsync(owner, organizationId, helperId, approve: true));
+
+        var requestId = await AskAsync(asker, organizationId);
+
+        foreach (var role in new[] { "Member", "Volunteer", "Moderator", "Organizer" })
+        {
+            await ChangeRoleAsync(owner, organizationId, helperId, role);
+
+            foreach (var approve in new[] { true, false })
+            {
+                await ShouldRefuseAsync(
+                    await AnswerAsync(helper, organizationId, requestId, approve),
+                    HttpStatusCode.Forbidden,
+                    "community-life.organization.not-administrator",
+                    "Only an administrator of that organization can do that.");
+            }
+        }
+
+        (await StoredAsync(requestId)).Status.Should().Be(MembershipStatus.Requested);
+
+        await ChangeRoleAsync(owner, organizationId, helperId, "Administrator");
+        await DataAsync(await AnswerAsync(helper, organizationId, requestId, approve: true));
+
+        (await StoredAsync(requestId)).Status.Should().Be(MembershipStatus.Active);
+    }
 
     // ── Leaving ─────────────────────────────────────────────────────────────────────────────
 
@@ -367,8 +524,8 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         Text(await RowAsync(owner, organizationId, asker, "Requested"), "requestMessage")
             .Should().Be(Message, "whoever decides has to be able to read it");
 
-        await ApproveAsync(owner, organizationId, askerId);
-        await ApproveAsync(owner, organizationId, memberId);
+        await DataAsync(await AnswerAsync(owner, organizationId, askerId, approve: true));
+        await DataAsync(await AnswerAsync(owner, organizationId, memberId, approve: true));
 
         // Every one of them is there to be kept back, or being without them proves nothing.
         FilledIn(await RowAsync(owner, organizationId, asker, "Active")).Should().Contain(
@@ -447,11 +604,13 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         return asked.GetProperty("membershipId").GetGuid();
     }
 
-    private static async Task ApproveAsync(Person administrator, Guid organizationId, Guid membershipId) =>
-        await DataAsync(await administrator.Client.PostAsJsonAsync(
-            $"{Root}/organizations/{organizationId}/members/{membershipId}/decision",
-            new { approve = true },
-            JsonOptions));
+    private static Task<HttpResponseMessage> AnswerAsync(
+        Person person, Guid organizationId, Guid membershipId, bool approve) =>
+        person.Client.PostAsJsonAsync(
+            $"{Root}/organizations/{organizationId}/members/{membershipId}/decision", new { approve }, JsonOptions);
+
+    private static Task<HttpResponseMessage> TakeBackAsync(Person person, Guid organizationId) =>
+        person.Client.DeleteAsync($"{Root}/organizations/{organizationId}/members/me/request");
 
     private static async Task RenameAsync(Person person, string fullName) =>
         await DataAsync(await person.Client.PutAsJsonAsync(
@@ -508,11 +667,13 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
     private static Task<HttpResponseMessage> LeaveAsync(Person person, Guid organizationId) =>
         person.Client.DeleteAsync($"{Root}/organizations/{organizationId}/members/me");
 
-    private static async Task PromoteAsync(Person owner, Guid organizationId, Guid membershipId) =>
+    private static Task PromoteAsync(Person owner, Guid organizationId, Guid membershipId) =>
+        ChangeRoleAsync(owner, organizationId, membershipId, "Administrator");
+
+    private static async Task ChangeRoleAsync(
+        Person owner, Guid organizationId, Guid membershipId, string role) =>
         await DataAsync(await owner.Client.PutAsJsonAsync(
-            $"{Root}/organizations/{organizationId}/members/{membershipId}/role",
-            new { role = "Administrator" },
-            JsonOptions));
+            $"{Root}/organizations/{organizationId}/members/{membershipId}/role", new { role }, JsonOptions));
 
     /// <summary>What only an administrator of the organization may do.</summary>
     private static Task<HttpResponseMessage> EditAsync(Person person, Guid organizationId) =>
@@ -615,6 +776,10 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
 
     private static int MemberCount(JsonElement organization) =>
         organization.GetProperty("statistics").GetProperty("memberCount").GetInt32();
+
+    /// <summary>How many requests wait, which only an administrator is told.</summary>
+    private static int RequestCount(JsonElement organization) =>
+        organization.GetProperty("statistics").GetProperty("pendingRequestCount").GetInt32();
 
     /// <summary>A text member, or null whether the response left it out or sent it as null.</summary>
     private static string? Text(JsonElement element, string name) =>
