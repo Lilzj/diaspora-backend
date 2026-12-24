@@ -102,8 +102,8 @@ public sealed class CountryStanding : Entity<CountryStandingId>
 
     /// <summary>
     /// One check that showed the residency was withdrawn, and another still shows it (24 Dec 2026). The date of
-    /// arrival is now what that one says, even when it says nothing: the years of residence are counted from it, and
-    /// the date there was may be the withdrawn check's.
+    /// arrival is now what those that stand say, even when they say nothing: the years of residence are counted from
+    /// it, and the date there was may be the withdrawn check's.
     /// </summary>
     internal void RestResidencyOn(DateOnly? arrivedOn, DateTimeOffset at)
     {

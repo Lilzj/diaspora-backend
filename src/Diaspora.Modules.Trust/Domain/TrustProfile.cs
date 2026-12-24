@@ -189,9 +189,11 @@ public sealed class TrustProfile : AggregateRoot<TrustProfileId>, IAuditableEnti
 
         if (type is VerificationType.Country or VerificationType.Residence && countryCode is not null)
         {
-            if (others.ShowingResidencyIn(countryCode).LongestStanding() is { } other)
+            var stillShown = others.ShowingResidencyIn(countryCode).ToList();
+
+            if (stillShown.Count > 0)
             {
-                StandingIn(countryCode, at).RestResidencyOn(other.ArrivalDate, at);
+                StandingIn(countryCode, at).RestResidencyOn(stillShown.DateOfArrival(), at);
             }
             else
             {

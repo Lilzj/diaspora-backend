@@ -17,6 +17,10 @@ public static class GrantedChecks
             && string.Equals(
                 check.TargetCountry ?? check.ResidenceCountry, countryCode, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>When they arrived, by the longest standing of these that says so. Null when none of them does.</summary>
+    public static DateOnly? DateOfArrival(this IEnumerable<VerificationRequest> granted) =>
+        granted.Where(check => check.ArrivalDate is not null).LongestStanding()?.ArrivalDate;
+
     /// <summary>
     /// The one that will stand longest, and of two that last as long, the one decided last. Null when there is none.
     /// </summary>

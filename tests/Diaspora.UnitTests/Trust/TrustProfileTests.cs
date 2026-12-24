@@ -148,6 +148,27 @@ public sealed class TrustProfileTests
     }
 
     /// <summary>
+    /// Not every check says when somebody arrived. The one that stands the longest may say nothing while another one
+    /// does, and the years of residence would start again at nought.
+    /// </summary>
+    [Fact]
+    public void The_date_of_arrival_comes_from_a_check_that_gives_one()
+    {
+        var arrived = new DateOnly(2020, 3, 1);
+        var profile = NewProfile();
+        profile.RecordGrant(VerificationType.Country, "MU", Now, arrived.AddYears(-10));
+
+        profile.RecordGrantLost(
+            VerificationType.Country,
+            "MU",
+            "The permit was altered.",
+            Now,
+            others: [Check(VerificationType.Residence, "MU"), Check(VerificationType.Country, "MU", arrived)]);
+
+        profile.Countries.Single().ArrivedOn.Should().Be(arrived);
+    }
+
+    /// <summary>
     /// It was taken and given back in one decision until 24 Dec 2026, so somebody whose check was withdrawn was told of a
     /// new badge.
     /// </summary>
