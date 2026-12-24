@@ -7,10 +7,13 @@ using Diaspora.Contracts.Identity.V1.Requests;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.Platform.Messaging.Outbox.Model;
+using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +34,9 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 
     /// <summary>The accounts of members, as staff reach them.</summary>
     protected const string Accounts = "/api/v1/admin/accounts";
+
+    /// <summary>What everybody in these suites is called on their account, and so on their identity check.</summary>
+    protected const string OwnName = "Amara Okafor";
 
     /// <summary>What staff write about an account they stop.</summary>
     protected const string StaffNote = "Asked three buyers to pay outside the platform.";
@@ -116,6 +122,17 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 
         return SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
     }
+
+    /// <summary>Changes what somebody is called on their account.</summary>
+    protected static async Task TakeTheNameAsync(Person person, string name) =>
+        await SucceededAsync(await new IdentityApiClient(person.Client).UpdateProfileAsync(new UpdateProfileRequest
+        {
+            FullName = name,
+            Nationality = "NG",
+            CountryOfResidence = "CA",
+            PreferredLanguage = "en",
+            PreferredTimeZone = "UTC"
+        }));
 
     // ── What staff do to an account ──────────────────────────────────────────────────────────
 
@@ -213,14 +230,44 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
     protected async Task<Person> ReviewerAsync() => _reviewer ??= await StaffAsync();
 
     /// <summary>Decides a case the way a reviewer does, and lets the decision travel to whoever asked.</summary>
-    protected async Task DecideAsync(Guid verificationId, object decision)
+    /// <param name="verificationId">The case.</param>
+    /// <param name="decision">What the reviewer sends.</param>
+    /// <param name="meanwhile">
+    /// What happens while the decision is still on its way, and is heard before it (24 Dec 2026). What Trust says about one
+    /// check arrives in order. Nothing puts two checks in order: a message that failed once waits for its next try, and
+    /// the others go on without it.
+    /// </param>
+    protected async Task DecideAsync(Guid verificationId, object decision, Func<Task>? meanwhile = null)
     {
         var reviewer = await ReviewerAsync();
 
         await SucceededAsync(await reviewer.Client.PostAsJsonAsync(
             $"{Verifications}/{verificationId}/review", decision, JsonOptions));
 
+        if (meanwhile is not null)
+        {
+            await DeliverNoSoonerThanAsync(verificationId, DateTimeOffset.UtcNow.AddHours(1));
+            await meanwhile();
+            await DeliverNoSoonerThanAsync(verificationId, DateTimeOffset.UtcNow);
+        }
+
         await Factory.DrainOutboxAsync();
+    }
+
+    /// <summary>Sets when the news of one check may next be delivered, as a failed delivery does.</summary>
+    private async Task DeliverNoSoonerThanAsync(Guid verificationId, DateTimeOffset due)
+    {
+        var aboutTheCheck = $"{nameof(VerificationApprovedIntegrationEvent.VerificationId)}:{verificationId}";
+
+        using var scope = Factory.Services.CreateScope();
+
+        var waiting = await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+            .Set<OutboxMessage>()
+            .Where(message => message.PartitionKey == aboutTheCheck && message.State == OutboxState.Pending)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(
+                message => message.NextAttemptAt, (DateTimeOffset?)due));
+
+        waiting.Should().BePositive("a decision is always announced");
     }
 
     /// <summary>The reviewer takes a check out of the queue, so that it is under review.</summary>
@@ -306,6 +353,19 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         decided.Should().Be(1);
     }
 
+    /// <summary>What counts against somebody, worked out the way the hourly sweep does it.</summary>
+    protected async Task<IReadOnlyCollection<RiskFactor>> RiskAsync(Person person)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var member = UserId.From(person.Id);
+
+        (await services.GetRequiredService<MemberRiskAssessor>().ReassessAsync(member, CancellationToken.None))
+            .Should().BeTrue();
+
+        return (await services.GetRequiredService<ITrustProfileRepository>().GetByUserAsync(member))!.Risk.Factors;
+    }
+
     /// <summary>Delivers an approval again, with the time Trust first gave it.</summary>
     protected async Task RedeliverApprovalAsync(Guid verificationId, Person asker, string type, DateTimeOffset approvedAt)
     {
@@ -319,6 +379,174 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         });
 
         await Factory.DrainOutboxAsync();
+    }
+
+    // ── Two checks on one page ───────────────────────────────────────────────────────────────
+
+    /// <summary>What becomes of the second check in <see cref="TheFirstCheckStandsAsync"/>.</summary>
+    protected const string StillOpen = "still open";
+
+    /// <inheritdoc cref="StillOpen"/>
+    protected const string Refused = "refused";
+
+    /// <inheritdoc cref="StillOpen"/>
+    protected const string PartlyApproved = "partly approved";
+
+    /// <summary>A page that is checked more than once.</summary>
+    /// <param name="Id">What Trust knows it by.</param>
+    /// <param name="Owner">Who asks for the checks.</param>
+    /// <param name="Ask">Asks for a check through the page, with one file to prove it.</param>
+    /// <param name="IsVerified">Whether a reader is shown a badge on it.</param>
+    protected sealed record CheckedPage(
+        Guid Id, Person Owner, Func<Guid, Task<HttpResponseMessage>> Ask, Func<Task<bool>> IsVerified);
+
+    /// <summary>Asks for a check on a page, and gives the case. The page itself goes on naming the check it rests on.</summary>
+    protected async Task<Guid> AskAboutAsync(CheckedPage page)
+    {
+        await SucceededAsync(await AskWithANewFileAsync(page));
+
+        return await NewestCheckOnAsync(page.Id);
+    }
+
+    private static async Task<HttpResponseMessage> AskWithANewFileAsync(CheckedPage page) =>
+        await page.Ask(await page.Owner.Client.UploadIdentityPhotoAsync());
+
+    /// <summary>The case that was opened last about a page.</summary>
+    protected async Task<Guid> NewestCheckOnAsync(Guid page)
+    {
+        var checks = await Factory.ReadAsync(db => db.Set<VerificationRequest>().AsNoTracking()
+            .Where(request => request.SubjectId == page)
+            .ToListAsync());
+
+        return checks.MaxBy(request => request.SubmittedAt)!.Id.Value;
+    }
+
+    /// <summary>
+    /// A page keeps its badge while a second check on it is open, and whatever the answer is (the owner, 24 Dec 2026).
+    /// The badge goes with the check that gave it.
+    /// </summary>
+    /// <param name="page">What is checked twice.</param>
+    /// <param name="second">What becomes of the second check.</param>
+    /// <param name="heardLast">Whether the approval of the first check arrives after all of that.</param>
+    protected async Task TheFirstCheckStandsAsync(CheckedPage page, string second, bool heardLast)
+    {
+        var first = await AskAboutAsync(page);
+        var asked = Guid.Empty;
+
+        if (heardLast)
+        {
+            await DecideAsync(first, Approve, meanwhile: AskAgainAsync);
+        }
+        else
+        {
+            await DecideAsync(first, Approve);
+            await AskAgainAsync();
+        }
+
+        (await page.IsVerified()).Should().BeTrue("the first check stands");
+
+        await DecideAsync(first, Withdraw);
+
+        (await page.IsVerified()).Should().BeFalse("nothing else has been approved");
+
+        if (second == StillOpen)
+        {
+            await DecideAsync(asked, Approve);
+
+            (await page.IsVerified()).Should().BeTrue("the second check stands");
+        }
+
+        async Task AskAgainAsync()
+        {
+            asked = await AskAboutAsync(page);
+            asked.Should().NotBe(first, "nobody looks at a case again once it has its answer");
+
+            (await AskWithANewFileAsync(page)).StatusCode.Should().Be(
+                HttpStatusCode.Conflict, "one open check is enough");
+
+            if (second != StillOpen)
+            {
+                await DecideAsync(asked, second == Refused ? Refuse : ApproveInPart);
+            }
+        }
+    }
+
+    /// <summary>A page checked twice and approved twice loses its badge with the last of the two (24 Dec 2026).</summary>
+    protected async Task TheLastCheckTakesTheBadgeAsync(CheckedPage page, bool firstGoesFirst)
+    {
+        var first = await AskAboutAsync(page);
+        await DecideAsync(first, Approve);
+        var second = await AskAboutAsync(page);
+        await DecideAsync(second, Approve);
+
+        var (one, other) = firstGoesFirst ? (first, second) : (second, first);
+
+        await DecideAsync(one, Withdraw);
+        (await page.IsVerified()).Should().BeTrue("the other one stands");
+
+        await DecideAsync(other, Withdraw);
+        (await page.IsVerified()).Should().BeFalse("nothing stands any more");
+    }
+
+    /// <summary>A page says what stands, in whatever order it hears of its checks (24 Dec 2026).</summary>
+    protected async Task TheOrderOfTheNewsChangesNothingAsync(CheckedPage page)
+    {
+        var first = await AskAboutAsync(page);
+        await DecideAsync(first, Approve);
+
+        var second = await AskAboutAsync(page);
+        await DecideAsync(second, Approve, meanwhile: () => DecideAsync(first, Withdraw));
+        (await page.IsVerified()).Should().BeTrue("the second check stands");
+
+        var third = await AskAboutAsync(page);
+        await DecideAsync(third, Approve);
+        await DecideAsync(second, Withdraw, meanwhile: () => DecideAsync(third, Withdraw));
+        (await page.IsVerified()).Should().BeFalse("nothing stands any more");
+    }
+
+    /// <summary>
+    /// A page that was deleted can come back, and then it says what stands. So it hears of its check like any other
+    /// (24 Dec 2026).
+    /// </summary>
+    /// <param name="page">What is checked.</param>
+    /// <param name="route">Where its owner deletes it.</param>
+    /// <param name="isApproval">Whether its check is approved meanwhile. If not, an approved one is withdrawn.</param>
+    /// <param name="wayBack">What its owner asks for below that route to have it back, in order.</param>
+    protected async Task ADeletedPageHearsOfItsCheckAsync(
+        CheckedPage page, string route, bool isApproval, params string[] wayBack)
+    {
+        var check = await AskAboutAsync(page);
+
+        if (!isApproval)
+        {
+            await DecideAsync(check, Approve);
+        }
+
+        await SucceededAsync(await page.Owner.Client.DeleteAsync(route));
+        await DecideAsync(check, isApproval ? Approve : Withdraw);
+
+        foreach (var step in wayBack)
+        {
+            await SucceededAsync(await page.Owner.Client.PostAsJsonAsync($"{route}/{step}", new { }, JsonOptions));
+        }
+
+        (await page.IsVerified()).Should().Be(isApproval);
+    }
+
+    /// <summary>
+    /// The reviewer of a second check gets what they ask for through the page, which keeps its badge meanwhile
+    /// (24 Dec 2026).
+    /// </summary>
+    protected async Task TheReviewerOfASecondCheckIsAnsweredAsync(CheckedPage page)
+    {
+        await DecideAsync(await AskAboutAsync(page), Approve);
+        var second = await AskAboutAsync(page);
+
+        await SendWhatWasAskedForAsync(page.Owner, second, page.Ask);
+        (await page.IsVerified()).Should().BeTrue("the first check stands");
+
+        await DecideAsync(second, Approve);
+        (await page.IsVerified()).Should().BeTrue();
     }
 
     // ── Appeals ──────────────────────────────────────────────────────────────────────────────
@@ -341,6 +569,20 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         using var appeal = JsonDocument.Parse(await filed.Content.ReadAsStringAsync());
 
         return appeal.RootElement.GetProperty("data").GetProperty("appealId").GetGuid();
+    }
+
+    /// <summary>The person appeals, and it is decided.</summary>
+    protected async Task DecideAppealAsync(Person person, Guid verificationId, string decision)
+    {
+        var appealId = await AppealAsync(person, verificationId);
+
+        // Somebody other than the reviewer who decided the check, who may not decide the appeal against it.
+        await SucceededAsync(await (await StaffAsync()).Client.PostAsJsonAsync(
+            $"/api/v1/trust/appeals/{appealId}/review",
+            new { decision, explanation = "The register was read again." },
+            JsonOptions));
+
+        await Factory.DrainOutboxAsync();
     }
 
     // ── What is said afterwards ──────────────────────────────────────────────────────────────
@@ -385,6 +627,12 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         public string? SubjectDetails { get; init; }
 
         public string? WhatProvesIt { get; init; }
+
+        public string? MemberName { get; init; }
+
+        public string? MemberNameNow { get; init; }
+
+        public Proof? ProvenBy { get; init; }
     }
 
     protected sealed record About
@@ -392,6 +640,18 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         public string? SubjectType { get; init; }
 
         public Guid? SubjectId { get; init; }
+
+        public string? SubjectName { get; init; }
+    }
+
+    /// <summary>The check that stands behind the page whose name is being read.</summary>
+    protected sealed record Proof
+    {
+        public Guid VerificationId { get; init; }
+
+        public string? Type { get; init; }
+
+        public string? Name { get; init; }
     }
 
     protected static async Task<Sheet> ReadSheetAsync(Person reader, Guid check) =>

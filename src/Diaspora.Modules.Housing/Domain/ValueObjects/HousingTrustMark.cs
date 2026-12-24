@@ -15,6 +15,13 @@ namespace Diaspora.Modules.Housing.Domain.ValueObjects;
 /// asked for one (24 Dec 2026).
 /// </para>
 /// <para>
+/// <b>It names one check, and a page may have passed several (24 Dec 2026).</b> A verified mark therefore says that one
+/// of them stands, and goes with the last. Trust is asked which that is.
+/// </para>
+/// <para>
+/// <b>A landlord writes here in one way: a new name takes the badge off</b> until a person has read it (24 Dec 2026).
+/// </para>
+/// <para>
 /// <b>It is a cache and it is allowed to be stale, but only in the safe direction.</b> A
 /// revocation arrives as an event and clears the mark; between Trust's decision and the event's
 /// delivery the platform may still show a badge for a second or two. What it will never do is show
@@ -41,7 +48,7 @@ public sealed class HousingTrustMark : ValueObject
 
     public HousingVerificationState State { get; private set; }
 
-    /// <summary>Trust's case identifier. The correlation key an outcome arrives against.</summary>
+    /// <summary>Trust's case: the one that is open, the one the badge rests on, or the last one decided.</summary>
     public Guid? VerificationId { get; private set; }
 
     /// <summary>The badge Trust granted, verbatim. Housing never invents one.</summary>
@@ -59,11 +66,16 @@ public sealed class HousingTrustMark : ValueObject
     /// <summary>Whether a case is open, as far as Housing has heard.</summary>
     public bool IsPending => State == HousingVerificationState.Pending;
 
+    /// <summary>Whether this is the case it names. A page without one names none (24 Dec 2026).</summary>
+    public bool Names(Guid? verificationId) => verificationId is not null && VerificationId == verificationId;
+
     /// <summary>
-    /// Whether a later decision has already been applied. A pending mark holds the moment of asking and not
-    /// of a decision, so no decision is ever older than it.
+    /// Whether this is later news than a decision on that case. A pending mark holds the moment of asking and not
+    /// of a decision, so no decision on its own case is ever older than it, and one on any other always is
+    /// (24 Dec 2026): Trust opens a case only once the last one is decided.
     /// </summary>
-    public bool IsNewerThan(DateTimeOffset decidedAt) => !IsPending && DecidedAt > decidedAt;
+    public bool IsNewerThan(Guid? verificationId, DateTimeOffset decidedAt) =>
+        IsPending ? VerificationId != verificationId : DecidedAt > decidedAt;
 
     /// <summary>
     /// Never verified.

@@ -24,7 +24,7 @@ public interface ISellerProfileRepository
     Task<SellerProfile?> GetBySlugAsync(
         ListingSlug slug, CancellationToken cancellationToken = default);
 
-    /// <summary>The seller a Trust outcome names, found by the case identifier it was stamped with.</summary>
+    /// <summary>The seller whose mark names this case, for a message that does not name the seller.</summary>
     Task<SellerProfile?> GetByVerificationIdAsync(
         Guid verificationId, CancellationToken cancellationToken = default);
 

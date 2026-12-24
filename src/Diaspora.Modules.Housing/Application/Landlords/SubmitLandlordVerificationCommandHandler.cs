@@ -17,7 +17,7 @@ namespace Diaspora.Modules.Housing.Application.Landlords;
 /// </para>
 /// <para>
 /// <b>Somebody who lets as themselves may have been checked already (24 Dec 2026).</b> They are verified at once, by
-/// that check, and nothing is asked of them or of a reviewer.
+/// that check, when a reviewer has read the name on their page as well. When nobody has, that is all that is asked.
 /// </para>
 /// </summary>
 public sealed class SubmitLandlordVerificationCommandHandler
@@ -90,9 +90,12 @@ public sealed class SubmitLandlordVerificationCommandHandler
             return Result.Success();
         }
 
-        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        return asked.IsAnswer && landlord.TrustMark.VerificationId == asked.VerificationId
-            ? Result.Success()
-            : landlord.SubmitForVerification(asked.VerificationId, caller, _clock.UtcNow);
+        // An answer to a reviewer (23 Dec 2026) is on a case that this page asked for already: nothing to record. A page
+        // with a badge does not name that case (24 Dec 2026).
+        return asked.IsAnswer
+            && (landlord.IsVerified || landlord.TrustMark.VerificationId == asked.VerificationId)
+                ? Result.Success()
+                : landlord.SubmitForVerification(
+                    asked.VerificationId, caller, _clock.UtcNow, asked.IsDuplicate);
     }
 }

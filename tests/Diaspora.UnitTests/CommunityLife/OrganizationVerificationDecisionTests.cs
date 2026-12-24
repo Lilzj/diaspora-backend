@@ -92,6 +92,55 @@ public sealed class OrganizationVerificationDecisionTests
         organization.TrustMark.Should().Be(CommunityLifeTrustMark.Submitted(another, Asked));
     }
 
+    // ── One with a badge is checked again (24 Dec 2026) ──────────────────────────────────────
+
+    /// <summary>The owner decided so: the check that gave the badge still stands.</summary>
+    [Fact]
+    public void It_keeps_its_badge_while_another_check_is_open()
+    {
+        var organization = AskedAbout();
+        Decide(organization, OrganizationVerificationState.Verified, Decided);
+        var (mark, modified) = (organization.TrustMark, organization.ModifiedAt);
+        var second = Guid.NewGuid();
+
+        organization.SubmitForVerification(second, organization.CreatedByUserId, Decided.AddDays(1))
+            .IsSuccess.Should().BeTrue();
+
+        organization.TrustMark.Should().Be(mark);
+        organization.ModifiedAt.Should().Be(modified, "readers are sent this time, and nothing they see has changed");
+        organization.SubmitForVerification(
+                second, organization.CreatedByUserId, Decided.AddDays(2), isDuplicate: true)
+            .Error.Should().Be(CommunityLifeErrors.VerificationAlreadyPending);
+    }
+
+    /// <summary>The mark keeps the date Trust gave the check, and a change is announced as of when the page changed.</summary>
+    [Fact]
+    public void Its_badge_moves_to_the_check_that_is_left_without_a_word()
+    {
+        var organization = AskedAbout();
+        var left = Guid.NewGuid();
+
+        organization.ApplyStandingVerification(Verification, "Organization", Decided, Decided.AddDays(1));
+        organization.ApplyStandingVerification(left, "Organization", Decided.AddDays(3), Decided.AddDays(9));
+
+        organization.TrustMark.Should().Be(CommunityLifeTrustMark.FromOutcome(
+            OrganizationVerificationState.Verified, left, "Organization", Decided.AddDays(3), null));
+        Announced(organization).Should().ContainSingle("a reader sees the same badge")
+            .Which.ChangedAt.Should().Be(Decided.AddDays(1));
+    }
+
+    /// <summary>Trust opens a case only when the last one has its answer, so this news is older, whatever its date.</summary>
+    [Fact]
+    public void News_of_an_earlier_check_does_not_end_the_wait_for_this_one()
+    {
+        var organization = AskedAbout();
+
+        organization.ApplyVerificationOutcome(
+            OrganizationVerificationState.Rejected, Guid.NewGuid(), badge: null, "Too blurred to read.", Decided);
+
+        organization.TrustMark.Should().Be(CommunityLifeTrustMark.Submitted(Verification, Asked));
+    }
+
     private static void Decide(Organization organization, OrganizationVerificationState state, DateTimeOffset at) =>
         organization.ApplyVerificationOutcome(state, Verification, "Organization", null, at);
 

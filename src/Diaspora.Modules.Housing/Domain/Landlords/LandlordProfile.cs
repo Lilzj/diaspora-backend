@@ -33,7 +33,7 @@ namespace Diaspora.Modules.Housing.Domain.Landlords;
 /// </para>
 /// </summary>
 public sealed class LandlordProfile
-    : AggregateRoot<LandlordProfileId>, IAuditableEntity, ISoftDeletable
+    : AggregateRoot<LandlordProfileId>, IAuditableEntity, ISoftDeletable, ICheckedPage
 {
     private LandlordProfile(
         LandlordProfileId id,
@@ -183,12 +183,22 @@ public sealed class LandlordProfile
     // Content
     // ════════════════════════════════════════════════════════════════════════════════════════
 
+    /// <summary>
+    /// Revises the page. Whatever is null stays as it is.
+    /// <para>
+    /// <b>A new name takes the badge off (24 Dec 2026),</b> because the two stand side by side and nobody has read this
+    /// one. It keeps the badge only when the caller knows from Trust that somebody has, and says so with
+    /// <paramref name="isNameRead"/>.
+    /// </para>
+    /// </summary>
     public Result<IReadOnlyList<string>> Update(
         int? baseRevision,
+        DateTimeOffset now,
         LandlordIdentity? identity = null,
         LandlordContact? contact = null,
         string? bio = null,
-        string? primaryCountryCode = null)
+        string? primaryCountryCode = null,
+        bool isNameRead = false)
     {
         var guard = EnsureRevision(baseRevision);
 
@@ -206,8 +216,23 @@ public sealed class LandlordProfile
 
         if (identity is not null && identity != Identity)
         {
+            var isAnotherName = identity.ShownName != Identity.ShownName;
+
             Identity = identity;
             changed.Add(nameof(Identity));
+
+            if (isAnotherName && !isNameRead && TrustMark.IsVerified)
+            {
+                // The case and its date stay, so that later news of it is still understood.
+                Show(
+                    HousingTrustMark.FromOutcome(
+                        HousingVerificationState.Unverified,
+                        TrustMark.VerificationId,
+                        badge: null,
+                        TrustMark.DecidedAt ?? now,
+                        reason: null),
+                    now);
+            }
         }
 
         if (contact is not null && contact != Contact)
@@ -315,19 +340,32 @@ public sealed class LandlordProfile
     /// open case when there is one. A different case means the last one was decided, whatever the mark says,
     /// so a landlord left on Pending by a decision nobody heard is repaired by asking again.
     /// </para>
+    /// <para>
+    /// <b>A badge stays while a second check is open (owner, 24 Dec 2026).</b> The one that gave it still stands, so
+    /// nothing changes on the page until there is an answer, and only an approval changes it then.
+    /// </para>
     /// </summary>
+    /// <param name="verificationId">Trust's case.</param>
+    /// <param name="requestedBy">Who asked.</param>
+    /// <param name="now">When.</param>
+    /// <param name="isDuplicate">
+    /// Whether that case was open before. A page with a badge does not name it, so only Trust can say so.
+    /// </param>
     public Result SubmitForVerification(
-        Guid verificationId, UserId requestedBy, DateTimeOffset now)
+        Guid verificationId, UserId requestedBy, DateTimeOffset now, bool isDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
-        if (TrustMark.VerificationId == verificationId)
+        if (TrustMark.VerificationId == verificationId || (isDuplicate && TrustMark.IsVerified))
         {
             return Result.Failure(HousingErrors.VerificationAlreadyPending);
         }
 
-        TrustMark = HousingTrustMark.Submitted(verificationId, now);
-        ModifiedAt = now;
+        if (!TrustMark.IsVerified)
+        {
+            TrustMark = HousingTrustMark.Submitted(verificationId, now);
+            ModifiedAt = now;
+        }
 
         RaiseDomainEvent(new HousingVerificationRequestedDomainEvent
         {
@@ -355,37 +393,17 @@ public sealed class LandlordProfile
         string? reason,
         DateTimeOffset decidedAt)
     {
-        if (TrustMark.IsNewerThan(decidedAt))
+        if (TrustMark.IsNewerThan(verificationId, decidedAt))
         {
             return;
         }
 
-        var previous = TrustMark.State;
-
-        // ModifiedAt is left alone: a decision is not an edit.
-        TrustMark = HousingTrustMark.FromOutcome(state, verificationId, badge, decidedAt, reason);
-
-        if (previous == state)
-        {
-            return;
-        }
-
-        RaiseDomainEvent(new HousingVerificationChangedDomainEvent
-        {
-            LandlordId = Id,
-            ListingId = null,
-            PreviousState = previous,
-            CurrentState = state,
-            VerificationId = verificationId,
-            Badge = badge,
-            Reason = reason,
-            ChangedAt = decidedAt
-        });
+        Show(HousingTrustMark.FromOutcome(state, verificationId, badge, decidedAt, reason), decidedAt);
     }
 
     /// <summary>
-    /// Applies a check that Trust had approved before this landlord asked for one, or before the one they were
-    /// verified by was withdrawn (24 Dec 2026).
+    /// Applies the check that stands (24 Dec 2026): the one just approved, one approved before this landlord asked, or
+    /// the one that is left when another has gone.
     /// <para>
     /// The mark keeps the moment Trust decided, so that a withdrawal counts whenever it arrives. The change is
     /// reported as of now, because that is when the page changed: the notice about it is kept for a while from its
@@ -393,14 +411,58 @@ public sealed class LandlordProfile
     /// </para>
     /// </summary>
     public void ApplyStandingVerification(
-        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now)
+        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now) =>
+        Show(
+            HousingTrustMark.FromOutcome(
+                HousingVerificationState.Verified, verificationId, badge, approvedAt, reason: null),
+            now);
+
+    /// <summary>
+    /// Records how far the reading of the name on the page has come (24 Dec 2026). Whoever lets has been checked, and
+    /// there is no badge until a person has read the name it would stand beside.
+    /// <para>
+    /// The mark that is there has no say in it, as with <see cref="ApplyStandingVerification"/>: Trust has just been
+    /// asked how things stand.
+    /// </para>
+    /// </summary>
+    public void ApplyNameCheck(
+        HousingVerificationState state,
+        Guid verificationId,
+        string? reason,
+        DateTimeOffset at,
+        DateTimeOffset now)
     {
-        var previous = TrustMark.State;
+        ArgumentOutOfRangeException.ThrowIfEqual(state, HousingVerificationState.Verified);
 
-        TrustMark = HousingTrustMark.FromOutcome(
-            HousingVerificationState.Verified, verificationId, badge, approvedAt, reason: null);
+        if (TrustMark.State != state || TrustMark.VerificationId != verificationId)
+        {
+            Show(
+                state == HousingVerificationState.Pending
+                    ? HousingTrustMark.Submitted(verificationId, at)
+                    : HousingTrustMark.FromOutcome(state, verificationId, badge: null, at, reason),
+                now);
+        }
+    }
 
-        if (previous == HousingVerificationState.Verified)
+    /// <summary>
+    /// Puts this mark on the page and announces the change, if a reader or the landlord would see one.
+    /// <para>
+    /// <b>The revision moves with the badge (24 Dec 2026).</b> A name that was typed before the badge came would
+    /// otherwise be saved beside it afterwards. It never moves with a refusal: every reader is sent it, and it would
+    /// tell them. Nor is ModifiedAt touched, because a decision is not an edit.
+    /// </para>
+    /// </summary>
+    private void Show(HousingTrustMark mark, DateTimeOffset changedAt)
+    {
+        var previous = TrustMark;
+        TrustMark = mark;
+
+        if (previous.IsVerified != mark.IsVerified)
+        {
+            Revision++;
+        }
+
+        if (previous.State == mark.State)
         {
             return;
         }
@@ -409,12 +471,12 @@ public sealed class LandlordProfile
         {
             LandlordId = Id,
             ListingId = null,
-            PreviousState = previous,
-            CurrentState = HousingVerificationState.Verified,
-            VerificationId = verificationId,
-            Badge = badge,
-            Reason = null,
-            ChangedAt = now
+            PreviousState = previous.State,
+            CurrentState = mark.State,
+            VerificationId = mark.VerificationId,
+            Badge = mark.Badge,
+            Reason = mark.Reason,
+            ChangedAt = changedAt
         });
     }
 

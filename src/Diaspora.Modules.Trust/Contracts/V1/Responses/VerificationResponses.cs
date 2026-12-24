@@ -57,6 +57,12 @@ public sealed record VerificationResponse
     /// the member.
     /// </summary>
     public Guid? SubjectId { get; init; }
+
+    /// <summary>
+    /// The name that was checked (24 Dec 2026): the one the page showed, or on an identity check what the member was
+    /// called. An approval speaks for this name only. Null where no name belongs to the check, and on earlier ones.
+    /// </summary>
+    public string? SubjectName { get; init; }
 }
 
 /// <summary>
@@ -106,14 +112,48 @@ public sealed record VerificationDetailResponse
     /// The member's name as the platform knows them. Staff only — a reviewer deciding a claim
     /// about a person needs to know who the person is, and an identifier tells them nothing.
     /// Null for the member themselves, and when the name cannot be resolved.
+    /// <para>
+    /// On an identity check it is the name they sent it under (24 Dec 2026), because that is the one an approval speaks
+    /// for.
+    /// </para>
     /// </summary>
     public string? MemberName { get; init; }
+
+    /// <summary>
+    /// What the member is called now, when they have changed their name since they sent an identity check (24 Dec 2026).
+    /// Staff only.
+    /// </summary>
+    public string? MemberNameNow { get; init; }
+
+    /// <summary>
+    /// On a check of the name on a page, the check that stands behind the page (24 Dec 2026). Staff only, and null when
+    /// none stands.
+    /// </summary>
+    public PageProofResponse? ProvenBy { get; init; }
 
     /// <summary>
     /// A short-lived link to the selfie taken with the submission, for comparison against the
     /// document's photograph. Staff only; null when none was taken or it cannot be served.
     /// </summary>
     public string? SelfieUrl { get; init; }
+}
+
+/// <summary>
+/// Who or what is behind a page, by the check that proved it (24 Dec 2026). The reviewer of its name holds the two names
+/// side by side, because the papers of that check are deleted thirty days after its answer.
+/// </summary>
+public sealed record PageProofResponse
+{
+    /// <summary>That check, which has a sheet of its own.</summary>
+    public required Guid VerificationId { get; init; }
+
+    /// <summary><c>Identity</c> for a page run by a person, and <c>Business</c> for one run by a business.</summary>
+    public required string Type { get; init; }
+
+    /// <summary>The name it was approved under. Null when it was approved before names were kept.</summary>
+    public string? Name { get; init; }
+
+    public required DateTimeOffset ApprovedAt { get; init; }
 }
 
 /// <summary>

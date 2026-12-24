@@ -1214,19 +1214,32 @@ public sealed class Organization
     /// open case when there is one. A different case means the last one was decided, whatever the mark says,
     /// so an organization left on Pending by a decision nobody heard is repaired by asking again.
     /// </para>
+    /// <para>
+    /// <b>A badge stays while a second check is open (owner, 24 Dec 2026).</b> The one that gave it still stands, so
+    /// nothing changes on the page until there is an answer, and only an approval changes it then.
+    /// </para>
     /// </summary>
+    /// <param name="verificationId">Trust's case.</param>
+    /// <param name="requestedBy">Who asked.</param>
+    /// <param name="now">When.</param>
+    /// <param name="isDuplicate">
+    /// Whether that case was open before. A page with a badge does not name it, so only Trust can say so.
+    /// </param>
     public Result SubmitForVerification(
-        Guid verificationId, UserId requestedBy, DateTimeOffset now)
+        Guid verificationId, UserId requestedBy, DateTimeOffset now, bool isDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
-        if (TrustMark.VerificationId == verificationId)
+        if (TrustMark.VerificationId == verificationId || (isDuplicate && TrustMark.IsVerified))
         {
             return Result.Failure(CommunityLifeErrors.VerificationAlreadyPending);
         }
 
-        TrustMark = CommunityLifeTrustMark.Submitted(verificationId, now);
-        ModifiedAt = now;
+        if (!TrustMark.IsVerified)
+        {
+            TrustMark = CommunityLifeTrustMark.Submitted(verificationId, now);
+            ModifiedAt = now;
+        }
 
         RaiseDomainEvent(new OrganizationVerificationRequestedDomainEvent
         {
@@ -1239,8 +1252,8 @@ public sealed class Organization
     }
 
     /// <summary>
-    /// Applies Trust's decision. The only route to a verified organization, and called only from
-    /// the Trust outcome handler.
+    /// Applies Trust's decision. Called only from the Trust outcome handler, and beside
+    /// <see cref="ApplyStandingVerification"/> the only route to a verified organization.
     /// <para>
     /// A decision can be delivered late or twice, so one older than the last one applied is ignored: an old
     /// approval must not restore a badge Trust has since withdrawn.
@@ -1253,7 +1266,7 @@ public sealed class Organization
         string? reason,
         DateTimeOffset decidedAt)
     {
-        if (TrustMark.IsNewerThan(decidedAt))
+        if (TrustMark.IsNewerThan(verificationId, decidedAt))
         {
             return;
         }
@@ -1278,6 +1291,35 @@ public sealed class Organization
             Badge = badge,
             Reason = reason,
             ChangedAt = decidedAt
+        });
+    }
+
+    /// <summary>
+    /// Applies the check that stands (24 Dec 2026): the one just approved, or the one that is left when another has
+    /// gone. The mark keeps the moment Trust decided, and the change is announced as of now.
+    /// </summary>
+    public void ApplyStandingVerification(
+        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now)
+    {
+        var previous = TrustMark.State;
+
+        TrustMark = CommunityLifeTrustMark.FromOutcome(
+            OrganizationVerificationState.Verified, verificationId, badge, approvedAt, reason: null);
+
+        if (previous == OrganizationVerificationState.Verified)
+        {
+            return;
+        }
+
+        RaiseDomainEvent(new OrganizationVerificationChangedDomainEvent
+        {
+            OrganizationId = Id,
+            PreviousState = previous,
+            CurrentState = OrganizationVerificationState.Verified,
+            VerificationId = verificationId,
+            Badge = badge,
+            Reason = null,
+            ChangedAt = now
         });
     }
 

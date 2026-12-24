@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Location.V1;
+using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Modules.Location.Domain.Residency;
 using Diaspora.Modules.Location.Observability;
 using Diaspora.SharedKernel.Identity;
@@ -8,9 +9,9 @@ namespace Diaspora.Modules.Location.Application.Services;
 /// <summary>
 /// Applies a Trust decision to the residency projection.
 /// <para>
-/// Shared by all four verification event handlers rather than repeated in each. The
-/// get-or-create and the out-of-order guard are the same in every one of them, and four
-/// copies of an ordering check is three chances to omit it — which would let a retried
+/// Shared by all five verification event handlers rather than repeated in each. The
+/// get-or-create and the out-of-order guard are the same in every one of them, and five
+/// copies of an ordering check is four chances to omit it — which would let a retried
 /// approval resurrect a revocation.
 /// </para>
 /// </summary>
@@ -64,6 +65,34 @@ public sealed class ResidencyProjector
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Records that the residency rests on the member's other check on the same country (24 Dec 2026), whatever became of
+    /// the one there is news of. The row names one check, so it used to go with either of them.
+    /// </summary>
+    /// <param name="decidedAt">When that news was made, and not when the other check was approved: it was true then.</param>
+    /// <returns>True when the projection changed and a save is warranted.</returns>
+    public Task<bool> RestOnAsync(
+        Guid userId,
+        string countryCode,
+        StandingVerification other,
+        DateTimeOffset decidedAt,
+        DateTimeOffset observedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+
+        return ApplyAsync(
+            userId,
+            countryCode,
+            ResidencyVerificationState.Verified,
+            other.VerificationId,
+            decidedAt,
+            observedAt,
+            other.ExpiresAt,
+            reason: null,
+            cancellationToken);
     }
 
     /// <summary>

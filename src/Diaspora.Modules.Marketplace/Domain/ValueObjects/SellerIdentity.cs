@@ -55,6 +55,12 @@ public sealed class SellerIdentity : ValueObject
     /// <summary>What goes to Trust: the legal name where there is one, the trading name otherwise.</summary>
     public string VerifiableName => LegalName ?? DisplayName;
 
+    /// <summary>
+    /// What a buyer sees, and so what a person reads before there is a badge beside it (24 Dec 2026). Never the
+    /// registered name, which is for the seller and for Trust.
+    /// </summary>
+    public string ShownName => DisplayName;
+
     public static Result<SellerIdentity> Create(
         string? displayName,
         string? legalName,

@@ -95,11 +95,20 @@ public sealed class TrustModule : IPlatformModule
         services.AddScoped<
             Diaspora.Contracts.Trust.V1.Verification.IMemberVerificationReader,
             Application.Services.MemberVerificationReader>();
+
+        // 24 Dec 2026. Whether a person has read the name on a page, for the modules whose pages carry a badge.
+        services.AddScoped<Application.Services.PageNameChecks>();
+        services.AddScoped<Diaspora.Contracts.Trust.V1.Verification.IPageNameChecks>(
+            services => services.GetRequiredService<Application.Services.PageNameChecks>());
     }
 
     private static void RegisterRepositories(IServiceCollection services)
     {
-        services.AddScoped<IVerificationRequestRepository, VerificationRequestRepository>();
+        services.AddScoped<VerificationRequestRepository>();
+        services.AddScoped<IVerificationRequestRepository>(
+            services => services.GetRequiredService<VerificationRequestRepository>());
+        services.AddScoped<IPageVerifications>(
+            services => services.GetRequiredService<VerificationRequestRepository>());
         services.AddScoped<ITrustProfileRepository, TrustProfileRepository>();
         services.AddScoped<IReputationProfileRepository, ReputationProfileRepository>();
         services.AddScoped<IAppealRepository, AppealRepository>();

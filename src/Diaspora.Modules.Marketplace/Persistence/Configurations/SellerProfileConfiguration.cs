@@ -104,6 +104,7 @@ public sealed class SellerProfileConfiguration : IEntityTypeConfiguration<Seller
                 .HasMaxLength(MarketplaceLimits.MaxSellerBio);
 
             identity.Ignore(value => value.VerifiableName);
+            identity.Ignore(value => value.ShownName);
 
             identity.HasIndex(value => value.DisplayName)
                 .HasDatabaseName("ix_marketplace_sellers_display_name");
@@ -180,7 +181,7 @@ public sealed class SellerProfileConfiguration : IEntityTypeConfiguration<Seller
 
             mark.Ignore(value => value.IsVerified);
 
-            // How a Trust outcome finds the seller that raised the claim.
+            // For a message from Trust that names the case and not the page.
             mark.HasIndex(value => value.VerificationId)
                 .HasDatabaseName("ix_marketplace_sellers_verification_id");
 

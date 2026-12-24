@@ -65,6 +65,7 @@ public sealed class TrustErasureDomainTests
         check.SelfieStorageKey.Should().BeNull();
         check.SupportingNotes.Should().BeNull();
         check.SubmissionMetadata.Should().BeNull();
+        check.SubjectName.Should().BeNull();
         check.Nationality.Should().BeNull();
         check.ResidenceCountry.Should().BeNull();
         check.TargetCountry.Should().BeNull();
@@ -324,7 +325,12 @@ public sealed class TrustErasureDomainTests
     private static VerificationRequest CheckThatWas(string history)
     {
         var check = VerificationRequest.Open(Member, VerificationType.Organization, Now.AddDays(-20))
-            .WithSubject("Organization", Guid.NewGuid(), requestedBy: "CommunityLife", metadata: "legalName=Harbour")
+            .WithSubject(
+                "Organization",
+                Guid.NewGuid(),
+                requestedBy: "CommunityLife",
+                metadata: "legalName=Harbour",
+                name: "Harbour House")
             .WithDiasporaClaim("GH", "GB")
             .WithNotes("I am the treasurer.")
             .WithResidencyClaim("GB", new DateOnly(2019, 3, 1), ["Housing"])

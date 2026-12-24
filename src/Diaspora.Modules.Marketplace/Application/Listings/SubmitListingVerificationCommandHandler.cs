@@ -13,9 +13,9 @@ namespace Diaspora.Modules.Marketplace.Application.Listings;
 /// <summary>
 /// Sends a listing-level verification claim to Trust and records that it went.
 /// <para>
-/// <b>Trust is asked first and the listing is stamped second, deliberately.</b> The case identifier
-/// Trust returns is what lets an outcome find this listing again — Trust's events name a case, and
-/// a claim recorded without one is a claim whose approval arrives with nowhere to land.
+/// <b>Trust is asked first and the listing is stamped second, deliberately.</b> A listing that names no
+/// case hears nothing from Trust, so a claim recorded without one is a claim whose approval arrives with
+/// nowhere to land.
 /// </para>
 /// </summary>
 public sealed class SubmitListingVerificationCommandHandler
@@ -80,11 +80,13 @@ public sealed class SubmitListingVerificationCommandHandler
         }
 
         var verificationId = submitted.Value.VerificationId;
+        var mark = listing.TrustMark;
 
-        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        var recorded = submitted.Value.IsAnswer && listing.TrustMark.VerificationId == verificationId
+        // An answer to a reviewer (23 Dec 2026) is on a case that this page asked for already: nothing to record. A page
+        // with a badge does not name that case (24 Dec 2026).
+        var recorded = submitted.Value.IsAnswer && (mark.IsVerified || mark.VerificationId == verificationId)
             ? Result.Success()
-            : listing.SubmitForVerification(_clock.UtcNow, caller, verificationId);
+            : listing.SubmitForVerification(_clock.UtcNow, caller, verificationId, submitted.Value.IsDuplicate);
 
         if (recorded.IsFailure)
         {

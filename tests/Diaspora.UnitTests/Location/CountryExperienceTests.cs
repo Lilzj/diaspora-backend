@@ -251,6 +251,7 @@ public sealed class CountryExperienceTests
     [Theory]
     [InlineData(ResidencyVerificationState.UnderReview)]
     [InlineData(ResidencyVerificationState.Unverified)]
+    [InlineData(ResidencyVerificationState.Rejected)]
     public void A_later_check_that_proves_nothing_leaves_a_proven_country_proven(ResidencyVerificationState state)
     {
         var residency = VerifiedResidency.For(UserId.New(), CountryCode.Create("GB"));
@@ -266,6 +267,22 @@ public sealed class CountryExperienceTests
 
         residency.Apply(state, Guid.NewGuid(), decidedAt: Now.AddDays(2), observedAt: Now.AddDays(2)).Should().BeTrue();
         residency.State.Should().Be(state, "the earlier one has run out by then");
+    }
+
+    /// <summary>What a proven country is kept from is news of another check. News of its own always counts.</summary>
+    [Fact]
+    public void A_refusal_of_the_check_that_proved_a_country_ends_it()
+    {
+        var residency = VerifiedResidency.For(UserId.New(), CountryCode.Create("GB"));
+        var verificationId = Guid.NewGuid();
+
+        residency.Apply(
+            ResidencyVerificationState.Verified, verificationId,
+            decidedAt: Now.AddDays(-1), observedAt: Now);
+
+        residency.Apply(ResidencyVerificationState.Rejected, verificationId, decidedAt: Now, observedAt: Now)
+            .Should().BeTrue();
+        residency.State.Should().Be(ResidencyVerificationState.Rejected);
     }
 
     [Fact]

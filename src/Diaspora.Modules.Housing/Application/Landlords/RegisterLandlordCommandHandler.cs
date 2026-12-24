@@ -152,7 +152,7 @@ public sealed class RegisterLandlordCommandHandler
 
         if (!string.IsNullOrWhiteSpace(request.Bio))
         {
-            profile.Value.Update(baseRevision: null, bio: request.Bio);
+            profile.Value.Update(baseRevision: null, _clock.UtcNow, bio: request.Bio);
         }
 
         await _landlords.AddAsync(profile.Value, cancellationToken);

@@ -77,11 +77,12 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
         var staff = Signed((await SignInAsRoleAsync("Moderator")).Auth.Tokens.AccessToken);
         var listing = await PublishAsync(seller);
         var path = $"{Root}/listings/{listing.ListingId}";
+        var check = Guid.NewGuid();
 
         foreach (var state in Enum.GetValues<ListingVerificationState>())
         {
             await ChangeAsync(listing.ListingId, row => row.ApplyVerificationDecision(
-                state, Guid.NewGuid(), "Organization", Sentence, DateTimeOffset.UtcNow).IsSuccess);
+                state, check, "Organization", Sentence, DateTimeOffset.UtcNow).IsSuccess);
 
             var proven = state == ListingVerificationState.Verified;
             var told = (await ReadAsync(seller, path)).Page.Trust;
@@ -136,10 +137,11 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
     }
 
     /// <summary>Registers the member as a seller, with one listing for sale.</summary>
-    internal static async Task<ListingResponse> PublishAsync(HttpClient seller, string kind = "Individual")
+    internal static async Task<ListingResponse> PublishAsync(
+        HttpClient seller, string kind = "Individual", string displayName = "Port Louis Cycles")
     {
         await BodyAsync(await seller.PostAsJsonAsync(
-            $"{Root}/sellers", new { displayName = "Port Louis Cycles", countryCode = "MU", kind }, JsonOptions));
+            $"{Root}/sellers", new { displayName, countryCode = "MU", kind }, JsonOptions));
 
         var created = await seller.PostAsJsonAsync($"{Root}/listings", new
         {

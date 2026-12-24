@@ -28,11 +28,14 @@ public sealed class TrustVerificationRefusedHandler :
         var refusal = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            refusal.VerificationId,
-            OrganizationVerificationState.Rejected,
-            badge: null,
-            refusal.Details ?? refusal.ReasonCode,
-            refusal.RejectedAt,
+            new TrustOutcome
+            {
+                VerificationId = refusal.VerificationId,
+                SubjectId = refusal.SubjectId,
+                State = OrganizationVerificationState.Rejected,
+                Reason = refusal.Details ?? refusal.ReasonCode,
+                DecidedAt = refusal.RejectedAt
+            },
             cancellationToken);
     }
 
@@ -45,11 +48,14 @@ public sealed class TrustVerificationRefusedHandler :
         var withdrawal = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            withdrawal.VerificationId,
-            OrganizationVerificationState.Revoked,
-            badge: null,
-            withdrawal.Reason,
-            withdrawal.RevokedAt,
+            new TrustOutcome
+            {
+                VerificationId = withdrawal.VerificationId,
+                SubjectId = withdrawal.SubjectId,
+                State = OrganizationVerificationState.Revoked,
+                Reason = withdrawal.Reason,
+                DecidedAt = withdrawal.RevokedAt
+            },
             cancellationToken);
     }
 
@@ -62,11 +68,14 @@ public sealed class TrustVerificationRefusedHandler :
         var expiry = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            expiry.VerificationId,
-            OrganizationVerificationState.Expired,
-            badge: null,
-            "The verification has run out. Ask again to renew it.",
-            expiry.ExpiredAt,
+            new TrustOutcome
+            {
+                VerificationId = expiry.VerificationId,
+                SubjectId = expiry.SubjectId,
+                State = OrganizationVerificationState.Expired,
+                Reason = "The verification has run out. Ask again to renew it.",
+                DecidedAt = expiry.ExpiredAt
+            },
             cancellationToken);
     }
 }

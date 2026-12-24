@@ -64,8 +64,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification). 1,888 until
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).
         // 1,940 until 24 Dec 2026, when one that had run out could be published again (Publish); 1,983 until later
-        // that day, when one our team had hidden could not.
-        ("MarketplaceListing", 1991),
+        // that day, when one our team had hidden could not; 1,991 until its badge began to last as long as one approved
+        // check on it stands (ApplyStandingVerification).
+        ("MarketplaceListing", 2028),
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner); 1,792 until PR 5b, when
         // what a reviewer wrote about it had to go as well; 1,798 until 24 Dec 2026, when one past its closing date
@@ -76,20 +77,24 @@ public sealed class AggregateSurfaceArchitectureTests
         // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,
         // ForgetLandlord), and a unit held on a deleted one had to come back (SettleUnits); 1,574 until 24 Dec 2026,
         // when one that had been let got its units back by being published again (EnsurePublishable, Publish);
-        // 1,644 until later that day, when that began to be announced too.
-        ("HousingListing", 1645),
+        // 1,644 until later that day, when that began to be announced too; 1,645 until its badge began to last as
+        // long as one approved check on it stands (ApplyStandingVerification).
+        ("HousingListing", 1688),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
         // when opening one to everybody began to announce it (SetVisibility, Announce).
         ("CommunityEvent", 1621),
         // 1,409 until 23 Dec 2026, when an erasure needed to take what a reviewer wrote off one that stays because
-        // other members built on it (HoldsAnUngrantedCheck, ForgetUngrantedCheck).
-        ("Guide", 1438),
+        // other members built on it (HoldsAnUngrantedCheck, ForgetUngrantedCheck). 1,438 until 24 Dec 2026, when its
+        // badge began to last as long as one approved check on it stands (ApplyStandingVerification).
+        ("Guide", 1497),
         // 1,297 until 22 Dec 2026 (PR 4b), when an erasure needed the same of an organization that is closed
         // (ForgetContact, ForgetMember); 1,345 until later that day, when it began to hear Trust's decisions
         // too, as on a home; 1,360 until it could be private from its first day (Publish, Announce, SetVisibility);
-        // 1,403 until PR 5b, when what a reviewer wrote about a closed one had to go with its contact details.
-        ("Organization", 1414),
+        // 1,403 until PR 5b, when what a reviewer wrote about a closed one had to go with its contact details; 1,414
+        // until 24 Dec 2026, when its badge began to last as long as one approved check on it stands
+        // (ApplyStandingVerification).
+        ("Organization", 1456),
         ("OfficialNotice", 1209),
         // 1,042 until 23 Dec 2026 (PR 6), when an erasure needed to take a member's name off a report they had
         // made and leave the report, and to put a case whose appeal they withdrew back where it stood
@@ -109,8 +114,10 @@ public sealed class AggregateSurfaceArchitectureTests
         // (PartiallyApprove), and an erasure needed to take what the member sent off a check that stays
         // (WasEverGranted, ForgetWhatWasSent, DropAppeal, ForgetReviewer). 840 until later that day, when a reviewer
         // who asks for more could be answered (Answer, HasFile, HasWords). 913 until 24 Dec 2026, when a refusal, a
-        // question and a withdrawal began to keep the note for the team (Reject, RequestMoreInformation, Revoke).
-        ("VerificationRequest", 926),
+        // question and a withdrawal began to keep the note for the team (Reject, RequestMoreInformation, Revoke); 926
+        // until later that day, when a check began to keep the name it was sent under, and one on a name that is gone
+        // could be taken back (WithSubject, TakeBack).
+        ("VerificationRequest", 970),
         ("CandidateProfile", 906),
         // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
         // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still

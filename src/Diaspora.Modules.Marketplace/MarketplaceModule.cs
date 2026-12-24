@@ -149,6 +149,7 @@ public sealed class MarketplaceModule : IPlatformModule
         // a handler injecting another handler fails provider validation at startup and takes every
         // other module down with it.
         services.AddScoped<TrustOutcomeApplier>();
+        services.AddScoped<SellerNames>();
 
         // The cross-module adapters. One class per foreign module, and no other class in B10 holds
         // a reference to any of them.

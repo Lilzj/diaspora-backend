@@ -105,13 +105,14 @@ public sealed class SubmitOrganizationVerificationCommandHandler
             return Result.Failure<OrganizationResponse>(submitted.Error);
         }
 
-        var (verificationId, isAnswer) = submitted.Value;
+        var (verificationId, isAnswer, isDuplicate) = submitted.Value;
+        var mark = organization.TrustMark;
 
-        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record but
-        // the evidence, which was attached above.
-        var marked = isAnswer && organization.TrustMark.VerificationId == verificationId
+        // An answer to a reviewer (23 Dec 2026) is on a case that this page asked for already: nothing to record but
+        // the evidence, which was attached above. A page with a badge does not name that case (24 Dec 2026).
+        var marked = isAnswer && (mark.IsVerified || mark.VerificationId == verificationId)
             ? Result.Success()
-            : organization.SubmitForVerification(verificationId, caller.Value, now);
+            : organization.SubmitForVerification(verificationId, caller.Value, now, isDuplicate);
 
         if (marked.IsFailure)
         {

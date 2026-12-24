@@ -1,11 +1,15 @@
 namespace Diaspora.Contracts.Trust.V1.Verification;
 
 /// <summary>
-/// Read access to the checks a member has passed, for modules that compose after Trust (24 Dec 2026).
+/// Read access to the checks a member or a page has passed, for modules that compose after Trust (24 Dec 2026).
 /// <para>
 /// <b>So that nobody has to prove the same thing twice.</b> A landlord or a seller who trades as themselves is checked
 /// as a person. Somebody whose identity Trust had approved already was told to send their papers again, because a
 /// module could ask for a check and had no way to learn that one stands.
+/// </para>
+/// <para>
+/// <b>And so that a page keeps what it has proven.</b> It can be checked again, and it keeps one case. Its badge goes
+/// with the last approved check on it, which only Trust can name.
 /// </para>
 /// <para>
 /// <b>Read only, and apart from <c>ITrustVerificationSubmission</c> on purpose.</b> Asking still answers with a case and
@@ -27,6 +31,16 @@ public interface IMemberVerificationReader
     /// <param name="cancellationToken">Stops the read.</param>
     Task<StandingVerification?> FindStandingAsync(
         Guid memberUserId, string verificationType, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The approved check on this page, whoever asked for it, or null when none stands. Of several, the one that will
+    /// stand longest, and of two that last as long, the one decided last. Never one on its name alone, which says nothing
+    /// about who is behind the page: <see cref="IPageNameChecks"/> answers for that.
+    /// </summary>
+    /// <param name="subjectId">What the page was submitted as: the <c>SubjectId</c> of its checks.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    Task<StandingVerification?> FindStandingOnPageAsync(
+        Guid subjectId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A check that Trust approved and that has neither run out nor been withdrawn.</summary>

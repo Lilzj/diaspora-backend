@@ -18774,6 +18774,10 @@ namespace Diaspora.Persistence.Migrations
                     b.Property<Guid?>("SubjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("SubjectName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("SubjectType")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

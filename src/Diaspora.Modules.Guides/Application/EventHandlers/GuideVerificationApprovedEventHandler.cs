@@ -6,7 +6,7 @@ using Diaspora.Modules.Guides.Domain.Enums;
 namespace Diaspora.Modules.Guides.Application.EventHandlers;
 
 /// <summary>
-/// Trust granted a verification. Projects it onto the guide that claimed it.
+/// Trust granted a verification. Projects it onto the guide it is about.
 /// <para>
 /// Derives from <see cref="IntegrationEventHandler{T}"/> rather than the domain-event base,
 /// which since B1.2 is what the compiler enforces: this is a published contract from another
@@ -25,10 +25,9 @@ public sealed class GuideVerificationApprovedEventHandler
     /// <b>One module subscribes to one published contract exactly once, and the platform
     /// fails the build otherwise.</b> Two handlers for one Trust decision would be two
     /// subscriptions racing over the same delivery, and the architecture suite catches it —
-    /// which is how B8.2 found out that adding its own was wrong. Both projectors correlate on
-    /// the case identifier they stored at submission, so each silently ignores what is not its
-    /// own; a Trust decision about a guide reaches the guide, and one about a ministry reaches
-    /// the register.
+    /// which is how B8.2 found out that adding its own was wrong. Both projectors look the
+    /// subject up, so each silently ignores what is not its own; a Trust decision about a guide
+    /// reaches the guide, and one about a ministry reaches the register.
     /// </para>
     /// </summary>
     private readonly AuthorityVerificationProjector _authorities;
@@ -52,6 +51,7 @@ public sealed class GuideVerificationApprovedEventHandler
         {
             await _projector.ApplyAsync(
                 integrationEvent.VerificationId,
+                integrationEvent.SubjectId,
                 integrationEvent.VerificationType,
                 GuideVerificationState.None,
                 integrationEvent.ApprovedAt,
@@ -63,6 +63,7 @@ public sealed class GuideVerificationApprovedEventHandler
 
         await _projector.ApplyAsync(
             integrationEvent.VerificationId,
+            integrationEvent.SubjectId,
             integrationEvent.VerificationType,
             GuideVerificationState.Verified,
             integrationEvent.ApprovedAt,
@@ -71,6 +72,7 @@ public sealed class GuideVerificationApprovedEventHandler
         await _authorities.ApplyAsync(
             integrationEvent.VerificationType,
             integrationEvent.VerificationId,
+            integrationEvent.SubjectId,
             verified: true,
             cancellationToken);
     }

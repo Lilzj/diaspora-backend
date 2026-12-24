@@ -4,6 +4,7 @@ using Diaspora.Modules.Housing.Contracts.V1.Requests;
 using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Landlords;
 using Diaspora.Modules.Housing.Domain.Listings;
+using Diaspora.Modules.Housing.Domain.ValueObjects;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Logging;
@@ -42,19 +43,25 @@ namespace Diaspora.Modules.Housing.Infrastructure.Trust;
 public sealed class HousingTrustVerificationProvider
 {
     /// <summary>The check on a person, which is the check on somebody who lets as themselves.</summary>
-    private const string Identity = "Identity";
+    public const string Identity = "Identity";
+
+    /// <summary>The check on the name a page shows. It says nothing about who is behind it (24 Dec 2026).</summary>
+    public const string PageName = "PageName";
 
     private readonly ITrustVerificationSubmission? _submission;
     private readonly IMemberVerificationReader? _verifications;
+    private readonly IPageNameChecks? _names;
     private readonly ILogger<HousingTrustVerificationProvider> _logger;
 
     public HousingTrustVerificationProvider(
         ILogger<HousingTrustVerificationProvider> logger,
         ITrustVerificationSubmission? submission = null,
-        IMemberVerificationReader? verifications = null)
+        IMemberVerificationReader? verifications = null,
+        IPageNameChecks? names = null)
     {
         _submission = submission;
         _verifications = verifications;
+        _names = names;
         _logger = logger;
     }
 
@@ -62,17 +69,65 @@ public sealed class HousingTrustVerificationProvider
     public bool IsAvailable => _submission is not null;
 
     /// <summary>
-    /// The approved check that verifies this landlord, or null when none stands (24 Dec 2026). Only somebody who lets as
-    /// themselves can have one: a business may have changed since it was checked.
+    /// The approved check that verifies this landlord, or null when none stands (24 Dec 2026): on the business, or on
+    /// the person who lets as themselves.
+    /// <para>
+    /// For a badge that is there already. It answers nobody who asks for one: a business may have changed since it was
+    /// checked, so somebody has to read what it sends now.
+    /// </para>
     /// </summary>
     public async Task<StandingVerification?> FindStandingAsync(
         LandlordProfile landlord, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(landlord);
 
-        return landlord.IsBusiness || _verifications is null
-            ? null
+        if (_verifications is null)
+        {
+            return null;
+        }
+
+        return landlord.IsBusiness
+            ? await _verifications.FindStandingOnPageAsync(landlord.Id.Value, cancellationToken)
             : await _verifications.FindStandingAsync(landlord.OwnerUserId.Value, Identity, cancellationToken);
+    }
+
+    /// <summary>
+    /// How far the reading of a name for this landlord's page has come, or null when nobody has been asked to read it
+    /// (24 Dec 2026). It may be a name the page is only about to have.
+    /// </summary>
+    public async Task<PageNameCheck?> FindNameAsync(
+        LandlordProfile landlord, LandlordIdentity identity, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(landlord);
+        ArgumentNullException.ThrowIfNull(identity);
+
+        return _names is null
+            ? null
+            : await _names.FindAsync(
+                landlord.Id.Value, identity.ShownName, landlord.OwnerUserId.Value, cancellationToken);
+    }
+
+    /// <summary>Takes every name this page does not show any more off the reviewers' list (24 Dec 2026).</summary>
+    public async Task TakeBackOtherNamesAsync(
+        LandlordProfile landlord, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(landlord);
+
+        if (_names is not null)
+        {
+            await _names.TakeBackOthersAsync(landlord.Id.Value, landlord.Identity.ShownName, cancellationToken);
+        }
+    }
+
+    /// <summary>The approved check on this property, or null when none stands (24 Dec 2026).</summary>
+    public async Task<StandingVerification?> FindStandingAsync(
+        HousingListing listing, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+
+        return _verifications is null
+            ? null
+            : await _verifications.FindStandingOnPageAsync(listing.Id.Value, cancellationToken);
     }
 
     /// <summary>
@@ -86,6 +141,10 @@ public sealed class HousingTrustVerificationProvider
     /// <b>An individual is checked as a person, and once is enough (24 Dec 2026).</b> Somebody whose identity
     /// Trust has approved is answered with that check. Anybody else sends a selfie with their document, or
     /// asks while an identity check of theirs is open, and the profile then hears that decision.
+    /// </para>
+    /// <para>
+    /// <b>Once somebody has been checked, a name that nobody has read is all there is to ask about (24 Dec 2026).</b>
+    /// What the landlord sends goes to whoever reads the name, and none of it is required.
     /// </para>
     /// <para>
     /// The registration number and legal name go in the opaque metadata bag, where Trust displays
@@ -105,9 +164,91 @@ public sealed class HousingTrustVerificationProvider
 
         var isBusiness = landlord.IsBusiness;
 
+        return await AskAsync(isBusiness ? "Business" : Identity, async trust =>
+        {
+            var standing = await FindStandingAsync(landlord, cancellationToken);
+            var name = await FindNameAsync(landlord, landlord.Identity, cancellationToken);
+
+            // A business that asks is checked again, because it may have changed, unless its page waits for its name alone.
+            if (standing is not null
+                && name is not { State: PageNameState.Read }
+                && (!isBusiness || landlord.TrustMark.Names(name?.VerificationId)))
+            {
+                return await SendAsync(trust, AboutTheName(landlord, sent), cancellationToken);
+            }
+
+            if (standing is not null && !isBusiness)
+            {
+                return Result.Success(new HousingVerificationCase
+                {
+                    VerificationId = standing.VerificationId,
+                    Standing = standing
+                });
+            }
+
+            return await SendAsync(
+                trust,
+                new TrustVerificationSubmissionRequest
+                {
+                    VerificationType = isBusiness ? "Business" : Identity,
+                    SubmittedBy = requestedBy.Value,
+                    Subject = isBusiness
+                        ? TrustVerificationSubject.For(
+                            TrustVerificationSubjectTypes.Business, landlord.Id.Value, landlord.Identity.ShownName)
+                        : TrustVerificationSubject.For(
+                            TrustVerificationSubjectTypes.Member, landlord.OwnerUserId.Value),
+                    Evidence = Evidence(sent, isBusiness ? "BusinessRegistration" : "NationalId"),
+                    SelfieMediaId = isBusiness ? null : sent.SelfieMediaId,
+                    SupportingNotes = sent.Notes,
+                    RequestedBy = HousingModuleMetadata.Name,
+                    CountryCode = landlord.PrimaryCountryCode,
+                    Metadata = Describe(landlord)
+                },
+                cancellationToken);
+        });
+    }
+
+    /// <summary>
+    /// Asks Trust to have the name on a landlord's page read, with nothing for the landlord to send (24 Dec 2026). For a
+    /// page whose landlord has been checked, and shows a name that nobody has read.
+    /// </summary>
+    public async Task<Result<HousingVerificationCase>> SubmitNameAsync(
+        LandlordProfile landlord, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(landlord);
+
+        return await AskAsync(
+            PageName,
+            trust => SendAsync(
+                trust, AboutTheName(landlord, new SubmitHousingVerificationRequest()), cancellationToken));
+    }
+
+    /// <summary>
+    /// The question whether the page may show its name. It is the landlord's own, so it is filed under them, also when it
+    /// is a rename or a decision of Trust's that brings it up.
+    /// </summary>
+    private static TrustVerificationSubmissionRequest AboutTheName(
+        LandlordProfile landlord, SubmitHousingVerificationRequest sent) =>
+        new()
+        {
+            VerificationType = PageName,
+            SubmittedBy = landlord.OwnerUserId.Value,
+            Subject = TrustVerificationSubject.For(
+                TrustVerificationSubjectTypes.LandlordProfile, landlord.Id.Value, landlord.Identity.ShownName),
+            Evidence = Evidence(sent, landlord.IsBusiness ? "BusinessRegistration" : "NationalId"),
+            SupportingNotes = sent.Notes,
+            RequestedBy = HousingModuleMetadata.Name,
+            CountryCode = landlord.PrimaryCountryCode,
+            Metadata = Describe(landlord)
+        };
+
+    /// <summary>What a reviewer is told of the landlord: the name on their papers and the one on their page.</summary>
+    private static Dictionary<string, string> Describe(LandlordProfile landlord)
+    {
         var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["landlordName"] = landlord.Identity.VerifiableName,
+            ["shownAs"] = landlord.Identity.ShownName,
             ["landlordKind"] = landlord.Identity.Kind.ToString(),
             ["slug"] = landlord.Slug.Value
         };
@@ -122,24 +263,7 @@ public sealed class HousingTrustVerificationProvider
             metadata["providerId"] = providerId.ToString();
         }
 
-        return await SubmitAsync(
-            new TrustVerificationSubmissionRequest
-            {
-                VerificationType = isBusiness ? "Business" : Identity,
-                SubmittedBy = requestedBy.Value,
-                Subject = TrustVerificationSubject.For(
-                    isBusiness
-                        ? TrustVerificationSubjectTypes.Business
-                        : TrustVerificationSubjectTypes.Member,
-                    isBusiness ? landlord.Id.Value : landlord.OwnerUserId.Value),
-                Evidence = Evidence(sent, isBusiness ? "BusinessRegistration" : "NationalId"),
-                SelfieMediaId = isBusiness ? null : sent.SelfieMediaId,
-                SupportingNotes = sent.Notes,
-                RequestedBy = HousingModuleMetadata.Name,
-                CountryCode = landlord.PrimaryCountryCode,
-                Metadata = metadata
-            },
-            cancellationToken);
+        return metadata;
     }
 
     /// <summary>
@@ -189,20 +313,20 @@ public sealed class HousingTrustVerificationProvider
             metadata["neighborhood"] = neighborhood;
         }
 
-        return await SubmitAsync(
-            new TrustVerificationSubmissionRequest
-            {
-                VerificationType = "HousingListing",
-                SubmittedBy = landlord.OwnerUserId.Value,
-                Subject = TrustVerificationSubject.For(
-                    TrustVerificationSubjectTypes.HousingListing, listing.Id.Value),
-                Evidence = Evidence(sent, unnamed: null),
-                SupportingNotes = sent.Notes,
-                RequestedBy = HousingModuleMetadata.Name,
-                CountryCode = listing.Location.CountryCode,
-                Metadata = metadata
-            },
-            cancellationToken);
+        var request = new TrustVerificationSubmissionRequest
+        {
+            VerificationType = "HousingListing",
+            SubmittedBy = landlord.OwnerUserId.Value,
+            Subject = TrustVerificationSubject.For(
+                TrustVerificationSubjectTypes.HousingListing, listing.Id.Value),
+            Evidence = Evidence(sent, unnamed: null),
+            SupportingNotes = sent.Notes,
+            RequestedBy = HousingModuleMetadata.Name,
+            CountryCode = listing.Location.CountryCode,
+            Metadata = metadata
+        };
+
+        return await AskAsync(request.VerificationType, trust => SendAsync(trust, request, cancellationToken));
     }
 
     /// <summary>
@@ -230,8 +354,37 @@ public sealed class HousingTrustVerificationProvider
     /// case for the same subject. An identifier made from the profile or the property would find a decided
     /// case as well, so whoever was refused once could never be checked again.
     /// </summary>
-    private async Task<Result<HousingVerificationCase>> SubmitAsync(
-        TrustVerificationSubmissionRequest request, CancellationToken cancellationToken)
+    private async Task<Result<HousingVerificationCase>> SendAsync(
+        ITrustVerificationSubmission trust,
+        TrustVerificationSubmissionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await trust.SubmitAsync(request, cancellationToken);
+
+        if (result.IsFailure)
+        {
+            _logger.LogWarning(
+                "Trust refused a {Type} verification for subject {SubjectId}: {Error}.",
+                request.VerificationType,
+                request.Subject.SubjectId,
+                result.Error.Description);
+
+            // Trust's own refusal reason is passed through unchanged. Replacing it with a
+            // generic message would leave the claimant unable to fix what was wrong.
+            return Result.Failure<HousingVerificationCase>(result.Error);
+        }
+
+        return Result.Success(new HousingVerificationCase
+        {
+            VerificationId = result.Value.VerificationId,
+            IsAnswer = result.Value.IsAnswer,
+            IsDuplicate = result.Value.IsDuplicate
+        });
+    }
+
+    /// <summary>Asks Trust, and answers that it is unavailable when this deployment has none or it fails.</summary>
+    private async Task<Result<HousingVerificationCase>> AskAsync(
+        string verificationType, Func<ITrustVerificationSubmission, Task<Result<HousingVerificationCase>>> ask)
     {
         if (_submission is null)
         {
@@ -240,39 +393,7 @@ public sealed class HousingTrustVerificationProvider
 
         try
         {
-            // Only for a person. A business may have changed since it was checked, and a home is not its landlord.
-            if (request.VerificationType == Identity
-                && _verifications is not null
-                && await _verifications.FindStandingAsync(
-                    request.SubmittedBy, Identity, cancellationToken) is { } standing)
-            {
-                return Result.Success(new HousingVerificationCase
-                {
-                    VerificationId = standing.VerificationId,
-                    Standing = standing
-                });
-            }
-
-            var result = await _submission.SubmitAsync(request, cancellationToken);
-
-            if (result.IsFailure)
-            {
-                _logger.LogWarning(
-                    "Trust refused a {Type} verification for subject {SubjectId}: {Error}.",
-                    request.VerificationType,
-                    request.Subject.SubjectId,
-                    result.Error.Description);
-
-                // Trust's own refusal reason is passed through unchanged. Replacing it with a
-                // generic message would leave the claimant unable to fix what was wrong.
-                return Result.Failure<HousingVerificationCase>(result.Error);
-            }
-
-            return Result.Success(new HousingVerificationCase
-            {
-                VerificationId = result.Value.VerificationId,
-                IsAnswer = result.Value.IsAnswer
-            });
+            return await ask(_submission);
         }
         catch (OperationCanceledException)
         {
@@ -284,7 +405,7 @@ public sealed class HousingTrustVerificationProvider
             _logger.LogError(
                 exception,
                 "Submitting a {Type} verification to Trust failed.",
-                request.VerificationType);
+                verificationType);
 
             return Result.Failure<HousingVerificationCase>(HousingErrors.VerificationUnavailable);
         }
@@ -295,15 +416,18 @@ public sealed class HousingTrustVerificationProvider
 /// <summary>The case that an ask is on (24 Dec 2026).</summary>
 public sealed record HousingVerificationCase
 {
-    /// <summary>Trust's identifier for it. How a decision finds the page again.</summary>
+    /// <summary>Trust's identifier for it.</summary>
     public required Guid VerificationId { get; init; }
 
     /// <summary>Whether the ask answered a reviewer who had wanted more.</summary>
     public bool IsAnswer { get; init; }
 
+    /// <summary>Whether the case was open before, and the ask brought it nothing new.</summary>
+    public bool IsDuplicate { get; init; }
+
     /// <summary>
-    /// The check itself, when Trust had approved it before anybody asked from here. There is then no decision to wait
-    /// for. Null while a reviewer still has to read it.
+    /// The check itself, when Trust had approved it before anybody asked from here, and somebody has read the name on the
+    /// page. There is then no decision to wait for. Null while a reviewer still has to read something.
     /// </summary>
     public StandingVerification? Standing { get; init; }
 }

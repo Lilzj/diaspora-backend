@@ -34,7 +34,7 @@ namespace Diaspora.Modules.Marketplace.Domain.Sellers;
 /// </para>
 /// </summary>
 public sealed class SellerProfile
-    : AggregateRoot<SellerProfileId>, IAuditableEntity, ISoftDeletable, IHasOwner
+    : AggregateRoot<SellerProfileId>, IAuditableEntity, ISoftDeletable, IHasOwner, ICheckedPage
 {
     private SellerProfile(
         SellerProfileId id,
@@ -225,6 +225,11 @@ public sealed class SellerProfile
     /// verification, and the cleared mark has to carry the instant it was cleared or the next Trust
     /// outcome would be compared against nothing.
     /// </para>
+    /// <para>
+    /// <b>A new name takes the badge off (24 Dec 2026),</b> because the two stand side by side and nobody has read this
+    /// one. It keeps the badge only when the caller knows from Trust that somebody has, and says so with
+    /// <paramref name="isNameRead"/>.
+    /// </para>
     /// </summary>
     public Result UpdateProfile(
         SellerIdentity identity,
@@ -232,7 +237,8 @@ public sealed class SellerProfile
         string? countryCode,
         DateTimeOffset now,
         int? baseRevision,
-        UserId? changedBy = null)
+        UserId? changedBy = null,
+        bool isNameRead = false)
     {
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(contact);
@@ -266,8 +272,18 @@ public sealed class SellerProfile
             // Trust may still approve the rest of it.
             if (Identity.Kind != identity.Kind && TrustMark.VerificationId is not null)
             {
-                TrustMark = ListingTrustMark.Cleared(
-                    null, "The seller type changed, so the verification no longer applies.", now);
+                Show(
+                    ListingTrustMark.Cleared(
+                        null, "The seller type changed, so the verification no longer applies.", now),
+                    now);
+            }
+            else if (Identity.ShownName != identity.ShownName && !isNameRead && TrustMark.IsVerified)
+            {
+                // The case and its date stay, so that later news of it is still understood.
+                Show(
+                    ListingTrustMark.Cleared(
+                        TrustMark.VerificationId, reason: null, TrustMark.ChangedAt ?? now),
+                    now);
             }
 
             Identity = identity;
@@ -491,10 +507,15 @@ public sealed class SellerProfile
 
     /// <summary>
     /// Records that a verification claim has gone to Trust. Refused only when Trust answered with the
-    /// case already on the mark, as on a listing and for the same reason.
+    /// case already on the mark, as on a listing and for the same reason. A badge stays while a second check is open,
+    /// as on a listing too.
     /// </summary>
+    /// <param name="now">When.</param>
+    /// <param name="requestedBy">Who asked.</param>
+    /// <param name="verificationId">Trust's case.</param>
+    /// <param name="isDuplicate">Whether that case was open before. A mark with a badge does not name it.</param>
     public Result SubmitForVerification(
-        DateTimeOffset now, UserId requestedBy, Guid verificationId)
+        DateTimeOffset now, UserId requestedBy, Guid verificationId, bool isDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
@@ -503,12 +524,15 @@ public sealed class SellerProfile
             return Result.Failure(MarketplaceErrors.SellerNotFound);
         }
 
-        if (TrustMark.VerificationId == verificationId)
+        if (TrustMark.VerificationId == verificationId || (isDuplicate && TrustMark.IsVerified))
         {
             return Result.Failure(MarketplaceErrors.VerificationAlreadyPending);
         }
 
-        TrustMark = ListingTrustMark.Pending(now, verificationId);
+        if (!TrustMark.IsVerified)
+        {
+            TrustMark = ListingTrustMark.Pending(now, verificationId);
+        }
 
         RaiseDomainEvent(new SellerVerificationRequestedDomainEvent
         {
@@ -533,59 +557,82 @@ public sealed class SellerProfile
         string? reason,
         DateTimeOffset decidedAt)
     {
-        if (TrustMark.IsNewerThan(decidedAt))
+        if (!TrustMark.IsNewerThan(verificationId, decidedAt))
         {
-            return Result.Success();
-        }
-
-        var previous = TrustMark.State;
-
-        TrustMark = state switch
-        {
-            ListingVerificationState.Verified =>
-                ListingTrustMark.Verified(verificationId, badge, decidedAt),
-            ListingVerificationState.Revoked =>
-                ListingTrustMark.Revoked(verificationId, reason, decidedAt),
-            ListingVerificationState.Rejected =>
-                ListingTrustMark.Rejected(verificationId, reason, decidedAt),
-            ListingVerificationState.Pending =>
-                ListingTrustMark.Pending(decidedAt, verificationId),
-            _ => ListingTrustMark.Cleared(verificationId, reason, decidedAt)
-        };
-
-        if (previous != TrustMark.State)
-        {
-            RaiseDomainEvent(new SellerVerificationChangedDomainEvent
-            {
-                SellerId = Id,
-                PreviousState = previous,
-                CurrentState = TrustMark.State,
-                VerificationId = verificationId,
-                Badge = badge,
-                Reason = reason,
-                ChangedAt = decidedAt
-            });
+            Show(MarkOf(state, verificationId, badge, reason, decidedAt), decidedAt);
         }
 
         return Result.Success();
     }
 
     /// <summary>
-    /// Applies a check that Trust had approved before this seller asked for one, or before the one they were verified
-    /// by was withdrawn (24 Dec 2026).
+    /// Applies the check that stands (24 Dec 2026): the one just approved, one approved before this seller asked, or the
+    /// one that is left when another has gone.
     /// <para>
     /// The mark keeps the moment Trust decided, so that a withdrawal counts whenever it arrives. The change is
     /// reported as of now, because that is when the page changed.
     /// </para>
     /// </summary>
     public void ApplyStandingVerification(
-        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now)
+        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now) =>
+        Show(ListingTrustMark.Verified(verificationId, badge, approvedAt), now);
+
+    /// <summary>
+    /// Records how far the reading of the name on the page has come (24 Dec 2026). Whoever sells has been checked, and
+    /// there is no badge until a person has read the name it would stand beside.
+    /// <para>
+    /// The mark that is there has no say in it, as with <see cref="ApplyStandingVerification"/>: Trust has just been
+    /// asked how things stand.
+    /// </para>
+    /// </summary>
+    public void ApplyNameCheck(
+        ListingVerificationState state,
+        Guid verificationId,
+        string? reason,
+        DateTimeOffset at,
+        DateTimeOffset now)
     {
-        var previous = TrustMark.State;
+        ArgumentOutOfRangeException.ThrowIfEqual(state, ListingVerificationState.Verified);
 
-        TrustMark = ListingTrustMark.Verified(verificationId, badge, approvedAt);
+        if (TrustMark.State != state || TrustMark.VerificationId != verificationId)
+        {
+            Show(MarkOf(state, verificationId, badge: null, reason, at), now);
+        }
+    }
 
-        if (previous == ListingVerificationState.Verified)
+    private static ListingTrustMark MarkOf(
+        ListingVerificationState state,
+        Guid? verificationId,
+        string? badge,
+        string? reason,
+        DateTimeOffset at) => state switch
+        {
+            ListingVerificationState.Verified => ListingTrustMark.Verified(verificationId, badge, at),
+            ListingVerificationState.Revoked => ListingTrustMark.Revoked(verificationId, reason, at),
+            ListingVerificationState.Rejected => ListingTrustMark.Rejected(verificationId, reason, at),
+            ListingVerificationState.Pending => ListingTrustMark.Pending(at, verificationId),
+            _ => ListingTrustMark.Cleared(verificationId, reason, at)
+        };
+
+    /// <summary>
+    /// Puts this mark on the page and announces the change, if a buyer or the seller would see one.
+    /// <para>
+    /// <b>The revision moves with the badge (24 Dec 2026).</b> A name that was typed before the badge came would
+    /// otherwise be saved beside it afterwards. It never moves with a refusal: every reader is sent it, and it would
+    /// tell them.
+    /// </para>
+    /// </summary>
+    private void Show(ListingTrustMark mark, DateTimeOffset changedAt)
+    {
+        var previous = TrustMark;
+        TrustMark = mark;
+
+        if (previous.IsVerified != mark.IsVerified)
+        {
+            Revision++;
+        }
+
+        if (previous.State == mark.State)
         {
             return;
         }
@@ -593,12 +640,12 @@ public sealed class SellerProfile
         RaiseDomainEvent(new SellerVerificationChangedDomainEvent
         {
             SellerId = Id,
-            PreviousState = previous,
-            CurrentState = TrustMark.State,
-            VerificationId = verificationId,
-            Badge = badge,
-            Reason = null,
-            ChangedAt = now
+            PreviousState = previous.State,
+            CurrentState = mark.State,
+            VerificationId = mark.VerificationId,
+            Badge = mark.Badge,
+            Reason = mark.Reason,
+            ChangedAt = changedAt
         });
     }
 

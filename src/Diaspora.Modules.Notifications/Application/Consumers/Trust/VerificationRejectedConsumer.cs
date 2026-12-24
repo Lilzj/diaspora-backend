@@ -61,6 +61,7 @@ internal static class RejectionReasons
         "NOT_DIASPORA_ELIGIBLE" => "the requirements for this verification were not met",
         "SUSPECTED_FRAUD" => "the documents could not be trusted",
         "DUPLICATE_SUBMISSION" => "it repeats a submission already made",
+        "NAME_NOT_ACCEPTED" => "the name could not be accepted",
         null or "" => null,
         _ => null
     };

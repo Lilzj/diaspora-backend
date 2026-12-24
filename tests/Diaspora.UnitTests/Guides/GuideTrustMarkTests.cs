@@ -19,6 +19,10 @@ namespace Diaspora.UnitTests.Guides;
 /// otherwise silently re-verify a guide Trust has already taken the badge from — and a
 /// verified badge on wrong advice is exactly the failure the badge is supposed to prevent.
 /// </para>
+/// <para>
+/// A guide can be checked more than once (24 Dec 2026). It keeps its badge while one approved check stands, and the mark
+/// names that one.
+/// </para>
 /// </summary>
 public class GuideTrustMarkTests
 {
@@ -53,7 +57,7 @@ public class GuideTrustMarkTests
     }
 
     [Fact]
-    public void Submitting_stamps_the_case_identifier_so_the_outcome_can_find_the_guide_again()
+    public void Submitting_stamps_the_case_identifier_so_that_the_guide_hears_the_outcome()
     {
         var guide = GuideLifecycleTests.Published();
         guide.ClearDomainEvents();
@@ -62,9 +66,7 @@ public class GuideTrustMarkTests
 
         submitted.IsSuccess.Should().BeTrue();
         guide.TrustMark.State.Should().Be(GuideVerificationState.Pending);
-        guide.TrustMark.VerificationId.Should().Be(CaseId,
-            "Trust's events name a member, and a member has many guides — the case is the only " +
-            "correlation an approval can land on");
+        guide.TrustMark.VerificationId.Should().Be(CaseId, "a guide that names no case has not asked for a check");
         guide.TrustMark.ChangedAt.Should().Be(Submitted);
 
         var requested = guide.DomainEvents.OfType<GuideVerificationRequestedDomainEvent>().Single();
@@ -81,13 +83,49 @@ public class GuideTrustMarkTests
             .IsSuccess.Should().BeTrue();
 
         var again = guide.SubmitForVerification(
-            Submitted.AddHours(1), GuideLifecycleTests.Author, Guid.NewGuid());
+            Submitted.AddHours(1), GuideLifecycleTests.Author, CaseId, isDuplicate: true);
 
-        again.IsFailure.Should().BeTrue();
+        again.IsFailure.Should().BeTrue("Trust answers with the case that is open");
         again.Error.Should().Be(GuideErrors.VerificationAlreadyPending);
+        guide.SubmitForVerification(Submitted.AddHours(1), GuideLifecycleTests.Author)
+            .Error.Should().Be(GuideErrors.VerificationAlreadyPending, "whoever decides it may name no case");
 
-        guide.TrustMark.VerificationId.Should().Be(CaseId,
-            "the second attempt must not orphan the case the first one opened");
+        guide.TrustMark.ChangedAt.Should().Be(Submitted);
+    }
+
+    /// <summary>Trust opens another only when the last one has its answer, so the guide has missed that answer.</summary>
+    [Fact]
+    public void A_different_case_replaces_the_one_being_waited_for()
+    {
+        var guide = PendingReview();
+        var another = Guid.NewGuid();
+
+        guide.SubmitForVerification(Submitted.AddDays(1), GuideLifecycleTests.Author, another)
+            .IsSuccess.Should().BeTrue();
+
+        guide.TrustMark.Should().Be(GuideTrustMark.Pending(Submitted.AddDays(1), another));
+    }
+
+    /// <summary>
+    /// The owner decided so on 24 Dec 2026: the check that gave the badge still stands. Nothing is written, because the
+    /// author may be editing the guide.
+    /// </summary>
+    [Fact]
+    public void A_guide_keeps_its_badge_while_another_check_is_open()
+    {
+        var guide = VerifiedGuide();
+        var (mark, revision) = (guide.TrustMark, guide.Revision);
+        var second = Guid.NewGuid();
+        guide.ClearDomainEvents();
+
+        guide.SubmitForVerification(Revoked, GuideLifecycleTests.Author, second).IsSuccess.Should().BeTrue();
+
+        guide.TrustMark.Should().Be(mark);
+        guide.Revision.Should().Be(revision);
+        guide.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<GuideVerificationRequestedDomainEvent>();
+
+        guide.SubmitForVerification(Revoked, GuideLifecycleTests.Author, second, isDuplicate: true)
+            .Error.Should().Be(GuideErrors.VerificationAlreadyPending);
     }
 
     [Fact]
@@ -167,6 +205,41 @@ public class GuideTrustMarkTests
 
         guide.DomainEvents.OfType<GuideVerificationChangedDomainEvent>().Should().BeEmpty(
             "a duplicate delivery must not notify the author twice that they were verified");
+    }
+
+    // ── The check that stands (24 Dec 2026) ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// The mark keeps the date Trust gave the check, so that its withdrawal is never taken for an older decision. The
+    /// change is announced as of when the guide changed.
+    /// </summary>
+    [Fact]
+    public void The_check_that_stands_is_dated_by_trust_and_announced_as_of_now()
+    {
+        var guide = PendingReview();
+        guide.ClearDomainEvents();
+
+        guide.ApplyStandingVerification(CaseId, Approved, Revoked);
+
+        guide.TrustMark.Should().Be(GuideTrustMark.Verified(CaseId, badge: null, Approved));
+        guide.DomainEvents.OfType<GuideVerificationChangedDomainEvent>().Should().ContainSingle()
+            .Which.ChangedAt.Should().Be(Revoked);
+    }
+
+    [Fact]
+    public void The_badge_moves_to_the_check_that_is_left_without_a_word()
+    {
+        var guide = VerifiedGuide();
+        var left = Guid.NewGuid();
+        guide.ClearDomainEvents();
+
+        guide.ApplyStandingVerification(left, Approved.AddDays(1), Revoked);
+        var revision = guide.Revision;
+        guide.ApplyStandingVerification(left, Approved.AddDays(1), Revoked.AddDays(1));
+
+        guide.TrustMark.Should().Be(GuideTrustMark.Verified(left, badge: null, Approved.AddDays(1)));
+        guide.DomainEvents.Should().BeEmpty("a reader sees the same badge");
+        guide.Revision.Should().Be(revision, "the author may be editing it, and this is no reason to refuse their save");
     }
 
     // ── The staleness guard, which is the point of this suite ───────────────────────────────
@@ -263,7 +336,8 @@ public class GuideTrustMarkTests
 
         guide.TrustMark.State.Should().Be(GuideVerificationState.None);
         guide.TrustMark.VerificationId.Should().Be(CaseId,
-            "Trust may still approve it, the rest of it or all of it on appeal, and names only the case");
+            "Trust may still approve it, the rest of it or all of it on appeal, and a guide that names no case " +
+            "hears nothing");
         guide.TrustMark.Reason.Should().Be("The reviewer declined.");
         guide.TrustMark.Badge.Should().BeNull();
     }
@@ -283,12 +357,24 @@ public class GuideTrustMarkTests
     {
         var mark = GuideTrustMark.Verified(CaseId, "expert-reviewed", Approved);
 
-        mark.IsNewerThan(Approved.AddSeconds(-1)).Should().BeTrue();
-        mark.IsNewerThan(Approved).Should().BeTrue("equal is not newer, so the redelivery loses");
-        mark.IsNewerThan(Approved.AddSeconds(1)).Should().BeFalse();
+        mark.IsNewerThan(CaseId, Approved.AddSeconds(-1)).Should().BeTrue();
+        mark.IsNewerThan(CaseId, Approved).Should().BeTrue("equal is not newer, so the redelivery loses");
+        mark.IsNewerThan(CaseId, Approved.AddSeconds(1)).Should().BeFalse();
+        mark.IsNewerThan(Guid.NewGuid(), Approved.AddSeconds(1)).Should().BeFalse("the later decision counts, on any case");
 
-        GuideTrustMark.None.IsNewerThan(Approved).Should().BeFalse(
+        GuideTrustMark.None.IsNewerThan(CaseId, Approved).Should().BeFalse(
             "an unclaimed mark has no decision to be newer than");
+    }
+
+    /// <summary>It holds the moment of asking, by a clock that need not agree with Trust's (24 Dec 2026).</summary>
+    [Fact]
+    public void A_pending_mark_waits_for_its_own_case_whatever_the_date()
+    {
+        var mark = GuideTrustMark.Pending(Submitted, CaseId);
+
+        mark.IsNewerThan(CaseId, Submitted.AddSeconds(-1)).Should().BeFalse();
+        mark.IsNewerThan(Guid.NewGuid(), Revoked).Should().BeTrue(
+            "Trust opens a case only when the last one has its answer, so news of any other is older");
     }
 
     // ── When the author is erased and the guide stays (23 Dec 2026) ──────────────────────────
@@ -330,7 +416,7 @@ public class GuideTrustMarkTests
 
         guide.ForgetUngrantedCheck();
 
-        guide.TrustMark.Should().Be(mark, "the case on the mark is how Trust finds the guide again");
+        guide.TrustMark.Should().Be(mark, "a guide that names no case hears nothing from Trust");
         guide.Revision.Should().Be(revision);
     }
 

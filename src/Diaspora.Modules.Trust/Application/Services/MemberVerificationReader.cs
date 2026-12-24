@@ -16,11 +16,14 @@ namespace Diaspora.Modules.Trust.Application.Services;
 public sealed class MemberVerificationReader : IMemberVerificationReader
 {
     private readonly IVerificationRequestRepository _verifications;
+    private readonly IPageVerifications _pages;
     private readonly IClock _clock;
 
-    public MemberVerificationReader(IVerificationRequestRepository verifications, IClock clock)
+    public MemberVerificationReader(
+        IVerificationRequestRepository verifications, IPageVerifications pages, IClock clock)
     {
         _verifications = verifications;
+        _pages = pages;
         _clock = clock;
     }
 
@@ -41,10 +44,16 @@ public sealed class MemberVerificationReader : IMemberVerificationReader
         var granted = await _verifications.ListGrantedAsync(
             UserId.From(memberUserId), _clock.UtcNow, cancellationToken);
 
-        // One with a subject is on something they run, such as a provider.
-        return granted
-            .Where(check => check.Type == type && check.SubjectType is null)
-            .LongestStanding()
-            ?.AsStanding();
+        return granted.OnTheMember(type).LongestStanding()?.AsStanding();
+    }
+
+    public async Task<StandingVerification?> FindStandingOnPageAsync(
+        Guid subjectId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(subjectId, Guid.Empty);
+
+        var granted = await _pages.ListGrantedOnAsync(subjectId, _clock.UtcNow, cancellationToken);
+
+        return granted.BehindThePage().LongestStanding()?.AsStanding();
     }
 }

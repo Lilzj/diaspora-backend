@@ -93,18 +93,17 @@ public sealed record UpdateIssuingAuthorityCommand : ICommand<IssuingAuthorityRe
 /// <summary>
 /// Raises a claim that a body is what it says it is.
 /// <para>
-/// <b><c>[Transactional]</c>, and this is the case that most needs it.</b> The handler submits to a
-/// verification provider and then stores the case identifier the inbound projection correlates on. A
-/// failure between the two leaves a case open with a reviewer that this module can never match a
-/// decision to — which is exactly the defect B8 shipped, and it is silent: the submission succeeds,
-/// the reviewer approves, and the badge never appears.
+/// <b><c>[Transactional]</c>, because the handler makes two writes.</b> It submits to a verification
+/// provider and then stores the case identifier. A failure between the two leaves a case open with a
+/// reviewer that this module knows nothing of, so an editor who asks again is not told that somebody
+/// is reading it already.
 /// </para>
 /// </summary>
 [RequirePermission(IntelligencePermissions.ManageAuthorities)]
 [Auditable]
 [Transactional(Reason =
     "The submission opens a Trust case and the case identifier is then stored on the subject. " +
-    "Losing the second write means every decision Trust returns has nowhere to land.")]
+    "Losing the second write means the next ask is not told that this one is still open.")]
 public sealed record SubmitAuthorityVerificationCommand : ICommand<IssuingAuthorityResponse>
 {
     public required Guid IssuingAuthorityId { get; init; }

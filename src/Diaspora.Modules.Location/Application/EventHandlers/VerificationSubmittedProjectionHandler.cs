@@ -19,6 +19,9 @@ namespace Diaspora.Modules.Location.Application.EventHandlers;
 /// Trust publishes the same check again when the member answers its reviewer (23 Dec 2026), and the answer may name
 /// another country.
 /// </para>
+/// <para>
+/// A country that another check has proven stays proven meanwhile (24 Dec 2026).
+/// </para>
 /// </summary>
 public sealed class VerificationSubmittedProjectionHandler
     : IntegrationEventHandler<VerificationSubmittedIntegrationEvent>
@@ -49,16 +52,24 @@ public sealed class VerificationSubmittedProjectionHandler
             return;
         }
 
-        var applied = await _projector.ApplyAsync(
-            integrationEvent.UserId,
-            integrationEvent.TargetCountry,
-            ResidencyVerificationState.UnderReview,
-            integrationEvent.VerificationId,
-            integrationEvent.SubmittedAt,
-            _clock.UtcNow,
-            expiresAt: null,
-            reason: null,
-            cancellationToken);
+        var applied = integrationEvent.ResidencyRestsOn is { } other
+            ? await _projector.RestOnAsync(
+                integrationEvent.UserId,
+                integrationEvent.TargetCountry,
+                other,
+                integrationEvent.SubmittedAt,
+                _clock.UtcNow,
+                cancellationToken)
+            : await _projector.ApplyAsync(
+                integrationEvent.UserId,
+                integrationEvent.TargetCountry,
+                ResidencyVerificationState.UnderReview,
+                integrationEvent.VerificationId,
+                integrationEvent.SubmittedAt,
+                _clock.UtcNow,
+                expiresAt: null,
+                reason: null,
+                cancellationToken);
 
         var released = await _projector.EndOtherWaitsAsync(
             integrationEvent.UserId,

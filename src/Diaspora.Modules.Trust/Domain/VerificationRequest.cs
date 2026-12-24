@@ -32,6 +32,9 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     public const int MaxRequestedByLength = 64;
     public const int MaxSubmissionMetadataLength = 2000;
 
+    /// <summary>A page shows two names of up to 200 characters at most.</summary>
+    public const int MaxSubjectNameLength = 500;
+
     private readonly List<VerificationDocument> _documents = [];
     private readonly List<VerificationReview> _reviews = [];
     private readonly List<string> _expertiseAreas = [];
@@ -75,6 +78,16 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
 
     /// <summary>The subject aggregate's identifier in the owning module. Null for a member.</summary>
     public Guid? SubjectId { get; private set; }
+
+    /// <summary>
+    /// The name that was checked: the one on the page, and on an identity check what the person was called on their
+    /// account (24 Dec 2026).
+    /// <para>
+    /// An approval speaks for this name and for no other, so it is kept as the reviewer had it. Null on a check that no
+    /// name belongs to, and on every one from before that day.
+    /// </para>
+    /// </summary>
+    public string? SubjectName { get; private set; }
 
     /// <summary>
     /// The submitting module's own identifier for the claim, and the idempotency key.
@@ -181,10 +194,12 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         Guid? subjectId,
         Guid? correlationId = null,
         string? requestedBy = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? name = null)
     {
         SubjectType = Truncate(subjectType, MaxSubjectTypeLength);
         SubjectId = subjectId;
+        SubjectName = Truncate(name, MaxSubjectNameLength);
         CorrelationId = correlationId;
         RequestedBy = Truncate(requestedBy, MaxRequestedByLength);
         SubmissionMetadata = Truncate(metadata, MaxSubmissionMetadataLength);
@@ -489,7 +504,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             Id, reviewerId, reviewerName, from, VerificationStatus.Approved, null, notes, occurredAt));
 
         RaiseDomainEvent(new VerificationApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, expiresAt, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, expiresAt, occurredAt));
     }
 
     /// <summary>
@@ -526,7 +541,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED, VerificationReview.Entry(told, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationPartiallyApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, told, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, told, occurredAt));
     }
 
     /// <summary>Grants the verification without a human, on a named rule's authority.</summary>
@@ -545,7 +560,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationDecisionMode.AutomaticApproval, null, notes, occurredAt));
 
         RaiseDomainEvent(new VerificationApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, expiresAt, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, expiresAt, occurredAt));
     }
 
     /// <summary>Refuses the verification. A machine-readable reason is mandatory.</summary>
@@ -574,7 +589,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationReview.Entry(RejectionDetails, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationRejectedDomainEvent(
-            Id, UserId, Type, TargetCountry, reason, RejectionDetails, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, reason, RejectionDetails, occurredAt));
     }
 
     /// <summary>Refuses the verification without a human, on a named rule's authority.</summary>
@@ -596,7 +611,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationDecisionMode.AutomaticRejection, reason, details, occurredAt));
 
         RaiseDomainEvent(new VerificationRejectedDomainEvent(
-            Id, UserId, Type, TargetCountry, reason, RejectionDetails, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, reason, RejectionDetails, occurredAt));
     }
 
     /// <summary>Asks the member for more evidence, naming what is missing.</summary>
@@ -658,7 +673,34 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             "Verification lapsed.", occurredAt));
 
         RaiseDomainEvent(new VerificationExpiredDomainEvent(
-            Id, UserId, Type, TargetCountry, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, occurredAt));
+    }
+
+    /// <summary>
+    /// Takes the question back before anybody has answered it, because there is nothing left to ask: the page has
+    /// changed (24 Dec 2026).
+    /// <para>
+    /// Neither a refusal nor a lapse. Nobody is told, no module acts on it, and whoever has it open finds that it is not
+    /// awaiting review any more.
+    /// </para>
+    /// </summary>
+    /// <param name="because">What the member reads on it.</param>
+    public void TakeBack(string because, DateTimeOffset occurredAt)
+    {
+        if (Status == VerificationStatus.UnderReview)
+        {
+            Release(occurredAt);
+        }
+
+        var from = Status;
+        Transition(VerificationStatus.Expired, occurredAt);
+
+        RejectionReason = null;
+        RejectionDetails = Truncate(because, MaxRejectionDetailsLength);
+
+        _reviews.Add(VerificationReview.ByRule(
+            Id, "question-taken-back", from, VerificationStatus.Expired,
+            VerificationDecisionMode.AutomaticRejection, null, RejectionDetails, occurredAt));
     }
 
     /// <summary>Withdraws an approval for cause, whether it was for the whole claim or for part of it.</summary>
@@ -688,7 +730,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationReview.Entry(RejectionDetails, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationRevokedDomainEvent(
-            Id, UserId, Type, TargetCountry, from == VerificationStatus.PartiallyApproved,
+            Id, UserId, Type, TargetCountry, SubjectId, from == VerificationStatus.PartiallyApproved,
             RejectionDetails!, occurredAt));
     }
 
@@ -753,7 +795,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             AcceptPendingDocuments(notes, occurredAt);
 
             RaiseDomainEvent(new VerificationApprovedDomainEvent(
-                Id, UserId, Type, TargetCountry, ExpiresAt, occurredAt));
+                Id, UserId, Type, TargetCountry, SubjectId, ExpiresAt, occurredAt));
         }
 
         _reviews.Add(VerificationReview.ByRule(
@@ -780,6 +822,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         || SelfieStorageKey is not null
         || SupportingNotes is not null
         || SubmissionMetadata is not null
+        || SubjectName is not null
         || Nationality is not null
         || ResidenceCountry is not null
         || TargetCountry is not null
@@ -807,6 +850,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         SelfieStorageKey = null;
         SupportingNotes = null;
         SubmissionMetadata = null;
+        SubjectName = null;
         Nationality = null;
         ResidenceCountry = null;
         TargetCountry = null;

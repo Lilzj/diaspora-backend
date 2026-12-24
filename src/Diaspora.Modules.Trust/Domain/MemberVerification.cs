@@ -19,7 +19,8 @@ public static class MemberVerification
         type is VerificationType.Diaspora or VerificationType.Identity or VerificationType.Country;
 
     /// <summary>
-    /// Whether a check of this kind is about one page, a home or an item on sale, and not about its owner (24 Dec 2026).
+    /// Whether a check of this kind is about one page, a home, an item on sale or the name on a page, and not about its
+    /// owner (24 Dec 2026).
     /// <para>
     /// The badge is the page's. Its owner is given nothing for it, no badge, no points and no step up, so there is
     /// nothing to take from them when it is withdrawn, and one page answers for no other. An organisation's and a
@@ -27,5 +28,5 @@ public static class MemberVerification
     /// </para>
     /// </summary>
     public static bool IsAboutAPage(this VerificationType type) =>
-        type is VerificationType.HousingListing or VerificationType.MarketplaceListing;
+        type is VerificationType.HousingListing or VerificationType.MarketplaceListing or VerificationType.PageName;
 }
