@@ -92,6 +92,18 @@ public sealed class MediaCollectionGate
     }
 
     /// <summary>
+    /// Puts the collection in the order that this caller gives for what it shows them. Of a file that it does not show
+    /// them they are told nothing, so they are not asked where it goes.
+    /// </summary>
+    public async Task<Result> ReorderAsync(
+        MediaCollection collection, IReadOnlyList<MediaId> order, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+
+        return collection.Reorder(order, (await FindShownAsync(collection, cancellationToken)).Keys);
+    }
+
+    /// <summary>
     /// The collection as this caller sees it: without the files that they could not open by themselves, for whoever
     /// arranges it too.
     /// <para>
@@ -104,19 +116,25 @@ public sealed class MediaCollectionGate
     {
         ArgumentNullException.ThrowIfNull(collection);
 
+        return _mapper.ToResponse(collection, await FindShownAsync(collection, cancellationToken));
+    }
+
+    private async Task<Dictionary<MediaId, MediaAsset>> FindShownAsync(
+        MediaCollection collection, CancellationToken cancellationToken)
+    {
         var assets = await _assets.GetManyAsync(
             collection.Items.Select(item => item.MediaId).ToList(), cancellationToken);
 
-        var visible = new Dictionary<MediaId, MediaAsset>();
+        var shown = new Dictionary<MediaId, MediaAsset>();
 
         foreach (var asset in assets)
         {
             if ((await _guard.CanReadMetadataAsync(asset, cancellationToken)).IsSuccess)
             {
-                visible[asset.Id] = asset;
+                shown[asset.Id] = asset;
             }
         }
 
-        return _mapper.ToResponse(collection, visible);
+        return shown;
     }
 }
