@@ -189,6 +189,25 @@ public class ListingLifecycleTests
             .Error.Should().Be(MarketplaceErrors.ListingAlreadyPublished);
     }
 
+    /// <summary>Its seller would read that it is on offer, and nobody could find it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_listing_our_team_has_hidden_is_published_only_once_it_is_shown_again(bool isSuspended)
+    {
+        var listing = MarketplaceFixtures.ActiveListing();
+        var later = RunOut(listing);
+        var staff = MarketplaceFixtures.NewUserId();
+        (isSuspended ? listing.Suspend("Counterfeit.", staff, later) : listing.Hide("Under review.", staff, later))
+            .IsSuccess.Should().BeTrue();
+
+        listing.Publish(later).Error.Should().Be(MarketplaceErrors.ListingHeldByStaff);
+        listing.Status.Should().Be(ListingStatus.Expired);
+
+        listing.Unhide(staff, later).IsSuccess.Should().BeTrue();
+        listing.Publish(later).IsSuccess.Should().BeTrue();
+    }
+
     /// <summary>It has sold once everything has. A shop with none in stock has not sold anything.</summary>
     [Theory]
     [InlineData(3, 1, true)]

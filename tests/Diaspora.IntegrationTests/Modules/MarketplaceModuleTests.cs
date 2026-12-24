@@ -5,6 +5,7 @@ using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Platform.Modules;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -413,6 +414,114 @@ public sealed class MarketplaceModuleTests : PooledIdentityTestBase
             "School uniforms for Port Louis", "the title is the cause's, not what the client sent");
     }
 
+    /// <summary>
+    /// A copy is for something like it, so it asks for the same in return, or goes to the same cause. No screen
+    /// adds either to a listing that is there, and a swap that does not say what it wants cannot be published.
+    /// </summary>
+    [Theory]
+    [InlineData("Swap")]
+    [InlineData("Giveaway")]
+    public async Task A_copy_of_a_swap_or_a_donated_item_is_published_like_the_first(string listingType)
+    {
+        var causeId = await OpenItemCauseAsync("School uniforms for Curepipe");
+        await BecomeSellerAsync("Copy Tester");
+        var first = await PublishedAsync(await OfKindAsync(listingType, causeId));
+
+        var copy = await CopyAsync(first);
+
+        (await PublishedAsync(copy)).Should().Be(first with { ListingId = copy.ListingId });
+    }
+
+    /// <summary>
+    /// The cause may have closed since, and no page could take it off again. The copy is then an item to give away
+    /// like any other.
+    /// </summary>
+    [Fact]
+    public async Task A_copy_of_a_donated_item_goes_without_a_cause_that_has_closed()
+    {
+        var causeId = await OpenItemCauseAsync("School uniforms for Vacoas");
+        await BecomeSellerAsync("Copy Tester");
+        var first = await PublishedAsync(await OfKindAsync("Giveaway", causeId));
+        first.DonationCauseId.Should().Be(causeId);
+
+        await Factory.ChangeAsync(async db =>
+        {
+            var id = new Diaspora.Modules.Financial.Domain.Identifiers.DonationCauseId(causeId);
+            (await db.Set<Diaspora.Modules.Financial.Domain.Giving.DonationCause>().AsTracking()
+                .SingleAsync(cause => cause.Id == id)).Close(DateTimeOffset.UtcNow);
+        });
+
+        var copy = await PublishedAsync(await CopyAsync(first));
+        copy.DonationCauseId.Should().BeNull();
+
+        var page = await IdentityApiClient.ReadDataAsync<JsonElement>(
+            await HttpClient.GetAsync($"{Root}/listings/{copy.ListingId}"));
+        page.GetProperty("attributes").EnumerateArray().Should().ContainSingle("the rest is copied")
+            .Which.GetProperty("key").GetString().Should().Be("frame-size");
+    }
+
+    /// <summary>A swap, or an item given to a cause, with everything it needs to be published.</summary>
+    private async Task<CopiedListingShape> OfKindAsync(string listingType, Guid causeId)
+    {
+        var isSwap = listingType == "Swap";
+
+        var created = await HttpClient.PostAsJsonAsync(
+            $"{Root}/listings",
+            new
+            {
+                title = $"Child's bicycle {Guid.NewGuid():N}",
+                description = "Outgrown, rides well.",
+                categoryKey = "bicycles",
+                countryCode = "MU",
+                listingType,
+                condition = "Good",
+                price = isSwap ? 500 : 0,
+                currency = "MUR",
+                offersPickup = true,
+                mediaIds = new[] { Guid.NewGuid() },
+                attributes = isSwap
+                    ? new[]
+                    {
+                        new { key = "swap-wants", value = "A bigger bicycle", displayName = "Wants in exchange" },
+                        new { key = "swap-top-up", value = "seller-adds", displayName = "Cash top-up" }
+                    }
+                    : new[]
+                    {
+                        new { key = "donation-cause", value = causeId.ToString(), displayName = "Anything" },
+                        new { key = "frame-size", value = "20 inches", displayName = "Frame size" }
+                    }
+            },
+            JsonOptions);
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+
+        return await IdentityApiClient.ReadDataAsync<CopiedListingShape>(created);
+    }
+
+    /// <summary>"Duplicate", and a photo of its own.</summary>
+    private async Task<CopiedListingShape> CopyAsync(CopiedListingShape first)
+    {
+        var duplicated = await HttpClient.PostAsJsonAsync(
+            $"{Root}/listings/{first.ListingId}/duplicate", new { }, JsonOptions);
+        duplicated.IsSuccessStatusCode.Should().BeTrue(await duplicated.Content.ReadAsStringAsync());
+        var copy = await IdentityApiClient.ReadDataAsync<CopiedListingShape>(duplicated);
+
+        var photo = await HttpClient.PostAsJsonAsync(
+            $"{Root}/listings/{copy.ListingId}/media", new { mediaId = Guid.NewGuid(), role = "Cover" }, JsonOptions);
+        photo.IsSuccessStatusCode.Should().BeTrue(await photo.Content.ReadAsStringAsync());
+
+        return copy;
+    }
+
+    private async Task<CopiedListingShape> PublishedAsync(CopiedListingShape listing)
+    {
+        var published = await HttpClient.PostAsJsonAsync(
+            $"{Root}/listings/{listing.ListingId}/publish", new { }, JsonOptions);
+
+        published.StatusCode.Should().Be(HttpStatusCode.OK, await published.Content.ReadAsStringAsync());
+
+        return await IdentityApiClient.ReadDataAsync<CopiedListingShape>(published);
+    }
+
     private async Task BecomeSellerAsync(string displayName)
     {
         var (_, auth) = await RegisterVerifiedMemberAsync();
@@ -453,6 +562,20 @@ public sealed class MarketplaceModuleTests : PooledIdentityTestBase
     }
 
     // ── Wire shapes, re-declared by hand ────────────────────────────────────────────────────
+
+    /// <summary>What makes it a swap or a donated item, and nothing else.</summary>
+    private sealed record CopiedListingShape
+    {
+        public Guid ListingId { get; init; }
+
+        public string? SwapWants { get; init; }
+
+        public string? SwapTopUp { get; init; }
+
+        public Guid? DonationCauseId { get; init; }
+
+        public string? DonationCauseTitle { get; init; }
+    }
 
     private sealed record CategoryShape
     {

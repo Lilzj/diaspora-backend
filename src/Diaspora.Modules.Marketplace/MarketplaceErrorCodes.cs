@@ -46,6 +46,7 @@ public static class MarketplaceErrorCodes
 
     public const string ListingNotPublishable = "marketplace.listing.not-publishable";
     public const string ListingAlreadyPublished = "marketplace.listing.already-published";
+    public const string ListingHeldByStaff = "marketplace.listing.held-by-staff";
     public const string ListingNotPublished = "marketplace.listing.not-published";
     public const string ListingNotActive = "marketplace.listing.not-active";
     public const string ListingReserved = "marketplace.listing.reserved";

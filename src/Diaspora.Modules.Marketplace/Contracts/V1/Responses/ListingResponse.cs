@@ -119,7 +119,10 @@ public sealed record ListingResponse
     /// <summary>Whether the seller is taking reservations on it.</summary>
     public required bool AcceptsReservations { get; init; }
 
-    /// <summary>Whether the caller may edit and manage it. Null for an anonymous reader.</summary>
+    /// <summary>
+    /// Whether the caller may edit and manage it, which is its seller alone: these routes refuse our staff like
+    /// anybody else. Null for an anonymous reader.
+    /// </summary>
     public bool? CanManage { get; init; }
 
     /// <summary>Whether the caller has it in their watchlist.</summary>

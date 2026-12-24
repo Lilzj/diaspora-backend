@@ -176,6 +176,13 @@ public static class MarketplaceErrors
         MarketplaceErrorCodes.ListingAlreadyPublished,
         "This listing is already published.");
 
+    /// <summary>
+    /// Its seller asks, who may see it, so this says what <see cref="ListingHidden"/> keeps from a stranger.
+    /// </summary>
+    public static readonly Error ListingHeldByStaff = Error.Conflict(
+        MarketplaceErrorCodes.ListingHeldByStaff,
+        "Our team has hidden this listing, so it cannot be published for now.");
+
     public static readonly Error ListingNotPublished = Error.Conflict(
         MarketplaceErrorCodes.ListingNotPublished,
         "This listing has not been published.");
