@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Diaspora.Contracts.Media.V1;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Media;
+using Diaspora.Modules.Media.Domain.Assets;
+using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Persistence;
@@ -59,6 +62,38 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
 
             read.StatusCode.Should().Be(HttpStatusCode.OK);
             (await read.Content.ReadAsByteArrayAsync()).Should().NotBeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// The staff website opens a link in a new tab, which does not say who follows it. A reviewer who read there that no
+    /// such file exists would ask the member for it again.
+    /// </summary>
+    [Fact]
+    public async Task A_reviewer_who_follows_a_link_is_told_that_the_file_was_withheld()
+    {
+        var member = await NewcomerAsync();
+
+        // By its kind, whatever holds it, and because a check holds it, whatever its kind.
+        var (document, selfie) = (await member.Client.UploadIdentityPhotoAsync(), await member.Client.UploadAsync());
+        var check = await AskAsync(member, $"{Verifications}/identity", Naming(document, selfie));
+        await Factory.ForgetClaimsAsync(document);
+
+        var links = await LinksAsync(await StaffAsync(), check);
+        links.Should().HaveCount(2);
+
+        await Factory.ChangeAsync(async db =>
+        {
+            foreach (var file in new[] { document, selfie })
+            {
+                (await db.Set<MediaAsset>().SingleAsync(row => row.Id == MediaId.From(file)))
+                    .RecordScan(VirusScanResult.Infected("integration-scanner", "Eicar-Test-Signature", DateTimeOffset.UtcNow));
+            }
+        });
+
+        foreach (var link in links)
+        {
+            (await Refusal.ReadAsync(await SignedOut().Client.GetAsync(link))).Code.Should().Be(MediaErrorCodes.AssetQuarantined);
         }
     }
 

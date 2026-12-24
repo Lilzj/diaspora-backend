@@ -91,8 +91,8 @@ public sealed class ModifyCollectionCommandHandler
                     : Result.Failure(MediaErrors.CollectionItemNotFound);
 
             case "reorder":
-                return collection.Reorder(
-                    request.MediaIds.Select(MediaId.From).ToList());
+                return await _gate.ReorderAsync(
+                    collection, request.MediaIds.Select(MediaId.From).ToList(), cancellationToken);
 
             case "promote":
                 return request.MediaId is { } toPromote

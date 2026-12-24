@@ -187,6 +187,11 @@ public sealed class MediaAccessGuard
     /// revoke a live link, which is the property a provider-presigned URL cannot offer and the
     /// reason this module mints its own.
     /// </para>
+    /// <para>
+    /// <b>The link says nothing of either</b> (24 Dec 2026). It was made to show a file, and is passed on, so to
+    /// whoever holds it a file that it no longer shows does not exist: see <see cref="RefuseHolder"/>. One that only
+    /// waits for a scanner will open, and they are told to wait.
+    /// </para>
     /// </remarks>
     public async Task<Result> CanServeSignedAsync(
         MediaAsset asset, UserId? audience, CancellationToken cancellationToken = default)
@@ -195,17 +200,15 @@ public sealed class MediaAccessGuard
 
         var servable = CanServeBytes(asset, audience);
 
-        if (servable.IsFailure)
+        if (asset.Status is MediaAssetStatus.Quarantined or MediaAssetStatus.Deleted)
         {
-            return servable;
+            return RefuseHolder(asset, servable.Error);
         }
 
         var decision = await AskOwningVerticalAsync(
             asset, audience, MediaAccessLevel.Read, cancellationToken);
 
-        return decision.IsDenial
-            ? Result.Failure(MediaErrors.AssetAccessDenied)
-            : Result.Success();
+        return decision.IsDenial ? RefuseHolder(asset, MediaErrors.AssetAccessDenied) : servable;
     }
 
     /// <summary>
@@ -369,6 +372,21 @@ public sealed class MediaAccessGuard
         var knowsOfIt = IsAdministrator || asset.UploadedBy == _currentUser.UserId;
 
         return Result.Failure(knowsOfIt ? reason : MediaErrors.AssetNotFound);
+    }
+
+    /// <summary>
+    /// The same to whoever holds a link, who need not say who they are.
+    /// <para>
+    /// A file that was sent in to be checked is the exception. Its links are for its member and whoever reviews it, and a
+    /// reviewer opens one in a new tab, signed in to nothing here. Told that there is no such file, they would ask for
+    /// it again.
+    /// </para>
+    /// </summary>
+    private Result RefuseHolder(MediaAsset asset, Error reason)
+    {
+        var sentToBeChecked = asset.Kind is MediaKind.VerificationDocument || asset.IsKeptForReview;
+
+        return sentToBeChecked ? Result.Failure(reason) : Refuse(asset, reason);
     }
 
     private Task<MediaAccessDecision> AskOwningVerticalAsync(

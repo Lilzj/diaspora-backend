@@ -7,6 +7,7 @@ using Diaspora.Contracts.Providers.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Media;
+using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Collections;
 using Diaspora.Modules.Media.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Identifiers;
@@ -234,6 +235,52 @@ public sealed class MediaCollectionAccessTests : PooledIdentityTestBase
         await DataAsync(await RemoveAsync(owner, collection, file));
         (await ShownAsync(await ReadAsync(owner, collection))).Should().BeEmpty();
         await ShouldNotExistForThemAsync(id => ReadAsync(visitor, id), collection);
+    }
+
+    // ── In which order ──────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Whoever arranges a gallery gives the order of what it shows them. A file that was withheld or deleted, or that is
+    /// another editor's own, keeps its place: they cannot name it, and it may be shown again.
+    /// </summary>
+    [Fact]
+    public async Task A_gallery_is_put_in_the_order_of_what_it_shows_to_whoever_arranges_it()
+    {
+        var owner = await PersonAsync();
+        var editor = await PersonAsync();
+        var business = await ThingAsync(owner, Business);
+        await ChangeTeamAsync(business, provider => provider.AddMember(
+            ProviderMembershipId.New(), UserId.From(editor.Id), ProviderRole.Editor, DateTimeOffset.UtcNow, UserId.From(owner.Id))
+            .IsSuccess.Should().BeTrue());
+
+        var (first, second, third, theirs) =
+            (await UploadAsync(owner), await UploadAsync(owner), await UploadAsync(owner), await UploadAsync(editor));
+        var collection = await MadeAsync(owner, Business, business, first, second, third);
+        await DataAsync(await AddAsync(editor, collection, theirs));
+
+        // The editor's own upload is not on the page, so the owner is not shown it.
+        (await ShownInOrderAsync(await OrderAsync(owner, collection, third, first, second))).Should().Equal(third, first, second);
+        (await PlacedAsync(collection)).Should().Equal(third, first, second, theirs);
+
+        await Factory.ChangeAsync(async db =>
+            (await db.Set<MediaAsset>().SingleAsync(row => row.Id == MediaId.From(first))).Withhold("Reported by two members.")
+                .IsSuccess.Should().BeTrue());
+        (await ShownInOrderAsync(await OrderAsync(owner, collection, second, third))).Should().Equal(second, third);
+        (await PlacedAsync(collection)).Should().Equal(second, first, third, theirs);
+
+        await DataAsync(await owner.Client.DeleteAsync($"/api/v1/media/{second}"));
+        (await ShownInOrderAsync(await OrderAsync(owner, collection, third))).Should().Equal(third);
+        (await PlacedAsync(collection)).Should().Equal(second, first, third, theirs);
+    }
+
+    /// <summary>The files that a response shows, which it numbers without a gap where one was left out.</summary>
+    private static async Task<List<Guid>> ShownInOrderAsync(HttpResponseMessage response)
+    {
+        var items = (await DataAsync(response)).GetProperty("items").EnumerateArray().ToList();
+
+        items.Select(item => item.GetProperty("position").GetInt32()).Should().Equal(Enumerable.Range(0, items.Count));
+
+        return [.. items.Select(item => item.GetProperty("mediaId").GetGuid())];
     }
 
     // ── What people are told ────────────────────────────────────────────────────────────────

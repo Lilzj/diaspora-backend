@@ -15,8 +15,12 @@ namespace Diaspora.Modules.Media.Application.Mapping;
 /// </para>
 /// <para>
 /// An item whose asset is missing is skipped rather than rendered empty. That happens when an
-/// asset was deleted and the collection has not been tidied, and a gallery with a hole in it
-/// is a better outcome than one with a broken image in it.
+/// asset was deleted and the collection has not been tidied, or when its reader may not see the
+/// asset, and a shorter gallery is a better outcome than one with a broken image in it.
+/// </para>
+/// <para>
+/// The positions count what is shown (24 Dec 2026). A number missing from them would say that
+/// something was left out.
 /// </para>
 /// </summary>
 public sealed class CollectionMapper
@@ -46,7 +50,7 @@ public sealed class CollectionMapper
             items.Add(new MediaCollectionItemResponse
             {
                 MediaId = item.MediaId.Value,
-                Position = item.Position,
+                Position = items.Count,
                 Caption = item.Caption,
                 Media = _media.ToResponse(asset)
             });

@@ -24,7 +24,7 @@ public sealed record ModifyCollectionCommand : ICommand<MediaCollectionResponse>
     /// <summary>The asset for <c>add</c>, <c>remove</c> and <c>promote</c>.</summary>
     public Guid? MediaId { get; init; }
 
-    /// <summary>Every asset in the collection, in order, for <c>reorder</c>.</summary>
+    /// <summary>Every asset that the collection shows the caller, in order, for <c>reorder</c>.</summary>
     public IReadOnlyList<Guid> MediaIds { get; init; } = [];
 
     /// <summary>Caption for an <c>add</c>.</summary>

@@ -112,7 +112,7 @@ internal static class MediaCollectionEndpoints
             })
             .RequireAuthorization(MediaPolicies.ManageCollections)
             .WithName("ReorderMediaCollection")
-            .WithSummary("Set the render order. The body must be the whole membership.");
+            .WithSummary("Set the render order. The body must be every asset that the collection shows the caller.");
 
         group.MapPut("/collections/{collectionId:guid}/primary/{mediaId:guid}", async (
                 Guid collectionId,
