@@ -23,8 +23,8 @@ public sealed class UserAccessStateChangedConsumer
     : ModuleEventConsumer<UserAccessStateChangedIntegrationEvent>
 {
     /// <summary>
-    /// A member climbing by themselves (23 Dec 2026). A restriction and the end of one go to "member", whose
-    /// rule tells every one of them however close together they come.
+    /// A check that moved a member up or down (23 Dec 2026). A restriction and the end of one go to "member",
+    /// whose rule tells every one of them however close together they come.
     /// </summary>
     public const string Progress = "member-progress";
 
@@ -62,9 +62,20 @@ public sealed class UserAccessStateChangedConsumer
     protected override IEnumerable<NotificationTrigger> Translate(
         UserAccessStateChangedIntegrationEvent integrationEvent)
     {
+        if (IsTheirOwnStep(integrationEvent.Reason))
+        {
+            yield break;
+        }
+
+        var wasRestricted = IsRestricted(integrationEvent.FromState);
+        var isRestricted = IsRestricted(integrationEvent.ToState);
+        var state = StateOfAccount.InWords(integrationEvent.ToState);
+
         var values = Values();
-        values["previousState"] = integrationEvent.FromState;
-        values["currentState"] = integrationEvent.ToState;
+        values["previousState"] = StateOfAccount.InWords(integrationEvent.FromState);
+
+        // Somebody who is let back in reads that first. "Now verified" would not say that it is over.
+        values["currentState"] = wasRestricted && !isRestricted ? $"open again, and {state}" : state;
         values["reason"] = integrationEvent.Reason;
         values["changedAt"] = integrationEvent.OccurredAt;
 
@@ -81,12 +92,20 @@ public sealed class UserAccessStateChangedConsumer
 
         yield return Trigger(
             UserId.From(integrationEvent.UserId),
-            IsRestricted(integrationEvent.FromState) || IsRestricted(integrationEvent.ToState) ? "member" : Progress,
+            wasRestricted || isRestricted ? "member" : Progress,
             integrationEvent.OccurredAt,
             values,
             subjectType: "account",
             subjectId: integrationEvent.UserId.ToString());
     }
+
+    /// <summary>
+    /// Signing up, confirming a phone number, sending in what a check needs. A member has just done it, in the
+    /// app, and is not told of it (owner, 24 Dec 2026). The welcome goes out by its own rule, and so does the
+    /// notice that a number is confirmed.
+    /// </summary>
+    private static bool IsTheirOwnStep(string reason) =>
+        reason is "Registration" or "PhoneVerified" or "VerificationRequested";
 
     /// <summary>What the account calls a restricted state, by the names the fact carries.</summary>
     private static bool IsRestricted(string state) => state is "Suspended" or "Locked" or "Disabled";
