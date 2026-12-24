@@ -154,6 +154,13 @@ public static class VerificationWorkflow
     /// <summary>Whether this status still needs someone to do something.</summary>
     public static bool IsOpen(VerificationStatus status) => Open.Contains(status);
 
+    /// <summary>
+    /// Whether the next step is a reviewer's (24 Dec 2026). A check that waits for the person to send something is open
+    /// too, and no reviewer is late with it.
+    /// </summary>
+    public static bool WaitsForReviewers(VerificationStatus status) =>
+        IsOpen(status) && status != VerificationStatus.NeedMoreInfo;
+
     /// <summary>Whether a member may appeal from this status.</summary>
     public static bool IsAppealable(VerificationStatus status) =>
         status is VerificationStatus.Rejected or VerificationStatus.Revoked

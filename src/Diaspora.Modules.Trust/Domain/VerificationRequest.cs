@@ -852,9 +852,12 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     public bool IsGranted(DateTimeOffset asOf) =>
         VerificationWorkflow.IsGrant(Status) && (ExpiresAt is null || ExpiresAt > asOf);
 
-    /// <summary>Whether review has run past its deadline.</summary>
+    /// <summary>
+    /// Whether the reviewers are past their deadline. Not while the person has to send something (24 Dec 2026): their
+    /// answer starts the deadline again.
+    /// </summary>
     public bool IsOverdue(DateTimeOffset asOf) =>
-        VerificationWorkflow.IsOpen(Status) && ReviewDueAt is { } due && due < asOf;
+        VerificationWorkflow.WaitsForReviewers(Status) && ReviewDueAt is { } due && due < asOf;
 
     private void Transition(VerificationStatus to, DateTimeOffset occurredAt)
     {

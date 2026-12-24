@@ -183,6 +183,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
         ArgumentNullException.ThrowIfNull(pagination);
 
         var open = OpenStatuses();
+        var waitForReviewers = open.Where(VerificationWorkflow.WaitsForReviewers).ToArray();
 
         var query = Requests.AsNoTracking().AsQueryable();
 
@@ -204,15 +205,19 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
 
         if (overdueOnly && asOf is { } now)
         {
-            query = query.Where(request => request.ReviewDueAt != null && request.ReviewDueAt < now);
+            // VerificationRequest.IsOverdue, as a query.
+            query = query.Where(request => waitForReviewers.Contains(request.Status)
+                && request.ReviewDueAt != null && request.ReviewDueAt < now);
         }
 
         var total = await query.CountAsync(cancellationToken);
 
-        // Oldest deadline first, and items with no deadline last: an SLA that does not drive
-        // the ordering is a number nobody acts on.
+        // What a reviewer can decide, and after it what waits for the person (24 Dec 2026). In each, the oldest
+        // deadline first, and items with no deadline last: an SLA that does not drive the ordering is a number nobody
+        // acts on.
         var items = await query
-            .OrderBy(request => request.ReviewDueAt == null)
+            .OrderBy(request => !waitForReviewers.Contains(request.Status))
+            .ThenBy(request => request.ReviewDueAt == null)
             .ThenBy(request => request.ReviewDueAt)
             .ThenBy(request => request.SubmittedAt)
 

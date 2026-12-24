@@ -110,7 +110,7 @@ public sealed class AggregateSurfaceArchitectureTests
         // (WasEverGranted, ForgetWhatWasSent, DropAppeal, ForgetReviewer). 840 until later that day, when a reviewer
         // who asks for more could be answered (Answer, HasFile, HasWords). 913 until 24 Dec 2026, when a refusal, a
         // question and a withdrawal began to keep the note for the team (Reject, RequestMoreInformation, Revoke).
-        ("VerificationRequest", 923),
+        ("VerificationRequest", 926),
         ("CandidateProfile", 906),
         // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
         // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still

@@ -245,6 +245,26 @@ public sealed class VerificationWorkflowTests
             "an overdue queue should not fill up with items nobody needs to act on");
     }
 
+    [Fact]
+    public void A_check_that_waits_for_the_person_is_overdue_only_after_they_have_answered()
+    {
+        var request = Queued();
+        request.RequestMoreInformation(Reviewer, "Compliance", "Please re-upload.", Now);
+
+        request.IsOverdue(Now.AddYears(1)).Should().BeFalse("no reviewer can move it");
+
+        request.Answer("Here it is.", Now.AddYears(1), TimeSpan.FromHours(48));
+
+        request.IsOverdue(Now.AddYears(1).AddHours(47)).Should().BeFalse();
+        request.IsOverdue(Now.AddYears(1).AddHours(49)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_question_is_the_only_open_check_that_does_not_wait_for_reviewers() =>
+        Enum.GetValues<VerificationStatus>()
+            .Where(status => VerificationWorkflow.IsOpen(status) != VerificationWorkflow.WaitsForReviewers(status))
+            .Should().Equal(VerificationStatus.NeedMoreInfo);
+
     [Theory]
     [InlineData(VerificationStatus.Approved, VerificationStatus.Expired, true)]
     [InlineData(VerificationStatus.Approved, VerificationStatus.Revoked, true)]
