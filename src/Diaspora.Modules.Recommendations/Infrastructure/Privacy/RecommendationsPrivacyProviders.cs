@@ -50,6 +50,10 @@ internal static class RecommendationsPrivacy
 /// has run, and <c>CandidateProjector.WithdrawAsync</c> deletes them then.
 /// </para>
 /// <para>
+/// A <see cref="PublisherBadge"/> says of a shop or a landlord's page whether its check stands, and nothing of
+/// anybody. The pruning sweep deletes it once the last candidate is gone.
+/// </para>
+/// <para>
 /// Nothing writes about the member afterwards: the signal store refuses an erased member, and with no
 /// signals left the profile sweep has nothing to rebuild a profile from.
 /// </para>

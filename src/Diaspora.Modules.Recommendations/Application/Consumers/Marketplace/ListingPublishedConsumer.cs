@@ -82,9 +82,9 @@ public sealed class ListingPublishedConsumer
                 OwnerUserId = integrationEvent.SellerUserId is { } sellerUserId
                     ? UserId.From(sellerUserId)
                     : null,
-                IsVerified = integrationEvent.IsSellerVerified,
+                Publisher = new PublisherStatement(
+                    integrationEvent.SellerId, integrationEvent.IsSellerVerified, integrationEvent.OccurredAt),
                 PopularityScore = Jobs.JobPublishedConsumer.InitialPopularity,
-                QualityScore = integrationEvent.IsSellerVerified ? 0.7m : 0.35m,
                 Visibility = CandidateVisibility.Members,
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,

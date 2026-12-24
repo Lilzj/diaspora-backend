@@ -88,7 +88,10 @@ public sealed class CandidateReturnTests
 
     private Task ReturnAsync(Guid targetId) =>
         new CandidateProjector(
-                _candidates, Substitute.For<IGuidGenerator>(), Substitute.For<IErasedMemberCheck>())
+                _candidates,
+                Substitute.For<IPublisherBadgeRepository>(),
+                Substitute.For<IGuidGenerator>(),
+                Substitute.For<IErasedMemberCheck>())
             .ReturnAsync(new CandidateProjectionRequest
             {
                 TargetType = RecommendationTargetType.Provider,

@@ -116,5 +116,5 @@ public sealed class CandidateWithdrawalTests
         Projector().WithdrawAsync(candidate.Target.TargetType, candidate.Target.TargetId);
 
     private CandidateProjector Projector() =>
-        new(_candidates, Substitute.For<IGuidGenerator>(), _erased);
+        new(_candidates, Substitute.For<IPublisherBadgeRepository>(), Substitute.For<IGuidGenerator>(), _erased);
 }

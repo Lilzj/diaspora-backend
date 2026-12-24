@@ -273,9 +273,15 @@ public sealed class SuggestionsWhileJoiningTests : TrustOutcomeTestBase
             var candidate = await candidates.GetOrProjectAsync(kind, id, "Tests", $"One {kind}", CancellationToken.None);
 
             // An owner and a category each, because a page takes only a few from any one of them.
-            candidate.Attribute(UserId.New(), isVerified: onMerit);
+            candidate.Attribute(UserId.New());
             candidate.Describe(categoryKey: CategoryOf(id));
             candidate.Place(Country);
+
+            if (onMerit)
+            {
+                candidate.Vouch(true);
+            }
+
             candidate.Rate(onMerit ? 1m : 0.5m, onMerit ? 1m : 0m, onMerit ? 1_000 : 0);
             candidate.Restrict(CandidateVisibility.Public);
 

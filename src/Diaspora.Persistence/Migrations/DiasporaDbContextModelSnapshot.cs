@@ -17095,6 +17095,23 @@ namespace Diaspora.Persistence.Migrations
                     b.ToTable("recommendation_analytics", "recommendations");
                 });
 
+            modelBuilder.Entity("Diaspora.Modules.Recommendations.Domain.Candidates.PublisherBadge", b =>
+                {
+                    b.Property<Guid>("PublisherId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("SaidAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("PublisherId");
+
+                    b.ToTable("recommendation_publisher_badges", "recommendations");
+                });
+
             modelBuilder.Entity("Diaspora.Modules.Recommendations.Domain.Candidates.RecommendationCandidate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17180,6 +17197,9 @@ namespace Diaspora.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("PublisherId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("QualityScore")
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)");
@@ -17227,6 +17247,9 @@ namespace Diaspora.Persistence.Migrations
 
                     b.HasIndex("IsActive", "PublishedAt")
                         .HasDatabaseName("ix_recommendation_candidates_recency");
+
+                    b.HasIndex("PublisherId", "IsVerified")
+                        .HasDatabaseName("ix_recommendation_candidates_publisher");
 
                     b.HasIndex("IsActive", "CountryCode", "PopularityScore")
                         .HasDatabaseName("ix_recommendation_candidates_pool");

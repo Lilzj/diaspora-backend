@@ -22,6 +22,7 @@ internal static class RecommendationPersistenceConstants
     public const string PreferenceLocationsTable = "preference_favorite_locations";
     public const string CandidatesTable = "recommendation_candidates";
     public const string CandidateAttributesTable = "recommendation_candidate_attributes";
+    public const string PublisherBadgesTable = "recommendation_publisher_badges";
     public const string SetsTable = "recommendation_sets";
     public const string SetItemsTable = "recommendation_items";
     public const string ItemContributionsTable = "recommendation_item_contributions";

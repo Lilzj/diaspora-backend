@@ -217,6 +217,10 @@ public sealed class RecommendationEngine : IRecommendationEngine
     /// identifiers rather than the whole retrieval-and-ranking pass. A stored item whose candidate
     /// has since been withdrawn is dropped — the page is reused, not resurrected.
     /// </para>
+    /// <para>
+    /// One that says somebody is verified is not reused once they are not (24 Dec 2026): a new page finds another
+    /// reason, or another place, for what they published.
+    /// </para>
     /// </summary>
     private async Task<RecommendationResult?> ReuseAsync(
         RecommendationRequest request,
@@ -249,6 +253,12 @@ public sealed class RecommendationEngine : IRecommendationEngine
                 !candidate.IsRecommendable(context.AsOf))
             {
                 continue;
+            }
+
+            // Why something is on the page was written when the page was. This one reason is a claim about now.
+            if (item.Explanation.ReasonCode == RecommendationReasonCode.VerifiedProvider && !candidate.IsVerified)
+            {
+                return null;
             }
 
             items.Add(new ScoredRecommendation

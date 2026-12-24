@@ -6,10 +6,13 @@ using Diaspora.Contracts.Jobs.V1.Events;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.IntegrationTests.Recommendations;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
+using Diaspora.Modules.Recommendations.Infrastructure.Hosting;
 using Diaspora.Modules.Trust.Domain;
 using Diaspora.Platform.Messaging.Outbox.Model;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Modules;
@@ -251,6 +254,28 @@ public sealed class SuggestionBadgesFollowChecksTests : TrustOutcomeTestBase
             new { IsVerified = false, QualityScore = 0.3m }, "the check was withdrawn after this was published");
         (await EntryAsync(elsewhere)).Should().BeEquivalentTo(
             new { IsVerified = true, QualityScore = 0.8m }, "the landlord was verified again before this was published");
+    }
+
+    /// <summary>
+    /// Whether a check stands is remembered for each publisher, for messages like those above. Not for ever: it goes
+    /// 60 days after the last of them, unless something of theirs is still here or could still come back.
+    /// </summary>
+    [Fact]
+    public async Task What_was_said_of_a_check_is_forgotten_when_there_is_nothing_left_to_say_it_of()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (gone, recent, archived) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var home = HomePublished(new Thing("housing", "SR", Guid.NewGuid()), archived, isVerified: true, now.AddDays(-61));
+
+        await HearAsync(LandlordDecided(gone, isVerified: true, now.AddDays(-61)));
+        await HearAsync(LandlordDecided(recent, isVerified: true, now.AddDays(-59)));
+        await HearAsync(home);
+        await HearAsync(home with { EventId = Guid.NewGuid(), IsListedPublicly = false });
+
+        await Factory.Services.GetServices<IHostedService>().OfType<CandidatePruningSweep>().Single().RunOnceAsync();
+
+        (await Factory.ReadAsync(db => db.Set<PublisherBadge>().Select(badge => badge.PublisherId).ToListAsync()))
+            .Should().Contain([recent, archived]).And.NotContain(gone);
     }
 
     // ── Publishing and asking ───────────────────────────────────────────────────────────────

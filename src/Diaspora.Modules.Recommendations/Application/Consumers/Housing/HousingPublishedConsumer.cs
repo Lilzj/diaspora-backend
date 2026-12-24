@@ -21,11 +21,6 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Housing;
 /// special-case comparisons in the interest strategy.
 /// </para>
 /// <para>
-/// <b>Quality leans harder on verification here than anywhere else.</b> A member is about to send a
-/// deposit to a stranger in a country they have just arrived in, and an unverified landlord is not a
-/// slightly worse listing — it is a different kind of risk.
-/// </para>
-/// <para>
 /// <b>Published does not mean that everybody may hear of it.</b> One for people with the link is not
 /// recommended, and is withdrawn if it was.
 /// </para>
@@ -84,9 +79,9 @@ public sealed class HousingPublishedConsumer
                 OwnerUserId = integrationEvent.LandlordUserId is { } landlordUserId
                     ? UserId.From(landlordUserId)
                     : null,
-                IsVerified = integrationEvent.IsLandlordVerified,
+                Publisher = new PublisherStatement(
+                    integrationEvent.LandlordId, integrationEvent.IsLandlordVerified, integrationEvent.OccurredAt),
                 PopularityScore = Jobs.JobPublishedConsumer.InitialPopularity,
-                QualityScore = integrationEvent.IsLandlordVerified ? 0.8m : 0.3m,
                 Visibility = CandidateVisibility.Members,
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,
