@@ -23,6 +23,10 @@ namespace Diaspora.Modules.Marketplace.Domain.ValueObjects;
 /// of them stands, and goes with the last. Trust is asked which that is.
 /// </para>
 /// <para>
+/// <b>A seller can only take the badge off,</b> by trading as another type, or under a name that nobody has read yet
+/// (24 Dec 2026).
+/// </para>
+/// <para>
 /// The factories are properties or methods returning fresh instances rather than cached statics:
 /// an owned instance shared between two aggregates in one <c>DbContext</c> is tracked against
 /// whichever owner EF saw first, and the second silently writes nulls into NOT NULL columns.
@@ -70,6 +74,9 @@ public sealed class ListingTrustMark : ValueObject
 
     public bool IsVerified => State == ListingVerificationState.Verified;
 
+    /// <summary>Whether this is the case it names. A page without one names none (24 Dec 2026).</summary>
+    public bool Names(Guid? verificationId) => verificationId is not null && VerificationId == verificationId;
+
     /// <summary>
     /// Whether this is later news than a decision on that case. A pending mark holds the moment of asking and not
     /// of a decision, so no decision on its own case is ever older than it, and one on any other always is
@@ -110,8 +117,8 @@ public sealed class ListingTrustMark : ValueObject
             decidedAt);
 
     /// <summary>
-    /// Nothing stands and nothing is open: the check ran out, or only part of it was approved. The case
-    /// is kept, because Trust may still approve the rest of it.
+    /// Nothing stands and nothing is open: the check ran out, only part of it was approved, or the seller let go of the
+    /// badge. The case is kept where Trust may still say more about it.
     /// </summary>
     public static ListingTrustMark Cleared(
         Guid? verificationId, string? reason, DateTimeOffset decidedAt) =>

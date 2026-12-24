@@ -74,6 +74,11 @@ public sealed class MemberVerificationReaderTests
     public async Task Nothing_stands_on_a_page_that_passed_no_check() =>
         (await FindOnPageAsync()).Should().BeNull();
 
+    /// <summary>A name that was read says nothing about who runs the page.</summary>
+    [Fact]
+    public async Task A_check_on_the_name_of_a_page_is_not_one_on_the_page() =>
+        (await FindOnPageAsync(Passed(VerificationType.PageName, Now.AddDays(-1), expiresAt: null))).Should().BeNull();
+
     private static Task<StandingVerification?> FindAsync(string kind, params VerificationRequest[] granted)
     {
         var verifications = Substitute.For<IVerificationRequestRepository>();

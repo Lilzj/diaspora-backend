@@ -603,7 +603,7 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         {
             problem.RootElement.GetProperty("code").GetString().Should().Be("trust.verification.not-requestable");
             problem.RootElement.GetProperty("detail").GetString().Should().Be(
-                "Ask for this check on the page of the home or the item it is about.");
+                "Ask for this check on the page it is about.");
         }
 
         (await ChecksAsync(person)).Should().Equal(asked, "nothing is opened");

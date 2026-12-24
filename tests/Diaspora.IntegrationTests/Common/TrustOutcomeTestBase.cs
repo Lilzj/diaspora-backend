@@ -7,10 +7,13 @@ using Diaspora.Contracts.Identity.V1.Requests;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Contracts.V1.Responses;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.Platform.Messaging.Outbox.Model;
+using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +34,9 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 
     /// <summary>The accounts of members, as staff reach them.</summary>
     protected const string Accounts = "/api/v1/admin/accounts";
+
+    /// <summary>What everybody in these suites is called on their account, and so on their identity check.</summary>
+    protected const string OwnName = "Amara Okafor";
 
     /// <summary>What staff write about an account they stop.</summary>
     protected const string StaffNote = "Asked three buyers to pay outside the platform.";
@@ -116,6 +122,17 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 
         return SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
     }
+
+    /// <summary>Changes what somebody is called on their account.</summary>
+    protected static async Task TakeTheNameAsync(Person person, string name) =>
+        await SucceededAsync(await new IdentityApiClient(person.Client).UpdateProfileAsync(new UpdateProfileRequest
+        {
+            FullName = name,
+            Nationality = "NG",
+            CountryOfResidence = "CA",
+            PreferredLanguage = "en",
+            PreferredTimeZone = "UTC"
+        }));
 
     // ── What staff do to an account ──────────────────────────────────────────────────────────
 
@@ -334,6 +351,19 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
                 request => request.Status, VerificationStatus.Approved));
 
         decided.Should().Be(1);
+    }
+
+    /// <summary>What counts against somebody, worked out the way the hourly sweep does it.</summary>
+    protected async Task<IReadOnlyCollection<RiskFactor>> RiskAsync(Person person)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var member = UserId.From(person.Id);
+
+        (await services.GetRequiredService<MemberRiskAssessor>().ReassessAsync(member, CancellationToken.None))
+            .Should().BeTrue();
+
+        return (await services.GetRequiredService<ITrustProfileRepository>().GetByUserAsync(member))!.Risk.Factors;
     }
 
     /// <summary>Delivers an approval again, with the time Trust first gave it.</summary>
@@ -597,6 +627,12 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         public string? SubjectDetails { get; init; }
 
         public string? WhatProvesIt { get; init; }
+
+        public string? MemberName { get; init; }
+
+        public string? MemberNameNow { get; init; }
+
+        public Proof? ProvenBy { get; init; }
     }
 
     protected sealed record About
@@ -604,6 +640,18 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         public string? SubjectType { get; init; }
 
         public Guid? SubjectId { get; init; }
+
+        public string? SubjectName { get; init; }
+    }
+
+    /// <summary>The check that stands behind the page whose name is being read.</summary>
+    protected sealed record Proof
+    {
+        public Guid VerificationId { get; init; }
+
+        public string? Type { get; init; }
+
+        public string? Name { get; init; }
     }
 
     protected static async Task<Sheet> ReadSheetAsync(Person reader, Guid check) =>

@@ -189,6 +189,7 @@ public sealed class HousingModule : IPlatformModule
 
         // Shared by the two handlers of Trust's decisions, which may not depend on each other.
         services.AddScoped<TrustOutcomeApplier>();
+        services.AddScoped<LandlordNames>();
 
         // The relay: the single translation point where a domain fact becomes a published
         // contract. Registered explicitly rather than scanned because it is a collaborator of the

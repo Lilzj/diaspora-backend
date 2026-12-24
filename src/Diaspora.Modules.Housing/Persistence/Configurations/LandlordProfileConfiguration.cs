@@ -105,6 +105,7 @@ public sealed class LandlordProfileConfiguration : IEntityTypeConfiguration<Land
 
             identity.Ignore(value => value.IsBusiness);
             identity.Ignore(value => value.VerifiableName);
+            identity.Ignore(value => value.ShownName);
 
             identity.HasIndex(value => value.Kind)
                 .HasDatabaseName("ix_housing_landlords_kind");

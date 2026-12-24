@@ -401,7 +401,8 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
 
         var seller = await ReadSheetAsync(listing.Owner, asked);
 
-        seller.Should().Be(reviewer with { SubjectDetails = null }, "the rest is about their own listing");
+        seller.Should().Be(
+            reviewer with { SubjectDetails = null, MemberName = null }, "the rest is about their own listing");
     }
 
     // ── What it says about the seller ────────────────────────────────────────────────────────
@@ -438,6 +439,8 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     }
 
     // ── Somebody who sells as themselves ─────────────────────────────────────────────────────
+
+    // Their page shows the name on their passport here. SellerPageNameTests has the pages with another one.
 
     /// <summary>They are checked as a person, and Trust may have done that already.</summary>
     [Fact]
@@ -686,7 +689,8 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     private async Task<Subject> SubjectAsync(string kind, string sellerKind = nameof(SellerKind.Business))
     {
         var owner = await MemberAsync();
-        var listing = await ListingVerificationDisclosureTests.PublishAsync(owner.Client, sellerKind);
+        var listing = await ListingVerificationDisclosureTests.PublishAsync(
+            owner.Client, sellerKind, sellerKind == nameof(SellerKind.Individual) ? OwnName : "Port Louis Cycles");
 
         return new Subject(owner, listing.Seller.SellerId, kind == Listing ? listing.ListingId : null);
     }

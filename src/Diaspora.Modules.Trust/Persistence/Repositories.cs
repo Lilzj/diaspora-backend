@@ -42,10 +42,16 @@ public interface IVerificationRequestRepository
     /// and one owner submitting for two businesses is making two.
     /// </para>
     /// </summary>
+    /// <param name="type">The kind of check.</param>
+    /// <param name="subjectType">What it is about.</param>
+    /// <param name="subjectId">Which one.</param>
+    /// <param name="name">Only the request about this name (24 Dec 2026). Null for one about any.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
     Task<VerificationRequest?> GetOpenBySubjectAsync(
         VerificationType type,
         string subjectType,
         Guid? subjectId,
+        string? name = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -80,7 +86,8 @@ public interface IVerificationRequestRepository
 
     /// <summary>
     /// Those of these refused checks on a page that the same page has answered since, with one that was approved and
-    /// still stands (24 Dec 2026). It may be the same check, after an appeal.
+    /// still stands (24 Dec 2026). It may be the same check, after an appeal. A name that was refused is answered by an
+    /// approval of that name, and not by one of another.
     /// </summary>
     Task<IReadOnlyList<Guid>> ListAnsweredByTheirPageAsync(
         IReadOnlyCollection<Guid> refused, DateTimeOffset asOf, CancellationToken cancellationToken = default);
@@ -124,6 +131,17 @@ public interface IPageVerifications
     /// </summary>
     Task<IReadOnlyList<VerificationRequest>> ListGrantedOnAsync(
         Guid subjectId, DateTimeOffset asOf, CancellationToken cancellationToken = default);
+
+    /// <summary>Every check on this page, whatever became of it.</summary>
+    Task<IReadOnlyList<VerificationRequest>> ListOnAsync(
+        Guid subjectId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The checks on a name of this page that can still be taken back, tracked. Not one that is being investigated or is
+    /// under appeal: somebody has begun something there that they have to end.
+    /// </summary>
+    Task<IReadOnlyList<VerificationRequest>> ListUnreadNamesOnAsync(
+        Guid subjectId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>An upload one check or appeal was sent with, and what decides for how long it is needed.</summary>

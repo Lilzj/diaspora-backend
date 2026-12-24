@@ -44,11 +44,7 @@ public sealed class MemberVerificationReader : IMemberVerificationReader
         var granted = await _verifications.ListGrantedAsync(
             UserId.From(memberUserId), _clock.UtcNow, cancellationToken);
 
-        // One with a subject is on something they run, such as a provider.
-        return granted
-            .Where(check => check.Type == type && check.SubjectType is null)
-            .LongestStanding()
-            ?.AsStanding();
+        return granted.OnTheMember(type).LongestStanding()?.AsStanding();
     }
 
     public async Task<StandingVerification?> FindStandingOnPageAsync(
@@ -58,6 +54,6 @@ public sealed class MemberVerificationReader : IMemberVerificationReader
 
         var granted = await _pages.ListGrantedOnAsync(subjectId, _clock.UtcNow, cancellationToken);
 
-        return granted.LongestStanding()?.AsStanding();
+        return granted.BehindThePage().LongestStanding()?.AsStanding();
     }
 }

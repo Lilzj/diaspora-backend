@@ -126,6 +126,7 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
             // same queue, same everything. The alternative would be two spellings of one fact.
             SubjectType = IsMemberSubject(subject) ? null : subject.SubjectType,
             SubjectId = IsMemberSubject(subject) ? null : subject.SubjectId,
+            SubjectName = IsMemberSubject(subject) ? null : subject.Name?.Trim(),
             CorrelationId = request.CorrelationId,
             RequestedBy = request.RequestedBy,
             Metadata = FormatMetadata(request.Metadata)

@@ -29,8 +29,8 @@ public sealed record TrustVerificationSubmissionRequest
     /// for those when the member confirms them, and nobody can ask for them.
     /// </para>
     /// <para>
-    /// <c>HousingListing</c> and <c>MarketplaceListing</c> are about one page and not about the member (24 Dec 2026).
-    /// They are refused in the same way without a <see cref="Subject"/> that says which page.
+    /// <c>HousingListing</c>, <c>MarketplaceListing</c> and <c>PageName</c> are about one page and not about the member
+    /// (24 Dec 2026). They are refused in the same way without a <see cref="Subject"/> that says which page.
     /// </para>
     /// </summary>
     public required string VerificationType { get; init; }

@@ -5,7 +5,8 @@ using Diaspora.SharedKernel.Primitives;
 namespace Diaspora.Modules.Marketplace.Domain.Events;
 
 /// <summary>
-/// Raised when a Trust outcome lands on a seller.
+/// Raised when a Trust outcome lands on a seller, and when a seller lets go of the badge themselves, by another type or
+/// another name (24 Dec 2026).
 /// <para>
 /// <b>This is the event the brief's "Seller Verified" contract is published from</b>, and it is
 /// the one every seller badge in the module is downstream of. It is also the one place a

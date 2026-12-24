@@ -104,6 +104,7 @@ public sealed class SellerProfileConfiguration : IEntityTypeConfiguration<Seller
                 .HasMaxLength(MarketplaceLimits.MaxSellerBio);
 
             identity.Ignore(value => value.VerifiableName);
+            identity.Ignore(value => value.ShownName);
 
             identity.HasIndex(value => value.DisplayName)
                 .HasDatabaseName("ix_marketplace_sellers_display_name");

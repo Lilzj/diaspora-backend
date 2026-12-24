@@ -39,6 +39,7 @@ public sealed class TrustOutcomeApplier
     private readonly ISellerProfileRepository _sellers;
     private readonly IMarketplaceListingRepository _listings;
     private readonly MarketplaceTrustVerificationProvider _trust;
+    private readonly SellerNames _names;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<TrustOutcomeApplier> _logger;
 
@@ -46,12 +47,14 @@ public sealed class TrustOutcomeApplier
         ISellerProfileRepository sellers,
         IMarketplaceListingRepository listings,
         MarketplaceTrustVerificationProvider trust,
+        SellerNames names,
         IUnitOfWork unitOfWork,
         ILogger<TrustOutcomeApplier> logger)
     {
         _sellers = sellers;
         _listings = listings;
         _trust = trust;
+        _names = names;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -62,7 +65,7 @@ public sealed class TrustOutcomeApplier
 
         if (await FindSellerAsync(outcome, cancellationToken) is { TrustMark.VerificationId: not null } seller)
         {
-            Apply(seller, await _trust.FindStandingAsync(seller, cancellationToken), outcome);
+            await ApplyToAsync(seller, outcome, cancellationToken);
         }
         else if (await FindListingAsync(outcome, cancellationToken) is { TrustMark.VerificationId: not null } listing)
         {
@@ -79,6 +82,37 @@ public sealed class TrustOutcomeApplier
             "Trust decision {State} applied in the marketplace for case {VerificationId}.",
             outcome.State,
             outcome.VerificationId);
+    }
+
+    /// <summary>
+    /// A seller's page needs a person to have read its name as well (24 Dec 2026). Once whoever sells has been checked, it
+    /// shows what became of the name until that has happened.
+    /// </summary>
+    private async Task ApplyToAsync(
+        SellerProfile seller, TrustOutcome outcome, CancellationToken cancellationToken)
+    {
+        var standing = await _trust.FindStandingAsync(seller, cancellationToken);
+        var name = await _trust.FindNameAsync(seller, seller.Identity, cancellationToken);
+        var isOnItsMark = seller.TrustMark.Names(name?.VerificationId);
+
+        if (standing is not null
+            && name is not { State: PageNameState.Read }
+            && (outcome.IsApproval || seller.IsVerified || isOnItsMark))
+        {
+            await _names.ShowAsync(seller, name, cancellationToken);
+        }
+        else if (standing is not null || !outcome.IsAboutAName)
+        {
+            // A page that waits for its name stops waiting once nobody stands behind it, so the news counts for that case.
+            var stopsWaiting = standing is null
+                && seller.TrustMark.State == ListingVerificationState.Pending
+                && isOnItsMark;
+
+            Apply(
+                seller,
+                standing,
+                stopsWaiting ? outcome with { VerificationId = name!.VerificationId } : outcome);
+        }
     }
 
     /// <summary>
@@ -100,16 +134,17 @@ public sealed class TrustOutcomeApplier
     }
 
     /// <summary>
-    /// A business by its profile, and somebody who sells as themselves by who they are: any check on their identity is
-    /// one on the seller too. A check on the business says nothing about somebody who has stopped being one.
+    /// A business and the name on any page by the profile, and somebody who sells as themselves by who they are: any
+    /// check on their identity is one on the seller too. A check on the business says nothing about somebody who has
+    /// stopped being one.
     /// </summary>
     private async Task<SellerProfile?> FindSellerAsync(TrustOutcome outcome, CancellationToken cancellationToken)
     {
         if (outcome.SubjectId is { } subjectId)
         {
-            return await _sellers.GetAsync(SellerProfileId.From(subjectId), cancellationToken) is
-                { Identity.Kind: SellerKind.Business } business
-                    ? business
+            return await _sellers.GetAsync(SellerProfileId.From(subjectId), cancellationToken) is { } page
+                && (outcome.IsAboutAName || page.Identity.Kind == SellerKind.Business)
+                    ? page
                     : null;
         }
 

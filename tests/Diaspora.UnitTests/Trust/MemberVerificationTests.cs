@@ -47,9 +47,9 @@ public sealed class MemberVerificationTests
             [VerificationType.Diaspora, VerificationType.Identity, VerificationType.Country]);
 
     [Fact]
-    public void Two_kinds_of_check_are_about_a_page_and_not_about_its_owner() =>
+    public void Three_kinds_of_check_are_about_a_page_and_not_about_its_owner() =>
         Enum.GetValues<VerificationType>().Where(type => type.IsAboutAPage()).Should().BeEquivalentTo(
-            [VerificationType.HousingListing, VerificationType.MarketplaceListing]);
+            [VerificationType.HousingListing, VerificationType.MarketplaceListing, VerificationType.PageName]);
 
     // ── Losing a check ───────────────────────────────────
 

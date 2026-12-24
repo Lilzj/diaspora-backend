@@ -1,4 +1,5 @@
 using Diaspora.Modules.Housing.Domain.Enums;
+using Diaspora.Modules.Housing.Infrastructure.Trust;
 
 namespace Diaspora.Modules.Housing.Application.Services;
 
@@ -26,4 +27,7 @@ public sealed record TrustOutcome
 
     /// <summary>Whether the whole of it was approved. Part of a claim gives nothing.</summary>
     public bool IsApproval => State == HousingVerificationState.Verified;
+
+    /// <summary>Whether it is about the name on a page, and not about who is behind it (24 Dec 2026).</summary>
+    public bool IsAboutAName => VerificationType == HousingTrustVerificationProvider.PageName;
 }
