@@ -188,6 +188,33 @@ public sealed class MoneyDueProcessTests : IdentityTestBase<FinancialMovementWeb
             "payer and payee are one member here, who gets one notice about one refund");
     }
 
+    /// <summary>A payment can be given back in parts, and each part is another sum on its way to the payer.</summary>
+    [Fact]
+    public async Task The_payer_is_told_of_each_part_of_a_refund()
+    {
+        var (_, memberAuth) = await MemberAsync();
+        var paymentId = await CapturedPurchaseAsync(15m);
+
+        await SignInAsRoleAsync("Admin");
+
+        foreach (var amount in new[] { 4m, 11m })
+        {
+            var refunded = await HttpClient.PostAsJsonAsync(
+                new Uri($"{Financial}/payment-intents/{paymentId}/refunds", UriKind.Relative),
+                new { amount, reason = "Goodwill", note = "The boost ran for part of its seven days." });
+            refunded.StatusCode.Should().Be(HttpStatusCode.OK, await refunded.Content.ReadAsStringAsync());
+        }
+
+        await Factory.DrainOutboxAsync();
+
+        ActAs(memberAuth);
+
+        (await BillingInboxAsync()).Where(notice => notice.Title == "Refund issued")
+            .Should().HaveCount(2)
+            .And.Contain(notice => notice.Body.Contains("4.00"))
+            .And.Contain(notice => notice.Body.Contains("11.00"));
+    }
+
     [Fact]
     public async Task The_requester_hears_a_refusal_with_the_note_and_an_appeal_reopens_it()
     {

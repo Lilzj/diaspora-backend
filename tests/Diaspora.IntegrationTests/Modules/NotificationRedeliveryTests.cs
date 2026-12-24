@@ -27,10 +27,12 @@ using Diaspora.Modules.Notifications.Application.Consumers.Creator;
 using Diaspora.Modules.Notifications.Application.Consumers.Community;
 using Diaspora.Modules.Notifications.Application.Consumers.CommunityLife;
 using Diaspora.Modules.Notifications.Application.Consumers.Conversations;
+using Diaspora.Modules.Notifications.Application.Consumers.Financial;
 using Diaspora.Modules.Notifications.Application.Consumers.Identity;
 using Diaspora.Modules.Notifications.Application.Consumers.Intelligence;
 using Diaspora.Modules.Notifications.Application.Consumers.Jobs;
 using Diaspora.Modules.Notifications.Application.Consumers.Marketplace;
+using Diaspora.Modules.Notifications.Application.Consumers.Providers;
 using Diaspora.Modules.Notifications.Application.Consumers.Trust;
 using Diaspora.Modules.Notifications.Application.Dispatch;
 using Diaspora.Modules.Notifications.Catalog.Rules;
@@ -243,23 +245,28 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
     // ── A second change within the hour ─────────────────────────────────────────────────────────
 
     /// <summary>
-    /// An event moved again, a role taken back, a post taken down once more. These rules said null for their
-    /// window and meant none, which was the platform's hour, so nobody heard of the second change.
+    /// An event moved again, a role taken back, another person's review, the rest of a refund. These rules said
+    /// null for their window, or said nothing, and both are the platform's hour, so nobody heard of the second.
+    /// Some of these facts tell two people, so the rule says whose messages are counted.
     /// </summary>
     [Theory]
-    [InlineData(typeof(CommunityModerationConsumer))]
-    [InlineData(typeof(EventCancelledConsumer))]
-    [InlineData(typeof(EventOccurrenceRescheduledConsumer))]
-    [InlineData(typeof(UserRoleChangedConsumer))]
-    [InlineData(typeof(VerificationMoreInformationConsumer))]
-    public async Task A_second_change_within_the_hour_is_told_too(Type consumer)
+    [InlineData(typeof(CommunityModerationConsumer), "moderation.decision")]
+    [InlineData(typeof(EventCancelledConsumer), "events.cancelled")]
+    [InlineData(typeof(EventOccurrenceRescheduledConsumer), "events.rescheduled")]
+    [InlineData(typeof(ProviderRecommendationReceivedConsumer), "provider.recommendation.received")]
+    [InlineData(typeof(ProviderReviewReceivedConsumer), "provider.review.received")]
+    [InlineData(typeof(RefundIssuedConsumer), "billing.refund.issued")]
+    [InlineData(typeof(RsvpSubmittedConsumer), "events.rsvp.confirmed")]
+    [InlineData(typeof(UserRoleChangedConsumer), "security.role.changed")]
+    [InlineData(typeof(VerificationMoreInformationConsumer), "trust.verification.more-information")]
+    public async Task A_second_change_within_the_hour_is_told_too(Type consumer, string rule)
     {
         var change = (IntegrationEvent)Sample(ContractOf(consumer));
 
         await DeliverAsync(consumer, change);
         await DeliverAsync(consumer, change with { EventId = Guid.NewGuid() });
 
-        (await MessagesForAsync(PeopleIn(change))).Should().HaveCount(2);
+        (await MessagesForAsync(PeopleIn(change))).Count(message => message.RuleKey == rule).Should().Be(2);
     }
 
     /// <summary>Every state somebody else can put an account in, as the account itself names them.</summary>

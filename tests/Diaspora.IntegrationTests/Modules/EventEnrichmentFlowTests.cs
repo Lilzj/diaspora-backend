@@ -247,6 +247,41 @@ public sealed class EventEnrichmentFlowTests : PooledIdentityTestBase
             published.OrganizerUserId, "and B13.1's enrichment is unchanged beside it");
     }
 
+    /// <summary>
+    /// Somebody else's withdrawal gives a place to whoever is first on the waiting list, and this message is
+    /// all that tells them. It can come minutes after the one that said they were waiting.
+    /// </summary>
+    [Fact]
+    public async Task A_place_that_opens_within_the_hour_is_told_to_whoever_was_waiting()
+    {
+        Factory.EnsureDatabaseCreated();
+
+        var published = await PublishAnEventAsync(capacity: 1);
+        var rsvp = new Uri($"/api/v1/community-life/events/{published.EventId}/rsvp", UriKind.Relative);
+
+        var (_, going) = await RegisterVerifiedMemberAsync();
+        var (_, waiting) = await RegisterVerifiedMemberAsync();
+
+        foreach (var member in new[] { going, waiting })
+        {
+            Api.Authenticate(member.Tokens.AccessToken);
+
+            var responded = await HttpClient.PutAsJsonAsync(rsvp, new { status = "Going", partySize = 1 });
+            responded.StatusCode.Should().Be(HttpStatusCode.OK, await responded.Content.ReadAsStringAsync());
+        }
+
+        Api.Authenticate(going.Tokens.AccessToken);
+
+        var withdrawn = await HttpClient.DeleteAsync(rsvp);
+        withdrawn.StatusCode.Should().Be(HttpStatusCode.OK, await withdrawn.Content.ReadAsStringAsync());
+
+        await Factory.DrainOutboxAsync();
+
+        Api.Authenticate(waiting.Tokens.AccessToken);
+
+        (await InboxAsync("events", "title")).Should().Contain(["You are Waitlisted", "You are Going"]);
+    }
+
     // ── Providers → Communication ───────────────────────────────────────────────────────────
 
     /// <summary>
@@ -311,6 +346,29 @@ public sealed class EventEnrichmentFlowTests : PooledIdentityTestBase
 
         (await UnreadCountAsync()).Should().BeGreaterThan(
             0, "the owner is addressable from the payload for the first time");
+    }
+
+    /// <summary>
+    /// Two customers who write on one afternoon are two pieces of news. What one of them changes afterwards is
+    /// not, and is not published, so there is nothing for a window to hold back.
+    /// </summary>
+    [Fact]
+    public async Task A_second_persons_review_within_the_hour_reaches_the_owner_too()
+    {
+        Factory.EnsureDatabaseCreated();
+
+        var provider = await PublishAProviderAsync();
+
+        await ReviewAsync(provider.ProviderId, 5);
+        await ReviewAsync(provider.ProviderId, 2, 4);
+
+        await Factory.DrainOutboxAsync();
+
+        Api.Authenticate(provider.OwnerToken);
+
+        (await InboxAsync("reviews", "body")).Should().BeEquivalentTo(
+            "Your business received a 5-star review.",
+            "Your business received a 2-star review.");
     }
 
     // ── Fixtures ────────────────────────────────────────────────────────────────────────────
@@ -398,7 +456,7 @@ public sealed class EventEnrichmentFlowTests : PooledIdentityTestBase
             HttpStatusCode.OK, await shortlisted.Content.ReadAsStringAsync());
     }
 
-    private async Task<PublishedEvent> PublishAnEventAsync()
+    private async Task<PublishedEvent> PublishAnEventAsync(int? capacity = null)
     {
         var (_, organizer) = await RegisterVerifiedMemberAsync();
         Api.Authenticate(organizer.Tokens.AccessToken);
@@ -415,7 +473,8 @@ public sealed class EventEnrichmentFlowTests : PooledIdentityTestBase
                     endsAt = DateTimeOffset.UtcNow.AddDays(14).AddHours(3),
                     countryCode = "GB",
                     cityName = "London",
-                    venue = new { name = "Community Hall", addressLine1 = "1 High Street" }
+                    venue = new { name = "Community Hall", addressLine1 = "1 High Street" },
+                    capacity
                 }),
             "eventId");
 
@@ -456,6 +515,22 @@ public sealed class EventEnrichmentFlowTests : PooledIdentityTestBase
         return new PublishedProvider(providerId, owner.Tokens.AccessToken, owner.User.Id);
     }
 
+    /// <summary>One more customer's review: its stars, then what they change them to.</summary>
+    private async Task ReviewAsync(Guid providerId, params int[] ratings)
+    {
+        var (_, reviewer) = await RegisterVerifiedMemberAsync();
+        Api.Authenticate(reviewer.Tokens.AccessToken);
+
+        foreach (var rating in ratings)
+        {
+            var reviewed = await HttpClient.PostAsJsonAsync(
+                $"/api/v1/providers/{providerId}/reviews",
+                new { rating, body = "Prompt, fair and careful work." });
+
+            reviewed.IsSuccessStatusCode.Should().BeTrue(await reviewed.Content.ReadAsStringAsync());
+        }
+    }
+
     /// <summary>The most recent pending outbox payload of one contract, parsed.</summary>
     private async Task<JsonObject?> PendingPayloadAsync(string eventType)
     {
@@ -475,6 +550,22 @@ public sealed class EventEnrichmentFlowTests : PooledIdentityTestBase
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
 
         return body["data"]!["total"]!.GetValue<int>();
+    }
+
+    /// <summary>The title or the body of everything in the caller's inbox under one category.</summary>
+    private async Task<List<string>> InboxAsync(string category, string field)
+    {
+        var response = await HttpClient.GetAsync(
+            new Uri($"/api/v1/notifications?category={category}&limit=50", UriKind.Relative));
+
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+
+        return
+        [
+            .. JsonNode.Parse(text)!["data"]!["items"]!.AsArray()
+                .Select(message => message![field]!.GetValue<string>())
+        ];
     }
 
     /// <summary>Reads one identifier out of a response envelope, failing with the body if it is absent.</summary>

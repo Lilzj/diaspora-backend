@@ -115,7 +115,11 @@ public sealed class KnowledgeNotificationRuleContributor : INotificationRuleCont
             TemplateKey = NotificationTemplateKeys.ProviderReviewReceived,
             CategoryKey = NotificationCategoryKeys.Reviews,
             Priority = NotificationPriority.Normal,
-            Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push]
+            Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
+
+            // No window: a member has one review of a business and edits it afterwards, so a second one is
+            // another person's.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed
@@ -126,7 +130,10 @@ public sealed class KnowledgeNotificationRuleContributor : INotificationRuleCont
             TemplateKey = NotificationTemplateKeys.ProviderRecommendationReceived,
             CategoryKey = NotificationCategoryKeys.Reviews,
             Priority = NotificationPriority.Normal,
-            Channels = [NotificationChannelKind.InApp]
+            Channels = [NotificationChannelKind.InApp],
+
+            // No window, as for a review: a member has one of these for a business too.
+            DeduplicationWindow = TimeSpan.Zero
         };
     }
 }

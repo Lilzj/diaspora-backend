@@ -22,10 +22,11 @@ namespace Diaspora.Modules.Notifications.Catalog.Rules;
 /// <b>Money messages do not deduplicate and do not batch.</b> Two failed payments are two facts about
 /// a member's money and the second is not a repeat of the first.
 /// A rule with no window still collapses one subject's messages for the platform default (an hour),
-/// which is harmless where each message has its own subject (a payment, a refund). The two rules
-/// whose subject repeats set their own (7 Nov 2026): the refund request one minute, enough to
-/// collapse a redelivery and too little to swallow a second decision; the wallet none at all, because
-/// a freeze and its lifting can come within the same minute.
+/// which is harmless where each message has its own subject (a failed payment, a refund for its payee).
+/// The three rules whose subject repeats set their own: the refund request one minute, enough to
+/// collapse a redelivery and too little to swallow a second decision (7 Nov 2026); the wallet none at
+/// all, because a freeze and its lifting can come within the same minute (7 Nov 2026); and a refund for
+/// its payer none, because its subject is the payment, which can be given back in parts (24 Dec 2026).
 /// </para>
 /// </summary>
 public sealed class FinancialNotificationRuleContributor : INotificationRuleContributor
@@ -67,6 +68,9 @@ public sealed class FinancialNotificationRuleContributor : INotificationRuleCont
             // reservation released to somebody else.
             Priority = NotificationPriority.Critical,
             Channels = Everywhere
+
+            // The window is the platform's hour, which has nothing to hold back here: a payment fails once and
+            // for good. Another try is another payment, with a message of its own.
         };
 
         yield return new NotificationRuleSeed
@@ -77,7 +81,11 @@ public sealed class FinancialNotificationRuleContributor : INotificationRuleCont
             TemplateKey = NotificationTemplateKeys.RefundIssued,
             CategoryKey = NotificationCategoryKeys.Billing,
             Priority = NotificationPriority.High,
-            Channels = Everywhere
+            Channels = Everywhere,
+
+            // No window: the subject is the payment, and each part of it that is given back is another sum on
+            // its way.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         // The other side of a refund (7 Nov 2026): whoever the money was taken back from. Its email
