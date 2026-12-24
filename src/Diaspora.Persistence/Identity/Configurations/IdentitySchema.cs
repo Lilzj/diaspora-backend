@@ -26,4 +26,10 @@ public static class IdentitySchema
 
     /// <summary>Which version of the Terms and of the Privacy Policy each member agreed to.</summary>
     public const string Agreements = "agreements";
+
+    /// <summary>Which erased accounts have to be gone through again, and when.</summary>
+    public const string ErasureFollowUps = "erasure_follow_ups";
+
+    /// <summary>The addresses and numbers nobody may open an account with for now, as fingerprints.</summary>
+    public const string BannedContacts = "banned_contacts";
 }

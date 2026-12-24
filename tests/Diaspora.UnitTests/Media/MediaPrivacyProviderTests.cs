@@ -1,10 +1,13 @@
 using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Media.Domain.Assets;
+using Diaspora.Modules.Media.Domain.Collections;
 using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.Uploads;
 using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.Modules.Media.Infrastructure.Privacy;
 using Diaspora.Persistence;
+using Diaspora.Persistence.Atomic;
+using Diaspora.Persistence.Auditing;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
@@ -114,6 +117,67 @@ public sealed class MediaPrivacyProviderTests
             passport.Location.Key.Prefix, certificate.Location.Key.Prefix);
     }
 
+    /// <summary>
+    /// A collection is the order in which something shows its files, and belongs to that thing (23 Dec 2026). When the
+    /// thing stays, so does the order, and only who made it goes.
+    /// </summary>
+    [Fact]
+    public async Task What_becomes_of_a_collection_is_decided_for_everything_it_can_belong_to()
+    {
+        // As for the files, but for a listing or a home that is still there: its photographs are said to be kept until
+        // the review ends, and so is their order.
+        using var host = new MediaErasureTestHost();
+        var member = UserId.New();
+        var somebodyElse = UserId.New();
+        var picture = host.Asset(MediaOwner.Create(MediaOwnerType.Provider, Guid.NewGuid()), uploader: somebodyElse);
+        host.Seed(picture);
+
+        var collections = Goes.Keys.ToDictionary(
+            type => type,
+            type =>
+            {
+                var owner = type is MediaOwnerType.Unassigned
+                    ? MediaOwner.Create(MediaOwnerType.Unassigned, Guid.Empty)
+                    : MediaOwner.Create(type, Guid.NewGuid());
+                var made = MediaCollection.Create(MediaCollectionKind.Gallery, owner, member, "Our hall").Value;
+                made.Add(picture.Id, "The door").IsSuccess.Should().BeTrue();
+
+                return made;
+            });
+        var anothers = MediaCollection.Create(
+            MediaCollectionKind.Gallery, MediaOwner.Create(MediaOwnerType.Provider, Guid.NewGuid()), somebodyElse).Value;
+
+        host.Seed([.. collections.Values, anothers]);
+
+        var results = await EraseAsync(host, member);
+
+        results.Should().ContainSingle(result => result.DataSet == "collections of files you made")
+            .Which.Should().Be(new ErasureResult(
+                "Media", "collections of files you made", ErasureOutcome.Deleted, Goes.Values.Count(goes => goes)));
+
+        var kept = results.Should()
+            .ContainSingle(result => result.DataSet == "collections of files for what other people keep").Subject;
+        (kept.Outcome, kept.RecordsAffected).Should().Be((ErasureOutcome.Anonymized, Goes.Values.Count(goes => !goes)));
+
+        using (var check = host.NewContext())
+        {
+            var left = await check.Set<MediaCollection>().AsNoTracking().ToListAsync();
+
+            left.Select(collection => collection.Id).Should().BeEquivalentTo(
+                [.. collections.Where(made => !Goes[made.Key]).Select(made => made.Value.Id), anothers.Id]);
+            left.Should().NotContain(collection => collection.CreatedByUser == member, "nothing says any more who made it");
+            left.Single(collection => collection.Id == anothers.Id).CreatedByUser.Should().Be(somebodyElse);
+
+            var business = left.Single(collection => collection.Id == collections[MediaOwnerType.Provider].Id);
+            business.Name.Should().Be("Our hall");
+            business.OrderedItems.Should().ContainSingle().Which.Caption.Should().Be("The door");
+        }
+
+        (await EraseAsync(host, member))
+            .Should().ContainSingle(result => result.DataSet == "collections of files for what other people keep")
+            .Which.Outcome.Should().Be(ErasureOutcome.NothingHeld, "a later run finds nothing left to clear");
+    }
+
     [Fact]
     public async Task A_name_of_nothing_but_symbols_is_cleared_like_any_other()
     {
@@ -203,7 +267,12 @@ public sealed class MediaPrivacyProviderTests
     {
         using var context = host.NewContext();
 
-        return await new MediaDataErasureProvider(context, host.Eraser(context)).EraseAsync(member.Value);
+        return await new MediaDataErasureProvider(
+                context,
+                host.Eraser(context),
+                new AuditStampScrubber(context, new EfAtomicUpdateExecutor(context)),
+                new ErasureReviews(new ErasureContext()))
+            .EraseAsync(member.Value);
     }
 
     /// <summary>An upload of two parts, one of them received.</summary>

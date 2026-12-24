@@ -741,10 +741,11 @@ public sealed class CommunityProgrammeDataErasureProvider : IDataErasureProvider
             plan.CommunitiesWithMembers,
             CommunityProgrammePrivacy.CommunitiesWithMembersReason),
         Deleted(CommunityProgrammePrivacy.ProgrammeMembershipsDataSet, plan.ProgrammeMembershipsRemoved.Count),
-        Retained(
+        KeptUntil.FinancialPeriodEnds(
+            _retention,
+            CommunityProgrammePrivacy.Module,
             CommunityProgrammePrivacy.PaidMembershipsDataSet,
-            plan.PaidMemberships,
-            _retention.FinancialRecordsReason),
+            plan.PaidMemberships),
         Anonymized(CommunityProgrammePrivacy.OwnershipOffersDataSet, plan.Offers.Count),
         Anonymized(CommunityProgrammePrivacy.ClosureRequestsDataSet, plan.ClosureRequests.Count),
         Deleted(CommunityProgrammePrivacy.VolunteerApplicationsDataSet, plan.ApplicationsRemoved.Count),

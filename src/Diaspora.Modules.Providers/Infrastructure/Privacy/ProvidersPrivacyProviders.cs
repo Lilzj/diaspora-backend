@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Providers.V1;
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.Media.Integration;
 using Diaspora.Modules.Providers.Application.Services;
 using Diaspora.Modules.Providers.Domain.Enums;
@@ -82,6 +83,11 @@ internal static class ProvidersPrivacy
 /// evidence (Q13).
 /// </para>
 /// <para>
+/// <b>Until nobody has to decide about it any more (23 Dec 2026, <see cref="IErasureReviews"/>).</b> Then the details
+/// go like those of any other. One that staff let stand closes; one they took down for good stays down, because the
+/// page of a closed business opens from a link again.
+/// </para>
+/// <para>
 /// <b>Kept with the member's identifier</b>, which shows as a deleted member: the replies they wrote for a business,
 /// the verifications they asked for on one that is not emptied, and who invited whom to a team.
 /// </para>
@@ -92,6 +98,7 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
     private readonly IErasurePurge _purge;
     private readonly IMediaAttachments _media;
     private readonly ReviewSummaryService _summaries;
+    private readonly IErasureReviews _staff;
     private readonly IClock _clock;
 
     public ProvidersDataErasureProvider(
@@ -99,18 +106,21 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
         IErasurePurge purge,
         IMediaAttachments media,
         ReviewSummaryService summaries,
+        IErasureReviews staff,
         IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(purge);
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(summaries);
+        ArgumentNullException.ThrowIfNull(staff);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _purge = purge;
         _media = media;
         _summaries = summaries;
+        _staff = staff;
         _clock = clock;
     }
 
@@ -247,11 +257,17 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
                                && provider.Status is not (ProviderStatus.Closed or ProviderStatus.Archived))
             .ToList();
 
-        var underReview = onlyOwner.Except(withTeam)
-            .Where(provider => provider.Status == ProviderStatus.Suspended)
-            .ToList();
+        // What staff still have to decide about, and not what other members wrote about it, as "reviews" means here.
+        var waiting = await _staff.StillWaitingAsync(
+            member.Value,
+            ModerationContentTypes.Provider,
+            onlyOwner.Except(withTeam)
+                .Where(provider => provider.Status == ProviderStatus.Suspended)
+                .Select(provider => provider.Id.Value)
+                .ToList(),
+            cancellationToken);
 
-        var theirs = onlyOwner.Except(withTeam).Except(underReview).ToList();
+        var theirs = onlyOwner.Except(withTeam).Where(provider => !waiting.Contains(provider.Id.Value)).ToList();
         var forgotten = theirs.Where(provider => provider.HoldsDetailsOf(member)).ToList();
         var emptied = forgotten.Select(provider => provider.Id).ToList();
 
@@ -262,9 +278,13 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
             Rated = providers.Where(provider => ratedIds.Contains(provider.Id)).ToList(),
             TeamsLeft = providers.Where(provider => provider.RoleOf(member) is not null).Except(onlyOwner).ToList(),
             Businesses = theirs.Count,
+
+            // One that is suspended with nobody left to decide was taken down for good, and stays down.
             Closing = theirs
                 .Where(provider => !provider.IsDeleted
-                                   && provider.Status is not (ProviderStatus.Closed or ProviderStatus.Archived))
+                                   && provider.Status is not (ProviderStatus.Closed
+                                       or ProviderStatus.Archived
+                                       or ProviderStatus.Suspended))
                 .ToList(),
             Forgotten = forgotten,
             LicenceFiles = forgotten
@@ -273,7 +293,7 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
                 .OfType<Guid>()
                 .ToList(),
             WithTeam = withTeam.Count,
-            UnderReview = underReview.Count,
+            UnderReview = waiting.Count,
 
             // A reply to a review of their own goes with it.
             Replies = await _dbContext.Set<ProviderReview>().IgnoreQueryFilters().AsNoTracking()
@@ -305,7 +325,8 @@ public sealed class ProvidersDataErasureProvider : IDataErasureProvider
         Anonymized(ProvidersPrivacy.BusinessDetailsDataSet, plan.Forgotten.Count),
         Retained(
             ProvidersPrivacy.BusinessesWithTeamDataSet, plan.WithTeam, ProvidersPrivacy.BusinessesWithTeamReason),
-        Retained(
+        KeptUntil.ReviewEnds(
+            ProvidersPrivacy.Module,
             ProvidersPrivacy.BusinessesUnderReviewDataSet,
             plan.UnderReview,
             ProvidersPrivacy.BusinessesUnderReviewReason),

@@ -1,7 +1,11 @@
 using System.Globalization;
+using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Application.Identity.Legal;
+using Diaspora.Domain.Identity.AccessStates;
+using Diaspora.Domain.Identity.Administration;
 using Diaspora.Domain.Identity.Agreements;
 using Diaspora.Domain.Identity.Devices;
+using Diaspora.Domain.Identity.Erasure;
 using Diaspora.Domain.Identity.Security;
 using Diaspora.Domain.Identity.Sessions;
 using Diaspora.Domain.Identity.Users;
@@ -58,6 +62,12 @@ public static class IdentityPrivacy
 
     /// <summary>The Terms and the Privacy Policy they agreed to, in the download and in the deletion list alike.</summary>
     public const string AgreementsDataSet = "what you agreed to";
+
+    /// <summary>
+    /// Why the address and number of somebody whose suspension has an end are kept as a code, when that end comes
+    /// before the period every other suspension is kept for.
+    /// </summary>
+    public const string UntilSuspensionEndsReason = "Kept until your suspension ends, then deleted.";
 }
 
 /// <summary>
@@ -75,19 +85,42 @@ public static class IdentityPrivacy
 /// lead to a name once the row above them is anonymised, but they still hold the internet addresses and
 /// devices the member used, so the receipt says that as well, and how long they are kept (23 Dec 2026).
 /// </para>
+/// <para>
+/// <b>When that time is over they go</b>, and with them what the member agreed to and what staff wrote when they
+/// proposed to suspend or close the account. The account's own row stays, without a name.
+/// </para>
+/// <para>
+/// <b>The address and number of somebody who is suspended leave a code behind</b> (owner's decision 6): see
+/// <see cref="BannedContact"/>. It is made before the account is anonymised, because afterwards there is nothing left
+/// to make it from, and that is also why going through the account again never makes another.
+/// </para>
 /// </summary>
 public sealed class IdentityDataErasureProvider : IDataErasureProvider
 {
     private readonly DiasporaDbContext _dbContext;
     private readonly IErasureRetention _retention;
+    private readonly IErasureContext _erasure;
+    private readonly IContactFingerprinter _fingerprints;
+    private readonly IClock _clock;
 
-    public IdentityDataErasureProvider(DiasporaDbContext dbContext, IErasureRetention retention)
+    public IdentityDataErasureProvider(
+        DiasporaDbContext dbContext,
+        IErasureRetention retention,
+        IErasureContext erasure,
+        IContactFingerprinter fingerprints,
+        IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(retention);
+        ArgumentNullException.ThrowIfNull(erasure);
+        ArgumentNullException.ThrowIfNull(fingerprints);
+        ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _retention = retention;
+        _erasure = erasure;
+        _fingerprints = fingerprints;
+        _clock = clock;
     }
 
     public string Module => IdentityPrivacy.Module;
@@ -121,6 +154,7 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
             Deleted("one-time codes",
                 await _dbContext.Set<OtpChallenge>().IgnoreQueryFilters().CountAsync(x => x.UserId == typed, cancellationToken)),
             await SecurityActivityAsync(typed, cancellationToken),
+            .. BanLine(user, BannedContactsOf(user)),
         ];
     }
 
@@ -136,6 +170,12 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
 
         var typed = UserId.From(userId);
         var results = new List<ErasureResult>();
+
+        if (_erasure.IsComplaintsPeriodOver(userId))
+        {
+            results.AddRange(await DeleteWhatWasKeptForComplaintsAsync(typed, cancellationToken));
+        }
+
         results.AddRange(await AgreementsAsync(typed, cancellationToken));
 
         // Sessions first: whatever else happens, the member must stop being signed in. Refresh tokens
@@ -152,6 +192,10 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
             await _dbContext.Set<OtpChallenge>().IgnoreQueryFilters()
                 .Where(x => x.UserId == typed).ExecuteDeleteAsync(cancellationToken)));
 
+        // Read off the account while it still has an address, a number and a status.
+        var banned = BannedContactsOf(user);
+        var banLine = BanLine(user, banned);
+
         if (!user.IsAnonymized)
         {
             var sequenceValue = await NextTombstoneAsync(cancellationToken);
@@ -159,7 +203,7 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
             var anonymized = user.Anonymize(
                 IdentityPrivacy.TombstoneNumber(sequenceValue),
                 IdentityPrivacy.TombstoneName(),
-                DateTimeOffset.UtcNow);
+                _clock.UtcNow);
 
             if (anonymized.IsFailure)
             {
@@ -168,11 +212,118 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
             }
         }
 
+        // With the account, in the caller's save: an address is never held while its account is still there.
+        foreach (var contact in banned)
+        {
+            await HoldAsync(contact, cancellationToken);
+        }
+
         results.Add(new ErasureResult(Module, "account", ErasureOutcome.Anonymized, 1));
 
         results.Add(await SecurityActivityAsync(typed, cancellationToken));
+        results.AddRange(banLine);
 
         return results;
+    }
+
+    /// <summary>
+    /// What no complaint can turn on any more (owner's decision 6): the sign-ins and changes to the account, the texts
+    /// they agreed to, and what staff wrote when they proposed something about the account.
+    /// <para>
+    /// Only what is about this member. A proposal they made themselves as staff is about somebody else, and stays.
+    /// </para>
+    /// </summary>
+    private async Task<IReadOnlyList<ErasureResult>> DeleteWhatWasKeptForComplaintsAsync(
+        UserId user, CancellationToken cancellationToken) =>
+    [
+        Deleted("sign-ins and changes to the account",
+            await _dbContext.Set<SecurityEvent>().IgnoreQueryFilters()
+                .Where(entry => entry.UserId == user).ExecuteDeleteAsync(cancellationToken)),
+        Deleted("the texts they agreed to",
+            await _dbContext.Set<MemberAgreement>()
+                .Where(agreement => agreement.UserId == user).ExecuteDeleteAsync(cancellationToken)),
+        Deleted("what staff proposed about the account",
+            await _dbContext.Set<AccountActionProposal>()
+                .Where(proposal => proposal.TargetUserId == user).ExecuteDeleteAsync(cancellationToken)),
+    ];
+
+    /// <summary>
+    /// The address and number this member could not come back with, were the account erased now. Empty for everybody who
+    /// is free to come back, which is nearly everybody.
+    /// <para>
+    /// <b>Only what they had confirmed as theirs.</b> Somebody can put an address on an account that belongs to another
+    /// person, and that person is the one who would be kept out by it. The number is confirmed before an account can be
+    /// used at all, so there is always something to hold somebody by.
+    /// </para>
+    /// </summary>
+    private List<BannedContact> BannedContactsOf(User user)
+    {
+        var held = new List<BannedContact>();
+
+        if (BannedContact.EndFor(user, _clock.UtcNow, _retention.Complaints) is not { } endsOn)
+        {
+            return held;
+        }
+
+        if (user.Email is { } address && user.IsEmailVerified)
+        {
+            held.Add(BannedContact.Until(_fingerprints.Of(address), BannedContactKind.Email, endsOn));
+        }
+
+        if (user.IsPhoneVerified)
+        {
+            held.Add(BannedContact.Until(_fingerprints.Of(user.PhoneNumber), BannedContactKind.Phone, endsOn));
+        }
+
+        return held;
+    }
+
+    /// <summary>
+    /// Said to those it is about and to nobody else: they know that they are suspended, and everybody else would only be
+    /// frightened by it.
+    /// </summary>
+    private IReadOnlyList<ErasureResult> BanLine(User user, List<BannedContact> held)
+    {
+        if (held.Count == 0)
+        {
+            return [];
+        }
+
+        var what = held.Count > 1 ? "your email address and phone number"
+            : held[0].Kind == BannedContactKind.Email ? "your email address"
+            : "your phone number";
+
+        var wholePeriod = BannedContact.DayOf(_clock.UtcNow.Add(_retention.Complaints));
+
+        return
+        [
+            KeptUntil.BanEnds(
+                Module,
+                $"{what}, as a code nobody can turn back",
+                held.Count,
+                user.AccountStatus == AccountStatus.Disabled ? _retention.BannedContactsReason("your account was closed")
+                : held[0].EndsOn < wholePeriod ? IdentityPrivacy.UntilSuspensionEndsReason
+                : _retention.BannedContactsReason("your account is suspended"))
+        ];
+    }
+
+    /// <summary>
+    /// With the caller's save. Somebody may have come back with this address when an earlier hold on it was over, been
+    /// suspended again, and deleted that account as well. The first code is then still there on the day before it is
+    /// cleared away, and is held on to instead of written twice.
+    /// </summary>
+    private async Task HoldAsync(BannedContact contact, CancellationToken cancellationToken)
+    {
+        var earlier = await _dbContext.Set<BannedContact>().FindAsync([contact.Fingerprint], cancellationToken);
+
+        if (earlier is null)
+        {
+            _dbContext.Set<BannedContact>().Add(contact);
+        }
+        else
+        {
+            earlier.HoldUntil(contact.EndsOn);
+        }
     }
 
     private ErasureResult Deleted(string dataSet, int count) =>
@@ -183,10 +334,8 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
         var held = await _dbContext.Set<SecurityEvent>().IgnoreQueryFilters()
             .CountAsync(x => x.UserId == user, cancellationToken);
 
-        return held == 0
-            ? new(Module, IdentityPrivacy.SecurityActivityDataSet, ErasureOutcome.NothingHeld, 0)
-            : new(Module, IdentityPrivacy.SecurityActivityDataSet, ErasureOutcome.Retained, held,
-                _retention.SecurityActivityReason);
+        return KeptUntil.SecurityActivityPeriodEnds(
+            _retention, Module, IdentityPrivacy.SecurityActivityDataSet, held);
     }
 
     /// <summary>
@@ -223,8 +372,7 @@ public sealed class IdentityDataErasureProvider : IDataErasureProvider
 
         return held == 0
             ? []
-            : [new ErasureResult(
-                Module, IdentityPrivacy.AgreementsDataSet, ErasureOutcome.Retained, held, _retention.ComplaintsReason)];
+            : [KeptUntil.ComplaintsPeriodEnds(_retention, Module, IdentityPrivacy.AgreementsDataSet, held)];
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Application.Identity.Legal;
 using Diaspora.Application.Identity.Mapping;
 using Diaspora.Application.Identity.Models;
+using Diaspora.Application.Identity.Services;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Domain.Identity.Agreements;
@@ -30,6 +31,7 @@ namespace Diaspora.Application.Identity.Commands.Registration;
 public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCommand, RegistrationResponse>
 {
     private readonly IUserRepository _users;
+    private readonly BannedContactCheck _banned;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IPasswordPolicy _passwordPolicy;
     private readonly IOtpChallengeService _otpChallenges;
@@ -41,6 +43,7 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
 
     public RegisterUserCommandHandler(
         IUserRepository users,
+        BannedContactCheck banned,
         IPasswordHasher passwordHasher,
         IPasswordPolicy passwordPolicy,
         IOtpChallengeService otpChallenges,
@@ -51,6 +54,7 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
         ILogger<RegisterUserCommandHandler> logger)
     {
         _users = users;
+        _banned = banned;
         _passwordHasher = passwordHasher;
         _passwordPolicy = passwordPolicy;
         _otpChallenges = otpChallenges;
@@ -94,6 +98,14 @@ public sealed class RegisterUserCommandHandler : ICommandHandler<RegisterUserCom
         if (await _users.ExistsByEmailAsync(email, cancellationToken))
         {
             return Result.Failure<RegistrationResponse>(UserErrors.EmailAlreadyRegistered);
+        }
+
+        // Somebody who was suspended does not get a clean account by deleting the old one. One answer for both, so it
+        // does not say which of the two it was.
+        if (await _banned.HoldsAsync(phoneNumber, cancellationToken)
+            || await _banned.HoldsAsync(email, cancellationToken))
+        {
+            return Result.Failure<RegistrationResponse>(UserErrors.ContactDetailsNotAccepted);
         }
 
         if (!FullName.TryCreate(request.FullName, out var fullName) || fullName is null ||

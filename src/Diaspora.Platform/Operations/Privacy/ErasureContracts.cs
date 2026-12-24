@@ -1,3 +1,5 @@
+using Diaspora.Contracts.Moderation.V1;
+
 namespace Diaspora.Platform.Operations.Privacy;
 
 /// <summary>
@@ -54,6 +56,11 @@ public interface IErasurePurge
 /// starts, before the anonymised account is saved: an event handled inside the erasure's own save is
 /// about somebody who is already gone.
 /// </para>
+/// <para>
+/// <b>And it is where a module asks whether the time is up (23 Dec 2026)</b> for something it kept. An account is gone
+/// through again after its erasure (<see cref="BeginAgain"/>), and whether the period is over by then is said here once,
+/// for every module. In the first erasure it never is, so a module keeps then what it always kept.
+/// </para>
 /// </summary>
 public interface IErasureContext
 {
@@ -65,6 +72,21 @@ public interface IErasureContext
 
     /// <summary>Marks the member's erasure as begun. It stays on for the rest of the scope.</summary>
     void Begin(Guid userId);
+
+    /// <summary>
+    /// Marks an account that was erased before as being gone through again. On for the rest of the scope, like
+    /// <see cref="Begin"/>.
+    /// </summary>
+    void BeginAgain(Guid userId, bool complaintsPeriodOver);
+
+    /// <summary>Whether this account was erased before and is being gone through again.</summary>
+    bool IsErasingAgain(Guid userId);
+
+    /// <summary>
+    /// Whether the time in which somebody could complain about this member, or they about us, is over
+    /// (<see cref="IErasureRetention.Complaints"/>). What was kept for that goes now.
+    /// </summary>
+    bool IsComplaintsPeriodOver(Guid userId);
 }
 
 /// <summary>
@@ -74,6 +96,7 @@ public interface IErasureContext
 public sealed class ErasureContext : IErasureContext
 {
     private readonly HashSet<Guid> _members = [];
+    private readonly Dictionary<Guid, bool> _again = [];
 
     public bool IsActive => _members.Count > 0;
 
@@ -87,6 +110,74 @@ public sealed class ErasureContext : IErasureContext
         }
 
         _members.Add(userId);
+    }
+
+    public void BeginAgain(Guid userId, bool complaintsPeriodOver)
+    {
+        Begin(userId);
+        _again[userId] = complaintsPeriodOver;
+    }
+
+    public bool IsErasingAgain(Guid userId) => _again.ContainsKey(userId);
+
+    public bool IsComplaintsPeriodOver(Guid userId) => _again.TryGetValue(userId, out var over) && over;
+}
+
+/// <summary>
+/// Which of the things a moderator hid an erasure still has to leave alone (23 Dec 2026).
+/// <para>
+/// <b>In the first erasure, all of them.</b> Whatever is hidden stays, and the member is told that it goes when the
+/// review ends. The list they read before they decided says the same.
+/// </para>
+/// <para>
+/// <b>When the account is gone through again, only what staff still have to decide about.</b> Everything else is to be
+/// treated like the rest of what the member left: a guide is deleted, a business that others reviewed is emptied. A
+/// module cannot tell that from its own state (<see cref="IModerationReviews"/> says why), so it asks here, each time
+/// it finds something hidden.
+/// </para>
+/// </summary>
+public interface IErasureReviews
+{
+    /// <summary>Those of <paramref name="hidden"/> that have to wait.</summary>
+    /// <param name="userId">Whose account is erased.</param>
+    /// <param name="contentType">One of <see cref="ModerationContentTypes"/>.</param>
+    /// <param name="hidden">What the module holds back by its own state.</param>
+    Task<IReadOnlySet<Guid>> StillWaitingAsync(
+        Guid userId,
+        string contentType,
+        IReadOnlyCollection<Guid> hidden,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// <see cref="IErasureReviews"/> as the platform answers it. A host without Trust has nobody to ask, and there
+/// everything waits: not knowing is no reason to delete.
+/// </summary>
+public sealed class ErasureReviews : IErasureReviews
+{
+    private readonly IErasureContext _erasure;
+    private readonly IModerationReviews? _reviews;
+
+    public ErasureReviews(IErasureContext erasure, IModerationReviews? reviews = null)
+    {
+        ArgumentNullException.ThrowIfNull(erasure);
+
+        _erasure = erasure;
+        _reviews = reviews;
+    }
+
+    public async Task<IReadOnlySet<Guid>> StillWaitingAsync(
+        Guid userId,
+        string contentType,
+        IReadOnlyCollection<Guid> hidden,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
+        ArgumentNullException.ThrowIfNull(hidden);
+
+        return hidden.Count == 0 || _reviews is null || !_erasure.IsErasingAgain(userId)
+            ? hidden.ToHashSet()
+            : await _reviews.StillOpenAsync(contentType, hidden, cancellationToken);
     }
 }
 

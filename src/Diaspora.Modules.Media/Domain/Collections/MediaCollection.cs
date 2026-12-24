@@ -225,6 +225,12 @@ public sealed class MediaCollection : AggregateRoot<MediaCollectionId>, IAuditab
         return Result.Success();
     }
 
+    /// <summary>
+    /// Account erasure: a collection for something that stays belongs to that thing, and so do its order, its name and
+    /// the words under its files. Who made it is all that goes.
+    /// </summary>
+    public void ForgetWhoMadeIt() => CreatedByUser = UserId.Empty;
+
     public bool Contains(MediaId mediaId) => _items.Any(item => item.MediaId == mediaId);
 
     public void SetCreated(DateTimeOffset timestamp, string? userId)

@@ -31,6 +31,42 @@ public enum ErasureOutcome
 }
 
 /// <summary>
+/// When something an erasure kept goes as well (23 Dec 2026).
+/// <para>
+/// <b>Until this, a line only said it in words.</b> "Kept for 12 months, then deleted" was read by the member and by
+/// nobody else, and nothing on the platform ever deleted it. The end is on the line now, so what follows an erasure
+/// acts on it (<see cref="IAccountErasureService.EraseAgainAsync"/>).
+/// </para>
+/// <para>
+/// <b>A line without an end stays for good</b>, because it is somebody else's as well: a job that people applied for,
+/// a review they wrote. Use <see cref="KeptUntil"/> for one that has an end, never the words alone.
+/// </para>
+/// </summary>
+public enum ErasureRetentionEnd
+{
+    /// <summary>
+    /// When nobody has to look at it any more: a moderator is done with it, or what held it up is settled. Asked about
+    /// again every day until then, however long that takes.
+    /// </summary>
+    ReviewEnds = 0,
+
+    /// <summary>When <see cref="IErasureRetention.Complaints"/> is over.</summary>
+    ComplaintsPeriodEnds = 1,
+
+    /// <summary>
+    /// When <see cref="IErasureRetention.FinancialRecords"/> is over. <b>Nothing acts on this one yet.</b> The first of
+    /// these periods ends years from now, and the line says so meanwhile.
+    /// </summary>
+    FinancialPeriodEnds = 2,
+
+    /// <summary>
+    /// On the day written on the record itself: the day somebody who was suspended may open an account again. Never
+    /// later than the end of <see cref="ComplaintsPeriodEnds"/>.
+    /// </summary>
+    BanEnds = 3
+}
+
+/// <summary>
 /// What one module did.
 /// <para>
 /// <b>The outcome serialises as its name.</b> The host does not register a global string-enum
@@ -55,7 +91,18 @@ public sealed record ErasureResult(
         typeof(System.Text.Json.Serialization.JsonStringEnumConverter))]
     ErasureOutcome Outcome,
     int RecordsAffected,
-    string? Reason = null);
+    string? Reason = null)
+{
+    /// <summary>
+    /// When what was kept goes too, or null when it stays for good. Set by <see cref="KeptUntil"/>.
+    /// <para>
+    /// For the platform, not for the member: <see cref="Reason"/> tells them the same in words, so this is left out of
+    /// the JSON and the published contract is what it was.
+    /// </para>
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ErasureRetentionEnd? Until { get; init; }
+}
 
 /// <summary>
 /// When, inside one erasure, a provider runs (21 Dec 2026). Providers run stage by stage, and in
@@ -148,6 +195,12 @@ public enum ErasureStage
 /// <b>Say what happened.</b> <see cref="ErasureResult.Reason"/> may be set on any outcome; a retained
 /// money record gives the reason <see cref="IErasureRetention"/> words, and a revocation the outside
 /// provider did not confirm tells the member what to do about it.
+/// </item>
+/// <item>
+/// <b>Something kept for a while says so with <see cref="KeptUntil"/>, and goes when it is asked for again</b>
+/// (23 Dec 2026). The same erasure runs once more when the time is up. <see cref="IErasureReviews"/> then says which of
+/// the things a moderator hid still have to wait, and <see cref="IErasureContext.IsComplaintsPeriodOver"/> whether
+/// what a complaint could have needed can go. The module that keeps something is the one that deletes it.
 /// </item>
 /// </list>
 /// <para>
@@ -305,6 +358,18 @@ public sealed record PrivacyAuditEntry(
     bool HasExportProvider,
     bool HasRetentionSweeper,
     IReadOnlyList<string> Findings);
+
+/// <summary>
+/// A retention period that something other than an <c>IRetentionSweeper</c> keeps, so that the privacy audit does not
+/// report it as a promise nobody keeps (23 Dec 2026).
+/// <para>
+/// What an erasure holds on to for complaints is the first. Its twelve months are counted from the erasure and not from
+/// the day each record was made, so the cutoff date a sweeper is handed would take the wrong rows; the erased account is
+/// gone through again instead.
+/// </para>
+/// </summary>
+/// <param name="PolicyName">The recovery policy whose period is kept.</param>
+public sealed record RetentionKeptElsewhere(string PolicyName);
 
 /// <summary>
 /// Checks that every module's data has an owner, a retention period, and a way to be erased and

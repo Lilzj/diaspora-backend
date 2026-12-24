@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.Community.Domain.Bookmarks;
 using Diaspora.Modules.Community.Domain.Comments;
 using Diaspora.Modules.Community.Domain.Enums;
@@ -138,6 +139,12 @@ internal static class CommunityPrivacy
 /// One phase: nothing staged here needs an event to go out while a row still exists, and every
 /// counter moves on a tracked row. A data set kept unchanged reports the same on every run.
 /// </para>
+/// <para>
+/// <b>When the time is up (23 Dec 2026).</b> A hidden post or comment that staff are done with
+/// (<see cref="IErasureReviews"/>) is one like any other from then on, and goes as the others went. When nobody
+/// can complain any more, the decisions about what the member published go, and so do the reports: also those they
+/// were never told of, because the one line that every member reads promises it of all of them.
+/// </para>
 /// </summary>
 public sealed class CommunityDataErasureProvider : IDataErasureProvider
 {
@@ -145,6 +152,8 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
     private readonly IErasurePurge _purge;
     private readonly IMediaAttachments _media;
     private readonly IErasureRetention _retention;
+    private readonly IErasureContext _erasure;
+    private readonly IErasureReviews _reviews;
     private readonly IClock _clock;
 
     public CommunityDataErasureProvider(
@@ -152,18 +161,24 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
         IErasurePurge purge,
         IMediaAttachments media,
         IErasureRetention retention,
+        IErasureContext erasure,
+        IErasureReviews reviews,
         IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(purge);
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(retention);
+        ArgumentNullException.ThrowIfNull(erasure);
+        ArgumentNullException.ThrowIfNull(reviews);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _purge = purge;
         _media = media;
         _retention = retention;
+        _erasure = erasure;
+        _reviews = reviews;
         _clock = clock;
     }
 
@@ -222,6 +237,8 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
                 _dbContext.Set<VisibilityRule>().RemoveRange(plan.RulesDeleted);
                 _dbContext.Set<Mention>().RemoveRange(plan.MentionRecordsGoing);
                 _dbContext.Set<PollVote>().RemoveRange(plan.PollVotesGoing);
+                _dbContext.Set<ModerationDecision>().RemoveRange(plan.DecisionsGoing);
+                _dbContext.Set<ContentReport>().RemoveRange(plan.ReportsGoing);
 
                 plan.Profile?.Refresh(MemberProfile.ErasedDisplayName, countryCode: null);
 
@@ -492,9 +509,18 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
                 .Where(post => post.AuthorId == member), tracking)
             .ToListAsync(cancellationToken);
 
-        var underReview = posts.Where(post => post.Status == PostStatus.Hidden && post.Publisher.IsPersonal).ToList();
         var organisation = posts.Where(post => !post.Publisher.IsPersonal).ToList();
-        var purged = posts.Where(post => post.Publisher.IsPersonal && post.Status != PostStatus.Hidden).ToList();
+
+        // An organisation's as well: it stays whatever staff decide, and what was reported about it has to wait for
+        // that all the same.
+        var postsWaiting = await _reviews.StillWaitingAsync(
+            userId,
+            ModerationContentTypes.CommunityPost,
+            posts.Where(post => post.Status == PostStatus.Hidden).Select(post => post.Id.Value).ToList(),
+            cancellationToken);
+        var purged = posts
+            .Where(post => post.Publisher.IsPersonal && !postsWaiting.Contains(post.Id.Value))
+            .ToList();
 
         var purgedIds = purged.Select(post => post.Id.Value).ToHashSet();
         var purgedIdList = purgedIds.ToList();
@@ -515,21 +541,23 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
                 .Where(comment => comment.AuthorId == member), tracking)
             .ToListAsync(cancellationToken);
 
-        var commentsUnderReview = new List<Comment>();
+        var commentsElsewhere = memberComments.Where(comment => !onPurged.Contains(comment.Id)).ToList();
+        var commentsWaiting = await _reviews.StillWaitingAsync(
+            userId,
+            ModerationContentTypes.CommunityComment,
+            commentsElsewhere.Where(comment => comment.Status == CommentStatus.Hidden)
+                .Select(comment => comment.Id.Value)
+                .ToList(),
+            cancellationToken);
+
         var commentsRemoved = new List<Comment>();
         var placeholders = new List<Comment>();
         var removed = new HashSet<CommentId>();
 
-        foreach (var comment in memberComments
-                     .Where(comment => !onPurged.Contains(comment.Id))
+        foreach (var comment in commentsElsewhere
+                     .Where(comment => !commentsWaiting.Contains(comment.Id.Value))
                      .OrderByDescending(comment => comment.Depth))
         {
-            if (comment.Status == CommentStatus.Hidden)
-            {
-                commentsUnderReview.Add(comment);
-                continue;
-            }
-
             var prefix = comment.Path + Comment.PathSeparator;
 
             var beneath = await _dbContext.Set<Comment>().AsNoTracking()
@@ -651,6 +679,33 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
             .CountAsync(decision => decision.ContentAuthorId == userId
                 && ModerationDecision.ToldToTheAuthor.Contains(decision.Action), cancellationToken);
 
+        // Once nobody can complain any more: every decision and every report about what they published, except about
+        // something staff still have in front of them.
+        bool IsWaiting(ContentReference content) => content.Type switch
+        {
+            CommunityContentType.Post => postsWaiting.Contains(content.Id),
+            CommunityContentType.Comment => commentsWaiting.Contains(content.Id),
+            _ => false
+        };
+
+        var complaintsOver = _erasure.IsComplaintsPeriodOver(userId);
+
+        var decisionsGoing = !complaintsOver
+            ? []
+            : (await Read(_dbContext.Set<ModerationDecision>()
+                        .Where(decision => decision.ContentAuthorId == userId), tracking)
+                    .ToListAsync(cancellationToken))
+                .Where(decision => !IsWaiting(decision.Content))
+                .ToList();
+
+        var reportsGoing = !complaintsOver
+            ? []
+            : (await Read(_dbContext.Set<ContentReport>()
+                        .Where(report => report.ContentAuthorId == userId), tracking)
+                    .ToListAsync(cancellationToken))
+                .Where(report => !IsWaiting(report.Content))
+                .ToList();
+
         var profile = await Read(_dbContext.Set<CommunityMember>().Where(row => row.UserId == member), tracking)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -677,11 +732,12 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
             PurgedPosts = purged,
             PurgedPostIds = purgedIds,
             OrganisationPosts = organisation.Count,
-            PostsUnderReview = underReview.Count,
+            PostsUnderReview = posts.Count(
+                post => post.Publisher.IsPersonal && postsWaiting.Contains(post.Id.Value)),
             CommentsGoing = commentsGoing,
             MemberCommentsRemoved = commentsGoing.Count(comment => comment.AuthorId == member),
             Placeholders = placeholders,
-            CommentsUnderReview = commentsUnderReview.Count,
+            CommentsUnderReview = commentsWaiting.Count,
             ReactionsWithdrawn = reactionsWithdrawn,
             MemberReactionsOnGoingContent = memberReactions.Count(reaction => goingKeys.Contains(reaction.Content.Key)),
             ReactionsOnGoingContent = reactionsOnGoing,
@@ -702,6 +758,9 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
             PollVotesKept = keptVotes,
             ReportsFiled = reportsFiled,
             DecisionsTold = decisions,
+            ComplaintsOver = complaintsOver,
+            DecisionsGoing = decisionsGoing,
+            ReportsGoing = reportsGoing,
             Profile = profile is not null && NeedsForgetting(profile) ? profile : null,
             PostsMentioning = postsMentioning,
             CommentsMentioning = commentsMentioning,
@@ -756,10 +815,18 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
     [
         Deleted(CommunityPrivacy.PostsDataSet, plan.PurgedPosts.Count),
         Retained(CommunityPrivacy.OrganisationPostsDataSet, plan.OrganisationPosts, CommunityPrivacy.OrganisationPostsReason),
-        Retained(CommunityPrivacy.PostsUnderReviewDataSet, plan.PostsUnderReview, CommunityPrivacy.UnderReviewReason),
+        KeptUntil.ReviewEnds(
+            CommunityPrivacy.Module,
+            CommunityPrivacy.PostsUnderReviewDataSet,
+            plan.PostsUnderReview,
+            CommunityPrivacy.UnderReviewReason),
         Deleted(CommunityPrivacy.CommentsDataSet, plan.MemberCommentsRemoved),
         Changed(CommunityPrivacy.RepliedCommentsDataSet, plan.Placeholders.Count),
-        Retained(CommunityPrivacy.CommentsUnderReviewDataSet, plan.CommentsUnderReview, CommunityPrivacy.UnderReviewReason),
+        KeptUntil.ReviewEnds(
+            CommunityPrivacy.Module,
+            CommunityPrivacy.CommentsUnderReviewDataSet,
+            plan.CommentsUnderReview,
+            CommunityPrivacy.UnderReviewReason),
         Deleted(CommunityPrivacy.ReactionsDataSet, plan.ReactionsWithdrawn.Count + plan.MemberReactionsOnGoingContent),
         Retained(CommunityPrivacy.AlertReactionsDataSet, plan.AlertReactions, CommunityPrivacy.AlertReactionsReason),
         Deleted(CommunityPrivacy.SharesDataSet, plan.Shares.Count),
@@ -774,7 +841,10 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
         Retained(CommunityPrivacy.ReportsFiledDataSet, plan.ReportsFiled, CommunityPrivacy.ReportsFiledReason),
         Changed(CommunityPrivacy.ProfileDataSet, plan.Profile is null ? 0 : 1),
         Changed(CommunityPrivacy.MentionsOfYouDataSet, plan.MentionsOfMember),
-        Retained(CommunityPrivacy.ModerationDataSet, plan.DecisionsTold, _retention.ComplaintsReason),
+        plan.ComplaintsOver
+            ? Deleted(CommunityPrivacy.ModerationDataSet, plan.DecisionsGoing.Count + plan.ReportsGoing.Count)
+            : KeptUntil.ComplaintsPeriodEnds(
+                _retention, CommunityPrivacy.Module, CommunityPrivacy.ModerationDataSet, plan.DecisionsTold),
     ];
 
     private static ErasureResult Deleted(string dataSet, int count) =>
@@ -860,6 +930,15 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
         /// <summary>The decisions on their content that they were told of. Never how many there are in all.</summary>
         public required int DecisionsTold { get; init; }
 
+        /// <summary>Whether what a complaint could have needed goes now.</summary>
+        public required bool ComplaintsOver { get; init; }
+
+        /// <summary>Every decision about what they published, when it does.</summary>
+        public required List<ModerationDecision> DecisionsGoing { get; init; }
+
+        /// <summary>Every report about what they published, when it does.</summary>
+        public required List<ContentReport> ReportsGoing { get; init; }
+
         /// <summary>The cached name and country, when they still need forgetting.</summary>
         public required CommunityMember? Profile { get; init; }
 
@@ -874,7 +953,8 @@ public sealed class CommunityDataErasureProvider : IDataErasureProvider
             + ReactionsOnGoingContent.Count + SummariesOfGoingContent.Count + Shares.Count
             + SharesOfGoingContent.Count + Bookmarks.Count + BookmarksOfGoingContent.Count + Folders.Count
             + MentionRecordsGoing.Count + Follows.Count + FeedSubscriptions.Count + RulesDeleted.Count
-            + PollVotesGoing.Count + PostsMentioning.Count + CommentsMentioning.Count > 0
+            + PollVotesGoing.Count + PostsMentioning.Count + CommentsMentioning.Count
+            + DecisionsGoing.Count + ReportsGoing.Count > 0
             || Profile is not null;
     }
 }

@@ -55,6 +55,14 @@ public sealed class RecordingAccountErasureService : IAccountErasureService
     public Task<AccountErasureReceipt> PreviewAsync(Guid userId, CancellationToken cancellationToken = default) =>
         _platform.PreviewAsync(userId, cancellationToken);
 
+    /// <summary>
+    /// The platform's own (23 Dec 2026). Identity has nothing to draw a number for any more: the account has its
+    /// placeholder.
+    /// </summary>
+    public Task<AccountErasureReceipt> EraseAgainAsync(
+        Guid userId, bool complaintsPeriodOver, CancellationToken cancellationToken = default) =>
+        _platform.EraseAgainAsync(userId, complaintsPeriodOver, cancellationToken);
+
     public async Task<AccountErasureReceipt> EraseAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         _captured.Record(userId);
