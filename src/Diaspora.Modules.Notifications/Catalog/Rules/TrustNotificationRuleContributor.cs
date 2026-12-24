@@ -44,13 +44,19 @@ public sealed class TrustNotificationRuleContributor : INotificationRuleContribu
             DeduplicationWindow = TimeSpan.Zero
         };
 
-        yield return Approved("trust.verification.approved", "member", NotificationTemplateKeys.VerificationApproved);
         yield return Approved(
-            NotificationTemplateKeys.MemberVerified, "member-verified", NotificationTemplateKeys.MemberVerified);
+            "trust.verification.approved", "member", NotificationTemplateKeys.VerificationApproved, Everywhere);
         yield return Approved(
-            NotificationTemplateKeys.PhoneConfirmed, "member-phone", NotificationTemplateKeys.PhoneConfirmed);
+            NotificationTemplateKeys.MemberVerified, "member-verified", NotificationTemplateKeys.MemberVerified,
+            Everywhere);
+
+        // No email (owner, 24 Dec 2026): somebody who has just confirmed their number or their address knows it.
         yield return Approved(
-            NotificationTemplateKeys.EmailConfirmed, "member-email", NotificationTemplateKeys.EmailConfirmed);
+            NotificationTemplateKeys.PhoneConfirmed, "member-phone", NotificationTemplateKeys.PhoneConfirmed,
+            InAppAndPush);
+        yield return Approved(
+            NotificationTemplateKeys.EmailConfirmed, "member-email", NotificationTemplateKeys.EmailConfirmed,
+            InAppAndPush);
 
         yield return new NotificationRuleSeed
         {
@@ -129,8 +135,9 @@ public sealed class TrustNotificationRuleContributor : INotificationRuleContribu
         };
     }
 
-    /// <summary>What an approval says depends on what was checked. How it is sent does not.</summary>
-    private static NotificationRuleSeed Approved(string key, string audience, string templateKey) => new()
+    /// <summary>What an approval says depends on what was checked, and so does whether it is emailed.</summary>
+    private static NotificationRuleSeed Approved(
+        string key, string audience, string templateKey, NotificationChannelKind[] channels) => new()
     {
         Key = key,
         EventName = typeof(VerificationApprovedIntegrationEvent).FullName!,
@@ -138,7 +145,7 @@ public sealed class TrustNotificationRuleContributor : INotificationRuleContribu
         TemplateKey = templateKey,
         CategoryKey = NotificationCategoryKeys.Trust,
         Priority = NotificationPriority.High,
-        Channels = Everywhere,
+        Channels = channels,
         DeduplicationWindow = TimeSpan.FromHours(1)
     };
 }

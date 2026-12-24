@@ -131,10 +131,15 @@ public sealed class ApprovedCheckNoticeWordsTests
 
     // ── How they are sent ───────────────────────────────────────────────────────────────────────
 
-    /// <summary>Only the words differ. Each reaches a member as every approval always has.</summary>
+    /// <summary>
+    /// A result that somebody waits for is emailed as well, even with email switched off. A number or an address that
+    /// they have just confirmed themselves is not (owner, 24 Dec 2026).
+    /// </summary>
     [Fact]
-    public void Each_is_sent_everywhere_and_with_email_switched_off()
+    public void A_result_is_emailed_and_what_they_have_just_confirmed_is_not()
     {
+        string[] confirmed = ["member-phone", "member-email"];
+
         var rules = new TrustNotificationRuleContributor().GetRules()
             .Where(rule => rule.EventName == typeof(VerificationApprovedIntegrationEvent).FullName)
             .ToList();
@@ -146,10 +151,14 @@ public sealed class ApprovedCheckNoticeWordsTests
 
         foreach (var rule in rules)
         {
+            var emailed = !confirmed.Contains(rule.Audience);
+            NotificationChannelKind[] channels = emailed
+                ? [NotificationChannelKind.InApp, NotificationChannelKind.Push, NotificationChannelKind.Email]
+                : [NotificationChannelKind.InApp, NotificationChannelKind.Push];
+
             rule.Priority.Should().Be(NotificationPriority.High, rule.Key);
-            rule.Channels.Should().BeEquivalentTo(
-                [NotificationChannelKind.InApp, NotificationChannelKind.Push, NotificationChannelKind.Email], rule.Key);
-            AccountMail.Covers(rule.Key).Should().BeTrue(rule.Key);
+            rule.Channels.Should().BeEquivalentTo(channels, rule.Key);
+            AccountMail.Covers(rule.Key).Should().Be(emailed, rule.Key);
         }
     }
 

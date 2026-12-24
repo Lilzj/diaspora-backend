@@ -13,6 +13,10 @@ namespace Diaspora.IntegrationTests.Modules;
 /// typed in the code from a text message read that new capabilities were unlocked on their account, and so did a
 /// landlord whose company had passed.
 /// </para>
+/// <para>
+/// An answer that somebody waited for is emailed too, in the same words. What they have just confirmed themselves is
+/// not (owner, 24 Dec 2026).
+/// </para>
 /// </summary>
 [Collection(EmailCollection.Name)]
 public sealed class ApprovedCheckNoticeTests : TrustOutcomeTestBase
@@ -28,13 +32,15 @@ public sealed class ApprovedCheckNoticeTests : TrustOutcomeTestBase
     public ApprovedCheckNoticeTests(EmailRecordingWebApplicationFactory factory) : base(factory) => _host = factory;
 
     [Fact]
-    public async Task Confirming_a_number_and_an_address_says_just_that()
+    public async Task Confirming_a_number_and_an_address_says_just_that_and_is_not_emailed()
     {
         var (phone, auth) = await RegisterAndVerifyAsync();
         await ConfirmEmailAsync(auth.User.Id, EmailFor(phone));
 
-        (await ToldAsync(phone, auth.Tokens.AccessToken)).Should().BeEquivalentTo(
-            [PhoneConfirmed, new Message("Your email address is confirmed", Thanks)]);
+        var (inbox, mailbox) = await ToldAsync(phone, auth.Tokens.AccessToken);
+
+        inbox.Should().BeEquivalentTo([PhoneConfirmed, new Message("Your email address is confirmed", Thanks)]);
+        mailbox.Should().BeEmpty();
     }
 
     [Fact]
@@ -51,8 +57,11 @@ public sealed class ApprovedCheckNoticeTests : TrustOutcomeTestBase
                 "/api/v1/housing/landlords/me/verification", await EvidenceAsync(landlord))),
             Approve);
 
-        (await ToldAsync(phone, auth.Tokens.AccessToken)).Should().BeEquivalentTo(
-            [PhoneConfirmed, new Message("Verification approved", "Your business verification was approved.")]);
+        var (inbox, mailbox) = await ToldAsync(phone, auth.Tokens.AccessToken);
+        var approved = new Message("Verification approved", "Your business verification was approved.");
+
+        inbox.Should().BeEquivalentTo([PhoneConfirmed, approved]);
+        mailbox.Should().Equal(approved);
     }
 
     [Fact]
@@ -63,23 +72,24 @@ public sealed class ApprovedCheckNoticeTests : TrustOutcomeTestBase
         await DecideAsync(
             await AskAboutThemselvesAsync(SignedInAs(auth.User.Id, auth.Tokens.AccessToken)), Approve);
 
-        (await ToldAsync(phone, auth.Tokens.AccessToken)).Should().BeEquivalentTo(
-        [
-            PhoneConfirmed,
-            new Message(
-                "You are verified on Diaspora",
-                "Your identity verification was approved, and you are a verified member. Verified members can post, "
-                    + "sell, list homes and advertise jobs.")
-        ]);
+        var (inbox, mailbox) = await ToldAsync(phone, auth.Tokens.AccessToken);
+        var verified = new Message(
+            "You are verified on Diaspora",
+            "Your identity verification was approved, and you are a verified member. Verified members can post, sell, "
+                + "list homes and advertise jobs.");
+
+        inbox.Should().BeEquivalentTo([PhoneConfirmed, verified]);
+        mailbox.Should().Equal(verified);
     }
 
     private sealed record Message(string Title, string Body);
 
     /// <summary>
-    /// Everything a member has read about their checks. It is in their inbox and, in the same words, in their mailbox:
-    /// these go out although email is switched off for everybody who signs up.
+    /// Everything a member has been told about their checks, in the app and by email. Email is switched off for
+    /// everybody who signs up, so what arrives there is what goes out all the same.
     /// </summary>
-    private async Task<IReadOnlyList<Message>> ToldAsync(string phone, string token)
+    private async Task<(IReadOnlyList<Message> Inbox, IReadOnlyList<Message> Mailbox)> ToldAsync(
+        string phone, string token)
     {
         await _host.DeliverAsync();
 
@@ -96,11 +106,13 @@ public sealed class ApprovedCheckNoticeTests : TrustOutcomeTestBase
                     item.GetProperty("title").GetString()!, item.GetProperty("body").GetString()!))
         ];
 
-        _host.Emails.To(EmailFor(phone))
-            .Where(email => email.CategoryKey == "trust")
-            .Select(email => new Message(email.Subject, email.Body))
-            .Should().BeEquivalentTo(inbox);
+        var emails = _host.Emails.To(EmailFor(phone));
+        emails.Should().Contain(email => email.CategoryKey != "trust", "a mailbox that gets nothing proves nothing");
 
-        return inbox;
+        return (inbox,
+        [
+            .. emails.Where(email => email.CategoryKey == "trust")
+                .Select(email => new Message(email.Subject, email.Body))
+        ]);
     }
 }
