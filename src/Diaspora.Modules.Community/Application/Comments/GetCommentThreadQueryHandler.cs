@@ -16,9 +16,9 @@ namespace Diaspora.Modules.Community.Application.Comments;
 /// <summary>
 /// Reads a thread.
 /// <para>
-/// Two queries, not two per root: a page of top-level comments, then every reply to that page in
-/// one batch. A thread of two hundred comments is two round trips, and the shape does not change
-/// as it grows.
+/// No query per root: a page of top-level comments, then everything beneath that page, at every
+/// level, in one batch. A thread of two hundred comments takes as many round trips as one of
+/// three, and the shape does not change as it grows.
 /// </para>
 /// <para>
 /// The comments under a page are part of it (24 Dec 2026). To somebody who may not open the page the thread says
@@ -93,8 +93,9 @@ public sealed class GetCommentThreadQueryHandler
         var replies = roots.Items.Count == 0
             ? []
             : await _comments.ListRepliesAsync(
+                reference.Value,
                 roots.Items.Select(comment => comment.Id).ToList(),
-                CommunityLimits.MaxFeedPageSize,
+                CommunityLimits.MaxRepliesPerRootComment,
                 includeHidden: false,
                 cancellationToken);
 
