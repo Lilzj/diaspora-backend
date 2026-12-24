@@ -101,6 +101,16 @@ public sealed record MyOrganizationResponse
 
     public required bool IsVerified { get; init; }
 
+    /// <summary>
+    /// What stops an event, or a series of them, from being made for it: <c>Draft</c>, <c>Submitted</c>,
+    /// <c>Suspended</c> or <c>Archived</c>. Null when nothing does.
+    /// <para>
+    /// Making one is refused then whatever the caller's role, so a form can say it before it is filled in. Null as
+    /// well for a caller who does not manage its events, whom its page does not tell either.
+    /// </para>
+    /// </summary>
+    public string? EventsBlockedBy { get; init; }
+
     public required OrganizationCapabilitiesResponse Capabilities { get; init; }
 }
 
