@@ -435,10 +435,11 @@ public sealed class FinancialNotificationTests
     /// <summary>
     /// <b>Only the rules whose subject repeats set a window, and it is short.</b> A rule with no
     /// window collapses one subject's messages for the platform default (an hour), harmless where
-    /// every message has its own subject. The wallet and the refund request repeat: a freeze then an
-    /// unfreeze, a refusal then a new decision after an appeal. Ten minutes on the wallet swallowed the
-    /// unfreeze (7 Nov 2026), so the wallet has none; the refund request has one minute, which
-    /// collapses a redelivery and nothing else.
+    /// every message has its own subject. The wallet, the refund request and the payer's refund repeat: a
+    /// freeze then an unfreeze, a refusal then a new decision after an appeal, a part of a payment then the
+    /// rest. Ten minutes on the wallet swallowed the unfreeze (7 Nov 2026) and the hour swallowed the second
+    /// part (24 Dec 2026), so those two have none; the refund request has one minute, which collapses a
+    /// redelivery and nothing else.
     /// </summary>
     [Fact]
     public void Only_the_rules_whose_subject_repeats_set_a_short_window()
@@ -451,6 +452,7 @@ public sealed class FinancialNotificationTests
         windows.Should().BeEquivalentTo(new Dictionary<string, TimeSpan>
         {
             ["billing.wallet.status"] = TimeSpan.Zero,
+            ["billing.refund.issued"] = TimeSpan.Zero,
             ["billing.refund-request.decided"] = TimeSpan.FromMinutes(1)
         });
     }

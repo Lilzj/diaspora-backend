@@ -169,31 +169,38 @@ public sealed class MediaCollection : AggregateRoot<MediaCollectionId>, IAuditab
     }
 
     /// <summary>
-    /// Sets the order outright, from a complete list of the collection's assets.
+    /// Sets the order outright, from a complete list of the assets that whoever gives it is shown.
     /// <para>
-    /// All-or-nothing, and it refuses a list that is not exactly the collection's membership.
-    /// A partial reorder has no defined meaning — a client sending three of five ids has not
-    /// said where the other two go — and accepting one would produce an order neither side
-    /// agrees on.
+    /// All-or-nothing, and it refuses a list that leaves one of those out. A partial reorder has
+    /// no defined meaning — a client sending three of five ids has not said where the other two
+    /// go — and accepting one would produce an order neither side agrees on.
+    /// </para>
+    /// <para>
+    /// <b>What they are not shown keeps its place</b> (24 Dec 2026). A file that was withheld or
+    /// deleted, or that is another editor's own, is not theirs to name, and may be shown again. A
+    /// list from before that still names it says where it goes.
     /// </para>
     /// </summary>
-    public Result Reorder(IReadOnlyList<MediaId> orderedMediaIds)
+    public Result Reorder(IReadOnlyList<MediaId> orderedMediaIds, IReadOnlyCollection<MediaId> shown)
     {
         ArgumentNullException.ThrowIfNull(orderedMediaIds);
+        ArgumentNullException.ThrowIfNull(shown);
 
-        var requested = orderedMediaIds.Select(id => id.Value).ToList();
+        var named = orderedMediaIds.ToHashSet();
 
-        if (requested.Count != _items.Count ||
-            requested.Distinct().Count() != requested.Count ||
-            !requested.All(id => _items.Any(item => item.MediaId.Value == id)))
+        if (named.Count != orderedMediaIds.Count || !named.All(Contains) || !shown.All(named.Contains))
         {
             return Result.Failure(MediaErrors.CollectionItemNotFound);
         }
 
-        for (var position = 0; position < requested.Count; position++)
+        var next = new Queue<MediaId>(orderedMediaIds);
+        var placed = OrderedItems
+            .Select(item => named.Contains(item.MediaId) ? next.Dequeue() : item.MediaId)
+            .ToList();
+
+        foreach (var item in _items)
         {
-            var item = _items.First(candidate => candidate.MediaId.Value == requested[position]);
-            item.MoveTo(position);
+            item.MoveTo(placed.IndexOf(item.MediaId));
         }
 
         return Result.Success();
@@ -216,7 +223,7 @@ public sealed class MediaCollection : AggregateRoot<MediaCollectionId>, IAuditab
             .Where(item => item.MediaId != mediaId)
             .Select(item => item.MediaId));
 
-        return Reorder(reordered);
+        return Reorder(reordered, shown: reordered);
     }
 
     public Result Rename(string? name)

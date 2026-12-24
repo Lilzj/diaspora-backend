@@ -25,6 +25,7 @@ public sealed class PageCheckPapersTests
             VerificationDocumentType.OwnerOnlyTaxBill
         ]);
 
+    /// <summary>A photo of the serial number is another kind. The platform's owner said it is never enough alone.</summary>
     [Fact]
     public void One_kind_of_paper_proves_an_item() =>
         EnoughAlone(Item).Should().Equal(VerificationDocumentType.ProofOfOwnership);
@@ -32,10 +33,12 @@ public sealed class PageCheckPapersTests
     /// <summary>A passport beside a deed would be a personal paper that nobody needs to read.</summary>
     [Fact]
     public void Only_a_utility_bill_can_be_added_to_what_proves_a_home() =>
-        Enum.GetValues<VerificationDocumentType>()
-            .Except(EnoughAlone(Home))
-            .Where(paper => Refusals(Home, VerificationDocumentType.TitleDeed, paper).Count == 0)
-            .Should().Equal(VerificationDocumentType.UtilityBill);
+        CanBeAdded(Home, VerificationDocumentType.TitleDeed).Should().Equal(VerificationDocumentType.UtilityBill);
+
+    [Fact]
+    public void Only_a_photo_of_the_serial_number_can_be_added_to_what_proves_an_item() =>
+        CanBeAdded(Item, VerificationDocumentType.ProofOfOwnership)
+            .Should().Equal(VerificationDocumentType.SerialNumberPhoto);
 
     [Fact]
     public void A_refusal_says_what_would_prove_it()
@@ -50,6 +53,13 @@ public sealed class PageCheckPapersTests
 
     private static IEnumerable<VerificationDocumentType> EnoughAlone(PageVerificationHandler kind) =>
         Enum.GetValues<VerificationDocumentType>().Where(paper => Refusals(kind, paper).Count == 0);
+
+    /// <summary>The papers that are taken beside one that proves it, and would not do alone.</summary>
+    private static IEnumerable<VerificationDocumentType> CanBeAdded(
+        PageVerificationHandler kind, VerificationDocumentType proof) =>
+        Enum.GetValues<VerificationDocumentType>()
+            .Except(EnoughAlone(kind))
+            .Where(paper => Refusals(kind, proof, paper).Count == 0);
 
     private static IReadOnlyCollection<string> Refusals(
         PageVerificationHandler kind, params VerificationDocumentType[] papers)

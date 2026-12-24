@@ -45809,7 +45809,7 @@
         "tags": [
           "Media"
         ],
-        "summary": "Set the render order. The body must be the whole membership.",
+        "summary": "Set the render order. The body must be every asset that the collection shows the caller.",
         "operationId": "ReorderMediaCollection",
         "parameters": [
           {
@@ -104506,6 +104506,12 @@
           },
           "isVerified": {
             "type": "boolean"
+          },
+          "eventsBlockedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "capabilities": {
             "$ref": "#/components/schemas/OrganizationCapabilitiesResponse"

@@ -55,16 +55,11 @@ public sealed class ReviewFileKeeper : IReviewFileKeeper
         ArgumentNullException.ThrowIfNull(mediaIds);
 
         var kept = (await _assets.GetManyAsync([.. mediaIds.Distinct().Select(MediaId.From)], cancellationToken))
-            .Where(IsKeptForReview)
+            .Where(asset => asset.IsKeptForReview)
             .ToList();
 
         kept.ForEach(asset => asset.Release());
 
         return kept.Count;
     }
-
-    /// <summary>The same rule as the list above, for a caller that names a file it did not get from there.</summary>
-    private static bool IsKeptForReview(MediaAsset asset) =>
-        asset.Owner.IsAssigned &&
-        (asset.Owner.Type == MediaOwnerType.Verification || asset.Role == MediaReferenceRoles.VerificationEvidence);
 }

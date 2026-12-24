@@ -49,6 +49,16 @@ public sealed record OrganizationSummary
     public required bool AcceptsMembership { get; init; }
 
     /// <summary>
+    /// What stops an event from being made for it: <c>Draft</c>, <c>Submitted</c>, <c>Suspended</c> or
+    /// <c>Archived</c>. Null when nothing does.
+    /// <para>
+    /// Its own page tells whoever does not run it that one of these does not exist, so ask who is asking before
+    /// passing this on.
+    /// </para>
+    /// </summary>
+    public required string? EventsBlockedBy { get; init; }
+
+    /// <summary>
     /// Whether people who do not belong to it can find it: it is live, and neither private nor unlisted.
     /// <para>
     /// The directory answers for every organization there is, private ones too, because a module asks it

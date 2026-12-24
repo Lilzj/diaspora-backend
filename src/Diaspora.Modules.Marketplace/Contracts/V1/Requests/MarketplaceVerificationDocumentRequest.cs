@@ -7,8 +7,10 @@ public sealed record MarketplaceVerificationDocumentRequest
     public required Guid MediaId { get; init; }
 
     /// <summary>
-    /// Trust's <c>VerificationDocumentType</c> name, such as <c>Passport</c> for somebody who sells as themselves. Left
-    /// out, it is read as in <see cref="SubmitVerificationRequest.EvidenceMediaIds"/>.
+    /// Trust's <c>VerificationDocumentType</c> name, such as <c>Passport</c> for somebody who sells as themselves. A
+    /// listing is proved by <c>ProofOfOwnership</c>, a receipt or a registration certificate, and a
+    /// <c>SerialNumberPhoto</c> can be added to it. Left out, it is read as in
+    /// <see cref="SubmitVerificationRequest.EvidenceMediaIds"/>.
     /// </summary>
     public string? DocumentType { get; init; }
 }

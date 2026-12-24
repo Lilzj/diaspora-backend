@@ -1,5 +1,6 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
@@ -191,6 +192,22 @@ public class PaymentIntentTests
         intent.Attempts.Should().HaveCount(2);
         intent.Attempts[^1].Status.Should().Be(PaymentAttemptStatus.Failed);
         intent.Attempts[^1].FailureCode.Should().Be("card_declined");
+    }
+
+    /// <summary>
+    /// Another try is another payment, so the payer hears of each one. Their notice has the platform's hour for
+    /// its window because of this: one payment never has a second failure for it to hold back.
+    /// </summary>
+    [Fact]
+    public void A_payment_fails_once()
+    {
+        var intent = Intent();
+
+        intent.Fail(Guid.NewGuid(), "card_declined", "Declined.", true, FinancialTestData.Now);
+        intent.Fail(Guid.NewGuid(), "expired_card", "Expired.", true, FinancialTestData.Now.AddMinutes(1));
+
+        intent.DomainEvents.OfType<PaymentFailedDomainEvent>().Should().ContainSingle()
+            .Which.FailureCode.Should().Be("card_declined");
     }
 
     [Fact]
