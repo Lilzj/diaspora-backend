@@ -84,8 +84,9 @@ public sealed class GuideTrustVerificationProjector
             return;
         }
 
+        // Also a guide that was deleted: it can come back, and then it says what stands.
         var guide = subjectId is { } id
-            ? await _guides.GetAsync(GuideId.From(id), cancellationToken)
+            ? await _guides.GetIncludingDeletedAsync(GuideId.From(id), cancellationToken)
             : await _guides.GetByVerificationIdAsync(verificationId, cancellationToken);
 
         if (guide is not { TrustMark.VerificationId: not null })

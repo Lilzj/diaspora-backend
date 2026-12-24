@@ -72,8 +72,9 @@ public sealed class TrustOutcomeApplier
             organization.Id.Value);
     }
 
+    /// <summary>Also one that was deleted: it can come back, and then it says what stands.</summary>
     private Task<Organization?> FindAsync(TrustOutcome outcome, CancellationToken cancellationToken) =>
         outcome.SubjectId is { } subjectId
-            ? _organizations.GetAsync(OrganizationId.From(subjectId), cancellationToken)
+            ? _organizations.GetIncludingDeletedAsync(OrganizationId.From(subjectId), cancellationToken)
             : _organizations.FindByVerificationAsync(outcome.VerificationId, cancellationToken);
 }

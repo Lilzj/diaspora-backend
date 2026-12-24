@@ -111,8 +111,9 @@ public sealed class TrustOutcomeApplier
         return await _landlords.GetByVerificationIdAsync(outcome.VerificationId, cancellationToken);
     }
 
+    /// <summary>Also a home that was deleted: it can come back, and then it says what stands.</summary>
     private Task<HousingListing?> FindListingAsync(TrustOutcome outcome, CancellationToken cancellationToken) =>
         outcome.SubjectId is { } subjectId
-            ? _listings.GetAsync(HousingListingId.From(subjectId), cancellationToken)
+            ? _listings.GetIncludingDeletedAsync(HousingListingId.From(subjectId), cancellationToken)
             : _listings.GetByVerificationIdAsync(outcome.VerificationId, cancellationToken);
 }

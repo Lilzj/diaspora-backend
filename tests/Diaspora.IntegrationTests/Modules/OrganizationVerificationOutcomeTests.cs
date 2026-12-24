@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
+using Diaspora.Platform.Messaging.Outbox.Model;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -266,6 +269,37 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
     [Fact]
     public async Task The_reviewer_of_a_second_check_is_answered_through_the_page() =>
         await TheReviewerOfASecondCheckIsAnsweredAsync(await PageOfAsync(await MemberAsync()));
+
+    /// <summary>It comes back as a draft, and its owner publishes it once more.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_decided_while_an_organisation_is_deleted_counts(bool isApproval)
+    {
+        var page = await PageOfAsync(await MemberAsync());
+
+        await ADeletedPageHearsOfItsCheckAsync(page, $"{Root}/{page.Id}", isApproval, "restore", "publish");
+
+        (await NamesAnnouncedAsync(page.Id)).Should().NotBeEmpty().And.OnlyContain(
+            name => name.StartsWith("Harbour Association", StringComparison.Ordinal),
+            "it has its name while it is deleted too");
+    }
+
+    /// <summary>The name that each announcement about an organisation's badge gave it.</summary>
+    private async Task<List<string>> NamesAnnouncedAsync(Guid organization)
+    {
+        var aboutTheBadge = typeof(OrganizationVerifiedIntegrationEvent).FullName;
+        var announced = await Factory.ReadAsync(db => db.Set<OutboxMessage>().AsNoTracking()
+            .Where(row => row.EventType == aboutTheBadge && row.Payload.Contains(organization.ToString()))
+            .Select(row => row.Payload)
+            .ToListAsync());
+
+        return
+        [
+            .. announced.Select(payload =>
+                JsonSerializer.Deserialize<OrganizationVerifiedIntegrationEvent>(payload, JsonOptions)!.Name)
+        ];
+    }
 
     /// <summary>A check is the organisation's, whoever of those who run it asked for it.</summary>
     [Fact]

@@ -287,6 +287,16 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
     public async Task The_reviewer_of_a_second_check_is_answered_through_the_page(string kind) =>
         await TheReviewerOfASecondCheckIsAnsweredAsync(PageOf(await SubjectAsync(kind)));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_decided_while_a_home_is_deleted_counts(bool isApproval)
+    {
+        var home = await SubjectAsync(Home);
+
+        await ADeletedPageHearsOfItsCheckAsync(PageOf(home), home.Page, isApproval, "restore");
+    }
+
     // ── When its landlord is erased ──────────────────────────────────────────────────────────
 
     /// <summary>

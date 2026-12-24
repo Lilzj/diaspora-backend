@@ -276,6 +276,16 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
     public async Task The_reviewer_of_a_second_check_is_answered_through_the_page(string kind) =>
         await TheReviewerOfASecondCheckIsAnsweredAsync(PageOf(await SubjectAsync(kind)));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_decided_while_a_listing_is_deleted_counts(bool isApproval)
+    {
+        var listing = await SubjectAsync(Listing);
+
+        await ADeletedPageHearsOfItsCheckAsync(PageOf(listing), listing.Page, isApproval, "restore");
+    }
+
     /// <summary>
     /// A check on a business says nothing about somebody who stopped selling as one. Selling as one again, they are
     /// checked again, and only an approval gives the page its badge (24 Dec 2026).

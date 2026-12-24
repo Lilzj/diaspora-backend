@@ -475,6 +475,35 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// A page that was deleted can come back, and then it says what stands. So it hears of its check like any other
+    /// (24 Dec 2026).
+    /// </summary>
+    /// <param name="page">What is checked.</param>
+    /// <param name="route">Where its owner deletes it.</param>
+    /// <param name="isApproval">Whether its check is approved meanwhile. If not, an approved one is withdrawn.</param>
+    /// <param name="wayBack">What its owner asks for below that route to have it back, in order.</param>
+    protected async Task ADeletedPageHearsOfItsCheckAsync(
+        CheckedPage page, string route, bool isApproval, params string[] wayBack)
+    {
+        var check = await AskAboutAsync(page);
+
+        if (!isApproval)
+        {
+            await DecideAsync(check, Approve);
+        }
+
+        await SucceededAsync(await page.Owner.Client.DeleteAsync(route));
+        await DecideAsync(check, isApproval ? Approve : Withdraw);
+
+        foreach (var step in wayBack)
+        {
+            await SucceededAsync(await page.Owner.Client.PostAsJsonAsync($"{route}/{step}", new { }, JsonOptions));
+        }
+
+        (await page.IsVerified()).Should().Be(isApproval);
+    }
+
+    /// <summary>
     /// The reviewer of a second check gets what they ask for through the page, which keeps its badge meanwhile
     /// (24 Dec 2026).
     /// </summary>

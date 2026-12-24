@@ -45,6 +45,16 @@ public sealed class GuideVerificationOutcomeTests : TrustOutcomeTestBase
     public async Task The_reviewer_of_a_second_check_is_answered_through_the_page() =>
         await TheReviewerOfASecondCheckIsAnsweredAsync(await PageAsync());
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_decided_while_a_guide_is_deleted_counts(bool isApproval)
+    {
+        var page = await PageAsync();
+
+        await ADeletedPageHearsOfItsCheckAsync(page, $"{Root}/{page.Id}", isApproval, "undelete");
+    }
+
     /// <summary>A decision can be lost on its way here. The guide must not wait for it for ever.</summary>
     [Fact]
     public async Task A_decision_nobody_heard_is_repaired_by_asking_again()

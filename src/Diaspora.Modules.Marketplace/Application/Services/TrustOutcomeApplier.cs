@@ -124,8 +124,9 @@ public sealed class TrustOutcomeApplier
         return await _sellers.GetByVerificationIdAsync(outcome.VerificationId, cancellationToken);
     }
 
+    /// <summary>Also a listing that was deleted: it can come back, and then it says what stands.</summary>
     private Task<MarketplaceListing?> FindListingAsync(TrustOutcome outcome, CancellationToken cancellationToken) =>
         outcome.SubjectId is { } subjectId
-            ? _listings.GetAsync(MarketplaceListingId.From(subjectId), cancellationToken)
+            ? _listings.GetIncludingDeletedAsync(MarketplaceListingId.From(subjectId), cancellationToken)
             : _listings.GetByVerificationIdAsync(outcome.VerificationId, cancellationToken);
 }
