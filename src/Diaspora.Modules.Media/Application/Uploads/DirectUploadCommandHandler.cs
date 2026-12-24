@@ -16,17 +16,20 @@ public sealed class DirectUploadCommandHandler
     : ICommandHandler<DirectUploadCommand, MediaAssetResponse>
 {
     private readonly UploadCoordinator _uploads;
+    private readonly MediaOwnerGate _owners;
     private readonly MediaMapper _mapper;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
 
     public DirectUploadCommandHandler(
         UploadCoordinator uploads,
+        MediaOwnerGate owners,
         MediaMapper mapper,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _uploads = uploads;
+        _owners = owners;
         _mapper = mapper;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
@@ -60,7 +63,7 @@ public sealed class DirectUploadCommandHandler
             return Result.Failure<MediaAssetResponse>(contentType.Error);
         }
 
-        var owner = StartUploadCommandHandler.ResolveOwner(request.OwnerType, request.OwnerId);
+        var owner = await _owners.ResolveAsync(request.OwnerType, request.OwnerId, cancellationToken);
 
         if (owner.IsFailure)
         {

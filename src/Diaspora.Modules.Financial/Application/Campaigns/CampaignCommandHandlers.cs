@@ -31,6 +31,7 @@ public sealed class CreateCampaignCommandHandler
 {
     private readonly ICampaignRepository _campaigns;
     private readonly CampaignAccessService _access;
+    private readonly FundraiserPictureClaimer _pictures;
     private readonly CurrencyCatalog _currencies;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -39,6 +40,7 @@ public sealed class CreateCampaignCommandHandler
     public CreateCampaignCommandHandler(
         ICampaignRepository campaigns,
         CampaignAccessService access,
+        FundraiserPictureClaimer pictures,
         CurrencyCatalog currencies,
         IGuidGenerator guids,
         IClock clock,
@@ -46,6 +48,7 @@ public sealed class CreateCampaignCommandHandler
     {
         _campaigns = campaigns;
         _access = access;
+        _pictures = pictures;
         _currencies = currencies;
         _guids = guids;
         _clock = clock;
@@ -152,6 +155,13 @@ public sealed class CreateCampaignCommandHandler
             return Result.Failure<CampaignResponse>(campaign.Error);
         }
 
+        var claimed = await _pictures.ClaimAsync(campaign.Value, caller.Value, cancellationToken);
+
+        if (claimed.IsFailure)
+        {
+            return Result.Failure<CampaignResponse>(claimed.Error);
+        }
+
         _campaigns.Add(campaign.Value);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -175,13 +185,14 @@ public sealed class CreateCampaignCommandHandler
             ];
 }
 
-/// <summary>Edits a campaign's own text.</summary>
+/// <summary>Edits a campaign's own text and pictures.</summary>
 public sealed class UpdateCampaignCommandHandler
     : ICommandHandler<UpdateCampaignCommand, CampaignResponse>
 {
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
     private readonly CampaignAccessService _access;
+    private readonly FundraiserPictureClaimer _pictures;
     private readonly CurrencyCatalog _currencies;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
@@ -190,6 +201,7 @@ public sealed class UpdateCampaignCommandHandler
         ICampaignRepository campaigns,
         IDonationCauseRepository causes,
         CampaignAccessService access,
+        FundraiserPictureClaimer pictures,
         CurrencyCatalog currencies,
         IClock clock,
         IUnitOfWork unitOfWork)
@@ -197,6 +209,7 @@ public sealed class UpdateCampaignCommandHandler
         _campaigns = campaigns;
         _causes = causes;
         _access = access;
+        _pictures = pictures;
         _currencies = currencies;
         _clock = clock;
         _unitOfWork = unitOfWork;
@@ -232,6 +245,7 @@ public sealed class UpdateCampaignCommandHandler
 
         var now = _clock.UtcNow;
         var facts = await _currencies.FactsAsync(campaign.Currency, cancellationToken);
+        var shownBefore = FundraiserPictures.Of(campaign);
 
         var revised = campaign.Revise(
             command.Request.Title,
@@ -257,6 +271,14 @@ public sealed class UpdateCampaignCommandHandler
         if (revised.IsFailure)
         {
             return Result.Failure<CampaignResponse>(revised.Error);
+        }
+
+        var claimed = await _pictures.ClaimChangesAsync(
+            campaign, shownBefore, caller.Value, cancellationToken);
+
+        if (claimed.IsFailure)
+        {
+            return Result.Failure<CampaignResponse>(claimed.Error);
         }
 
         _campaigns.Update(campaign);

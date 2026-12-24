@@ -20,7 +20,7 @@ internal static class StoredFilesTestDriver
 {
     /// <summary>
     /// One file of every kind that nothing used to claim, and what holds it now: a check, a seller's and a landlord's
-    /// page, a poll, a grant application and a business.
+    /// page, a poll, a grant application, a business, and a fundraiser with an update on it.
     /// </summary>
     public static async Task<Dictionary<Guid, (MediaOwnerType Kind, Guid Id)>> StoreOneOfEachAsync(
         this CustomWebApplicationFactory factory, ListingPerson owner)
@@ -29,10 +29,12 @@ internal static class StoredFilesTestDriver
         var (logo, banner) = (await owner.PictureAsync(), await owner.PictureAsync());
         var (sign, market) = (await owner.PictureAsync(), await owner.PictureAsync());
         var (budget, hygiene) = (await owner.PictureAsync(), await owner.PictureAsync());
+        var (roof, yard, beams) = (await owner.PictureAsync(), await owner.PictureAsync(), await owner.PictureAsync());
 
         var check = await owner.CheckAsync(passport, selfie);
         var seller = await owner.SellerAsync("Ama's Attic");
         await DataAsync(await owner.EditSellerAsync("Ama's Attic", logo, banner));
+        var fundraiser = await owner.FundraiserAsync(roof, [yard]);
 
         return new()
         {
@@ -43,7 +45,10 @@ internal static class StoredFilesTestDriver
             [sign] = (MediaOwnerType.LandlordProfile, await owner.LandlordAsync("Ama Lets", logo: sign)),
             [market] = (MediaOwnerType.CommunityUpdate, await owner.PollAsync(market)),
             [budget] = (MediaOwnerType.GrantApplication, await factory.ApplicationAsync(owner, budget)),
-            [hygiene] = (MediaOwnerType.Provider, await factory.LicensedBusinessAsync(owner, hygiene))
+            [hygiene] = (MediaOwnerType.Provider, await factory.LicensedBusinessAsync(owner, hygiene)),
+            [roof] = (MediaOwnerType.Fundraiser, fundraiser),
+            [yard] = (MediaOwnerType.Fundraiser, fundraiser),
+            [beams] = (MediaOwnerType.FundraiserUpdate, await owner.FundraiserUpdateAsync(fundraiser, beams))
         };
     }
 

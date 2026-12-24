@@ -218,8 +218,11 @@ public sealed class JobsModule : IPlatformModule
     /// <summary>
     /// Hosted services the module registers itself, because it cannot edit <c>Program.cs</c>.
     /// </summary>
-    private static void RegisterHostedServices(IServiceCollection services) =>
+    private static void RegisterHostedServices(IServiceCollection services)
+    {
         services.AddReferenceDataSeeder<JobCategorySeeder>();
+        services.AddHostedService<JobPostingExpirySweep>();
+    }
 
     private static void RegisterAll<TContract>(
         IServiceCollection services, IReadOnlyList<Assembly> assemblies)

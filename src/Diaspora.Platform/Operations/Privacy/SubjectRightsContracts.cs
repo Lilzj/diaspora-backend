@@ -78,6 +78,23 @@ public interface IAccountErasureService
 
     /// <summary>Performs the erasure. Irreversible.</summary>
     Task<AccountErasureReceipt> EraseAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Goes through an account that was erased before, for what was kept until something ended (23 Dec 2026).
+    /// <para>
+    /// <b>The same erasure, asked again, and not a second kind of delete.</b> Each module still decides about its own
+    /// tables, in the one place where it always did. It hears from <see cref="IErasureReviews"/> which of the things it
+    /// held back still have to wait, and from <see cref="IErasureContext"/> whether the period for complaints is over.
+    /// Whatever was erased the first time is gone, so there is nothing to do twice.
+    /// </para>
+    /// <para>
+    /// The answer says in <see cref="ErasureResult.Until"/> what is still waiting, and what for. It is not a receipt
+    /// for anybody: the member has gone, and was told all of this when they left.
+    /// </para>
+    /// </summary>
+    /// <param name="complaintsPeriodOver">Whether <see cref="IErasureRetention.Complaints"/> has passed.</param>
+    Task<AccountErasureReceipt> EraseAgainAsync(
+        Guid userId, bool complaintsPeriodOver, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

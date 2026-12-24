@@ -3,7 +3,6 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.CommunityLife.Application.Services;
 using Diaspora.Modules.CommunityLife.Domain.Analytics;
 using Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
-using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
@@ -69,7 +68,7 @@ public sealed class GetOrganizationQueryHandler
                 CommunityLifeErrors.OrganizationNotFound);
         }
 
-        if (!await CanReadAsync(organization, cancellationToken))
+        if (!await _authorization.CanReadOrganizationAsync(organization, cancellationToken))
         {
             return Result.Failure<OrganizationResponse>(
                 CommunityLifeErrors.OrganizationNotFound);
@@ -93,43 +92,6 @@ public sealed class GetOrganizationQueryHandler
         return string.IsNullOrWhiteSpace(query.Slug)
             ? null
             : await _organizations.GetBySlugAsync(query.Slug, cancellationToken);
-    }
-
-    /// <summary>
-    /// Whether the caller may see this page at all.
-    /// <para>
-    /// A published or active body is public. Anything else — a draft, an archived page, one a
-    /// moderator has hidden — resolves only for somebody who could write to it, or for staff
-    /// reviewing it: a moderator who cannot open a page they hid cannot decide whether to lift it.
-    /// </para>
-    /// <para>
-    /// <b>A published body kept private also opens to the people in it, and to whoever it
-    /// invited.</b> The invitation is answered on this page, and until 22 Dec 2026 the page told
-    /// the person invited that the organization did not exist.
-    /// </para>
-    /// <para>
-    /// One left with nobody but somebody waiting for their account to be deleted closes with it, so it is no
-    /// longer public either.
-    /// </para>
-    /// </summary>
-    private async Task<bool> CanReadAsync(
-        Organization organization, CancellationToken cancellationToken)
-    {
-        if (organization is { Status: OrganizationStatus.Published or OrganizationStatus.Active }
-            && organization.ModerationState is CommunityLifeModerationState.Clear
-                or CommunityLifeModerationState.Flagged
-            && (organization.Visibility != OrganizationVisibility.Private
-                || await _authorization.OpensPrivateOrganizationAsync(
-                    organization.Id, cancellationToken))
-            && !await _authorization.IsHiddenByLeavingAsync(organization, cancellationToken))
-        {
-            return true;
-        }
-
-        var manager = await _authorization.RequireOrganizationManagementReadAsync(
-            organization, cancellationToken);
-
-        return manager.IsSuccess;
     }
 
     /// <summary>

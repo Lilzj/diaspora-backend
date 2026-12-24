@@ -407,7 +407,7 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         var preview = await Factory.PreviewModuleAsync(Module, member.Id);
         preview.Result("events under review").Should().Match<ErasureResult>(result =>
             result.Outcome == ErasureOutcome.Retained && result.RecordsAffected == 1
-            && result.Reason == "Under review; deleted when the review ends.");
+            && result.Reason == "Under review. Your contact details on them are deleted when the review ends.");
         preview.Outcome("organisations under review").Should().Be((ErasureOutcome.Retained, 1));
 
         var first = await Factory.EraseModuleAsync(Module, member.Id);
@@ -429,6 +429,56 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         again.Outcome("events under review").Should().Be((ErasureOutcome.Retained, 1));
         again.Outcome("organisations under review").Should().Be((ErasureOutcome.Retained, 1));
         again.Where(result => !KeptDataSets.Contains(result.DataSet)).ToList().ShouldHoldNothing();
+    }
+
+    /// <summary>
+    /// When nobody has to look any more (23 Dec 2026), what was held is one of theirs like any other. Their own
+    /// membership of the organisation went with the first run, and an event for it must not keep their phone number
+    /// because of that. One that nobody ever answered has nobody left for whom it would stay, and takes along what was
+    /// reported about it: no later run could find that, and Trust has the same with its case.
+    /// </summary>
+    [Fact]
+    public async Task What_a_moderator_was_holding_is_emptied_afterwards_and_goes_when_nobody_ever_answered_it()
+    {
+        var member = await PersonAsync();
+        var attendee = await PersonAsync();
+        var body = await OrganisationAsync(member, contact: true);
+        var (own, forTheBody, unanswered) = (
+            await PublishedEventAsync(member), await PublishedEventAsync(member, body), await PublishedEventAsync(member));
+        await RespondAsync(attendee, own, "Going");
+        await RespondAsync(attendee, forTheBody, "Going");
+        await ReportAsync(attendee, own, "They want money for a visa.");
+        await ReportAsync(attendee, unanswered, "This one too.");
+        await WithContextAsync(async db =>
+        {
+            foreach (var id in new[] { own, forTheBody, unanswered })
+            {
+                (await db.Set<CommunityEvent>().SingleAsync(row => row.Id == id))
+                    .Suspend("Takes money for visas.", UserId.New(), DateTimeOffset.UtcNow);
+            }
+        });
+        await Factory.DrainOutboxAsync();
+
+        (await Factory.EraseModuleAsync(Module, member.Id)).Outcome("events under review")
+            .Should().Be((ErasureOutcome.Retained, 3));
+        (await EventAsync(forTheBody)).Contact.Phone.Should().Be(Phone);
+        (await ReportedAsync(own, unanswered)).Should().BeEquivalentTo([own.Value, unanswered.Value]);
+
+        var later = await Factory.EraseModuleAgainAsync(Module, member.Id);
+
+        later.Outcome("events under review").Should().Be((ErasureOutcome.NothingHeld, 0));
+
+        foreach (var id in new[] { own, forTheBody })
+        {
+            var stored = await EventAsync(id);
+            stored.Contact.Phone.Should().BeNull();
+            stored.ModerationState.Should().Be(CommunityLifeModerationState.Suspended, "it is not put back for that");
+            (await ResponseAsync(id, attendee.Id)).Should().NotBeNull("it is part of what somebody else did");
+        }
+
+        (await Factory.ReadAsync(db => db.Set<CommunityEvent>().IgnoreQueryFilters().AnyAsync(row => row.Id == unanswered)))
+            .Should().BeFalse();
+        (await ReportedAsync(own, unanswered)).Should().Equal([own.Value], "a complaint may still need that one");
     }
 
     [Fact]
@@ -923,6 +973,17 @@ public sealed class CommunityLifePrivacyTests : PooledIdentityTestBase
         var response = await owner.Client.PostAsJsonAsync(
             $"{Root}/organizations/{organisation.Value}/ownership-offers", new { membershipId, message = OfferMessage }, JsonOptions);
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>Which of these events the module still has a report about.</summary>
+    private Task<List<Guid>> ReportedAsync(params CommunityEventId[] events)
+    {
+        var ids = events.Select(id => id.Value).ToList();
+
+        return Factory.ReadAsync(db => db.Set<CommunityLifeReport>().AsNoTracking()
+            .Where(row => ids.Contains(row.SubjectId))
+            .Select(row => row.SubjectId)
+            .ToListAsync());
     }
 
     private static async Task ReportAsync(Person reporter, CommunityEventId eventId, string detail)

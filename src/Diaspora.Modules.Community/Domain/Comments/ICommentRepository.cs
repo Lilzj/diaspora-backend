@@ -11,6 +11,9 @@ public interface ICommentRepository
 {
     Task<Comment?> GetAsync(CommentId id, CancellationToken cancellationToken = default);
 
+    /// <summary>One comment, untracked: what is asked once for every picture in a thread.</summary>
+    Task<Comment?> GetUntrackedAsync(CommentId id, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Top-level comments on a piece of content, newest-or-pinned first, cursor-paged.
     /// <para>

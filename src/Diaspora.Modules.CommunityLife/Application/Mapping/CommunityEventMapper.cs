@@ -145,7 +145,7 @@ public static class CommunityEventMapper
             Media =
             [
                 .. communityEvent.MediaReferences
-                    .Where(media => media.Role != CommunityLifeMediaRole.VerificationEvidence)
+                    .Where(media => media.IsOnThePage)
                     .Select(media => new MediaReferenceResponse
                     {
                         MediaId = media.MediaId,

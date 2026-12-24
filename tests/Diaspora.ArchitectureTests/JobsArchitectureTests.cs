@@ -11,6 +11,7 @@ using Diaspora.Modules.Jobs.Infrastructure.Location;
 using Diaspora.Modules.Jobs.Infrastructure.Trust;
 using Diaspora.Modules.Jobs.Observability;
 using Diaspora.Modules.Jobs.Persistence;
+using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Platform.Modules;
 using Diaspora.Platform.Modules.Contributors;
 using FluentAssertions;
@@ -77,6 +78,10 @@ public class JobsArchitectureTests
     /// <summary>
     /// <b>Jobs never owns Media.</b> Every attachment is a <c>MediaId</c>; the module holds no
     /// stream, no byte array and no stored URL, and exactly one class knows how to talk to B5.
+    /// <para>
+    /// An <see cref="IMediaAccessPolicy"/> is the other way round: B5 asks it who may see a file, and it calls
+    /// nothing there.
+    /// </para>
     /// </summary>
     [Fact]
     public void Only_one_class_talks_to_media()
@@ -84,6 +89,7 @@ public class JobsArchitectureTests
         var talkers = Types.InAssembly(Module)
             .That().HaveDependencyOn("Diaspora.Modules.Media")
             .GetTypes()
+            .Where(type => !typeof(IMediaAccessPolicy).IsAssignableFrom(type))
             .Select(type => type.Name)
             .ToList();
 

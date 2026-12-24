@@ -12,6 +12,7 @@ using Diaspora.Modules.Notifications.Extensibility.Channels;
 using Diaspora.Modules.Notifications.Extensibility.Devices;
 using Diaspora.Modules.Notifications.Infrastructure.Channels;
 using Diaspora.Modules.Notifications.Observability;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.Logging;
@@ -42,6 +43,7 @@ public sealed class NotificationDeliveryRunner
     private readonly DigestPushWriter _digestPushes;
     private readonly NotificationChannelRegistry _channels;
     private readonly IDeviceRegistry _devices;
+    private readonly ILeavingMembers _leaving;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -55,6 +57,7 @@ public sealed class NotificationDeliveryRunner
         DigestPushWriter digestPushes,
         NotificationChannelRegistry channels,
         IDeviceRegistry devices,
+        ILeavingMembers leaving,
         IUnitOfWork unitOfWork,
         IGuidGenerator guids,
         IClock clock,
@@ -67,6 +70,7 @@ public sealed class NotificationDeliveryRunner
         _digestPushes = digestPushes;
         _channels = channels;
         _devices = devices;
+        _leaving = leaving;
         _unitOfWork = unitOfWork;
         _guids = guids;
         _clock = clock;
@@ -145,11 +149,9 @@ public sealed class NotificationDeliveryRunner
             return;
         }
 
-        if (delivery.Channel == NotificationChannelKind.Email
-            && await HasUnsubscribedAsync(notification, cancellationToken))
+        if (await ReasonToHoldBackAsync(notification, delivery.Channel, cancellationToken) is { } reason)
         {
-            notification.Suppress(
-                _guids.NewSequentialGuid(), delivery.Channel, SuppressionReasons.Unsubscribed, now);
+            notification.Suppress(_guids.NewSequentialGuid(), delivery.Channel, reason, now);
             return;
         }
 
@@ -222,20 +224,44 @@ public sealed class NotificationDeliveryRunner
     }
 
     /// <summary>
-    /// Whether the member has unsubscribed, which may have been after this email was planned.
+    /// Why a message does not go out after all, or null when it does. In the app it is always there.
     /// <para>
-    /// A reminder is planned when an interview is made, days before it goes out, and other emails wait for the end
-    /// of somebody's quiet hours or for another attempt. "No more of these" has to hold for them too.
+    /// <b>Asked when it is sent, because it may have been planned long before.</b> A reminder is planned when an
+    /// interview is made, days before it goes out, and other messages wait for the end of somebody's quiet hours,
+    /// for the daily push or for another attempt. "No more of these emails" has to hold for them too, and so has
+    /// asking for the account to be deleted (23 Dec 2026): that member is signed out, and their phone would go on
+    /// ringing for thirty days.
+    /// </para>
+    /// <para>
+    /// What nobody can switch off goes out all the same: whoever is trying to get into the account, and what staff
+    /// decided about something its owner posted.
     /// </para>
     /// </summary>
-    private async Task<bool> HasUnsubscribedAsync(
-        Notification notification, CancellationToken cancellationToken)
+    private async Task<string?> ReasonToHoldBackAsync(
+        Notification notification, NotificationChannelKind channel, CancellationToken cancellationToken)
     {
-        var settings = await _preferences.FindAsync(notification.RecipientUserId, cancellationToken);
+        if (channel == NotificationChannelKind.InApp)
+        {
+            return null;
+        }
 
-        return settings?.HasUnsubscribedFrom(notification.CategoryKey) == true
-            && (await _categories.FindByKeyAsync(notification.CategoryKey, cancellationToken))?.IsMandatory != true;
+        var reason = await _leaving.IncludesAsync(notification.RecipientUserId, cancellationToken)
+            ? SuppressionReasons.AccountLeaving
+            : channel == NotificationChannelKind.Email
+                && await HasUnsubscribedAsync(notification, cancellationToken)
+                    ? SuppressionReasons.Unsubscribed
+                    : null;
+
+        return reason is not null
+            && (await _categories.FindByKeyAsync(notification.CategoryKey, cancellationToken))?.IsMandatory != true
+                ? reason
+                : null;
     }
+
+    private async Task<bool> HasUnsubscribedAsync(
+        Notification notification, CancellationToken cancellationToken) =>
+        (await _preferences.FindAsync(notification.RecipientUserId, cancellationToken))
+            ?.HasUnsubscribedFrom(notification.CategoryKey) == true;
 
     private async Task RecordAsync(
         Notification notification,

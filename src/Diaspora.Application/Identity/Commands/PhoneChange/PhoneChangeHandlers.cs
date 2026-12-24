@@ -3,6 +3,7 @@ using Diaspora.Application.Exceptions;
 using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Application.Identity.Mapping;
 using Diaspora.Application.Identity.Models;
+using Diaspora.Application.Identity.Services;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Domain.Identity.Errors;
@@ -247,6 +248,7 @@ public sealed class ConfirmPhoneChangeCommandHandler
     : ICommandHandler<ConfirmPhoneChangeCommand, PhoneIdentityResponse>
 {
     private readonly IUserRepository _users;
+    private readonly BannedContactCheck _banned;
     private readonly ICurrentIdentityContext _current;
     private readonly IOtpChallengeService _otpChallenges;
     private readonly IPhoneChangeMailer _mailer;
@@ -258,6 +260,7 @@ public sealed class ConfirmPhoneChangeCommandHandler
 
     public ConfirmPhoneChangeCommandHandler(
         IUserRepository users,
+        BannedContactCheck banned,
         ICurrentIdentityContext current,
         IOtpChallengeService otpChallenges,
         IPhoneChangeMailer mailer,
@@ -268,6 +271,7 @@ public sealed class ConfirmPhoneChangeCommandHandler
         ILogger<ConfirmPhoneChangeCommandHandler> logger)
     {
         _users = users;
+        _banned = banned;
         _current = current;
         _otpChallenges = otpChallenges;
         _mailer = mailer;
@@ -336,6 +340,14 @@ public sealed class ConfirmPhoneChangeCommandHandler
             // be presentable twice.
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             return Result.Failure<PhoneIdentityResponse>(UserErrors.PhoneAlreadyRegistered);
+        }
+
+        // Whoever had it deleted their account while they were suspended. Told here and not when the code was asked
+        // for, to the one person who has the phone. The code is spent, as above.
+        if (await _banned.HoldsAsync(newNumber, cancellationToken))
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return Result.Failure<PhoneIdentityResponse>(UserErrors.PhoneNotAccepted);
         }
 
         var now = _clock.UtcNow;

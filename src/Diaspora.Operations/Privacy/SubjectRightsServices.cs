@@ -134,9 +134,22 @@ public sealed class PersonalDataExportService : IPersonalDataExportService
 /// whatever a module answered, and what the module had not erased was left for somebody to finish by hand.
 /// Any other failure is reported at once, as before: asked twice, it would only fail twice.
 /// </para>
+/// <para>
+/// <b>An account is gone through again when the time of something it left is up (23 Dec 2026)</b>:
+/// <see cref="EraseAgainAsync"/>. The providers and their order are the same. What differs is what they hear
+/// when they ask whether something still has to wait.
+/// </para>
 /// </summary>
 public sealed class AccountErasureService : IAccountErasureService
 {
+    /// <summary>What one run is for. A preview changes nothing; a second erasure is nobody's news.</summary>
+    private enum Run
+    {
+        Preview,
+        Erase,
+        EraseAgain
+    }
+
     /// <summary>
     /// The module that must go last, whatever it declares.
     /// <para>
@@ -184,15 +197,25 @@ public sealed class AccountErasureService : IAccountErasureService
 
     public Task<AccountErasureReceipt> PreviewAsync(
         Guid userId, CancellationToken cancellationToken = default) =>
-        RunAsync(userId, preview: true, cancellationToken);
+        RunAsync(userId, Run.Preview, cancellationToken);
 
     public Task<AccountErasureReceipt> EraseAsync(
         Guid userId, CancellationToken cancellationToken = default) =>
-        RunAsync(userId, preview: false, cancellationToken);
+        RunAsync(userId, Run.Erase, cancellationToken);
+
+    public Task<AccountErasureReceipt> EraseAgainAsync(
+        Guid userId, bool complaintsPeriodOver, CancellationToken cancellationToken = default)
+    {
+        _erasure.BeginAgain(userId, complaintsPeriodOver);
+
+        return RunAsync(userId, Run.EraseAgain, cancellationToken);
+    }
 
     private async Task<AccountErasureReceipt> RunAsync(
-        Guid userId, bool preview, CancellationToken cancellationToken)
+        Guid userId, Run run, CancellationToken cancellationToken)
     {
+        var preview = run == Run.Preview;
+
         var ordered = _providers
             .OrderBy(StageOf)
             .ThenBy(provider => provider.Module, StringComparer.Ordinal)
@@ -240,13 +263,22 @@ public sealed class AccountErasureService : IAccountErasureService
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
 
-        if (!preview)
+        if (run == Run.Erase)
         {
             _logger.LogWarning(
                 "Erased member {UserId}: {Acted} result(s), {Uncovered} module(s) had no provider, {Failed} failed.",
                 userId,
                 results.Count,
                 uncovered.Length,
+                failures.Count);
+        }
+        else if (run == Run.EraseAgain)
+        {
+            // Every day while a review goes on, so not a warning. A module that failed has said so above.
+            _logger.LogInformation(
+                "Went through erased member {UserId} again: {Waiting} result(s) still waiting for a review, {Failed} failed.",
+                userId,
+                results.Count(result => result.Until == ErasureRetentionEnd.ReviewEnds),
                 failures.Count);
         }
 

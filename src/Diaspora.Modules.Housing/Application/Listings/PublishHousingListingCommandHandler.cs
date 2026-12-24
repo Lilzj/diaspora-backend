@@ -93,26 +93,12 @@ public sealed class PublishHousingListingCommandHandler
         var now = _clock.UtcNow;
         var request = command.Request;
 
-        // The move-in date is often fixed as part of publishing, which is exactly when a landlord
-        // knows it. Forcing a separate call would leave the common case as two round trips.
-        if (request?.AvailableFrom is { } availableFrom)
-        {
-            var window = listing.SetAvailabilityWindow(
-                availableFrom,
-                listing.Availability.AvailableUntil,
-                listing.Availability.MinimumStayNights,
-                listing.Availability.MaximumStayNights,
-                baseRevision: null);
+        // Before the fraud check, which may hide what it looks at.
+        var ready = listing.EnsurePublishable(now);
 
-            if (window.IsFailure)
-            {
-                return Result.Failure<HousingListingResponse>(window.Error);
-            }
-        }
-
-        if (!listing.IsPublishable)
+        if (ready.IsFailure)
         {
-            return Result.Failure<HousingListingResponse>(HousingErrors.ListingNotPublishable);
+            return Result.Failure<HousingListingResponse>(ready.Error);
         }
 
         var assessment = await _fraud.AssessAsync(listing, access.Value, cancellationToken);
@@ -139,7 +125,9 @@ public sealed class PublishHousingListingCommandHandler
             ? parsed
             : HousingVisibility.Public;
 
-        var published = listing.Publish(now, _authorization.CallerId);
+        // The move-in date is often fixed as part of publishing, which is exactly when a landlord
+        // knows it. Forcing a separate call would leave the common case as two round trips.
+        var published = listing.Publish(now, _authorization.CallerId, request?.AvailableFrom);
 
         if (published.IsFailure)
         {

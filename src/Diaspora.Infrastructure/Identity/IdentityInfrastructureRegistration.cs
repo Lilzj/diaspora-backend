@@ -19,6 +19,8 @@ using Diaspora.Infrastructure.Identity.Policies;
 using Diaspora.Infrastructure.Identity.Security;
 using Diaspora.Infrastructure.Identity.Tokens;
 using Diaspora.Platform.Messaging;
+using Diaspora.Platform.Operations.Policies;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,6 +87,10 @@ public static class IdentityInfrastructureRegistration
         // (21 Dec 2026).
         services.AddHostedService<AccountErasureSweep>();
 
+        // The same sweep deletes what an erasure keeps for complaints once its twelve months are over
+        // (23 Dec 2026). Said here so that the privacy audit does not report that period as kept by nobody.
+        services.AddSingleton(new RetentionKeptElsewhere(OperationalPolicyNames.Recovery.TrustComplaints));
+
         // ─── Infrastructure adapters ────────────────────────────────────────
         services.AddSingleton<IPasswordHasher, PbkdfPasswordHasher>();
         services.AddSingleton<IAccessTokenIssuer, JwtAccessTokenIssuer>();
@@ -98,6 +104,11 @@ public static class IdentityInfrastructureRegistration
         // [Obsolete(error: true)] under DSP7001; an architecture rule asserts this line stays gone.
         services.AddSingleton<IOtpCodeGenerator, SecureOtpCodeGenerator>();
         services.AddSingleton<IIdentityPolicyProvider, IdentityPolicyProvider>();
+
+        // Somebody who was suspended and deleted their account cannot open another with the same address
+        // or number for a while (23 Dec 2026). What is kept of those is a code nobody can turn back.
+        services.AddSingleton<IContactFingerprinter, HmacContactFingerprinter>();
+        services.AddScoped<BannedContactCheck>();
 
         // Wrong passwords for addresses with no account count down like an account's, so the count
         // cannot tell anyone who is registered. Singleton: the count is the process's memory.

@@ -1,4 +1,7 @@
 using Diaspora.Modules.Housing.Domain.Enums;
+using Diaspora.Modules.Housing.Domain.Errors;
+using Diaspora.Modules.Housing.Domain.Events;
+using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Housing.Domain.Policies;
 using Diaspora.UnitTests.Housing.TestData;
 using FluentAssertions;
@@ -94,6 +97,122 @@ public class HousingListingLifecycleTests
         HousingListingStatusTransitions
             .IsTerminal(HousingListingStatus.Occupied)
             .Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Publishing one that is let says that its tenants are leaving. That is said first, so that whoever hears of the
+    /// publication reads a home with its units free. Of two publications at once only one goes through, which is what
+    /// the revision is for.
+    /// </summary>
+    [Fact]
+    public void Publishing_a_home_that_is_let_gives_its_units_back()
+    {
+        var home = HousingFixtures.PublishedListing(totalUnits: 2);
+        Settle(home, held: 2);
+        Settle(home, occupied: 2);
+        home.Status.Should().Be(HousingListingStatus.Occupied);
+        home.ClearDomainEvents();
+        var revision = home.Revision;
+
+        home.Publish(Now).IsSuccess.Should().BeTrue();
+
+        home.Status.Should().Be(HousingListingStatus.Available);
+        home.Revision.Should().BeGreaterThan(revision);
+        home.DomainEvents[0].Should().BeOfType<HousingUnitsVacatedDomainEvent>().Which.Units.Should().Be(2);
+        home.DomainEvents.OfType<HousingListingPublishedDomainEvent>().Should().ContainSingle()
+            .Which.IsFirstPublication.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_home_with_a_unit_free_is_still_on_offer()
+    {
+        var home = HousingFixtures.PublishedListing(totalUnits: 2);
+        Settle(home, held: 1);
+        Settle(home, occupied: 1);
+
+        home.Publish(Now).Error.Should().Be(HousingErrors.ListingAlreadyPublished);
+    }
+
+    /// <summary>The request stays open while the home is off, so its unit is still spoken for afterwards.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_home_that_comes_back_with_a_request_open_is_reserved(bool wasArchived)
+    {
+        var home = HousingFixtures.PublishedListing();
+        Settle(home, held: 1);
+
+        if (wasArchived)
+        {
+            home.Archive(Now, null, null).IsSuccess.Should().BeTrue();
+            home.RestoreFromArchive(Now, null).IsSuccess.Should().BeTrue();
+        }
+        else
+        {
+            home.MakeUnavailable(Now, null, null).IsSuccess.Should().BeTrue();
+        }
+
+        home.Publish(Now).IsSuccess.Should().BeTrue();
+
+        home.Status.Should().Be(HousingListingStatus.Reserved);
+    }
+
+    [Fact]
+    public void A_home_that_staff_have_hidden_is_not_told_to_add_a_photograph()
+    {
+        var home = HousingFixtures.PublishedListing();
+        home.MakeUnavailable(Now, null, null).IsSuccess.Should().BeTrue();
+        home.Hide("Under review.", null, Now);
+
+        home.Publish(Now).Error.Should().Be(HousingErrors.ListingHeldByStaff);
+    }
+
+    [Fact]
+    public void A_last_day_that_has_passed_does_not_come_along()
+    {
+        var home = HousingFixtures.PublishedListing();
+        home.SetAvailabilityWindow(null, Now.AddDays(30), null, null, baseRevision: null).IsSuccess.Should().BeTrue();
+
+        home.Publish(Now.AddDays(31)).IsSuccess.Should().BeTrue();
+
+        home.Availability.AvailableUntil.Should().BeNull();
+        home.Status.Should().Be(HousingListingStatus.Available);
+    }
+
+    /// <summary>
+    /// <b>A home can be asked for exactly while it has a unit free.</b> Its state follows its units, and where the
+    /// table lacks a move it stays behind: a home offered for a later day could not be reserved at all. So this goes
+    /// through every way in which people can ask, call it off, move in and move out, five steps deep.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(1, 30)]
+    [InlineData(2, 0)]
+    [InlineData(2, 30)]
+    public void A_home_can_be_asked_for_while_it_has_a_unit_free(int units, int freeInDays)
+    {
+        for (var way = 0; way < 1024; way++)
+        {
+            var home = HousingFixtures.Listing(units, availableFrom: Now.AddDays(freeInDays));
+            home.AttachMedia(Guid.NewGuid(), HousingMediaRole.Cover, null, Now);
+            home.Publish(Now).IsSuccess.Should().BeTrue();
+
+            for (int step = 0, rest = way; step < 5; step++, rest /= 4)
+            {
+                var hasOneFree = home.Availability.HasUnitsRemaining;
+                HousingListingStatusTransitions.AcceptsReservations(home.Status).Should().Be(hasOneFree);
+
+                var settled = (rest % 4) switch
+                {
+                    0 => home.SettleUnits(held: 1, released: 0, occupied: 0, vacated: 0, Now),
+                    1 => home.SettleUnits(held: 0, released: 1, occupied: 0, vacated: 0, Now),
+                    2 => home.SettleUnits(held: 0, released: 0, occupied: 1, vacated: 0, Now),
+                    _ => home.SettleUnits(held: 0, released: 0, occupied: 0, vacated: 1, Now)
+                };
+
+                settled.IsSuccess.Should().Be(rest % 4 != 0 || hasOneFree);
+            }
+        }
     }
 
     /// <summary>
@@ -193,4 +312,7 @@ public class HousingListingLifecycleTests
         listing.Revision.Should().Be(revision);
         listing.Engagement.ViewCount.Should().Be(1);
     }
+
+    private static void Settle(HousingListing home, int held = 0, int occupied = 0) =>
+        home.SettleUnits(held, released: 0, occupied, vacated: 0, Now).IsSuccess.Should().BeTrue();
 }

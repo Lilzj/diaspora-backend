@@ -10,7 +10,14 @@ namespace Diaspora.Modules.Notifications.Catalog.Rules;
 /// </summary>
 public static class NotificationTemplateKeys
 {
-    public const string VerificationApproved = "trust.verification.approved";
+    /// <summary>
+    /// A check on something the member runs or does was approved. Reworded on 23 Dec 2026, when a check on the member,
+    /// their phone number and their address each got words of their own. New key: the seeder never updates.
+    /// </summary>
+    public const string VerificationApproved = "trust.verification.approved.v2";
+    public const string MemberVerified = "trust.verification.member-verified";
+    public const string PhoneConfirmed = "trust.verification.phone-confirmed";
+    public const string EmailConfirmed = "trust.verification.email-confirmed";
 
     /// <summary>Part of a check was approved (23 Dec 2026), which gives nothing until the rest is.</summary>
     public const string VerificationApprovedInPart = "trust.verification.approved-in-part";

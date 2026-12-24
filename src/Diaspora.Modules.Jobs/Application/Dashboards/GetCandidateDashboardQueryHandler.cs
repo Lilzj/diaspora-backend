@@ -140,7 +140,7 @@ public sealed class GetCandidateDashboardQueryHandler
                 recent.Items, now, cancellationToken),
 
             SavedJobCount = savedCount,
-            SavedClosingSoon = await BuildClosingSoonAsync(profile, cancellationToken),
+            SavedClosingSoon = await BuildClosingSoonAsync(profile, now, cancellationToken),
             ActiveAlertCount = alerts.Count(alert => alert.IsActive),
             Recommended = await BuildRecommendationsAsync(
                 caller.Value, profile?.Id, cancellationToken)
@@ -241,7 +241,7 @@ public sealed class GetCandidateDashboardQueryHandler
     /// time, which is the whole reason the saved list has a reminder flag at all.
     /// </summary>
     private async Task<IReadOnlyList<JobCardResponse>> BuildClosingSoonAsync(
-        CandidateProfile? profile, CancellationToken cancellationToken)
+        CandidateProfile? profile, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (profile is null)
         {
@@ -266,6 +266,7 @@ public sealed class GetCandidateDashboardQueryHandler
         var closingSoon = postings
             .Where(posting => posting.ClosingAt is not null
                 && posting.IsDiscoverable
+                && posting.AcceptsApplications(now)
                 && !hidden.Contains(posting.EmployerId))
             .OrderBy(posting => posting.ClosingAt)
             .Take(ClosingSoonCount)

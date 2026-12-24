@@ -194,6 +194,11 @@ public sealed class MediaModule : IPlatformModule
     /// fails in a way that looks like a concurrency bug. The registry is scoped for the same
     /// reason, and validates its uniqueness per scope.
     /// </para>
+    /// <para>
+    /// <b>A vertical that may not reference this module answers through the platform</b> (23 Dec 2026). It registers an
+    /// <see cref="IFileAudience"/> itself, and each one takes its place here as a policy, so that two answers for one
+    /// owner type fail whichever way they came.
+    /// </para>
     /// </summary>
     private static void RegisterAccess(IServiceCollection services, Assembly assembly)
     {
@@ -201,10 +206,17 @@ public sealed class MediaModule : IPlatformModule
 
         foreach (var type in ModuleAssemblyScanner.FindImplementations<IMediaAccessPolicy>(assemblies))
         {
-            services.AddScoped(typeof(IMediaAccessPolicy), type);
+            if (type != typeof(FileAudiencePolicy))
+            {
+                services.AddScoped(typeof(IMediaAccessPolicy), type);
+            }
         }
 
-        services.AddScoped<MediaAccessPolicyRegistry>();
+        services.AddScoped(provider => new MediaAccessPolicyRegistry(
+        [
+            .. provider.GetServices<IMediaAccessPolicy>(),
+            .. provider.GetServices<IFileAudience>().Select(audience => new FileAudiencePolicy(audience))
+        ]));
     }
 
     private static void RegisterServices(IServiceCollection services)
@@ -215,6 +227,7 @@ public sealed class MediaModule : IPlatformModule
         services.AddScoped<UploadCoordinator>();
         services.AddScoped<MediaAccessGuard>();
         services.AddScoped<MediaCollectionGate>();
+        services.AddScoped<MediaOwnerGate>();
         services.AddScoped<MediaUrlFactory>();
 
         // Media deleted for good, files then rows (21 Dec 2026): behind IMediaAttachments' two erase
@@ -228,6 +241,10 @@ public sealed class MediaModule : IPlatformModule
         // consumer depends on Integration and never on the command envelopes behind it.
         services.AddScoped<MediaAttachments>();
         services.AddScoped<IMediaAttachments>(
+            provider => provider.GetRequiredService<MediaAttachments>());
+
+        // The part of it that a module which may not reference this one needs too (23 Dec 2026).
+        services.AddScoped<IFileClaims>(
             provider => provider.GetRequiredService<MediaAttachments>());
 
         services.AddScoped<MediaMapper>();

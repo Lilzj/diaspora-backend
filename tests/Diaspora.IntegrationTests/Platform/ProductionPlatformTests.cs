@@ -399,6 +399,14 @@ public sealed class ProductionPlatformTests : IntegrationTestBase
             .Should().HaveCount(registry.Modules.Count,
                 "the findings are the point: a module with no erasure provider cannot honour a " +
                 "deletion request, and nothing else would surface that until one arrived");
+
+        // The account erasure sweep keeps this one since 23 Dec 2026. Nothing keeps the seven years for money yet, and
+        // the audit goes on saying so.
+        entries.Should().ContainSingle(entry => entry.PolicyName == OperationalPolicyNames.Recovery.TrustComplaints)
+            .Which.Findings.Should().BeEmpty();
+        entries.Should().ContainSingle(entry => entry.PolicyName == OperationalPolicyNames.Recovery.FinancialLedger)
+            .Which.Findings.Should().ContainSingle(finding =>
+                finding.Contains("no IRetentionSweeper enforces it", StringComparison.Ordinal));
     }
 
     // ─── Resilience ──────────────────────────────────────────────────────────────────────

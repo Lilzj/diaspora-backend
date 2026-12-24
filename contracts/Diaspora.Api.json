@@ -67448,7 +67448,8 @@
       "AppealDetailResponse": {
         "required": [
           "appeal",
-          "reviews"
+          "reviews",
+          "evidenceUrls"
         ],
         "type": "object",
         "properties": {
@@ -67459,6 +67460,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AppealReviewResponse"
+            }
+          },
+          "evidenceUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }
@@ -113744,6 +113751,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "startsOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },

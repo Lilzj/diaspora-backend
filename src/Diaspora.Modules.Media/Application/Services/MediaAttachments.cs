@@ -43,7 +43,8 @@ public sealed class MediaAttachments : IMediaAttachments
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return _sender.Send(new AttachMediaCommand { Request = request }, cancellationToken);
+        return _sender.Send(
+            new AttachMediaCommand { Request = request, OwnerConfirmed = true }, cancellationToken);
     }
 
     public Task<Result> ClaimWithRowAsync(

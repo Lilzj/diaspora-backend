@@ -18,23 +18,30 @@ namespace Diaspora.Modules.Media.Application.Assets;
 /// Without that check, any member could attach someone else's photograph to their own listing
 /// — an image-theft vector that costs nothing to close here and is impossible to close later.
 /// </para>
+/// <para>
+/// And only somebody who may change the entity may name it, which its own module has asked when it is the one that
+/// attaches: see <see cref="AttachMediaCommand.OwnerConfirmed"/>.
+/// </para>
 /// </summary>
 public sealed class AttachMediaCommandHandler
     : ICommandHandler<AttachMediaCommand, MediaAssetResponse>
 {
     private readonly IMediaAssetRepository _assets;
     private readonly MediaAccessGuard _guard;
+    private readonly MediaOwnerGate _owners;
     private readonly MediaMapper _mapper;
     private readonly IUnitOfWork _unitOfWork;
 
     public AttachMediaCommandHandler(
         IMediaAssetRepository assets,
         MediaAccessGuard guard,
+        MediaOwnerGate owners,
         MediaMapper mapper,
         IUnitOfWork unitOfWork)
     {
         _assets = assets;
         _guard = guard;
+        _owners = owners;
         _mapper = mapper;
         _unitOfWork = unitOfWork;
     }
@@ -59,8 +66,10 @@ public sealed class AttachMediaCommandHandler
             return Result.Failure<MediaAssetResponse>(allowed.Error);
         }
 
-        var owner = StartUploadCommandHandler.ResolveOwner(
-            request.Request.OwnerType, request.Request.OwnerId);
+        var owner = request.OwnerConfirmed
+            ? StartUploadCommandHandler.ResolveOwner(request.Request.OwnerType, request.Request.OwnerId)
+            : await _owners.ResolveAsync(
+                request.Request.OwnerType, request.Request.OwnerId, cancellationToken);
 
         if (owner.IsFailure)
         {

@@ -15,8 +15,9 @@ namespace Diaspora.Modules.Media.Extensibility.Access;
 /// <para>
 /// So the read path asks. Media decides what it owns — ownership, explicit grants, visibility,
 /// scan status, quarantine — and then hands the remaining question to whichever policy claims
-/// the owner type. A vertical that registers no policy gets Media's default, which is what
-/// makes the seam optional rather than a burden on every consumer.
+/// the owner type. Where no policy claims it, only the member who uploaded a file reads it, and
+/// they are the one person who does not notice: a test asks for a reason wherever that is meant
+/// (23 Dec 2026).
 /// </para>
 /// <para>
 /// <b>Deny wins, and a grant reaches exactly one thing.</b> A denial is final. A grant widens a
@@ -42,9 +43,9 @@ namespace Diaspora.Modules.Media.Extensibility.Access;
 /// <see cref="CanManageOwnerAsync"/>. The answer is no until a policy gives one.
 /// </para>
 /// <para>
-/// <b>Implementing one.</b> Put it in your module's assembly; Media scans every
-/// <c>Diaspora.*</c> assembly for implementations exactly as Location scans for nearby
-/// providers. Media never learns your module exists.
+/// <b>Implementing one.</b> For the files on a page, derive from <see cref="PageMediaPolicy"/>. Put
+/// it in your module's assembly; Media scans every <c>Diaspora.*</c> assembly for implementations
+/// exactly as Location scans for nearby providers. Media never learns your module exists.
 /// </para>
 /// </summary>
 public interface IMediaAccessPolicy

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Diaspora.Modules.Financial.Application.Campaigns;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Accounts;
 using Diaspora.Modules.Financial.Domain.Advertising;
@@ -121,18 +122,15 @@ internal static class FinancialPrivacy
     public const string StripeReason =
         "Your payout account with Stripe is yours, and we do not close it. Sign in to Stripe to close it.";
 
-    /// <summary>Appended to the reason for the statement, and only when it is true of theirs.</summary>
+    /// <summary>Said after the reason for the statement, and only when it is true of theirs.</summary>
     public const string AddressInStatement =
-        " Some lines written before December 2026 name the address a payout was sent to, and a line cannot be changed.";
+        "Some lines written before December 2026 name the address a payout was sent to, and a line cannot be changed.";
 
     public const string RewardHoldsWithheldReason =
         "Whether points were ever held for review, and why, is the safety team's private record.";
 
     public const string StaffNotesWithheldReason =
         "What staff write to each other when they give or refuse credit or points is their private record.";
-
-    /// <summary>What becomes of something still running, said before why its record is kept.</summary>
-    public static string ThatEnd(string whatHappens, string reason) => $"{whatHappens} {reason}";
 
     /// <summary>
     /// Every donation this member gave, the anonymous ones included. Those name nobody, so they are found by who paid,
@@ -194,7 +192,7 @@ internal static class FinancialPrivacy
 /// <para>
 /// <b>What people gave to stays readable.</b> A fundraiser that was published is closed and keeps its story and its
 /// updates, without the name or the pictures of whoever ran it. One an organisation runs is the organisation's: it is
-/// not closed, and the name on it is not the member's.
+/// not closed, the name on it is not the member's, and its pictures stay on it.
 /// </para>
 /// </summary>
 public sealed class FinancialDataErasureProvider : IDataErasureProvider
@@ -202,6 +200,7 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
     private readonly DiasporaDbContext _dbContext;
     private readonly ILedgerPostingService _ledger;
     private readonly FinancialIdentityService _identities;
+    private readonly FundraiserPictureClaimer _pictures;
     private readonly IErasureRetention _retention;
     private readonly IClock _clock;
 
@@ -209,18 +208,21 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
         DiasporaDbContext dbContext,
         ILedgerPostingService ledger,
         FinancialIdentityService identities,
+        FundraiserPictureClaimer pictures,
         IErasureRetention retention,
         IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(identities);
+        ArgumentNullException.ThrowIfNull(pictures);
         ArgumentNullException.ThrowIfNull(retention);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _ledger = ledger;
         _identities = identities;
+        _pictures = pictures;
         _retention = retention;
         _clock = clock;
     }
@@ -381,11 +383,19 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
             },
             cancellationToken);
 
-    /// <summary>The fourth phase: what says who they were, on the rows that stay.</summary>
+    /// <summary>
+    /// The fourth phase: what says who they were, on the rows that stay.
+    /// <para>
+    /// The pictures go with the references to them (23 Dec 2026). A fundraiser holds its pictures, and what something
+    /// holds is not deleted with the member who uploaded it, so each module takes the files of what it forgets.
+    /// </para>
+    /// </summary>
     private Task ForgetAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
-            () =>
+            async () =>
             {
+                await _pictures.EraseAsync(plan.FundraisersNamed, plan.UpdatesNamed, cancellationToken);
+
                 var now = _clock.UtcNow;
 
                 plan.AccountsNamed.ForEach(account => account.ForgetHolder(MemberProfile.ErasedDisplayName, now));
@@ -398,24 +408,22 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
                     fundraiser => fundraiser.ForgetOrganizer(MemberProfile.ErasedDisplayName, now));
                 plan.UpdatesNamed.ForEach(update => update.ForgetAuthor(MemberProfile.ErasedDisplayName, now));
                 plan.CausesNamed.ForEach(cause => cause.ForgetOrganizer(MemberProfile.ErasedDisplayName, now));
-
-                return Task.CompletedTask;
             },
             cancellationToken);
 
     /// <summary>The last phase: what was never money, and what nothing hangs off.</summary>
     private Task RemoveAsync(Plan plan, CancellationToken cancellationToken) =>
         _dbContext.SaveStagedAsync(
-            () =>
+            async () =>
             {
+                await _pictures.EraseAsync(plan.FundraisersUnpublished, [], cancellationToken);
+
                 _dbContext.Set<PayoutDestination>().RemoveRange(plan.DestinationsUnused);
                 _dbContext.Set<RewardAccount>().RemoveRange(plan.Points);
                 _dbContext.Set<RewardGrantRequest>().RemoveRange(plan.PointRequests);
                 _dbContext.Set<CommunityContribution>().RemoveRange(plan.Pledges);
                 _dbContext.Set<Campaign>().RemoveRange(plan.FundraisersUnpublished);
                 _dbContext.Set<AdCampaign>().RemoveRange(plan.AdsUnpaid);
-
-                return Task.CompletedTask;
             },
             cancellationToken);
 
@@ -682,87 +690,79 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
 
     // ── The receipt ──────────────────────────────────────────────────────────────────────────
 
-    private IReadOnlyList<ErasureResult> Results(Plan plan)
-    {
-        var books = _retention.FinancialRecordsReason;
-
-        return
-        [
-            Anonymized(FinancialPrivacy.HolderDataSet, plan.AccountsNamed.Count),
-            Retained(
-                FinancialPrivacy.AccountDataSet,
-                plan.Accounts.Count,
-                FinancialPrivacy.ThatEnd("It closes, and money can no longer move in or out of it.", books)),
-            Deleted(
-                FinancialPrivacy.UnspentCreditDataSet, plan.CreditUnspent.Count, FinancialPrivacy.UnspentCreditReason),
-            Retained(FinancialPrivacy.WalletsDataSet, plan.WalletsSettled, books),
-            Retained(
-                FinancialPrivacy.UnderReviewDataSet, plan.WalletsUnderReview, FinancialPrivacy.UnderReviewReason),
-            Retained(FinancialPrivacy.UnsettledDataSet, plan.WalletsUnsettled, FinancialPrivacy.UnsettledReason),
-            Retained(
-                FinancialPrivacy.StatementDataSet,
-                plan.StatementLines,
-                plan.StatementNamesAnAddress ? books + FinancialPrivacy.AddressInStatement : books),
-            Retained(FinancialPrivacy.PaymentsDataSet, plan.Payments, books),
-            Retained(FinancialPrivacy.InvoicesDataSet, plan.Invoices, books),
-            Retained(FinancialPrivacy.RefundRequestsDataSet, plan.RefundRequests, books),
-            Retained(
-                FinancialPrivacy.SubscriptionsDataSet,
-                plan.Subscriptions,
-                FinancialPrivacy.ThatEnd("They end with your account, and you are not charged again.", books)),
-            Retained(FinancialPrivacy.PurchasesDataSet, plan.Purchases, books),
-            Retained(
-                FinancialPrivacy.PlacementsDataSet,
-                plan.Placements,
-                FinancialPrivacy.ThatEnd("They run out and are not renewed.", books)),
-            Retained(FinancialPrivacy.PromotionsDataSet, plan.Promotions, books),
-            Retained(FinancialPrivacy.MembershipFeesDataSet, plan.MembershipFees, books),
-            Retained(FinancialPrivacy.DonationsDataSet, plan.Donations, books),
-            Retained(
-                FinancialPrivacy.RecurringDonationsDataSet,
-                plan.Schedules,
-                FinancialPrivacy.ThatEnd("They stop with your account, and you are not charged again.", books)),
-            Retained(FinancialPrivacy.ContributionsDataSet, plan.Contributions, books),
-            Anonymized(
-                FinancialPrivacy.MessagesDataSet, plan.DonationsWithWords.Count + plan.ContributionsWithWords.Count),
-            Deleted(FinancialPrivacy.PledgesDataSet, plan.Pledges.Count),
-            Retained(FinancialPrivacy.WithdrawalsDataSet, plan.Withdrawals, books),
-            Anonymized(FinancialPrivacy.PayoutAddressesDataSet, plan.WithdrawalsNaming.Count),
-            Deleted(
-                FinancialPrivacy.DestinationsDataSet,
-                plan.DestinationsUnused.Count,
-                plan.HasStripeAccount ? FinancialPrivacy.StripeReason : null),
-            Retained(
-                FinancialPrivacy.DestinationsInUseDataSet,
-                plan.DestinationsInUse,
-                plan.HasStripeAccount
-                    ? $"{FinancialPrivacy.DestinationInUseReason} {FinancialPrivacy.StripeReason}"
-                    : FinancialPrivacy.DestinationInUseReason),
-            Retained(FinancialPrivacy.CreditDataSet, plan.Grants, books),
-            Retained(FinancialPrivacy.CreditRequestsDataSet, plan.CreditRequests, books),
-            Deleted(FinancialPrivacy.PointsDataSet, plan.Points.Count, FinancialPrivacy.PointsReason),
-            Deleted(FinancialPrivacy.PointRequestsDataSet, plan.PointRequests.Count),
-            Retained(FinancialPrivacy.ConversionsDataSet, plan.Conversions, books),
-            Retained(FinancialPrivacy.FundraisersDataSet, plan.Fundraisers, FinancialPrivacy.FundraisersReason),
-            Retained(FinancialPrivacy.FundraiserUpdatesDataSet, plan.Updates, FinancialPrivacy.FundraisersReason),
-            Anonymized(
-                FinancialPrivacy.OrganizerDataSet,
-                plan.FundraisersNamed.Count + plan.CausesNamed.Count + plan.UpdatesNamed.Count),
-            Deleted(FinancialPrivacy.UnpublishedFundraisersDataSet, plan.FundraisersUnpublished.Count),
-            Retained(
-                FinancialPrivacy.OrganisationFundraisersDataSet,
-                plan.OrganisationPosts,
-                FinancialPrivacy.OrganisationFundraisersReason),
-            Retained(
-                FinancialPrivacy.AdsDataSet,
-                plan.Ads,
-                FinancialPrivacy.ThatEnd("They stop with your account.", books)),
-            Anonymized(FinancialPrivacy.AdWordsDataSet, plan.AdsWithWords.Count),
-            Deleted(FinancialPrivacy.UnpaidAdsDataSet, plan.AdsUnpaid.Count),
-            Retained(
-                FinancialPrivacy.StaffDecisionsDataSet, plan.StaffDecisions, FinancialPrivacy.StaffDecisionsReason),
-        ];
-    }
+    private IReadOnlyList<ErasureResult> Results(Plan plan) =>
+    [
+        Anonymized(FinancialPrivacy.HolderDataSet, plan.AccountsNamed.Count),
+        Books(
+            FinancialPrivacy.AccountDataSet,
+            plan.Accounts.Count,
+            first: "It closes, and money can no longer move in or out of it."),
+        Deleted(FinancialPrivacy.UnspentCreditDataSet, plan.CreditUnspent.Count, FinancialPrivacy.UnspentCreditReason),
+        Books(FinancialPrivacy.WalletsDataSet, plan.WalletsSettled),
+        Unfinished(FinancialPrivacy.UnderReviewDataSet, plan.WalletsUnderReview, FinancialPrivacy.UnderReviewReason),
+        Unfinished(FinancialPrivacy.UnsettledDataSet, plan.WalletsUnsettled, FinancialPrivacy.UnsettledReason),
+        Books(
+            FinancialPrivacy.StatementDataSet,
+            plan.StatementLines,
+            last: plan.StatementNamesAnAddress ? FinancialPrivacy.AddressInStatement : null),
+        Books(FinancialPrivacy.PaymentsDataSet, plan.Payments),
+        Books(FinancialPrivacy.InvoicesDataSet, plan.Invoices),
+        Books(FinancialPrivacy.RefundRequestsDataSet, plan.RefundRequests),
+        Books(
+            FinancialPrivacy.SubscriptionsDataSet,
+            plan.Subscriptions,
+            first: "They end with your account, and you are not charged again."),
+        Books(FinancialPrivacy.PurchasesDataSet, plan.Purchases),
+        Books(
+            FinancialPrivacy.PlacementsDataSet,
+            plan.Placements,
+            first: "They run out and are not renewed."),
+        Books(FinancialPrivacy.PromotionsDataSet, plan.Promotions),
+        Books(FinancialPrivacy.MembershipFeesDataSet, plan.MembershipFees),
+        Books(FinancialPrivacy.DonationsDataSet, plan.Donations),
+        Books(
+            FinancialPrivacy.RecurringDonationsDataSet,
+            plan.Schedules,
+            first: "They stop with your account, and you are not charged again."),
+        Books(FinancialPrivacy.ContributionsDataSet, plan.Contributions),
+        Anonymized(
+            FinancialPrivacy.MessagesDataSet, plan.DonationsWithWords.Count + plan.ContributionsWithWords.Count),
+        Deleted(FinancialPrivacy.PledgesDataSet, plan.Pledges.Count),
+        Books(FinancialPrivacy.WithdrawalsDataSet, plan.Withdrawals),
+        Anonymized(FinancialPrivacy.PayoutAddressesDataSet, plan.WithdrawalsNaming.Count),
+        Deleted(
+            FinancialPrivacy.DestinationsDataSet,
+            plan.DestinationsUnused.Count,
+            plan.HasStripeAccount ? FinancialPrivacy.StripeReason : null),
+        Unfinished(
+            FinancialPrivacy.DestinationsInUseDataSet,
+            plan.DestinationsInUse,
+            plan.HasStripeAccount
+                ? $"{FinancialPrivacy.DestinationInUseReason} {FinancialPrivacy.StripeReason}"
+                : FinancialPrivacy.DestinationInUseReason),
+        Books(FinancialPrivacy.CreditDataSet, plan.Grants),
+        Books(FinancialPrivacy.CreditRequestsDataSet, plan.CreditRequests),
+        Deleted(FinancialPrivacy.PointsDataSet, plan.Points.Count, FinancialPrivacy.PointsReason),
+        Deleted(FinancialPrivacy.PointRequestsDataSet, plan.PointRequests.Count),
+        Books(FinancialPrivacy.ConversionsDataSet, plan.Conversions),
+        Retained(FinancialPrivacy.FundraisersDataSet, plan.Fundraisers, FinancialPrivacy.FundraisersReason),
+        Retained(FinancialPrivacy.FundraiserUpdatesDataSet, plan.Updates, FinancialPrivacy.FundraisersReason),
+        Anonymized(
+            FinancialPrivacy.OrganizerDataSet,
+            plan.FundraisersNamed.Count + plan.CausesNamed.Count + plan.UpdatesNamed.Count),
+        Deleted(FinancialPrivacy.UnpublishedFundraisersDataSet, plan.FundraisersUnpublished.Count),
+        Retained(
+            FinancialPrivacy.OrganisationFundraisersDataSet,
+            plan.OrganisationPosts,
+            FinancialPrivacy.OrganisationFundraisersReason),
+        Books(
+            FinancialPrivacy.AdsDataSet,
+            plan.Ads,
+            first: "They stop with your account."),
+        Anonymized(FinancialPrivacy.AdWordsDataSet, plan.AdsWithWords.Count),
+        Deleted(FinancialPrivacy.UnpaidAdsDataSet, plan.AdsUnpaid.Count),
+        Retained(FinancialPrivacy.StaffDecisionsDataSet, plan.StaffDecisions, FinancialPrivacy.StaffDecisionsReason),
+    ];
 
     private static ErasureResult Deleted(string dataSet, int count, string? reason = null) =>
         count == 0
@@ -774,6 +774,17 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
         count == 0
             ? NothingHeld(dataSet)
             : new(FinancialPrivacy.Module, dataSet, ErasureOutcome.Anonymized, count);
+
+    /// <summary>The record of money, which the law says to keep.</summary>
+    private ErasureResult Books(string dataSet, int count, string? first = null, string? last = null) =>
+        KeptUntil.FinancialPeriodEnds(_retention, FinancialPrivacy.Module, dataSet, count, first, last);
+
+    /// <summary>
+    /// Kept until somebody has decided, settled or paid out. Finance staff do, so this follows the row itself: when the
+    /// erasure is run again it finds what has become of it.
+    /// </summary>
+    private static ErasureResult Unfinished(string dataSet, int count, string reason) =>
+        KeptUntil.ReviewEnds(FinancialPrivacy.Module, dataSet, count, reason);
 
     /// <summary>Kept, with the reason; reported the same on every run.</summary>
     private static ErasureResult Retained(string dataSet, int count, string reason) =>

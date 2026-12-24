@@ -39,6 +39,16 @@ public sealed class CommentRepository : ICommentRepository
             .FirstOrDefaultAsync(comment => comment.Id == id, cancellationToken);
     }
 
+    public async Task<Comment?> GetUntrackedAsync(
+        CommentId id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+
+        return await Comments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(comment => comment.Id == id, cancellationToken);
+    }
+
     public async Task<CursorPagedResult<Comment>> ListRootsAsync(
         ContentReference content,
         FeedCursor? cursor,

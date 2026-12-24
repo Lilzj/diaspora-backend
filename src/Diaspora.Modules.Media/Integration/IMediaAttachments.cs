@@ -1,6 +1,7 @@
 using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Media.Contracts.V1.Requests;
 using Diaspora.Modules.Media.Contracts.V1.Responses;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Media.Integration;
@@ -27,8 +28,14 @@ namespace Diaspora.Modules.Media.Integration;
 /// they did when each vertical dispatched them itself — this moves who constructs the envelope,
 /// not what happens to it.
 /// </para>
+/// <para>
+/// <b>Claiming a file with the row that names it, and erasing by owner, are in <see cref="IFileClaims"/></b>
+/// (23 Dec 2026). A module that may not reference this one needs them as well, so the platform declares them once and
+/// both kinds of module call the same thing. Not through the command pipeline: the claim has to be part of the
+/// caller's own save.
+/// </para>
 /// </summary>
-public interface IMediaAttachments
+public interface IMediaAttachments : IFileClaims
 {
     /// <summary>
     /// Claims an uploaded asset for an owning entity.
@@ -37,48 +44,13 @@ public interface IMediaAttachments
     /// assets nothing ever attached, so an unclaimed upload is an image that disappears a day
     /// later, silently, because the upload itself succeeded.
     /// </para>
+    /// <para>
+    /// It saves on its own, so it can only follow the row's own save, which is too late to refuse the row. A file that
+    /// a row names is better claimed with <see cref="IFileClaims.ClaimWithRowAsync"/> (23 Dec 2026).
+    /// </para>
     /// </summary>
     Task<Result<MediaAssetResponse>> AttachAsync(
         AttachMediaRequest request, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Claims every upload one row names, in the same save as the row: all of them, or none (23 Dec 2026).
-    /// <para>
-    /// <b>Call it before the row is saved, and return its refusal.</b> <see cref="AttachAsync"/> saves on its own, so it
-    /// can only follow the row's own save, which is too late to refuse the row. This one changes nothing when it refuses
-    /// and saves nothing when it does not, so the row and its files are written together.
-    /// </para>
-    /// <para>
-    /// Not through the command pipeline, for that reason. The caller has authorised the member already; whose file it is
-    /// is checked here, for the member it is told.
-    /// </para>
-    /// </summary>
-    /// <param name="memberId">Who names them. Each has to be their own upload, or one they were given to manage.</param>
-    /// <param name="ownerType">What kind of thing holds them from now on.</param>
-    /// <param name="ownerId">Which one.</param>
-    /// <param name="files">Each upload, and what it is there, from <see cref="MediaReferenceRoles"/> or the module's own list.</param>
-    /// <param name="cancellationToken">The usual.</param>
-    Task<Result> ClaimWithRowAsync(
-        Guid memberId,
-        MediaOwnerType ownerType,
-        Guid ownerId,
-        IReadOnlyDictionary<Guid, string> files,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Lets go of what a row no longer names, in the same save as the row (23 Dec 2026): a logo that was replaced, a
-    /// document that was taken off a draft. The sweep that collects uploads nothing has claimed deletes them.
-    /// </summary>
-    /// <param name="ownerType">What kind of thing held them. One whose row names everything it holds.</param>
-    /// <param name="ownerId">Which one.</param>
-    /// <param name="stillNamed">The ones the row names now.</param>
-    /// <param name="cancellationToken">The usual.</param>
-    /// <returns>How many were let go of.</returns>
-    Task<int> ReleaseWithRowAsync(
-        MediaOwnerType ownerType,
-        Guid ownerId,
-        IReadOnlyCollection<Guid> stillNamed,
-        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Claims an upload as the caller's avatar or cover and makes it publicly addressable.
@@ -128,18 +100,4 @@ public interface IMediaAttachments
     /// <returns>How many assets were erased. Zero on a second run.</returns>
     Task<int> EraseUploadedByAsync(
         Guid uploaderId, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Deletes every asset one owning entity holds, and that owner's collections, the same way as
-    /// <see cref="EraseAsync"/> — for the provider deleting the listing, post or guide they belonged to.
-    /// </summary>
-    /// <param name="ownerType">
-    /// What owns them. Never <see cref="MediaOwnerType.Unassigned"/>: unclaimed uploads belong to nobody
-    /// yet, and erasing "everything unassigned" would erase every member's unfinished upload.
-    /// </param>
-    /// <param name="ownerId">The owning entity's identifier.</param>
-    /// <param name="cancellationToken">The usual.</param>
-    /// <returns>How many assets were erased. Zero on a second run.</returns>
-    Task<int> EraseForOwnerAsync(
-        MediaOwnerType ownerType, Guid ownerId, CancellationToken cancellationToken = default);
 }

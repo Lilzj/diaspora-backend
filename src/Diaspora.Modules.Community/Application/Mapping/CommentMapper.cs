@@ -58,7 +58,7 @@ public static class CommentMapper
                     .Where(mention => mention.Target.IsResolved)
                     .Select(mention => mention.Target.TargetId!.Value)
                     .ToList(),
-            AttachmentMediaId = isGoing ? null : comment.AttachmentMediaId?.Value,
+            AttachmentMediaId = isTombstoned ? null : comment.AttachmentMediaId?.Value,
             LikeCount = comment.LikeCount,
             IsLikedByUser = summary?.ViewerReactions.Contains(
                 ReactionMapper.Like, StringComparer.Ordinal) ?? false,

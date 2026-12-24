@@ -29,6 +29,8 @@ namespace Diaspora.Operations.Privacy;
 /// promise is kept by nobody. Such a policy gets an entry of its own, with its period and the finding,
 /// rather than waiting for the sweeper before anybody can see it was promised. The scope is the part of
 /// the name before the first separator (<see cref="OperationalPolicy.NameSeparator"/>), or the whole name.
+/// A period that is kept in another way than by a sweeper says so with <see cref="RetentionKeptElsewhere"/>, and is
+/// listed with its period and without the finding.
 /// </para>
 /// </summary>
 public sealed class PrivacyAuditor : IPrivacyAuditor
@@ -68,6 +70,7 @@ public sealed class PrivacyAuditor : IPrivacyAuditor
         var erasers = scope.ServiceProvider.GetServices<IDataErasureProvider>().ToArray();
         var exporters = scope.ServiceProvider.GetServices<IDataExportProvider>().ToArray();
         var registered = scope.ServiceProvider.GetServices<IRetentionSweeper>().ToArray();
+        var keptElsewhere = scope.ServiceProvider.GetServices<RetentionKeptElsewhere>().ToArray();
 
         var retention = _policies.All
             .OfType<RecoveryPolicy>()
@@ -107,7 +110,7 @@ public sealed class PrivacyAuditor : IPrivacyAuditor
                          !sweepers.Any(sweeper => Same(sweeper.PolicyName, policy.Name))))
             {
                 entries.Add(Build(module.Name, DeclaredRetentionDataSet, policy, hasEraser, hasExporter,
-                    hasSweeper: false));
+                    hasSweeper: keptElsewhere.Any(kept => Same(kept.PolicyName, policy.Name))));
             }
         }
 

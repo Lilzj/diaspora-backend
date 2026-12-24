@@ -139,13 +139,24 @@ public static class HousingErrors
 
     // ── Listing lifecycle ───────────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Names the photograph, because nothing else can be missing: a home cannot be drafted without a summary and a
+    /// type. A bar with more to it has to say which part is not met, as the marketplace does.
+    /// </summary>
     public static readonly Error ListingNotPublishable = Error.Validation(
         HousingErrorCodes.ListingNotPublishable,
-        "This property is not ready to publish. Check the required details.");
+        "Add at least one photograph before publishing this property.");
 
     public static readonly Error ListingAlreadyPublished = Error.Conflict(
         HousingErrorCodes.ListingAlreadyPublished,
         "This property is already published.");
+
+    /// <summary>
+    /// Its landlord asks, who may see it, so this says what <see cref="ListingHidden"/> keeps from a stranger.
+    /// </summary>
+    public static readonly Error ListingHeldByStaff = Error.Conflict(
+        HousingErrorCodes.ListingHeldByStaff,
+        "Our team has hidden this property, so it cannot be published for now.");
 
     public static readonly Error ListingNotPublished = Error.Validation(
         HousingErrorCodes.ListingNotPublished,

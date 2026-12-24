@@ -49,8 +49,9 @@ public sealed record EmailChangeOutcomeResponse
 {
     /// <summary>
     /// <c>Changed</c>; <c>AlreadyChanged</c> (this link was used); <c>AddressTaken</c> (another
-    /// account signs in with the new address); or <c>Invalid</c> (forged, expired, superseded by
-    /// another change, or cancelled by a password change).
+    /// account signs in with the new address); <c>AddressNotAccepted</c> (nobody may use it for now);
+    /// or <c>Invalid</c> (forged, expired, superseded by another change, or cancelled by a password
+    /// change).
     /// </summary>
     public required string Outcome { get; init; }
 }

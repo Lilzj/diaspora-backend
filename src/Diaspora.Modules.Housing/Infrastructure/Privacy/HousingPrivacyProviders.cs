@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.Housing.Application.Services;
 using Diaspora.Modules.Housing.Domain.Analytics;
 using Diaspora.Modules.Housing.Domain.Enums;
@@ -77,8 +78,12 @@ internal static class HousingPrivacy
         "It is closed, and nobody can open it. It stays because other people's viewings, tenancies and reviews may "
         + "point to it. One that was a person rather than a business no longer has a name on it.";
 
+    /// <summary>
+    /// It says what goes and not that all of it does: a home that somebody else dealt with, and the profile, stay when
+    /// the review has ended, closed and emptied like the others.
+    /// </summary>
     public const string UnderReviewReason =
-        "Closed to everybody looking for a home, and under review; deleted when the review ends.";
+        "Closed to everybody looking for a home, and under review. Your details on them are deleted when the review ends.";
 
     public const string ReportsReason =
         "Kept word for word, for whoever is responsible for what you reported. They no longer say that it was you.";
@@ -121,8 +126,13 @@ internal static class HousingPrivacy
 /// </para>
 /// <para>
 /// <b>Left as it is:</b> a home a moderator has taken down for review, and whoever lets it, beyond closing them (Q13).
-/// One a moderator has suspended for good is erased like any other. <b>Reports they filed</b> stay word for word and
-/// no longer say whose they are: one member may report a home once, and a unique index says so.
+/// One a moderator has suspended for good is erased like any other, and so is one that nobody still has to decide
+/// about when the erasure is run again (<see cref="IErasureReviews"/>, 23 Dec 2026). <b>Reports they filed</b> stay
+/// word for word and no longer say whose they are: one member may report a home once, and a unique index says so.
+/// </para>
+/// <para>
+/// <b>When nobody can complain any more</b> (<see cref="IErasureContext.IsComplaintsPeriodOver"/>, 23 Dec 2026) the
+/// reports about their homes go, and so does what moderators wrote about the ones that stay.
 /// </para>
 /// <para>
 /// A logo is held by the landlord's page (23 Dec 2026), and Media's own erasure takes it as it takes a profile picture.
@@ -135,6 +145,8 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
     private readonly IErasurePurge _purge;
     private readonly HousingMediaClaimer _media;
     private readonly IAuditStampScrubber _stamps;
+    private readonly IErasureReviews _reviews;
+    private readonly IErasureContext _erasure;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
 
@@ -143,6 +155,8 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
         IErasurePurge purge,
         HousingMediaClaimer media,
         IAuditStampScrubber stamps,
+        IErasureReviews reviews,
+        IErasureContext erasure,
         IGuidGenerator guids,
         IClock clock)
     {
@@ -150,6 +164,8 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
         ArgumentNullException.ThrowIfNull(purge);
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(stamps);
+        ArgumentNullException.ThrowIfNull(reviews);
+        ArgumentNullException.ThrowIfNull(erasure);
         ArgumentNullException.ThrowIfNull(guids);
         ArgumentNullException.ThrowIfNull(clock);
 
@@ -157,6 +173,8 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
         _purge = purge;
         _media = media;
         _stamps = stamps;
+        _reviews = reviews;
+        _erasure = erasure;
         _guids = guids;
         _clock = clock;
     }
@@ -348,6 +366,8 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
 
         _purge.PurgeRange(letting.Removed);
         _dbContext.Set<HousingAnalytics>().RemoveRange(letting.Figures);
+        _dbContext.Set<HousingReport>().RemoveRange(letting.ReportsAbout);
+        _dbContext.RemoveRange(letting.NotesAbout);
 
         letting.ViewingsToForget.ForEach(viewing => viewing.ForgetLandlord(member));
         letting.RequestsToForget.ForEach(request => request.ForgetWordsOf(member));
@@ -484,8 +504,15 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
             .Where(landlord => landlord.Status == LandlordStatus.Suspended)
             .Select(landlord => landlord.Id)
             .ToHashSet();
+        var waiting = await _reviews.StillWaitingAsync(
+            member.Value,
+            ModerationContentTypes.HousingListing,
+            homes.Where(home => home.ModerationState == HousingModerationState.Hidden)
+                .Select(home => home.Id.Value)
+                .ToList(),
+            cancellationToken);
         var held = homes
-            .Where(home => home.ModerationState == HousingModerationState.Hidden || suspended.Contains(home.LandlordId))
+            .Where(home => waiting.Contains(home.Id.Value) || suspended.Contains(home.LandlordId))
             .ToList();
         var landlordsHeld = landlords
             .Where(landlord => suspended.Contains(landlord.Id) || held.Exists(home => home.LandlordId == landlord.Id))
@@ -504,9 +531,19 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
         var keptIds = kept.Select(home => home.Id).ToHashSet();
         var emptied = keptIds.Concat(removed.Select(home => home.Id)).ToList();
         var heldLandlordIds = landlordsHeld.Select(landlord => landlord.Id).ToHashSet();
+        var heldIds = held.Select(home => home.Id).ToList();
+        var complaintsOver = _erasure.IsComplaintsPeriodOver(member.Value);
 
         return new Letting
         {
+            ComplaintsOver = complaintsOver,
+            ReportsAbout = complaintsOver
+                ? await Read<HousingReport>(tracking)
+                    .Where(report => ids.Contains(report.LandlordId) && !heldIds.Contains(report.ListingId))
+                    .ToListAsync(cancellationToken)
+                : [],
+            NotesAbout = complaintsOver ? kept.SelectMany(home => home.ModerationNotes).ToList() : [],
+
             Landlords = landlords.Count - landlordsHeld.Count,
             LandlordsClosing = landlords
                 .Where(landlord => !landlord.IsDeleted
@@ -573,9 +610,14 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
             plan.Letting.LandlordsToForget.Count + plan.Letting.ToForget.Count + plan.Letting.ViewingsToForget.Count
             + plan.Letting.RequestsToForget.Count),
         Deleted(HousingPrivacy.RepliesDataSet, plan.Letting.RepliesToForget.Count),
-        Retained(HousingPrivacy.UnderReviewDataSet, plan.Letting.UnderReview, HousingPrivacy.UnderReviewReason),
+        KeptUntil.ReviewEnds(
+            HousingPrivacy.Module,
+            HousingPrivacy.UnderReviewDataSet,
+            plan.Letting.UnderReview,
+            HousingPrivacy.UnderReviewReason),
         Retained(HousingPrivacy.ReportsDataSet, plan.Reports.Count, HousingPrivacy.ReportsReason),
         Retained(HousingPrivacy.ModerationNotesDataSet, plan.ModerationNotes, HousingPrivacy.ModerationNotesReason),
+        .. KeptUntil.SafetyRecordsThatGo(HousingPrivacy.Module, plan.Letting.SafetyRecords),
     ];
 
     private static ErasureResult Deleted(string dataSet, int count) =>
@@ -680,6 +722,16 @@ public sealed class HousingDataErasureProvider : IDataErasureProvider
         public required List<HousingReservation> RequestsToForget { get; init; }
 
         public required List<LandlordReview> RepliesToForget { get; init; }
+
+        public required bool ComplaintsOver { get; init; }
+
+        /// <summary>What other people reported about their homes. Empty while a complaint may need it.</summary>
+        public required List<HousingReport> ReportsAbout { get; init; }
+
+        /// <summary>What moderators wrote about the homes that stay. The same.</summary>
+        public required List<HousingModerationNote> NotesAbout { get; init; }
+
+        public int? SafetyRecords => ComplaintsOver ? ReportsAbout.Count + NotesAbout.Count : null;
     }
 }
 

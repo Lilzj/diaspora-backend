@@ -423,6 +423,7 @@ public sealed class CommunityEventConfiguration : IEntityTypeConfiguration<Commu
                 .HasMaxLength(CommunityLifeLimits.MaxDisplayName);
 
             media.Ignore(value => value.IsDocument);
+            media.Ignore(value => value.IsOnThePage);
 
             media.HasIndex(value => value.MediaId)
                 .HasDatabaseName("ix_community_life_event_media_asset");

@@ -23,6 +23,7 @@ public sealed class PublishCampaignUpdateCommandHandler
     private readonly ICampaignRepository _campaigns;
     private readonly ICampaignUpdateRepository _updates;
     private readonly CampaignAccessService _access;
+    private readonly FundraiserPictureClaimer _pictures;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
@@ -31,6 +32,7 @@ public sealed class PublishCampaignUpdateCommandHandler
         ICampaignRepository campaigns,
         ICampaignUpdateRepository updates,
         CampaignAccessService access,
+        FundraiserPictureClaimer pictures,
         IGuidGenerator guids,
         IClock clock,
         IUnitOfWork unitOfWork)
@@ -38,6 +40,7 @@ public sealed class PublishCampaignUpdateCommandHandler
         _campaigns = campaigns;
         _updates = updates;
         _access = access;
+        _pictures = pictures;
         _guids = guids;
         _clock = clock;
         _unitOfWork = unitOfWork;
@@ -95,6 +98,13 @@ public sealed class PublishCampaignUpdateCommandHandler
         if (update.IsFailure)
         {
             return Result.Failure<CampaignUpdateResponse>(update.Error);
+        }
+
+        var claimed = await _pictures.ClaimAsync(update.Value, cancellationToken);
+
+        if (claimed.IsFailure)
+        {
+            return Result.Failure<CampaignUpdateResponse>(claimed.Error);
         }
 
         _updates.Add(update.Value);

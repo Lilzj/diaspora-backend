@@ -822,8 +822,8 @@ public sealed class Campaign : AggregateRoot<CampaignId>, IAuditableEntity
     /// of both, and are entitled to go on reading what they gave to. Any other campaign of theirs is deleted.
     /// </para>
     /// <para>
-    /// <b>The pictures cannot stay.</b> The files are the member's own uploads, which Media deletes with their
-    /// account, and a reference left here would be to a file that is not there.
+    /// <b>The pictures cannot stay.</b> They are the member's own, and the erasure deletes their files in the save
+    /// that calls this, so a reference left here would be to a file that is not there.
     /// </para>
     /// <para>Raises nothing: nobody has to do anything about it.</para>
     /// </summary>

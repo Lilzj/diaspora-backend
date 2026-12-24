@@ -107,6 +107,9 @@ internal static class EmailConfirmationPages
                     EmailChangeOutcomes.AddressTaken => Page("This address is already in use",
                         "Another Diaspora account signs in with this email address, so it cannot be moved to yours. Nothing was changed.",
                         null, AppLink),
+                    EmailChangeOutcomes.AddressNotAccepted => Page("We can't use this email address",
+                        "Nothing was changed. Contact support if you think this is a mistake.",
+                        null, AppLink),
                     _ => Page("This link has expired or is not valid",
                         "Email change links work for 2 hours, and stop working if the account's password or email address changes. Ask for a new one from Diaspora.",
                         null, AppLink)

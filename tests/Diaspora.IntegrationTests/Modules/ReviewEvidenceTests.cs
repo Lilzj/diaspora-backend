@@ -107,15 +107,41 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
         await DaysPassAsync(100, sent.Check, files);
         (await Factory.KeptAsync(files)).Should().Equal(files, "somebody has to look at them again");
 
-        await SucceededAsync(await (await StaffAsync()).Client.PostAsJsonAsync(
-            $"{Appeals}/{appeal}/review",
-            new { decision = "Reject", explanation = "The photo is still too dark to read." },
-            JsonOptions));
+        await TurnDownAsync(appeal);
         await TidyUpAsync();
         (await Factory.KeptAsync(files)).Should().Equal(files, "the days count from the last answer, which is today's");
 
         await DaysPassAsync(31, sent.Check, files);
         (await Factory.KeptAsync(files)).Should().BeEmpty();
+    }
+
+    /// <summary>They used to be told how many there were, and nothing else.</summary>
+    [Fact]
+    public async Task Whoever_reviews_an_appeal_can_open_the_files_that_came_with_it_and_that_is_recorded()
+    {
+        var sent = await SendAsync(await NewcomerAsync());
+        await DecideAsync(sent.Check, Refuse);
+        var appeal = await AppealAsync(
+            sent,
+            await sent.Member.Client.UploadDocumentAsync(),
+            "additional_supporting_docs.pdf",
+            await sent.Member.Client.UploadDocumentAsync());
+        var reviewer = await StaffAsync();
+
+        var opened = await OpenAppealAsync(reviewer, appeal);
+
+        opened.EvidenceUrls.Should().HaveCount(2, "the third is only the name of a file");
+        foreach (var link in opened.EvidenceUrls)
+        {
+            (await reviewer.Client.GetByteArrayAsync(link)).Should().NotBeEmpty();
+        }
+
+        (await OpenAppealAsync(sent.Member, appeal)).EvidenceUrls.Should().BeEmpty("the links are for the review");
+
+        var trail = await IdentityApiClient.ReadDataAsync<List<Looked>>(
+            await (await StaffAsync("Admin")).Client.GetAsync($"/api/v1/platform/audit?entityId={appeal}"));
+        trail.Should().ContainSingle(entry => entry.Action == "trust.appeal.read")
+            .Which.ActorUserId.Should().Be(reviewer.Id.ToString());
     }
 
     // ── And no longer ────────────────────────────────────────────────────────────────────────
@@ -142,15 +168,21 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
     public async Task When_the_thirty_days_are_over_there_is_no_link_even_before_the_sweep_comes_by()
     {
         var sent = await SendAsync(await NewcomerAsync());
-        await DecideAsync(sent.Check, Approve);
+        await DecideAsync(sent.Check, Refuse);
+        var added = await sent.Member.Client.UploadIdentityPhotoAsync();
+        var appeal = await AppealAsync(sent, MediaFileReference.To(added));
+        await TurnDownAsync(appeal);
+        Guid[] files = [.. sent.Files, added];
         var reviewer = await StaffAsync();
 
         await MoveBackAsync(sent.Check, 29);
         (await LinksAsync(reviewer, sent.Check)).Should().HaveCount(2).And.NotContainNulls();
+        (await OpenAppealAsync(reviewer, appeal)).EvidenceUrls.Should().ContainSingle();
 
         await MoveBackAsync(sent.Check, 31);
         (await LinksAsync(reviewer, sent.Check)).Should().HaveCount(2).And.OnlyContain(link => link == null);
-        (await Factory.KeptAsync(sent.Files)).Should().Equal(sent.Files, "no sweep has come by yet");
+        (await OpenAppealAsync(reviewer, appeal)).EvidenceUrls.Should().BeEmpty();
+        (await Factory.KeptAsync(files)).Should().Equal(files, "no sweep has come by yet");
     }
 
     [Fact]
@@ -317,6 +349,12 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
     private static async Task<Guid> AppealAsync(Sent sent, params string[] attached) =>
         (await IdentityApiClient.ReadDataAsync<Filed>(await FileAppealAsync(sent, attached))).AppealId;
 
+    private async Task TurnDownAsync(Guid appeal) =>
+        await SucceededAsync(await (await StaffAsync()).Client.PostAsJsonAsync(
+            $"{Appeals}/{appeal}/review",
+            new { decision = "Reject", explanation = "The photo is still too dark to read." },
+            JsonOptions));
+
     /// <summary>Lets days pass since a check and any appeal against it were sent, and since each was answered.</summary>
     private async Task DaysPassAsync(int days, Guid check, params Guid[] files)
     {
@@ -358,6 +396,10 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
         await IdentityApiClient.ReadDataAsync<VerificationDetailResponse>(
             await reader.Client.GetAsync($"{Verifications}/{check}"));
 
+    private static async Task<AppealDetailResponse> OpenAppealAsync(Person reader, Guid appeal) =>
+        await IdentityApiClient.ReadDataAsync<AppealDetailResponse>(
+            await reader.Client.GetAsync($"{Appeals}/{appeal}"));
+
     /// <summary>The links a reader is given: one for each document of the check, and the one for its selfie.</summary>
     private static async Task<IReadOnlyList<string?>> LinksAsync(Person reader, Guid check)
     {
@@ -372,4 +414,6 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
     }
 
     private sealed record Filed(Guid AppealId);
+
+    private sealed record Looked(string Action, string? ActorUserId);
 }

@@ -24,17 +24,20 @@ public sealed class StartUploadCommandHandler
     : ICommandHandler<StartUploadCommand, UploadSessionResponse>
 {
     private readonly UploadCoordinator _uploads;
+    private readonly MediaOwnerGate _owners;
     private readonly UploadMapper _mapper;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
 
     public StartUploadCommandHandler(
         UploadCoordinator uploads,
+        MediaOwnerGate owners,
         UploadMapper mapper,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _uploads = uploads;
+        _owners = owners;
         _mapper = mapper;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
@@ -82,7 +85,8 @@ public sealed class StartUploadCommandHandler
             declaredHash = hash.Value;
         }
 
-        var owner = ResolveOwner(request.Request.OwnerType, request.Request.OwnerId);
+        var owner = await _owners.ResolveAsync(
+            request.Request.OwnerType, request.Request.OwnerId, cancellationToken);
 
         if (owner.IsFailure)
         {
@@ -114,6 +118,9 @@ public sealed class StartUploadCommandHandler
     /// An owner is optional, but a half-specified one is not: a type without an identifier, or
     /// an identifier without a type, is a caller who thinks they attached the upload to
     /// something and has not.
+    /// <para>
+    /// Reads what was named and no more. Whether a client may name it is <see cref="MediaOwnerGate"/>'s to say.
+    /// </para>
     /// </summary>
     internal static Result<MediaOwner> ResolveOwner(string? ownerType, Guid? ownerId)
     {

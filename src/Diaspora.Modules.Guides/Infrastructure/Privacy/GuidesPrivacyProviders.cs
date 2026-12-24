@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Modules.Guides.Application.Services;
 using Diaspora.Modules.Guides.Domain.Analytics;
 using Diaspora.Modules.Guides.Domain.Authors;
@@ -71,7 +72,13 @@ internal static class GuidesPrivacy
 /// <para>
 /// <b>A guide another member built on stays</b> — one with a suggestion of theirs accepted — under the
 /// member's identifier, which shows as "Deleted member". A guide hidden pending review is held until the
-/// review ends (Q13, applied here as Community applies it: by the module's own moderation state).
+/// review ends (Q13, applied here as Community applies it: by the module's own moderation state). A guide has one
+/// state for "hidden to be looked at" and "taken down for good", so whether anybody still has to decide is asked of
+/// <see cref="IErasureReviews"/>; when nobody has, it goes like the others (23 Dec 2026).
+/// </para>
+/// <para>
+/// <b>What moderators wrote about a guide that stays goes when nobody can complain any more</b>
+/// (<see cref="IErasureContext.IsComplaintsPeriodOver"/>).
 /// </para>
 /// <para>
 /// <b>What a reviewer wrote about a guide that stays goes (23 Dec 2026)</b>, with the check it was about: the
@@ -94,19 +101,30 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
     private readonly DiasporaDbContext _dbContext;
     private readonly IErasurePurge _purge;
     private readonly IMediaAttachments _media;
+    private readonly IErasureReviews _reviews;
+    private readonly IErasureContext _erasure;
     private readonly IClock _clock;
 
     public GuidesDataErasureProvider(
-        DiasporaDbContext dbContext, IErasurePurge purge, IMediaAttachments media, IClock clock)
+        DiasporaDbContext dbContext,
+        IErasurePurge purge,
+        IMediaAttachments media,
+        IErasureReviews reviews,
+        IErasureContext erasure,
+        IClock clock)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(purge);
         ArgumentNullException.ThrowIfNull(media);
+        ArgumentNullException.ThrowIfNull(reviews);
+        ArgumentNullException.ThrowIfNull(erasure);
         ArgumentNullException.ThrowIfNull(clock);
 
         _dbContext = dbContext;
         _purge = purge;
         _media = media;
+        _reviews = reviews;
+        _erasure = erasure;
         _clock = clock;
     }
 
@@ -202,6 +220,7 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
 
                 plan.WithUngrantedCheck.ForEach(guide => guide.ForgetUngrantedCheck());
 
+                _dbContext.RemoveRange(plan.NotesAbout);
                 _dbContext.Set<GuideVote>().RemoveRange(plan.Votes.Concat(plan.VotesOnPurged));
                 _dbContext.Set<GuideSuggestion>().RemoveRange(plan.SuggestionsOnPurged);
                 _dbContext.Set<GuideDraftSnapshot>().RemoveRange(plan.Drafts);
@@ -241,9 +260,16 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
                 .ToHashSet();
 
         var kept = guides.Where(guide => builtOn.Contains(guide.Id)).ToList();
-        var underReview = guides
-            .Where(guide => !builtOn.Contains(guide.Id) && guide.ModerationState == GuideModerationState.Hidden)
-            .ToList();
+        // Of the kept ones too: one of those stays whatever staff decide, and what they wrote about it must wait for
+        // that all the same.
+        var waiting = await _reviews.StillWaitingAsync(
+            member.Value,
+            ModerationContentTypes.Guide,
+            guides.Where(guide => guide.ModerationState == GuideModerationState.Hidden)
+                .Select(guide => guide.Id.Value)
+                .ToList(),
+            cancellationToken);
+        var underReview = guides.Except(kept).Where(guide => waiting.Contains(guide.Id.Value)).ToList();
         var purged = guides.Except(kept).Except(underReview).ToList();
 
         var purgedIds = purged.Select(guide => guide.Id).ToHashSet();
@@ -293,8 +319,16 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
             .Where(guide => !purgedIds.Contains(guide.Id))
             .Sum(guide => guide.ModerationNotes.Count(note => note.AuthorId == member));
 
+        var complaintsOver = _erasure.IsComplaintsPeriodOver(member.Value);
+
         return new Plan
         {
+            ComplaintsOver = complaintsOver,
+            NotesAbout = complaintsOver
+                ? kept.Where(guide => !waiting.Contains(guide.Id.Value))
+                    .SelectMany(guide => guide.ModerationNotes)
+                    .ToList()
+                : [],
             Purged = purged,
             PurgedIds = purgedIds,
             BuiltOn = kept.Count,
@@ -326,13 +360,15 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
         Deleted(GuidesPrivacy.GuidesDataSet, plan.Purged.Count),
         Kept(GuidesPrivacy.GuidesBuiltOnDataSet, plan.BuiltOn, ErasureOutcome.Retained, GuidesPrivacy.GuidesBuiltOnReason),
         Deleted(GuidesPrivacy.UngrantedChecksDataSet, plan.WithUngrantedCheck.Count),
-        Kept(GuidesPrivacy.GuidesUnderReviewDataSet, plan.UnderReview, ErasureOutcome.Retained, GuidesPrivacy.UnderReviewReason),
+        KeptUntil.ReviewEnds(
+            GuidesPrivacy.Module, GuidesPrivacy.GuidesUnderReviewDataSet, plan.UnderReview, GuidesPrivacy.UnderReviewReason),
         Deleted(GuidesPrivacy.VersionsDataSet, plan.Versions.Count),
         Deleted(GuidesPrivacy.DraftsDataSet, plan.Drafts.Count),
         Kept(GuidesPrivacy.SuggestionsDataSet, plan.SuggestionsKept.Count, ErasureOutcome.Retained, GuidesPrivacy.SuggestionsReason),
         Deleted(GuidesPrivacy.VotesDataSet, plan.Votes.Count),
         Deleted(GuidesPrivacy.StandingDataSet, plan.Standings.Count),
         Kept(GuidesPrivacy.ModerationNotesDataSet, plan.ModerationNotes, ErasureOutcome.Retained, GuidesPrivacy.ModerationNotesReason),
+        .. KeptUntil.SafetyRecordsThatGo(GuidesPrivacy.Module, plan.ComplaintsOver ? plan.NotesAbout.Count : null),
     ];
 
     private static ErasureResult Deleted(string dataSet, int count) =>
@@ -380,10 +416,15 @@ public sealed class GuidesDataErasureProvider : IDataErasureProvider
 
         public required int ModerationNotes { get; init; }
 
+        public required bool ComplaintsOver { get; init; }
+
+        /// <summary>What moderators wrote about the guides that stay. Empty while a complaint may need it.</summary>
+        public required List<GuideModerationNote> NotesAbout { get; init; }
+
         public bool HasWork =>
             Purged.Count + Versions.Count + AnalyticsOfPurged.Count + Drafts.Count
             + SuggestionsOnPurged.Count + Votes.Count + VotesOnPurged.Count + Standings.Count
-            + WithUngrantedCheck.Count > 0
+            + WithUngrantedCheck.Count + NotesAbout.Count > 0
             || SuggestionsKept.Exists(suggestion => suggestion.Status == GuideSuggestionStatus.Open);
     }
 }

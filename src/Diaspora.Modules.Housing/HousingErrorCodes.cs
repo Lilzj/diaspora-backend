@@ -48,6 +48,7 @@ public static class HousingErrorCodes
 
     public const string ListingNotPublishable = "housing.listing.not-publishable";
     public const string ListingAlreadyPublished = "housing.listing.already-published";
+    public const string ListingHeldByStaff = "housing.listing.held-by-staff";
     public const string ListingNotPublished = "housing.listing.not-published";
     public const string ListingNotAvailable = "housing.listing.not-available";
     public const string ListingReserved = "housing.listing.reserved";

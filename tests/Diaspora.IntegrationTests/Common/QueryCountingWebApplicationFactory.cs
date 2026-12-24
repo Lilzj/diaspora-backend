@@ -52,23 +52,19 @@ public sealed class QueryCountingWebApplicationFactory : CustomWebApplicationFac
         {
             // Its own database as well as its own interceptor: the base factory's connection is
             // private to it, and a counted host that shared one would count its neighbours.
-            _counted = new SqliteConnection("DataSource=:memory:");
-            _counted.Open();
+            _counted = SharedInMemoryDatabase.Open();
 
             services.AddDbContext<DiasporaDbContext>(
                 options => options.UseSqlite(_counted).AddInterceptors(Counter));
         });
     }
 
-    protected override void Dispose(bool disposing)
+    protected override void CloseDatabase()
     {
-        base.Dispose(disposing);
+        SharedInMemoryDatabase.Close(_counted);
+        _counted = null;
 
-        if (disposing)
-        {
-            _counted?.Dispose();
-            _counted = null;
-        }
+        base.CloseDatabase();
     }
 }
 

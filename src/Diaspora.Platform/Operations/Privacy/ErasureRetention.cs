@@ -11,6 +11,10 @@ namespace Diaspora.Platform.Operations.Privacy;
 /// the privacy audit and the retention worker read them; a module asks this rather than the policy
 /// catalogue, which has the period and not the words.
 /// </para>
+/// <para>
+/// <b>A module does not write these words into a line itself (23 Dec 2026).</b> <see cref="KeptUntil"/> does, and marks
+/// the line with what ends it, which is what makes the "then deleted" true.
+/// </para>
 /// </summary>
 public interface IErasureRetention
 {
@@ -50,4 +54,11 @@ public interface IErasureRetention
     /// </para>
     /// </summary>
     string SecurityActivityReason { get; }
+
+    /// <summary>
+    /// The receipt's reason for the address and number of somebody who may not come back yet, kept as a code: "Kept for
+    /// {N} months, because {why}, then deleted."
+    /// </summary>
+    /// <param name="because">What staff did, as the member knows it: "your account is suspended".</param>
+    string BannedContactsReason(string because);
 }

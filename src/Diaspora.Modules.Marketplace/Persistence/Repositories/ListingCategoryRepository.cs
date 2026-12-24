@@ -102,8 +102,8 @@ public sealed class ListingCategoryRepository : IListingCategoryRepository
             .Where(seller => leaving.Contains(seller.OwnerUserId))
             .Select(seller => seller.Id);
 
-        // The stored count goes up with a first publication and down when a listing leaves the market, so these
-        // are the ones that are in it.
+        // The stored count goes up when a listing comes onto the market and down when it leaves, so these are the
+        // ones that are in it.
         var rows = await _dbContext.Set<MarketplaceListing>().AsNoTracking()
             .Where(listing => theirs.Contains(listing.SellerId)
                 && listing.FirstPublishedAt != null

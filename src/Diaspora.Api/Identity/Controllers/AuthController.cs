@@ -449,8 +449,9 @@ public sealed class AuthController : ApiController
     /// of the browser. Anonymous: the signed token is the credential, as on the web page.
     /// </summary>
     /// <remarks>
-    /// <c>outcome</c> is <c>Changed</c>, <c>AlreadyChanged</c>, <c>AddressTaken</c> or <c>Invalid</c>.
-    /// A change signs out every session except the one that asked for it.
+    /// <c>outcome</c> is <c>Changed</c>, <c>AlreadyChanged</c>, <c>AddressTaken</c>,
+    /// <c>AddressNotAccepted</c> or <c>Invalid</c>. A change signs out every session except the one that
+    /// asked for it.
     /// </remarks>
     [HttpPost("email/change/confirm")]
     [AllowAnonymous]

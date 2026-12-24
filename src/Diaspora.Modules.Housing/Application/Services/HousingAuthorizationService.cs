@@ -248,6 +248,11 @@ public sealed class HousingAuthorizationService
         return !IsStaff && await _leaving.IncludesAsync(landlord.OwnerUserId, cancellationToken);
     }
 
+    /// <summary>Whether the caller may open a landlord's page. The page and its pictures ask this.</summary>
+    public async Task<bool> CanOpenAsync(
+        LandlordProfile landlord, CancellationToken cancellationToken = default) =>
+        !await IsHiddenByLeavingAsync(landlord, cancellationToken);
+
     private static bool IsOpenByItsLink(HousingListing listing) =>
         listing.ModerationState
                 is HousingModerationState.Clear or HousingModerationState.Flagged

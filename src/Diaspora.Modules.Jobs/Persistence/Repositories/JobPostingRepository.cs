@@ -183,12 +183,16 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
             JobStatus.OfferMade
         };
 
+        // A posting is loaded with every list it owns. In one query those lists multiply each other's
+        // rows, and here it is a whole batch of postings.
         return await Postings
+            .AsSplitQuery()
             .Where(posting =>
                 posting.ClosingAt != null
                 && posting.ClosingAt <= asOf
                 && live.Contains(posting.Status))
             .OrderBy(posting => posting.ClosingAt)
+            .ThenBy(posting => posting.Id)
             .Take(Math.Clamp(limit, 1, 500))
             .ToListAsync(cancellationToken);
     }

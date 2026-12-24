@@ -15,7 +15,7 @@ namespace Diaspora.Modules.Jobs.Application.Postings;
 /// <summary>
 /// Publishes a posting.
 /// <para>
-/// The closing date is applied before publication rather than after, so a posting whose date is
+/// The closing date is part of the publication rather than an edit after it, so a posting whose date is
 /// already past is refused rather than published-then-expired — which would fire every matching
 /// alert for a vacancy nobody can apply to.
 /// </para>
@@ -62,24 +62,27 @@ public sealed class PublishJobCommandHandler : ICommandHandler<PublishJobCommand
 
         var now = _clock.UtcNow;
 
-        // Before publication, deliberately. Publishing then expiring would fire every matching
-        // alert for a vacancy nobody can apply to.
-        // A simple job sent with no closing date closes when its work is over.
-        var closingAt = command.Request.ClosingAt
-            ?? (posting.ClosingAt is null ? posting.ScheduleEndsAt : null);
+        var closingAt = command.Request.ClosingAt;
 
-        if (closingAt is not null)
+        if (command.Request.StartsOn is { } startsOn)
         {
-            var scheduled = posting.SetClosingDate(closingAt, now, baseRevision: null);
+            var moved = posting is { LengthAmount: { } amount, LengthUnit: { } unit }
+                ? posting.SetSchedule(startsOn, amount, unit, now)
+                : Result.Failure(JobErrors.ScheduleInvalid);
 
-            if (scheduled.IsFailure)
+            if (moved.IsFailure)
             {
-                return Result.Failure<JobResponse>(scheduled.Error);
+                return Result.Failure<JobResponse>(moved.Error);
             }
+
+            // Moving the work moves the closing date with it, also one that is still ahead.
+            closingAt ??= posting.ScheduleEndsAt;
         }
 
+        // The date goes in with the publication and not before it. A later date by itself opens a job that ran
+        // out, and what is open cannot be published.
         var published = posting.Publish(
-            now, _authorization.CallerId, command.Request.OpenImmediately);
+            now, _authorization.CallerId, command.Request.OpenImmediately, closingAt);
 
         if (published.IsFailure)
         {

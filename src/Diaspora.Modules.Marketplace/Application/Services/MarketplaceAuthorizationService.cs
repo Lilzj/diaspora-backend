@@ -244,6 +244,22 @@ public sealed class MarketplaceAuthorizationService
         return !IsStaff && await _leaving.IncludesAsync(seller.OwnerUserId, cancellationToken);
     }
 
+    /// <summary>
+    /// Whether the caller may open a shop. The page and its pictures ask this.
+    /// <para>
+    /// A closed one opens only for its owner and for staff. One whose owner is waiting for their account to be
+    /// deleted answers like one that has gone.
+    /// </para>
+    /// </summary>
+    public async Task<bool> CanOpenAsync(
+        SellerProfile seller, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(seller);
+
+        return (seller.Status != SellerStatus.Closed || IsStaff || _currentUser.UserId == seller.OwnerUserId)
+            && !await IsHiddenByLeavingAsync(seller, cancellationToken);
+    }
+
     private static bool IsOpenByItsLink(MarketplaceListing listing) =>
         listing.ModerationState
                 is ListingModerationState.Clear or ListingModerationState.Flagged

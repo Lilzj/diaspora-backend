@@ -50,6 +50,12 @@ public interface ICommunityPostReader
     Task<CommunityPost?> GetForReadAsync(
         CommunityPostId id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The post with its files and its poll, untracked: what is asked once for every picture on a screen.
+    /// </summary>
+    Task<CommunityPost?> GetUntrackedAsync(
+        CommunityPostId id, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<CommunityPost>> GetManyAsync(
         IReadOnlyCollection<CommunityPostId> ids, CancellationToken cancellationToken = default);
 

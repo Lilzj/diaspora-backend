@@ -11,6 +11,7 @@ using Diaspora.Modules.Media;
 using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Collections;
 using Diaspora.Modules.Media.Domain.Enums;
+using Diaspora.Modules.Media.Domain.Identifiers;
 using Diaspora.Modules.Media.Domain.Processing;
 using Diaspora.Modules.Media.Domain.Uploads;
 using Diaspora.Modules.Media.Domain.ValueObjects;
@@ -115,6 +116,46 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// The gallery of something that other people keep is part of that thing, whoever made it (23 Dec 2026). It stays in
+    /// the order they put it in and with the words under its pictures, and stops saying who that was.
+    /// </summary>
+    [Fact]
+    public async Task A_collection_for_something_that_stays_only_forgets_who_made_it()
+    {
+        var member = await PersonAsync();
+        var business = await new ListingPerson(member.Id, "Ama", member.Client)
+            .PublishBusinessAsync(PublishedThingsTestDriver.UniqueWords());
+        var pictures = new[] { await UploadAsync(member, "The door.png"), await UploadAsync(member, "The kitchen.png") };
+
+        foreach (var picture in pictures)
+        {
+            await AttachAsync(member, picture, "provider", business);
+        }
+
+        var made = (await DataAsync(await member.Client.PostAsJsonAsync($"{Root}/collections", new
+        {
+            kind = "gallery", ownerType = "provider", ownerId = business, name = "Our kitchen", mediaIds = pictures
+        }, JsonOptions))).GetProperty("collectionId").GetGuid();
+        await Factory.DrainOutboxAsync();
+        (await Factory.ExportModuleAsync(Module, member.Id)).Records("collections of files you made")
+            .Should().ContainSingle().Which["name"].Should().Be("Our kitchen");
+
+        var preview = await Factory.PreviewModuleAsync(Module, member.Id);
+        preview.Outcome("collections of files you made").Should().Be((ErasureOutcome.NothingHeld, 0));
+        preview.Outcome("collections of files for what other people keep").Should().Be((ErasureOutcome.Anonymized, 1));
+        preview.ShouldMatchErasure(await Factory.EraseModuleAsync(Module, member.Id));
+
+        var kept = await Factory.ReadAsync(db => db.Set<MediaCollection>().AsNoTracking()
+            .SingleAsync(collection => collection.Id == MediaCollectionId.From(made)));
+        kept.Name.Should().Be("Our kitchen");
+        kept.OrderedItems.Select(item => item.MediaId.Value).Should().Equal(pictures);
+        kept.CreatedByUser.Should().Be(UserId.Empty);
+        new[] { kept.CreatedBy, kept.ModifiedBy }.Should().OnlyContain(stamp =>
+            stamp == null || !stamp.Contains(member.Id.ToString()), "the stamps on it named them as well");
+        (await Factory.ExportModuleAsync(Module, member.Id)).Records("collections of files you made").Should().BeEmpty();
+    }
+
+    /// <summary>
     /// An owner is an identifier the uploader sent, which nothing checked. A file somebody else uploaded as this
     /// member's profile picture is that person's file; so is one they gave the member access to.
     /// </summary>
@@ -153,6 +194,34 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
         again.Where(result => !KeptDataSets.Contains(result.DataSet)).ToList().ShouldHoldNothing();
         again.Where(result => KeptDataSets.Contains(result.DataSet))
             .Should().OnlyContain(result => result.Outcome == ErasureOutcome.Retained && result.Reason != null);
+    }
+
+    /// <summary>
+    /// A photograph for a listing that is not there, or was never theirs, would have waited for a review that nobody
+    /// holds (23 Dec 2026). When the account is gone through again it goes, and so does a file that was taken down and
+    /// that nobody has to decide about any more.
+    /// </summary>
+    [Fact]
+    public async Task What_waits_for_a_review_that_nobody_holds_goes_with_the_next_run()
+    {
+        var world = await SeedAsync();
+        var files = await StoredAsync(world.Kept);
+        await Factory.EraseModuleAsync(Module, world.Member.Id);
+
+        var later = await Factory.EraseModuleAgainAsync(Module, world.Member.Id);
+
+        later.Outcome("photos on marketplace and housing listings").Should().Be((ErasureOutcome.NothingHeld, 0));
+        later.Outcome("files under review").Should().Be((ErasureOutcome.NothingHeld, 0));
+        later.Outcome("uploads you never used or had deleted").Should().Be((ErasureOutcome.Deleted, 3));
+
+        var left = await Factory.ReadAsync(db => db.Set<MediaAsset>().IgnoreQueryFilters().AsNoTracking()
+            .Where(asset => asset.UploadedBy == UserId.From(world.Member.Id))
+            .Select(asset => asset.Id)
+            .ToListAsync());
+        left.Select(id => id.Value).Should().BeEquivalentTo(
+            [world.Photo, world.Logo], "one is in somebody's conversation, and one on the page of an organisation");
+        (await ExistAsync([.. world.Kept.Select(id => files[id])]))
+            .Should().Equal(world.Kept.Select(id => id == world.Photo || id == world.Logo));
     }
 
     [Fact]
@@ -291,6 +360,7 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
         Person Other,
         Guid Avatar,
         Guid Photo,
+        Guid Logo,
         Guid Withheld,
         Guid Unfinished,
         IReadOnlyList<Guid> Gone,
@@ -380,7 +450,7 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
         await Factory.DrainOutboxAsync();
 
         return new World(
-            member, other, avatar, photo, withheld, unfinished,
+            member, other, avatar, photo, logo, withheld, unfinished,
             [unused, deleted, finished, avatar, passport],
             [photo, logo, home, lamp, withheld],
             named, shared);
@@ -434,9 +504,17 @@ public sealed class MediaPrivacyTests : PooledIdentityTestBase
             : id;
     }
 
-    private static async Task AttachAsync(Person person, Guid mediaId, string ownerType, Guid ownerId) =>
-        await DataAsync(await person.Client.PostAsJsonAsync(
-            $"{Root}/attachments", new { mediaId, ownerType, ownerId, role = "gallery" }, JsonOptions));
+    /// <summary>
+    /// Puts a file of theirs on something, as the module that holds the thing does. A client may name only what it may
+    /// change, and some of these are made up.
+    /// </summary>
+    private Task AttachAsync(Person person, Guid mediaId, string ownerType, Guid ownerId) =>
+        WithAssetAsync(mediaId, asset =>
+        {
+            asset.UploadedBy.Should().Be(UserId.From(person.Id));
+            asset.AttachTo(MediaOwner.Create(Enum.Parse<MediaOwnerType>(ownerType, ignoreCase: true), ownerId), "gallery")
+                .IsSuccess.Should().BeTrue();
+        });
 
     private static async Task SendPhotoAsync(Person from, Person to, Guid mediaId)
     {

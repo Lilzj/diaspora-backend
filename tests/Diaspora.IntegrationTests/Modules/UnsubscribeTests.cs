@@ -201,7 +201,7 @@ public sealed partial class UnsubscribeTests : IdentityTestCore<EmailRecordingWe
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", auth.Tokens.AccessToken);
 
-        // What signing up sends goes out first, and is not counted. One of those emails is about a check as well.
+        // What signing up sends goes out first, and is not counted.
         await Factory.DeliverAsync();
 
         return new Person(auth.User.Id, EmailFor(phone), client, [.. Factory.Emails.To(EmailFor(phone))]);

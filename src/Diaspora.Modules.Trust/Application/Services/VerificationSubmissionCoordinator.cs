@@ -274,14 +274,22 @@ public sealed class VerificationSubmissionCoordinator
                         granted, reputation, granted.HasBadge(BadgeType.Moderator), now);
                 }
 
+                // Refused on the spot, it is sent to nobody. The journey says what a reviewer's refusal says, and why.
+                var isRefused = verification.Status == VerificationStatus.Rejected;
+                var entry = isRefused
+                    ? TrustEventTypes.VerificationRejected
+                    : TrustEventTypes.VerificationSubmitted;
+
                 await _timeline.AddAsync(
                     TrustEvent.Record(
                         input.UserId,
-                        TrustEventTypes.VerificationSubmitted,
-                        $"{Humanize(input.Type)} verification submitted",
+                        entry,
+                        $"{Humanize(input.Type)} verification {(isRefused ? "declined" : "submitted")}",
                         now,
-                        "Your documents were sent for compliance review.",
-                        TrustEventTypes.IconFor(TrustEventTypes.VerificationSubmitted),
+                        isRefused
+                            ? verification.RejectionDetails
+                            : "Your documents were sent for compliance review.",
+                        TrustEventTypes.IconFor(entry),
                         input.TargetCountry),
                     token);
 

@@ -99,6 +99,11 @@ public sealed class CrossModuleReadArchitectureTests
             "one payment per creator. Sequential is required rather than tolerated: a batch that "
             + "half-succeeded would be money in an unknown state"),
 
+        new("src/Diaspora.Modules.Financial/Application/Campaigns/FundraiserPictureClaimer.cs",
+            "IFileClaims.EraseForOwnerAsync",
+            "an erasure: Media erases by owner, and an owner is one fundraiser or one update of it. It runs once "
+            + "per member, on the sweep, with no request waiting on it"),
+
         new("src/Diaspora.Modules.Guides/Infrastructure/Privacy/GuidesPrivacyProviders.cs",
             "IMediaAttachments.EraseForOwnerAsync",
             "an erasure: Media erases by owner, and an owner is one post, comment, message or guide. "
@@ -250,10 +255,14 @@ public sealed class CrossModuleReadArchitectureTests
         node is ForEachStatementSyntax or ForStatementSyntax or WhileStatementSyntax
             or DoStatementSyntax;
 
-    /// <summary>Every published seam, and the asynchronous members it declares.</summary>
+    /// <summary>
+    /// Every published seam, and its asynchronous members: the ones it declares, and those of the seams it extends.
+    /// <c>IMediaAttachments</c> has some of its own from <c>IFileClaims</c>, and a loop pays the same boundary for
+    /// either (23 Dec 2026).
+    /// </summary>
     private static Dictionary<string, HashSet<string>> PublishedSeams()
     {
-        var seams = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var declared = new Dictionary<string, (List<string> Members, List<string> Extended)>(StringComparer.Ordinal);
 
         foreach (var file in SourceTree.ProductionFiles)
         {
@@ -266,20 +275,26 @@ public sealed class CrossModuleReadArchitectureTests
             foreach (var declaration in file.Root.DescendantNodes()
                          .OfType<InterfaceDeclarationSyntax>())
             {
-                var members = declaration.Members
-                    .OfType<MethodDeclarationSyntax>()
-                    .Select(method => method.Identifier.ValueText)
-                    .Where(name => name.EndsWith("Async", StringComparison.Ordinal))
-                    .ToHashSet(StringComparer.Ordinal);
-
-                if (members.Count > 0)
-                {
-                    seams[declaration.Identifier.ValueText] = members;
-                }
+                declared[declaration.Identifier.ValueText] = (
+                    [
+                        .. declaration.Members
+                            .OfType<MethodDeclarationSyntax>()
+                            .Select(method => method.Identifier.ValueText)
+                            .Where(name => name.EndsWith("Async", StringComparison.Ordinal))
+                    ],
+                    [.. declaration.BaseList?.Types.Select(extended => extended.Type.ToString()) ?? []]);
             }
         }
 
-        return seams;
+        return declared.Keys
+            .Select(seam => (Seam: seam, Members: MembersOf(seam).ToHashSet(StringComparer.Ordinal)))
+            .Where(seam => seam.Members.Count > 0)
+            .ToDictionary(seam => seam.Seam, seam => seam.Members, StringComparer.Ordinal);
+
+        IEnumerable<string> MembersOf(string seam) =>
+            declared.TryGetValue(seam, out var own)
+                ? own.Members.Concat(own.Extended.SelectMany(MembersOf))
+                : [];
     }
 
     /// <summary>Identifiers in a file bound to a published seam.</summary>

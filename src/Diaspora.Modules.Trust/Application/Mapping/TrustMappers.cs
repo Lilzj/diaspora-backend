@@ -412,10 +412,12 @@ public static class TrustMappers
             ResolvedAt = appeal.ResolvedAt
         };
 
-    public static AppealDetailResponse ToDetailResponse(this Appeal appeal, bool forStaff) =>
+    public static AppealDetailResponse ToDetailResponse(
+        this Appeal appeal, IReadOnlyList<string> evidenceUrls, bool forStaff) =>
         new()
         {
             Appeal = appeal.ToResponse(),
+            EvidenceUrls = evidenceUrls,
             Reviews = appeal.Reviews
                 .OrderBy(review => review.ReviewedAt)
                 .Select(review => new AppealReviewResponse

@@ -2,6 +2,7 @@ using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Media.Application.Services;
 using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Enums;
+using Diaspora.Modules.Media.Domain.Errors;
 using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Modules.Media.Options;
@@ -50,7 +51,7 @@ public sealed class MediaAccessGuardTests
         var result = await guard.CanReadContentAsync(AttachedAsset());
 
         result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be(MediaErrorCodes.AssetAccessDenied);
+        result.Error.Code.Should().Be(MediaErrorCodes.AssetNotFound);
     }
 
     [Fact]
@@ -101,17 +102,31 @@ public sealed class MediaAccessGuardTests
     [Fact]
     public async Task A_grant_cannot_serve_a_quarantined_file()
     {
-        var asset = AttachedAsset();
-        asset.RecordScan(VirusScanResult.Infected("test", "EICAR", DateTimeOffset.UnixEpoch));
-
         var guard = Guard(
             caller: Stranger,
             policy: new FakePolicy(MediaOwnerType.MarketplaceListing, MediaAccessDecision.Allow()));
 
-        var result = await guard.CanReadContentAsync(asset);
+        var result = await guard.CanReadContentAsync(QuarantinedAsset());
 
+        // Nor is whoever sees the listing told that its photograph was withheld.
         result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be(MediaErrorCodes.AssetQuarantined);
+        result.Error.Code.Should().Be(MediaErrorCodes.AssetNotFound);
+    }
+
+    [Fact]
+    public async Task A_grant_cannot_describe_a_quarantined_file()
+    {
+        // Its name and what was written under it are withheld with it. The vertical knows that the listing may be
+        // seen, and not that this photograph was taken off it.
+        var policy = new FakePolicy(MediaOwnerType.MarketplaceListing, MediaAccessDecision.Allow());
+
+        foreach (var caller in new[] { null, Stranger, Uploader })
+        {
+            (await Guard(caller, policy).CanReadMetadataAsync(QuarantinedAsset())).IsFailure.Should().BeTrue();
+        }
+
+        (await Guard(Stranger, policy, [MediaPermissions.Administer]).CanReadMetadataAsync(QuarantinedAsset()))
+            .IsSuccess.Should().BeTrue();
     }
 
     [Fact]
@@ -143,7 +158,7 @@ public sealed class MediaAccessGuardTests
         var result = await guard.CanManageAsync(AttachedAsset());
 
         result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be(MediaErrorCodes.AssetOwnershipRequired);
+        result.Error.Code.Should().Be(MediaErrorCodes.AssetNotFound);
     }
 
     [Fact]
@@ -158,6 +173,36 @@ public sealed class MediaAccessGuardTests
         var result = await guard.CanReadContentAsync(AttachedAsset());
 
         result.IsFailure.Should().BeTrue();
+    }
+
+    // ── What a refusal says (23 Dec 2026) ───────────────────────────────────
+
+    [Fact]
+    public async Task To_somebody_who_does_not_know_of_a_file_there_is_none()
+    {
+        foreach (var asset in new[] { AttachedAsset(), Attach(NewAsset()), QuarantinedAsset() })
+        {
+            foreach (var guard in new[] { Guard(Stranger), Guard(caller: null) })
+            {
+                (await guard.CanReadMetadataAsync(asset)).Error.Should().Be(MediaErrors.AssetNotFound);
+                (await guard.CanReadContentAsync(asset)).Error.Should().Be(MediaErrors.AssetNotFound);
+                (await guard.CanManageAsync(asset)).Error.Should().Be(MediaErrors.AssetNotFound);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Its_uploader_and_staff_are_told_why()
+    {
+        // The uploader has it in their library and staff read any record, so neither learns from the refusal that
+        // the file is there.
+        var staff = Guard(Stranger, permissions: [MediaPermissions.Administer]);
+
+        (await Guard(Uploader).CanReadContentAsync(QuarantinedAsset())).Error.Should().Be(MediaErrors.AssetQuarantined);
+        (await staff.CanReadContentAsync(QuarantinedAsset())).Error.Should().Be(MediaErrors.AssetQuarantined);
+        (await staff.CanReadContentAsync(Attach(NewAsset()))).Error.Should().Be(MediaErrors.AssetNotReady);
+        (await staff.CanReadContentAsync(AttachedAsset())).Error.Should().Be(MediaErrors.AssetAccessDenied);
+        (await staff.CanManageAsync(AttachedAsset())).Error.Should().Be(MediaErrors.OwnershipRequired);
     }
 
     // ── Redeeming a signed link ─────────────────────────────────────────────
@@ -225,7 +270,7 @@ public sealed class MediaAccessGuardTests
     {
         // `media:administer` used to pass this check outright, so a moderator could delete, edit,
         // re-attach or reorder any member's file through the member's own routes. Staff now act
-        // through the moderation route, and the management check answers them as it answers anyone
+        // through the moderation route, and the management check refuses them as it refuses anyone
         // who did not upload the file.
         var guard = Guard(caller: Stranger, permissions: [MediaPermissions.Administer]);
 
@@ -269,6 +314,29 @@ public sealed class MediaAccessGuardTests
         (await ArrangesAsync(guard, MediaOwnerType.MarketplaceListing, Listing)).Should().BeTrue();
         (await ArrangesAsync(guard, MediaOwnerType.MarketplaceListing, Guid.NewGuid())).Should().BeFalse();
         (await ArrangesAsync(guard, MediaOwnerType.HousingListing, Listing)).Should().BeFalse("nobody answered for it");
+    }
+
+    [Fact]
+    public async Task A_client_names_what_it_may_change_or_nothing_and_hears_one_refusal()
+    {
+        var policy = Substitute.For<IMediaAccessPolicy>();
+        policy.OwnerType.Returns(MediaOwnerType.MarketplaceListing);
+        policy.CanManageOwnerAsync(Listing, Arg.Any<CancellationToken>()).Returns(true);
+
+        var gate = new MediaOwnerGate(Guard(Stranger, policy));
+
+        (await gate.ResolveAsync(null, null)).Value.IsAssigned.Should().BeFalse("an upload need not belong to anything yet");
+        (await gate.ResolveAsync("marketplaceListing", Listing)).Value
+            .Should().Be(MediaOwner.Create(MediaOwnerType.MarketplaceListing, Listing));
+
+        // Somebody else's or none at all, a kind that nobody answers for, and another member's profile.
+        foreach (var (type, id) in new[]
+                 {
+                     ("marketplaceListing", Guid.NewGuid()), ("housingListing", Listing), ("userProfile", Uploader.Value)
+                 })
+        {
+            (await gate.ResolveAsync(type, id)).Error.Should().Be(MediaErrors.ReferenceOwnerInvalid);
+        }
     }
 
     [Fact]
@@ -317,6 +385,14 @@ public sealed class MediaAccessGuardTests
             currentUser,
             clock,
             Options.Create(new MediaSecurityOptions()));
+    }
+
+    /// <summary>The same photograph, once a scanner flagged it.</summary>
+    private static MediaAsset QuarantinedAsset()
+    {
+        var asset = AttachedAsset();
+        asset.RecordScan(VirusScanResult.Infected("test", "EICAR", DateTimeOffset.UnixEpoch));
+        return asset;
     }
 
     /// <summary>A scanned, ready, private photograph attached to a marketplace listing.</summary>
