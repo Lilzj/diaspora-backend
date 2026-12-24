@@ -98,6 +98,22 @@ public sealed class CandidateCorrectionTests
         candidate.Attributes.Should().ContainSingle();
     }
 
+    /// <summary>A home, a listing, a job or an event can be in a place with a name of 200 characters.</summary>
+    [Fact]
+    public async Task A_place_with_a_longer_name_than_there_is_room_for_is_cut_short()
+    {
+        var candidate = Suggested(isActive: true);
+        var name = new string('x', 200);
+
+        await Projector().RewriteAsync(
+            RecommendationTargetType.Event,
+            candidate.Target.TargetId,
+            Before with { RegionName = name, CityName = name, NeighborhoodName = name });
+
+        new[] { candidate.RegionName, candidate.CityName, candidate.NeighborhoodName }
+            .Should().AllBe(new string('x', 128));
+    }
+
     [Fact]
     public async Task A_subject_that_was_never_published_is_not_added()
     {

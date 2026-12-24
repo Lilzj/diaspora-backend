@@ -249,6 +249,7 @@ public sealed class RecommendationCandidate
         if (!string.IsNullOrWhiteSpace(languageCode)) LanguageCode = languageCode.Trim().ToLowerInvariant();
     }
 
+    /// <summary>A place can have a longer name where it is written than there is room for here.</summary>
     public void Place(
         string? countryCode = null,
         string? regionName = null,
@@ -256,9 +257,9 @@ public sealed class RecommendationCandidate
         string? neighborhoodName = null)
     {
         if (!string.IsNullOrWhiteSpace(countryCode)) CountryCode = countryCode.Trim().ToUpperInvariant();
-        if (!string.IsNullOrWhiteSpace(regionName)) RegionName = regionName.Trim();
-        if (!string.IsNullOrWhiteSpace(cityName)) CityName = cityName.Trim();
-        if (!string.IsNullOrWhiteSpace(neighborhoodName)) NeighborhoodName = neighborhoodName.Trim();
+        if (!string.IsNullOrWhiteSpace(regionName)) RegionName = Truncate(regionName, 128);
+        if (!string.IsNullOrWhiteSpace(cityName)) CityName = Truncate(cityName, 128);
+        if (!string.IsNullOrWhiteSpace(neighborhoodName)) NeighborhoodName = Truncate(neighborhoodName, 128);
     }
 
     public void Attribute(UserId? ownerUserId, bool? isVerified = null, bool? isFeatured = null)
