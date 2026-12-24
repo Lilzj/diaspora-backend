@@ -182,10 +182,13 @@ public enum VerificationDocumentType
     /// </summary>
     OwnerOnlyTaxBill = 22,
 
+    /// <summary>A receipt or a registration certificate, for something on sale (24 Dec 2026).</summary>
+    ProofOfOwnership = 23,
+
     /// <summary>
-    /// A receipt, a registration certificate or a photo of the serial number, for something on sale (24 Dec 2026).
+    /// A photo of the serial number of something on sale (24 Dec 2026). It says which item it is, and not whose.
     /// </summary>
-    ProofOfOwnership = 23
+    SerialNumberPhoto = 24
 }
 
 /// <summary>The lifecycle of one attached document.</summary>

@@ -65,16 +65,24 @@ public sealed class HousingListingVerificationHandler : PageVerificationHandler
         [.. EnoughAlone, VerificationDocumentType.UtilityBill];
 }
 
-/// <summary>Whether an item on sale is its seller's.</summary>
+/// <summary>
+/// Whether an item on sale is its seller's.
+/// <para>
+/// <b>The platform's owner decided</b> on 24 Dec 2026 that a photo of the serial number is never enough alone. Whoever
+/// holds the item can take one, so it says nothing about whose it is.
+/// </para>
+/// </summary>
 public sealed class MarketplaceListingVerificationHandler : PageVerificationHandler
 {
     public override VerificationType Type => VerificationType.MarketplaceListing;
 
     public override string WhatProvesIt =>
-        "Any one of these is enough: a receipt, a registration certificate, or a photo of the serial number.";
+        "A receipt or a registration certificate is enough. A photo of the serial number can be added, but is never "
+        + "enough alone.";
 
     protected override IReadOnlyCollection<VerificationDocumentType> EnoughAlone =>
         [VerificationDocumentType.ProofOfOwnership];
 
-    public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments => EnoughAlone;
+    public override IReadOnlyCollection<VerificationDocumentType> AcceptedDocuments =>
+        [.. EnoughAlone, VerificationDocumentType.SerialNumberPhoto];
 }

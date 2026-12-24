@@ -169,7 +169,13 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
     {
         await BodyAsync(await seller.PostAsJsonAsync(
             $"{Root}/listings/{listingId}/verification",
-            new { evidenceMediaIds = new[] { await seller.UploadIdentityPhotoAsync() } },
+            new
+            {
+                documents = new[]
+                {
+                    new { mediaId = await seller.UploadIdentityPhotoAsync(), documentType = "ProofOfOwnership" }
+                }
+            },
             JsonOptions));
 
         using var scope = Factory.Services.CreateScope();
