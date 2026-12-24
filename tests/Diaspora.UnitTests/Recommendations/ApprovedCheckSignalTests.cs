@@ -13,19 +13,35 @@ using Xunit;
 
 namespace Diaspora.UnitTests.Recommendations;
 
-/// <summary>When an approved check opens verified-only content to a member — 23 Dec 2026.</summary>
+/// <summary>
+/// What an approved check says about a member: whether verified-only content opens to them (23 Dec 2026), and where they
+/// live (24 Dec 2026).
+/// </summary>
 public sealed class ApprovedCheckSignalTests
 {
-    [Fact]
-    public async Task An_approval_records_that_they_are_verified_and_where() =>
-        (await ApproveAsync(partial: false)).Select(signal => signal.Kind)
-            .Should().Equal(SignalKind.Verification, SignalKind.Location);
+    /// <summary>
+    /// Every approval counted as one about the person, and the country of any check as the one they live in, so a home
+    /// abroad took its landlord with it. Null is a message written before Trust said which kinds verify somebody.
+    /// </summary>
+    [Theory]
+    [InlineData("Country", true, SignalKind.Verification, SignalKind.Location)]
+    [InlineData("Country", null, SignalKind.Verification, SignalKind.Location)]
+    [InlineData("Identity", true, SignalKind.Verification)]
+    [InlineData("Residence", false)]
+    [InlineData("Phone", false)]
+    [InlineData("Business", false)]
+    [InlineData("HousingListing", false)]
+    [InlineData("MarketplaceListing", false)]
+    public async Task An_approval_records_what_it_says_about_the_person(
+        string kind, bool? verifies, params SignalKind[] recorded) =>
+        (await ApproveAsync(kind, verifies)).Select(signal => signal.Kind).Should().Equal(recorded);
 
     [Fact]
     public async Task Part_of_an_approval_records_nothing() =>
-        (await ApproveAsync(partial: true)).Should().BeEmpty();
+        (await ApproveAsync("Country", verifies: true, partial: true)).Should().BeEmpty();
 
-    private static async Task<IReadOnlyList<SignalDraft>> ApproveAsync(bool partial)
+    private static async Task<IReadOnlyList<SignalDraft>> ApproveAsync(
+        string kind, bool? verifies, bool partial = false)
     {
         var recorded = new List<SignalDraft>();
 
@@ -45,9 +61,10 @@ public sealed class ApprovedCheckSignalTests
                 {
                     VerificationId = Guid.NewGuid(),
                     UserId = Guid.NewGuid(),
-                    VerificationType = "Country",
+                    VerificationType = kind,
                     TargetCountry = "MU",
                     Partial = partial,
+                    VerifiesMember = verifies,
                     ApprovedAt = new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero)
                 }),
             CancellationToken.None);
