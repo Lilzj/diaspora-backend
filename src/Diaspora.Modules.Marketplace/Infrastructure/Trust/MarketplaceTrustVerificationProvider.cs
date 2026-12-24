@@ -149,6 +149,10 @@ public sealed class MarketplaceTrustVerificationProvider
     /// <b>A kind of its own since 24 Dec 2026.</b> It was filed as an <c>Organization</c>, and Trust badges a
     /// member by the kind of check they passed, so an item would have made an organisation of its seller.
     /// </para>
+    /// <para>
+    /// Only the seller knows whether a file is a receipt or a photo of the serial number. One without a name goes to
+    /// Trust without one, and Trust answers with what it needs.
+    /// </para>
     /// </summary>
     public async Task<Result<MarketplaceVerificationCase>> SubmitListingAsync(
         MarketplaceListing listing,
@@ -168,7 +172,7 @@ public sealed class MarketplaceTrustVerificationProvider
                 SubmittedBy = requestedBy.Value,
                 Subject = TrustVerificationSubject.For(
                     TrustVerificationSubjectTypes.MarketplaceListing, listing.Id.Value),
-                Evidence = Evidence(sent, "ProofOfOwnership"),
+                Evidence = Evidence(sent, unnamed: null),
                 SupportingNotes = sent?.Notes,
                 RequestedBy = MarketplaceModuleMetadata.Name,
                 CountryCode = listing.Location.CountryCode,
@@ -191,12 +195,18 @@ public sealed class MarketplaceTrustVerificationProvider
     /// without a name as "Other", which none of these claims accepts.
     /// </summary>
     private static IReadOnlyList<TrustVerificationEvidence> Evidence(
-        SubmitVerificationRequest? sent, string unnamed) =>
+        SubmitVerificationRequest? sent, string? unnamed) =>
     [
-        .. (sent?.Documents ?? []).Select(document => TrustVerificationEvidence.Document(
-            document.MediaId,
-            string.IsNullOrWhiteSpace(document.DocumentType) ? unnamed : document.DocumentType)),
-        .. (sent?.EvidenceMediaIds ?? []).Select(mediaId => TrustVerificationEvidence.Document(mediaId, unnamed))
+        .. (sent?.Documents ?? []).Select(document => new TrustVerificationEvidence
+        {
+            MediaId = document.MediaId,
+            DocumentType = string.IsNullOrWhiteSpace(document.DocumentType) ? unnamed : document.DocumentType
+        }),
+        .. (sent?.EvidenceMediaIds ?? []).Select(mediaId => new TrustVerificationEvidence
+        {
+            MediaId = mediaId,
+            DocumentType = unnamed
+        })
     ];
 
     /// <summary>

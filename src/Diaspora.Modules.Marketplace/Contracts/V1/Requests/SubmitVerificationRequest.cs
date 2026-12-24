@@ -11,12 +11,11 @@ namespace Diaspora.Modules.Marketplace.Contracts.V1.Requests;
 public sealed record SubmitVerificationRequest
 {
     /// <summary>
-    /// Media identifiers for the supporting documents — a receipt, a registration certificate, a
-    /// serial-number photograph. Uploaded through Media beforehand.
+    /// Media identifiers for the supporting documents. Uploaded through Media beforehand.
     /// <para>
-    /// These do not say what they are, so each is taken for what such a check is usually proved with: proof of
-    /// ownership for a listing, a business registration for a business, and an identity card for somebody who sells as
-    /// themselves.
+    /// These do not say what they are, so each is taken for what such a check is usually proved with: a business
+    /// registration, or an identity card for somebody who sells as themselves. For a listing it could be a receipt or
+    /// only a photo of the serial number, so what is sent for one has to be named in <see cref="Documents"/>.
     /// </para>
     /// </summary>
     public IReadOnlyList<Guid>? EvidenceMediaIds { get; init; }

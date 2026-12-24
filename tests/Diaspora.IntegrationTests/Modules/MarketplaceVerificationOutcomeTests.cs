@@ -43,7 +43,8 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
 
     /// <summary>What proves an item, as its seller is told and as the reviewer reads it beside the papers.</summary>
     private const string WhatProvesAnItem =
-        "Any one of these is enough: a receipt, a registration certificate, or a photo of the serial number.";
+        "A receipt or a registration certificate is enough. A photo of the serial number can be added, but is never "
+        + "enough alone.";
 
     /// <summary>What a page says when nothing stands behind it, whatever has been asked or decided.</summary>
     private static readonly Told NothingProven = new(false, null);
@@ -132,7 +133,7 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         var subject = await SubjectAsync(kind);
         var asked = await AskAsync(subject);
 
-        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await EvidenceAsync(subject.Owner));
+        var again = await subject.Owner.Client.PostAsJsonAsync(subject.Ask, await ProofAsync(subject));
 
         again.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await again.Content.ReadAsStringAsync()).Should().Contain(MarketplaceErrorCodes.VerificationAlreadyPending);
@@ -151,7 +152,7 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         var asked = await AskAsync(subject);
 
         await SendWhatWasAskedForAsync(subject.Owner, asked, document =>
-            subject.Owner.Client.PostAsJsonAsync(subject.Ask, Evidence(document)));
+            subject.Owner.Client.PostAsJsonAsync(subject.Ask, subject.Proof(document)));
 
         var mark = await MarkAsync(subject);
         mark.State.Should().Be(ListingVerificationState.Pending, "it is with the reviewer again");
@@ -237,33 +238,56 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
 
     // ── What proves an item ──────────────────────────────────────────────────────────────────
 
-    /// <summary>Any one paper is enough, so the seller does not have to say which one a file is.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_item_is_checked_as_an_item(bool named)
+    [InlineData("ProofOfOwnership")]
+    [InlineData("ProofOfOwnership", "SerialNumberPhoto")]
+    public async Task A_receipt_or_a_registration_certificate_proves_an_item(params string[] papers)
     {
         var listing = await SubjectAsync(Listing);
 
-        var check = await CheckAsync(await AskAsync(listing, named
-            ? await PapersAsync(listing.Owner, "ProofOfOwnership")
-            : await EvidenceAsync(listing.Owner)));
+        var check = await CheckAsync(await AskAsync(listing, await PapersAsync(listing.Owner, papers)));
 
         check.Type.ToString().Should().Be("MarketplaceListing");
-        check.Documents.Single().DocumentType.ToString().Should().Be("ProofOfOwnership");
+        check.Documents.Select(document => document.DocumentType.ToString()).Should().BeEquivalentTo(papers);
     }
 
-    [Fact]
-    public async Task A_paper_about_the_person_does_not_prove_the_item()
+    /// <summary>
+    /// Anybody who holds the item can take a photo of its serial number. A file that nobody named could be one, so it
+    /// does not count either.
+    /// </summary>
+    /// <param name="paper">Empty is a paper without a name. Null is a file sent where it cannot have one.</param>
+    [Theory]
+    [InlineData("SerialNumberPhoto")]
+    [InlineData("Passport")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task Without_one_of_them_the_seller_is_told_what_is_needed(string? paper)
     {
         var listing = await SubjectAsync(Listing);
 
-        var refusal = await listing.Owner.Client.PostAsJsonAsync(
-            listing.Ask, await PapersAsync(listing.Owner, "Passport"));
+        var refusal = await listing.Owner.Client.PostAsJsonAsync(listing.Ask, paper is null
+            ? await EvidenceAsync(listing.Owner)
+            : await PapersAsync(listing.Owner, paper));
 
         refusal.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await refusal.Content.ReadAsStringAsync()).Should().Contain(WhatProvesAnItem);
         (await MarkAsync(listing)).State.Should().Be(ListingVerificationState.None, "a refused ask changes nothing");
+    }
+
+    /// <summary>The reviewer has the receipt already, so the photo is not alone.</summary>
+    [Fact]
+    public async Task A_photo_of_the_serial_number_can_follow_the_receipt()
+    {
+        var listing = await SubjectAsync(Listing);
+        var asked = await AskAsync(listing);
+        await DecideAsync(asked, AskForMore);
+
+        (await AskAsync(listing, await PapersAsync(listing.Owner, "SerialNumberPhoto"))).Should().Be(asked);
+
+        var check = await CheckAsync(asked);
+        check.Status.Should().Be(VerificationStatus.Pending, "it is with the reviewer again");
+        check.Documents.Select(document => document.DocumentType.ToString())
+            .Should().BeEquivalentTo("ProofOfOwnership", "SerialNumberPhoto");
     }
 
     /// <summary>A receipt is compared with an item, and until 24 Dec 2026 nothing said which one it was for.</summary>
@@ -485,10 +509,17 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         public string Page => ListingId is null ? $"{Root}/sellers/{SellerId}" : $"{Root}/listings/{ListingId}";
 
         public string Ask => ListingId is null ? $"{Root}/sellers/me/verification" : $"{Page}/verification";
+
+        /// <summary>What proves it. A listing has to say which paper it is, and a seller does not.</summary>
+        public object Proof(Guid document) =>
+            ListingId is null ? Evidence(document) : Papers((document, "ProofOfOwnership"));
     }
 
+    private static async Task<object> ProofAsync(Subject subject) =>
+        subject.Proof(await subject.Owner.Client.UploadIdentityPhotoAsync());
+
     /// <summary>Asks, and finds the case Trust opened: the route answers without naming it.</summary>
-    private async Task<Guid> AskAsync(Subject subject) => await AskAsync(subject, await EvidenceAsync(subject.Owner));
+    private async Task<Guid> AskAsync(Subject subject) => await AskAsync(subject, await ProofAsync(subject));
 
     private async Task<Guid> AskAsync(Subject subject, object sent)
     {
