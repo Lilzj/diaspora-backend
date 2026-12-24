@@ -49,9 +49,10 @@ public sealed record UpdateEventSeriesRequest
     /// promised not to.
     /// <para>
     /// It counts from now, or from the named date for <c>ThisAndFuture</c>, so a <c>count</c> of five is
-    /// five more dates from there. A date still to come on a day the new rule has stays as it is; one on
-    /// a day it does not have is called off and the people going are told. Dates that were called off,
-    /// moved or edited on their own stay as they are. Refused when it leaves no date at all.
+    /// five dates from there, with any that were called off on their own among them. A date still to come
+    /// on a day the new rule has stays as it is; one on a day it does not have is called off and the
+    /// people going are told. Dates that were called off, moved or edited on their own stay as they are.
+    /// Refused when it leaves no date at all.
     /// </para>
     /// <para>
     /// Sent only when it is to change: the rule the series has already does nothing.

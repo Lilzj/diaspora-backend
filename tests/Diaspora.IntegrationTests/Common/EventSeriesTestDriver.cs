@@ -22,8 +22,11 @@ public sealed record SeriesDateRow(
     int Number,
     DateOnly Day,
     TimeOnly Time,
+    int Minutes,
     DateTimeOffset StartsAt,
+    DateTimeOffset? AnswerBy,
     string Title,
+    string Summary,
     string? Venue,
     int? Places,
     int Going,
@@ -106,6 +109,21 @@ public static class EventSeriesTestDriver
         ArgumentNullException.ThrowIfNull(organiser);
 
         return organiser.Client.PutAsJsonAsync($"{Series}/{series}", change, JsonOptions);
+    }
+
+    /// <summary>No further dates until it is announced again. The ones there are stay.</summary>
+    public static async Task PauseAsync(this ListingPerson organiser, Guid series)
+    {
+        ArgumentNullException.ThrowIfNull(organiser);
+
+        await ReadAsync(await organiser.Client.DeleteAsync($"{Series}/{series}?pauseOnly=true"));
+    }
+
+    public static async Task AnnounceAsync(this ListingPerson organiser, Guid series)
+    {
+        ArgumentNullException.ThrowIfNull(organiser);
+
+        await ReadAsync(await organiser.Client.PostAsync($"{Series}/{series}/publish", content: null));
     }
 
     /// <summary>One date moved or called off on its own, from the page of its series.</summary>
@@ -214,8 +232,11 @@ public static class EventSeriesTestDriver
             row.SeriesSequence ?? 0,
             DateOnly.FromDateTime(local),
             TimeOnly.FromDateTime(local),
+            (int)(row.Schedule.EndsAt - row.Schedule.StartsAt).TotalMinutes,
             row.Schedule.StartsAt,
+            row.Schedule.RegistrationDeadline,
             row.Title.Value,
+            row.Description.Summary,
             row.Venue.Name,
             row.Capacity.Maximum,
             row.Capacity.GoingCount,

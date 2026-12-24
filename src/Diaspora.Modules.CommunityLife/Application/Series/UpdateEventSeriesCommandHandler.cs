@@ -318,6 +318,15 @@ public sealed class UpdateEventSeriesCommandHandler
         var now = _clock.UtcNow;
         var changed = new List<string>();
 
+        // Null for the entire series, which has no first day to leave the earlier ones alone before.
+        DateOnly? from = anchor is null ? null : OccurrenceDay.Of(anchor);
+
+        // The days before a named one keep what the series says now, also those the job has yet to write.
+        if (from is { } named)
+        {
+            await _expansion.ExpandBeforeAsync(series, named, cancellationToken);
+        }
+
         var content = BuildContent(request);
 
         if (content.IsFailure)
@@ -352,9 +361,6 @@ public sealed class UpdateEventSeriesCommandHandler
         }
 
         changed.AddRange(relocated.Value);
-
-        // Null for the entire series, which has no first day to leave the earlier ones alone before.
-        DateOnly? from = anchor is null ? null : OccurrenceDay.Of(anchor);
 
         var rebased = await RebaseAsync(series, request, from, now, cancellationToken);
 
@@ -462,7 +468,7 @@ public sealed class UpdateEventSeriesCommandHandler
                     calledOff.Add(occurrence.Id);
                 }
             }
-            else if (Restate(series, occurrence, day, request, caller, now))
+            else if (Restate(series, occurrence, request, caller, now))
             {
                 _events.Update(occurrence);
                 affected++;
@@ -482,12 +488,11 @@ public sealed class UpdateEventSeriesCommandHandler
     private static bool Restate(
         EventSeries series,
         CommunityEvent occurrence,
-        DateOnly day,
         UpdateEventSeriesRequest request,
         UserId caller,
         DateTimeOffset now)
     {
-        var changed = NamesTime(request) && Retime(series.Schedule, occurrence, day, caller, now);
+        var changed = NamesTime(request) && Retime(occurrence, request, caller, now);
 
         // Fresh value objects, never the series' own instances — handing an owned type to a second
         // aggregate re-parents it rather than copying it. See EventSeriesTemplate.
@@ -540,20 +545,51 @@ public sealed class UpdateEventSeriesCommandHandler
     /// </para>
     /// </summary>
     private static bool Retime(
-        SeriesSchedule time, CommunityEvent occurrence, DateOnly day, UserId caller, DateTimeOffset now)
+        CommunityEvent occurrence, UpdateEventSeriesRequest request, UserId caller, DateTimeOffset now)
     {
-        var schedule = EventSchedule.Create(
-            time.ToStart(day),
-            time.ToEnd(day),
-            time.TimeZoneId,
-            registrationDeadline: null,
-            checkInOpensAt: null);
+        var schedule = TimeOf(occurrence, request);
 
         return schedule.IsSuccess
             && schedule.Value != occurrence.Schedule
             && schedule.Value.StartsAt > now
             && occurrence.Reschedule(schedule.Value, null, caller, now).IsSuccess;
     }
+
+    /// <summary>The time of an occurrence with what the request names in it, on the day it has now.</summary>
+    private static Result<EventSchedule> TimeOf(CommunityEvent occurrence, UpdateEventSeriesRequest request)
+    {
+        var time = WithNamed(SeriesSchedule.Of(occurrence.Schedule), request);
+
+        if (time.IsFailure)
+        {
+            return Result.Failure<EventSchedule>(time.Error);
+        }
+
+        var day = time.Value.FirstLocalDate;
+
+        return EventSchedule.Create(
+            time.Value.ToStart(day),
+            time.Value.ToEnd(day),
+            time.Value.TimeZoneId,
+            registrationDeadline: null,
+            checkInOpensAt: null);
+    }
+
+    /// <summary>
+    /// A time with what the request names in it.
+    /// <para>
+    /// <b>What it does not name stays the occurrence's own</b>, and is not taken from the series. One that was
+    /// moved, or is from before a "this and future" change, can start at another time than the series, and a
+    /// new length alone must not take that away.
+    /// </para>
+    /// </summary>
+    private static Result<SeriesSchedule> WithNamed(
+        SeriesSchedule present, UpdateEventSeriesRequest request) =>
+        SeriesSchedule.Create(
+            present.FirstLocalDate,
+            request.StartTime ?? present.LocalStartTime,
+            request.DurationMinutes ?? present.DurationMinutes,
+            request.TimeZoneId ?? present.TimeZoneId);
 
     /// <summary>
     /// Restates the rule and the local time.
@@ -569,11 +605,7 @@ public sealed class UpdateEventSeriesCommandHandler
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var time = SeriesSchedule.Create(
-            series.Schedule.FirstLocalDate,
-            request.StartTime ?? series.Schedule.LocalStartTime,
-            request.DurationMinutes ?? series.Schedule.DurationMinutes,
-            request.TimeZoneId ?? series.Schedule.TimeZoneId);
+        var time = WithNamed(series.Schedule, request);
 
         if (time.IsFailure)
         {
@@ -748,26 +780,8 @@ public sealed class UpdateEventSeriesCommandHandler
 
         var now = _clock.UtcNow;
         var generatedDate = OccurrenceDay.Of(occurrence);
-        var localDate = series.Schedule.ToLocalDate(occurrence.Schedule.StartsAt);
 
-        var moved = SeriesSchedule.Create(
-            localDate,
-            request.StartTime ?? series.Schedule.LocalStartTime,
-            request.DurationMinutes
-                ?? (int)(occurrence.Schedule.EndsAt - occurrence.Schedule.StartsAt).TotalMinutes,
-            request.TimeZoneId ?? series.Schedule.TimeZoneId);
-
-        if (moved.IsFailure)
-        {
-            return Result.Failure<IReadOnlyList<string>>(moved.Error);
-        }
-
-        var schedule = EventSchedule.Create(
-            moved.Value.ToStart(localDate),
-            moved.Value.ToEnd(localDate),
-            moved.Value.TimeZoneId,
-            registrationDeadline: null,
-            checkInOpensAt: null);
+        var schedule = TimeOf(occurrence, request);
 
         if (schedule.IsFailure)
         {

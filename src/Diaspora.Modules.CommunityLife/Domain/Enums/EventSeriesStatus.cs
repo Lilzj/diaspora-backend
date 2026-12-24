@@ -26,7 +26,7 @@ public enum EventSeriesStatus
     /// <summary>Suspended. Nothing new is generated; what is already announced stands.</summary>
     Paused = 2,
 
-    /// <summary>The rule has run out. Terminal.</summary>
+    /// <summary>The rule has run out and its last date has begun. Terminal.</summary>
     Completed = 3,
 
     /// <summary>Called off. Every future occurrence is cancelled with it. Terminal.</summary>

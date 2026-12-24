@@ -218,26 +218,6 @@ public class EventSeriesTests
         series.GeneratesOccurrences.Should().BeFalse();
     }
 
-    /// <summary>
-    /// A series that ends after so many times has nothing further to write once the last of them is, and
-    /// not when so many numbers were given: a changed pattern goes on numbering where the old one stopped.
-    /// </summary>
-    [Fact]
-    public void A_counted_series_generates_until_its_last_date_is_written()
-    {
-        var start = new DateOnly(2026, 8, 3);
-        var series = Build(
-            RecurrenceRule.Create(
-                RecurrenceFrequency.Weekly, 1, endKind: RecurrenceEndKind.AfterCount, count: 3).Value,
-            start).Value;
-
-        series.RecordMaterialisation(40, start.AddDays(7), written: 2, Now);
-        series.GeneratesOccurrences.Should().BeTrue("the third is still to be written");
-
-        series.RecordMaterialisation(41, start.AddDays(14), written: 1, Now);
-        series.GeneratesOccurrences.Should().BeFalse();
-    }
-
     // ── Rebasing ────────────────────────────────────────────────────────────────────────────
 
     /// <summary>

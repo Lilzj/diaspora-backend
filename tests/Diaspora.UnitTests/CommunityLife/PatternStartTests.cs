@@ -96,9 +96,23 @@ public class PatternStartTests
 
         Start(Weekly(every: 1, 2), written: Tuesdays(Next, EventStatus.Cancelled, WrittenOccurrence.PatternChanged))
             .Should().Be(Next);
+
+        // Left out when the series was made, so there never was a date on it.
+        Start(Weekly(every: 1, 2), written: Tuesdays().Where(date => date.Day != Next), leftOut: SeriesExceptionReason.Skipped)
+            .Should().Be(TheOneAfter);
     }
 
-    /// <summary>A date that was moved is still the one the series gave its day.</summary>
+    /// <summary>
+    /// Held from seven on, and at eight the series moves to nine. Today is over: "five times" would be four.
+    /// </summary>
+    [Fact]
+    public void Today_does_not_count_once_its_date_was_held() =>
+        Start(Weekly(every: 1, 2), now: new DateTimeOffset(2026, 12, 29, 20, 0, 0, TimeSpan.Zero), time: At(21))
+            .Should().Be(TheOneAfter);
+
+    /// <summary>
+    /// A date that was moved is still the one the series gave its day, though the series leaves that day out.
+    /// </summary>
     [Fact]
     public void A_date_that_was_moved_counts_with_the_day_it_was_given()
     {
@@ -107,7 +121,7 @@ public class PatternStartTests
                 ? date with { OriginalStartsAt = date.StartsAt, StartsAt = date.StartsAt.AddDays(10) }
                 : date);
 
-        Start(EveryTwoWeeks, written: moved).Should().Be(Next);
+        Start(EveryTwoWeeks, written: moved, leftOut: SeriesExceptionReason.Moved).Should().Be(Next);
     }
 
     /// <summary>
@@ -165,14 +179,24 @@ public class PatternStartTests
         DateOnly? named = null,
         SeriesSchedule? time = null,
         IEnumerable<WrittenOccurrence>? written = null,
-        DateTimeOffset? now = null) =>
-        PatternStart.For(
-            Series(Weekly(every: 1), First),
+        DateTimeOffset? now = null,
+        string? leftOut = null)
+    {
+        var series = Series(Weekly(every: 1), First);
+
+        if (leftOut is not null)
+        {
+            series.AddException(Next, leftOut, Now);
+        }
+
+        return PatternStart.For(
+            series,
             pattern,
             time ?? Evenings,
             named,
             [.. written ?? Tuesdays()],
             now ?? Now);
+    }
 
     /// <summary>Half a year of Tuesdays, one of them as told.</summary>
     private static IEnumerable<WrittenOccurrence> Tuesdays(

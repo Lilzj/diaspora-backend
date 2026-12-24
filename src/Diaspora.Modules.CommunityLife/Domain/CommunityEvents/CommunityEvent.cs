@@ -152,7 +152,7 @@ public sealed class CommunityEvent
     /// The number it was given when it was written, counted from 1.
     /// <para>
     /// <b>Never renumbered, and not its place in the calendar.</b> A changed pattern adds dates between
-    /// the ones it keeps. What the number gives is a tie-break that is unique within its series.
+    /// the ones it keeps. What the number gives is a tie-break between two that start at one time.
     /// </para>
     /// </summary>
     public int? SeriesSequence { get; private set; }
@@ -161,8 +161,8 @@ public sealed class CommunityEvent
     /// The instant the rule generated, when the occurrence has since been moved off it.
     /// <para>
     /// Null on an occurrence still sitting where the rule put it. Set once and never updated, so an
-    /// occurrence moved twice still reports the slot it came from — which is the date the series
-    /// holds an exception for.
+    /// occurrence moved twice still reports the slot it came from — which is the day the series must
+    /// not write another one on.
     /// </para>
     /// </summary>
     public DateTimeOffset? OriginalStartsAt { get; private set; }

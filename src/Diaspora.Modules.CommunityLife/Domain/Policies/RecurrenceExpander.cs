@@ -148,15 +148,15 @@ public static class RecurrenceExpander
     /// <param name="rule">The new recurrence. Whether it has ended by then is the caller's to ask.</param>
     /// <param name="reference">The date to be in step with. Not before <paramref name="from"/>.</param>
     /// <param name="from">The first day the rule may have.</param>
-    /// <param name="calledOff">
-    /// Days somebody called off by hand. The rule does not start on one, or "five times" would be four.
+    /// <param name="over">
+    /// Days that had their date or lost it. The rule does not start on one, or "five times" would be four.
     /// </param>
     /// <returns>Null when the rule never falls on a real date again.</returns>
     public static DateOnly? FirstInStep(
-        RecurrenceRule rule, DateOnly reference, DateOnly from, IReadOnlySet<DateOnly> calledOff)
+        RecurrenceRule rule, DateOnly reference, DateOnly from, IReadOnlySet<DateOnly> over)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        ArgumentNullException.ThrowIfNull(calledOff);
+        ArgumentNullException.ThrowIfNull(over);
 
         var earliest = PeriodOf(rule.Frequency, from);
 
@@ -174,7 +174,7 @@ public static class RecurrenceExpander
 
         return Periods(rule.Frequency, earliest + ((counted - earliest) % rule.Interval), rule.Interval)
             .SelectMany(period => DaysIn(rule, reference, period))
-            .Where(date => date >= from && !calledOff.Contains(date))
+            .Where(date => date >= from && !over.Contains(date))
             .Select(date => (DateOnly?)date)
             .FirstOrDefault();
     }

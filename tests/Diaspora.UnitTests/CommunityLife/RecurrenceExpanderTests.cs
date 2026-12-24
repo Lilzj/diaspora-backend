@@ -189,7 +189,7 @@ public class RecurrenceExpanderTests
             Rule(RecurrenceFrequency.Weekly, interval: 2, byWeekday: [1, 5]),
             reference: Monday.AddDays(7),
             from: Monday.AddDays(2),
-            calledOff: new HashSet<DateOnly>());
+            over: new HashSet<DateOnly>());
 
         // Not Friday the 7th, which is in the week between.
         start.Should().Be(Monday.AddDays(7));
@@ -209,7 +209,7 @@ public class RecurrenceExpanderTests
             Rule(RecurrenceFrequency.Weekly, interval: 2, byWeekday: [1]),
             reference: friday,
             from: friday,
-            calledOff: new HashSet<DateOnly>());
+            over: new HashSet<DateOnly>());
 
         start.Should().Be(Monday.AddDays(7));
     }
@@ -222,7 +222,7 @@ public class RecurrenceExpanderTests
             Rule(RecurrenceFrequency.Weekly, interval: 2),
             reference: Monday,
             from: Monday,
-            calledOff: new HashSet<DateOnly> { Monday });
+            over: new HashSet<DateOnly> { Monday });
 
         start.Should().Be(Monday.AddDays(14));
     }

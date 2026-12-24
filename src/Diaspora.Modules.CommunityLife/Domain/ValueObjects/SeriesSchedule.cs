@@ -75,6 +75,20 @@ public sealed class SeriesSchedule : ValueObject
                 new SeriesSchedule(firstLocalDate, localStartTime, durationMinutes, zone.Id));
     }
 
+    /// <summary>The time of one occurrence the way a series says it, with its day as the first date.</summary>
+    public static SeriesSchedule Of(EventSchedule occurrence)
+    {
+        ArgumentNullException.ThrowIfNull(occurrence);
+
+        var local = LocalOf(occurrence.StartsAt, occurrence.TimeZoneId);
+
+        return new SeriesSchedule(
+            DateOnly.FromDateTime(local),
+            TimeOnly.FromDateTime(local),
+            (int)occurrence.Duration.TotalMinutes,
+            occurrence.TimeZoneId);
+    }
+
     /// <summary>The same schedule on a different first date. A changed pattern counts from its own.</summary>
     public SeriesSchedule StartingOn(DateOnly firstLocalDate) =>
         new(firstLocalDate, LocalStartTime, DurationMinutes, TimeZoneId);
@@ -139,12 +153,11 @@ public sealed class SeriesSchedule : ValueObject
     public DateOnly ToLocalDate(DateTimeOffset instant) => LocalDateOf(instant, TimeZoneId);
 
     /// <summary>The same for an instant kept with its own zone, which an occurrence's is.</summary>
-    public static DateOnly LocalDateOf(DateTimeOffset instant, string timeZoneId)
-    {
-        var zone = ResolveZone(timeZoneId) ?? TimeZoneInfo.Utc;
+    public static DateOnly LocalDateOf(DateTimeOffset instant, string timeZoneId) =>
+        DateOnly.FromDateTime(LocalOf(instant, timeZoneId));
 
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
-    }
+    private static DateTime LocalOf(DateTimeOffset instant, string timeZoneId) =>
+        TimeZoneInfo.ConvertTime(instant, ResolveZone(timeZoneId) ?? TimeZoneInfo.Utc).DateTime;
 
     /// <summary>
     /// Whether the identifier names a zone this deployment knows about.

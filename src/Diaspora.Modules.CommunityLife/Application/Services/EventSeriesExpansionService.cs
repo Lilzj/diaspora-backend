@@ -68,8 +68,21 @@ public sealed class EventSeriesExpansionService
     /// Writes whatever the series is missing up to the horizon, and records how far it got.
     /// </summary>
     /// <returns>The occurrences written, soonest first. Empty when there was nothing to do.</returns>
-    public async Task<IReadOnlyList<CommunityEvent>> ExpandAsync(
-        EventSeries series, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<CommunityEvent>> ExpandAsync(
+        EventSeries series, CancellationToken cancellationToken = default) =>
+        WriteMissingAsync(series, before: null, cancellationToken);
+
+    /// <summary>
+    /// Writes every day that is missing before one, for "this and future" to change the series from there
+    /// on. The series keeps one pattern and one set of words, so a day before the named one that is written
+    /// later would get the new ones, or would not be written at all.
+    /// </summary>
+    public Task<IReadOnlyList<CommunityEvent>> ExpandBeforeAsync(
+        EventSeries series, DateOnly day, CancellationToken cancellationToken = default) =>
+        WriteMissingAsync(series, day, cancellationToken);
+
+    private async Task<IReadOnlyList<CommunityEvent>> WriteMissingAsync(
+        EventSeries series, DateOnly? before, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(series);
 
@@ -84,11 +97,17 @@ public sealed class EventSeriesExpansionService
         var horizon = DateOnly.FromDateTime(
             now.UtcDateTime.AddDays(Math.Clamp(options.SeriesHorizonDays, 1, 3_650)));
 
-        var written = await _series.FindWrittenOccurrencesAsync(series.Id, cancellationToken);
+        var batch = Math.Clamp(
+            options.MaxOccurrencesPerExpansion, 1, CommunityLifeLimits.MaxSeriesOccurrences);
 
-        var remaining = Math.Min(
-            Math.Clamp(options.MaxOccurrencesPerExpansion, 1, CommunityLifeLimits.MaxSeriesOccurrences),
-            CommunityLifeLimits.MaxSeriesOccurrences - written.Count);
+        if (before is { } day)
+        {
+            horizon = day <= horizon ? day.AddDays(-1) : horizon;
+            batch = CommunityLifeLimits.MaxSeriesOccurrences;
+        }
+
+        var written = await _series.FindWrittenOccurrencesAsync(series.Id, cancellationToken);
+        var remaining = Math.Min(batch, CommunityLifeLimits.MaxSeriesOccurrences - written.Count);
 
         if (remaining <= 0)
         {
@@ -98,14 +117,14 @@ public sealed class EventSeriesExpansionService
         var taken = written.SelectMany(occurrence => occurrence.TakenDays).ToHashSet();
         var removed = series.ExceptionDates;
 
-        // Expanded past the batch by as many days as may be passed over, so a run whose first days are
-        // all written already still finds the unwritten ones behind them — which is exactly the shape a
-        // changed pattern produces.
+        // Every day up to the horizon and not only a batch of them, so a run whose first days are all passed
+        // over still finds the unwritten ones behind them — which is exactly the shape a changed pattern
+        // produces.
         var slots = RecurrenceExpander.Expand(
             series.Recurrence,
             series.Schedule,
             after: series.MaterialisedThrough,
-            maxSlots: remaining + taken.Count + removed.Count,
+            maxSlots: int.MaxValue,
             notAfterLocalDate: horizon);
 
         var created = new List<CommunityEvent>();
@@ -133,10 +152,13 @@ public sealed class EventSeriesExpansionService
                     break;
                 }
 
-                // A day the organizer removed uses its number up, so the days behind it keep theirs.
+                // A day that is not written uses its number up, as an excluded one always has.
                 sequence++;
 
+                // Not one the organizer removed, and not one that is over: a series that was paused, or
+                // begins in the past, goes on from today.
                 if (!removed.Contains(slot.LocalDate)
+                    && slot.EndsAt > now
                     && await WriteAsync(series, slot, sequence, reserved, now, cancellationToken)
                         is { } occurrence)
                 {
@@ -153,11 +175,11 @@ public sealed class EventSeriesExpansionService
         {
             series.RecordMaterialisation(sequence, reached, created.Count, now);
         }
-        else if (!series.HasFurtherDates)
+        else if (before is null && IsOver(series, written, now))
         {
-            // The rule itself has run out — not merely the horizon. Nothing more will ever be
-            // generated, so the series is finished rather than quiet, and saying so is what stops
-            // the sweep reconsidering it on every pass for the rest of the deployment's life.
+            // Nothing more will ever be generated, so the series is finished rather than quiet, and
+            // saying so is what stops the sweep reconsidering it on every pass for the rest of the
+            // deployment's life. Not on the way to a change, which may be what makes it go on.
             series.Complete(now);
         }
 
@@ -168,6 +190,30 @@ public sealed class EventSeriesExpansionService
 
         return created;
     }
+
+    /// <summary>
+    /// Whether none of its occurrences is still to come and the rule has no further date either.
+    /// <para>
+    /// <b>The distinction between "finished" and "as far ahead as we write" — and getting it wrong
+    /// completed every weekly series the moment it was published.</b> An expansion up to the horizon
+    /// that finds nothing means one of two entirely different things: the rule has run out, or the
+    /// dates up to the horizon are already written. This asks the rule on its own, with no horizon,
+    /// which terminates because the expander's walk is bounded.
+    /// </para>
+    /// <para>
+    /// A rule that has run out is not over while people are coming to its dates (24 Dec 2026). The last
+    /// can be months ahead, and a finished series can be neither changed nor called off.
+    /// </para>
+    /// </summary>
+    private static bool IsOver(
+        EventSeries series, IEnumerable<WrittenOccurrence> written, DateTimeOffset now) =>
+        !written.Any(occurrence => occurrence.IsOn && occurrence.StartsAt >= now)
+        && RecurrenceExpander.Expand(
+            series.Recurrence,
+            series.Schedule,
+            series.ExceptionDates,
+            after: series.MaterialisedThrough,
+            maxSlots: 1).Count == 0;
 
     /// <summary>
     /// Stamps one date out of the series template.
@@ -255,11 +301,8 @@ public sealed class EventSeriesExpansionService
 
         occurrence.SetVisibility(series.Visibility, baseRevision: null);
 
-        // A published series announces its dates as they are written. A date already past by the
-        // time the sweep reached it is left as a draft rather than refused: it is a gap in a
-        // calendar, not a failure, and publishing something that already finished would put a stale
-        // date at the top of a discovery feed.
-        if (series.PublishesOccurrences && !schedule.Value.HasEnded(now))
+        // A published series announces its dates as they are written.
+        if (series.PublishesOccurrences)
         {
             occurrence.Publish(now, series.OrganizerUserId);
         }

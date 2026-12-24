@@ -105,11 +105,17 @@ the series' first date. A weekly series that became fortnightly moved its tenth 
 - **A changed pattern counts from now**, or from the named date for "this and future". "Every two weeks"
   is in step with the next date people are coming to, and "ten times" means ten from there.
   `FirstLocalDate` moves with it.
-- **`SeriesSequence` is only a number that was given once.** It is unique within the series and never
-  changes, and it says nothing about the order. Pages are in the order of the calendar, with the number as
-  the tie-break.
+- **`SeriesSequence` is only a number that was given once.** A new occurrence gets the next one and keeps
+  it, and it says nothing about the order. Pages are in the order of the calendar, with the number as the
+  tie-break.
 - **`MaterialisedThrough` is where the writing of further dates goes on.** The numbers no longer say it. A
-  changed pattern clears it, and the days that are taken already are passed over.
+  changed pattern clears it, and the days that are taken already or over are passed over.
+- **"This and future" first writes the days before the named one** that the series still lacks. A series
+  keeps one pattern, one time and one set of words, so afterwards nothing says what those days were to be.
+- **A save writes only what it names.** The occurrences before a named one differ from the series, and a
+  later save of the entire series reaches them too.
+- **A series is finished when its last date has begun**, and not once that date is written, which can be
+  months earlier. A finished series can be neither changed nor called off.
 
 ---
 

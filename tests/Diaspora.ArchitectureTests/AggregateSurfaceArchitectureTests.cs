@@ -121,9 +121,8 @@ public sealed class AggregateSurfaceArchitectureTests
         // somebody else's post back into the text that was typed (ForgetMentionOf).
         ("CommunityPost", 873),
         // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event. 867 until 24 Dec 2026,
-        // when a limit on places could be taken away (UpdateContent) and a changed pattern stopped counting from
-        // the first date, which took a question from the expansion service (HasFurtherDates).
-        ("EventSeries", 877),
+        // when a changed pattern stopped going by the numbers of the dates (GeneratesOccurrences, Rebase).
+        ("EventSeries", 864),
         // 794, and so not on this list, until 22 Dec 2026 (PR 6), when an erasure needed to clear the words and the
         // picture of an ad whose cost stays on the books (HoldsAdvertisersWords, ForgetWords).
         ("AdCampaign", 833),

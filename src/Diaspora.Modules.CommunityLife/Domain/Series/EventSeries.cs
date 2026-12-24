@@ -189,22 +189,7 @@ public sealed class EventSeries
     public bool GeneratesOccurrences =>
         !IsDeleted
         && EventSeriesStatusTransitions.GeneratesOccurrences(Status)
-        && OccurrenceCount < CommunityLifeLimits.MaxSeriesOccurrences
-        && (Recurrence.TotalOccurrences is null || HasFurtherDates);
-
-    /// <summary>
-    /// Whether the rule has a date behind the ones that are written, however far ahead.
-    /// <para>
-    /// <b>The distinction between "finished" and "as far ahead as we write" — and getting it wrong
-    /// completed every weekly series the moment it was published.</b> An expansion up to the horizon
-    /// that finds nothing means one of two entirely different things: the rule has run out, or the
-    /// dates up to the horizon are already written. Only the first is completion. This asks the rule
-    /// on its own, with no horizon, which terminates because the expander's walk is bounded.
-    /// </para>
-    /// </summary>
-    public bool HasFurtherDates =>
-        RecurrenceExpander.Expand(
-            Recurrence, Schedule, ExceptionDates, after: MaterialisedThrough, maxSlots: 1).Count > 0;
+        && OccurrenceCount < CommunityLifeLimits.MaxSeriesOccurrences;
 
     /// <summary>Whether an occurrence written now is announced or drafted.</summary>
     public bool PublishesOccurrences =>
@@ -568,7 +553,9 @@ public sealed class EventSeries
     public Result Resume(DateTimeOffset now, UserId? changedBy) =>
         MoveTo(EventSeriesStatus.Published, now, changedBy, reason: null);
 
-    /// <summary>The rule has run out. Set by the expansion sweep, not by an organizer.</summary>
+    /// <summary>
+    /// The rule has run out and its last date has begun. Set by the expansion, not by an organizer.
+    /// </summary>
     public Result Complete(DateTimeOffset now) =>
         MoveTo(EventSeriesStatus.Completed, now);
 

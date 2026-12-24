@@ -55,15 +55,16 @@ public static class PatternStart
                 ?? RecurrenceExpander.NextDate(series.Recurrence, series.Schedule.FirstLocalDate, from)
                 ?? from;
 
-        var calledOff = written
-            .Where(occurrence => !occurrence.IsOn && !occurrence.LeftThePattern)
+        // The days nothing more comes of: held already, today included, or called off by hand.
+        var over = written
+            .Where(occurrence => !occurrence.IsToCome(now) && !occurrence.LeftThePattern)
             .Select(occurrence => occurrence.Day)
             .Concat(series.Exceptions
                 .Where(exception => exception.Reason != SeriesExceptionReason.Moved)
                 .Select(exception => exception.LocalDate))
             .ToHashSet();
 
-        return RecurrenceExpander.FirstInStep(pattern, reference, from, calledOff);
+        return RecurrenceExpander.FirstInStep(pattern, reference, from, over);
     }
 
     private static DateOnly Earlier(DateOnly day, DateOnly? other) =>
