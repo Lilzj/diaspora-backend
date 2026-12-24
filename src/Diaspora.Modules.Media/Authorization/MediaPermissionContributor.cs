@@ -16,7 +16,8 @@ namespace Diaspora.Modules.Media.Authorization;
 /// </para>
 /// <para>
 /// Reading survives restriction. A suspended member still sees their own screens, and a screen
-/// whose every image 403s is not a suspension — it looks like an outage.
+/// whose every image 403s is not a suspension — it looks like an outage. Uploading does not, with
+/// one exception: a file for an appeal.
 /// </para>
 /// </summary>
 public sealed class MediaPermissionContributor : IPermissionContributor
@@ -64,6 +65,16 @@ public sealed class MediaPermissionContributor : IPermissionContributor
             // The most expensive thing a member can do. Half a gigabyte of storage plus a
             // transcode, and an unverified account is who spends it abusively.
             MinimumTier = AccessTier.Verified
+        };
+
+        yield return new PermissionDefinition(
+            MediaPermissions.UploadForAppeal, Module, "Upload a file for an appeal.")
+        {
+            // Whoever may appeal may show what the appeal is about, and nobody needs that more than somebody who was
+            // suspended (24 Dec 2026). It is no way back to uploading: the file is private, only an appeal takes it
+            // (MediaAsset.IsForAppeal), and one that no appeal takes is deleted after two days.
+            MinimumTier = AccessTier.Limited,
+            GrantedWhenRestricted = true
         };
 
         yield return new PermissionDefinition(

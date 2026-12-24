@@ -71,6 +71,26 @@ public sealed class ReviewFilesTests
         await keeping.Should().ThrowAsync<InvalidOperationException>();
     }
 
+    /// <summary>
+    /// A photo that was uploaded for an appeal is kept for nothing else (24 Dec 2026), so whatever keeps the files is told
+    /// which of the two is asking.
+    /// </summary>
+    [Fact]
+    public async Task A_check_and_an_appeal_each_say_which_of_the_two_they_are()
+    {
+        var photo = MediaFileReference.To(Guid.NewGuid());
+        var check = Check();
+        check.AttachDocument(VerificationDocumentType.Passport, photo, _clock.UtcNow);
+        var appeal = Appeal.File(Member, AppealType.Verification, check.Id.Value.ToString(), "It is mine.", _clock.UtcNow);
+        appeal.AttachEvidence(photo);
+
+        await Files(_shelf).KeepAsync(check);
+        await Files(_shelf).KeepAsync(Check(), check);
+        await Files(_shelf).KeepAsync(appeal);
+
+        _shelf.AskedForAnAppeal.Should().Equal(false, false, true);
+    }
+
     /// <summary>What looks for a file compares the text its row was written with.</summary>
     [Fact]
     public void However_a_client_spells_a_file_its_row_has_the_one_spelling()
@@ -119,9 +139,19 @@ public sealed class ReviewFilesTests
 
         public List<Guid> Kept { get; } = [];
 
+        public List<bool> AskedForAnAppeal { get; } = [];
+
         public Task<bool> KeepAsync(
-            Guid reviewId, Guid uploadedBy, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken) =>
-            Task.FromResult(true);
+            Guid reviewId,
+            Guid uploadedBy,
+            IReadOnlyCollection<Guid> mediaIds,
+            bool isAppeal,
+            CancellationToken cancellationToken)
+        {
+            AskedForAnAppeal.Add(isAppeal);
+
+            return Task.FromResult(true);
+        }
 
         public Task<IReadOnlyList<Guid>> ListKeptAsync(
             DateTimeOffset uploadedBefore, int skip, int take, CancellationToken cancellationToken) =>

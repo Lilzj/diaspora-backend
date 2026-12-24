@@ -46,6 +46,8 @@ public sealed class RequestBodyLimitTests
 
     private const string DirectRoute = "/api/v1/media/uploads/direct";
 
+    private const string AppealRoute = "/api/v1/media/uploads/appeal";
+
     /// <summary>Framing allowance over the payload, as <c>UploadEndpoints</c> declares it.</summary>
     private const long Headroom = 256 * 1024;
 
@@ -226,23 +228,25 @@ public sealed class RequestBodyLimitTests
     }
 
     /// <summary>
-    /// <b>The direct POST is bounded at one whole small file plus framing</b>, and the form reader
-    /// is bounded too.
+    /// <b>A POST that brings a file is bounded at one whole small file plus framing</b>, and the form
+    /// reader is bounded too.
     /// </summary>
     /// <remarks>
-    /// Two limits because this route reads a form: <c>RequestSizeLimit</c> is what the server
+    /// Two limits because these routes read a form: <c>RequestSizeLimit</c> is what the server
     /// enforces as bytes arrive, and <c>MultipartBodyLengthLimit</c> is what <c>ReadFormAsync</c>
-    /// enforces per section. The form reader's own default is 128 MB — far above any body this
-    /// route is allowed to receive — so setting only the first would leave a limit nobody chose
+    /// enforces per section. The form reader's own default is 128 MB — far above any body these
+    /// routes are allowed to receive — so setting only the first would leave a limit nobody chose
     /// sitting behind one somebody did.
     /// </remarks>
-    [Fact]
-    public void The_direct_upload_route_bounds_both_the_body_and_the_form_reader()
+    [Theory]
+    [InlineData(DirectRoute)]
+    [InlineData(AppealRoute)]
+    public void An_upload_that_is_a_form_bounds_both_the_body_and_the_form_reader(string route)
     {
-        Limit(DirectRoute, "POST").Should().Be(
+        Limit(route, "POST").Should().Be(
             MediaLimits.DirectUploadCeiling.Bytes + Headroom);
 
-        Endpoint(DirectRoute, "POST").Metadata
+        Endpoint(route, "POST").Metadata
             .GetMetadata<IFormOptionsMetadata>()!
             .MultipartBodyLengthLimit
             .Should().Be(
@@ -255,9 +259,9 @@ public sealed class RequestBodyLimitTests
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Two read a body as bytes (media upload); four carry JSON whose own content caps exceed
-    /// the global default (guide authoring, official notices). Named individually so that a
-    /// seventh fails here rather than quietly inheriting a larger ceiling, which is how the
+    /// Three read a body as bytes (media upload); four carry JSON whose own content caps exceed
+    /// the global default (guide authoring, official notices). Named individually so that an
+    /// eighth fails here rather than quietly inheriting a larger ceiling, which is how the
     /// first two came to have one nobody had chosen.
     /// </para>
     /// <para>
@@ -266,7 +270,7 @@ public sealed class RequestBodyLimitTests
     /// </para>
     /// </remarks>
     [Fact]
-    public void Exactly_these_six_routes_declare_a_byte_ceiling()
+    public void Exactly_these_seven_routes_declare_a_byte_ceiling()
     {
         var declared = _endpoints
             .Where(endpoint =>
@@ -278,7 +282,7 @@ public sealed class RequestBodyLimitTests
             .ToList();
 
         declared.Should().BeEquivalentTo(
-            [ChunkRoute, DirectRoute, GuideRoute, GuideDraftRoute, NoticeRoute, NoticeByIdRoute],
+            [ChunkRoute, DirectRoute, AppealRoute, GuideRoute, GuideDraftRoute, NoticeRoute, NoticeByIdRoute],
             "a new route that needs more than the global default needs a ceiling chosen for its "
             + "payload, and the way to notice is for this to fail");
     }

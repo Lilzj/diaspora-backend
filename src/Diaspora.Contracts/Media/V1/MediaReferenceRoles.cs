@@ -43,4 +43,10 @@ public static class MediaReferenceRoles
     /// with the member who uploaded it (23 Dec 2026).
     /// </summary>
     public const string VerificationEvidence = "verificationevidence";
+
+    /// <summary>
+    /// What a member uploaded for an appeal, from the moment it is uploaded (24 Dec 2026). Nothing else takes such a
+    /// file: a suspended member may add photos to an appeal, and to nothing they still run.
+    /// </summary>
+    public const string Appeal = "appeal";
 }

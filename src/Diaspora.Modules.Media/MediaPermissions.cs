@@ -27,6 +27,11 @@ public static class MediaPermissions
     /// <summary>Upload video. Costs the most to store and process, so it sits highest.</summary>
     public const string UploadVideo = "media:upload:video";
 
+    /// <summary>
+    /// Upload a file for an appeal (24 Dec 2026). The one upload a suspended member keeps.
+    /// </summary>
+    public const string UploadForAppeal = "media:upload:appeal";
+
     /// <summary>Change an asset's own metadata: alt text, caption, visibility.</summary>
     public const string Manage = "media:manage";
 

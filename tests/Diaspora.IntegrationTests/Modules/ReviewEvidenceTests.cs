@@ -33,12 +33,6 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
 {
     private const string Appeals = "/api/v1/trust/appeals";
 
-    /// <summary>One answer, whether the file is somebody else's, or gone, or never was.</summary>
-    private static readonly Refusal AddItAgain = new(
-        HttpStatusCode.BadRequest,
-        "trust.document.not-found",
-        "We could not find one of the files you added. Please add it again.");
-
     public ReviewEvidenceTests(CustomWebApplicationFactory factory) : base(factory) { }
 
     // ── While somebody still has to look ─────────────────────────────────────────────────────
@@ -266,7 +260,7 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
         {
             var answer = await member.Client.PostAsJsonAsync($"{Verifications}/identity", check, JsonOptions);
 
-            (await Refusal.ReadAsync(answer)).Should().Be(AddItAgain);
+            (await Refusal.ReadAsync(answer)).Should().Be(Refusal.ReviewFileNotFound);
         }
 
         var taken = await Factory.ReadAsync(db => db.Set<VerificationRequest>()
@@ -287,7 +281,7 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
         var answer = await sent.Member.Client.PostAsJsonAsync(
             $"{Verifications}/identity", Naming(theirs, sent.Selfie), JsonOptions);
 
-        (await Refusal.ReadAsync(answer)).Should().Be(AddItAgain);
+        (await Refusal.ReadAsync(answer)).Should().Be(Refusal.ReviewFileNotFound);
         (await OpenAsync(sent.Member, sent.Check)).Documents.Should().ContainSingle();
         (await Factory.HolderAsync(theirs)).Should().BeNull();
     }
@@ -302,7 +296,7 @@ public sealed class ReviewEvidenceTests : TrustOutcomeTestBase
 
         var answer = await FileAppealAsync(sent, MediaFileReference.To(own), MediaFileReference.To(theirs));
 
-        (await Refusal.ReadAsync(answer)).Should().Be(AddItAgain);
+        (await Refusal.ReadAsync(answer)).Should().Be(Refusal.ReviewFileNotFound);
         (await OpenAsync(sent.Member, sent.Check)).Verification.Status
             .Should().Be("Rejected", "the answer stands as it did");
         (await Factory.HolderAsync(theirs)).Should().BeNull();

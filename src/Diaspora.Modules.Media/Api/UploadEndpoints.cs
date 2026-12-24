@@ -244,5 +244,50 @@ internal static class UploadEndpoints
             .WithMetadata(new MultipartBodyLimit(MediaLimits.DirectUploadCeiling.Bytes))
             .WithName("UploadMediaDirect")
             .WithSummary("Upload a small file in one request.");
+
+        // The one upload a suspended member has (24 Dec 2026). A route of its own, so that every other one stays closed
+        // to them as it was. It reads the file and no other field of the form: what the file is for is not the
+        // caller's to say.
+        group.MapPost("/uploads/appeal", async (
+                HttpRequest httpRequest,
+                ISender sender,
+                HttpContext context,
+                CancellationToken cancellationToken) =>
+            {
+                var files = httpRequest.HasFormContentType
+                    ? (await httpRequest.ReadFormAsync(cancellationToken)).Files
+                    : null;
+
+                if (files is not { Count: > 0 })
+                {
+                    return PlatformResults.Created(
+                        context,
+                        SharedKernel.Results.Result
+                            .Failure<Contracts.V1.Responses.MediaAssetResponse>(
+                                Domain.Errors.MediaErrors.UploadEmpty));
+                }
+
+                var file = files[0];
+                await using var content = file.OpenReadStream();
+
+                var result = await sender.Send(
+                    new UploadForAppealCommand
+                    {
+                        ContentType = file.ContentType,
+                        FileName = file.FileName,
+                        Content = content
+                    },
+                    cancellationToken);
+
+                return PlatformResults.Created(context, result);
+            })
+            .RequireAuthorization(MediaPolicies.UploadForAppeal)
+            .DisableAntiforgery()
+
+            // The two limits of the route above. A review file's own limit is lower, and is refused in words.
+            .WithMetadata(new RequestSizeLimitAttribute(DirectRequestCeiling))
+            .WithMetadata(new MultipartBodyLimit(MediaLimits.DirectUploadCeiling.Bytes))
+            .WithName("UploadMediaForAppeal")
+            .WithSummary("Upload a file for an appeal. A suspended member may, and nothing but an appeal takes it.");
     }
 }

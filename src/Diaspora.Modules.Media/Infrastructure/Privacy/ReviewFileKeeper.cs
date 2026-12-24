@@ -16,7 +16,7 @@ namespace Diaspora.Modules.Media.Infrastructure.Privacy;
 /// <para>
 /// <b>Everything a check holds is in one role</b>, <see cref="MediaReferenceRoles.VerificationEvidence"/>: shown to
 /// nobody through what it belongs to, and deleted with the member who uploaded it. Which file is the selfie is the
-/// check's to know.
+/// check's to know. A file that was uploaded for an appeal keeps the role that says so.
 /// </para>
 /// </summary>
 public sealed class ReviewFileKeeper : IReviewFileKeeper
@@ -31,9 +31,21 @@ public sealed class ReviewFileKeeper : IReviewFileKeeper
     }
 
     public async Task<bool> KeepAsync(
-        Guid reviewId, Guid uploadedBy, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken = default)
+        Guid reviewId,
+        Guid uploadedBy,
+        IReadOnlyCollection<Guid> mediaIds,
+        bool isAppeal,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mediaIds);
+
+        // Asked before anything is claimed, and of files an appeal already has as well: a second review may share those.
+        if (!isAppeal &&
+            (await _assets.GetManyAsync([.. mediaIds.Distinct().Select(MediaId.From)], cancellationToken))
+                .Any(asset => asset.IsForAppeal))
+        {
+            return false;
+        }
 
         var kept = await _claims.ClaimAsync(
             UserId.From(uploadedBy),

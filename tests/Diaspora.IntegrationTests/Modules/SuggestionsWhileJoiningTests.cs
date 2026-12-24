@@ -182,10 +182,6 @@ public sealed class SuggestionsWhileJoiningTests : TrustOutcomeTestBase
 
     // ── What happens ────────────────────────────────────────────────────────────────────────
 
-    private async Task<Person> SignInAsync(string phone) =>
-        await SignedInAsync(await Api.LoginAsync(
-            new LoginRequest { Email = EmailFor(phone), Password = ValidPassword }));
-
     private async Task<Person> ConfirmPhoneAsync(string phone) =>
         await SignedInAsync(await Api.VerifyPhoneAsync(new VerifyPhoneRequest
         {

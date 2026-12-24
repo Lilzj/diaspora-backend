@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.Contracts.Identity.V1.Events;
+using Diaspora.Contracts.Identity.V1.Requests;
 using Diaspora.Contracts.Identity.V1.Responses;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.Domain.Abstractions;
@@ -27,6 +28,12 @@ namespace Diaspora.IntegrationTests.Common;
 public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
 {
     protected const string Verifications = "/api/v1/trust/verifications";
+
+    /// <summary>The accounts of members, as staff reach them.</summary>
+    protected const string Accounts = "/api/v1/admin/accounts";
+
+    /// <summary>What staff write about an account they stop.</summary>
+    protected const string StaffNote = "Asked three buyers to pay outside the platform.";
 
     protected static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -96,6 +103,35 @@ public abstract class TrustOutcomeTestBase : PooledIdentityTestBase
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         return new Person(id, client);
+    }
+
+    /// <summary>The member, on a session of their own: staff end the ones somebody had when they stop an account.</summary>
+    protected async Task<Person> SignInAsync(string phone)
+    {
+        using var client = Factory.CreateClient();
+
+        var auth = await IdentityApiClient.ReadDataAsync<AuthenticationResponse>(
+            await new IdentityApiClient(client).LoginAsync(
+                new LoginRequest { Email = EmailFor(phone), Password = ValidPassword }));
+
+        return SignedInAs(auth.User.Id, auth.Tokens.AccessToken);
+    }
+
+    // ── What staff do to an account ──────────────────────────────────────────────────────────
+
+    protected Task SuspendAsync(Guid member, Person first, Person second) =>
+        CarryOutAsync($"{Accounts}/{member}/suspend", new { reasonCode = "FraudOrScam", reason = StaffNote }, first, second);
+
+    /// <summary>One member of staff proposes it, and a second confirms it.</summary>
+    protected async Task CarryOutAsync(string route, object request, Person first, Person second)
+    {
+        var proposal = await IdentityApiClient.ReadDataAsync<AccountActionProposalResponse>(
+            await first.Client.PostAsJsonAsync(route, request, JsonOptions));
+
+        await SucceededAsync(await second.Client.PostAsJsonAsync(
+            $"/api/v1/admin/account-actions/{proposal.Id}/confirm", new { note = "Read the reports. Agreed." }, JsonOptions));
+
+        await Factory.DrainOutboxAsync();
     }
 
     // ── Asking about oneself ─────────────────────────────────────────────────────────────────

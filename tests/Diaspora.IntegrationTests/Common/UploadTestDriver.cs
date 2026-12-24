@@ -35,17 +35,42 @@ internal static class UploadTestDriver
     private static readonly byte[] OnePixelPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
 
+    /// <summary>Where a photo for an appeal is uploaded, which is the only place a suspended member may upload to.</summary>
+    public const string ForAppeal = "/api/v1/media/uploads/appeal";
+
     /// <summary>One upload, as the app sends a photograph.</summary>
-    public static async Task<Guid> UploadAsync(this HttpClient client, string kind = "image")
+    public static async Task<Guid> UploadAsync(this HttpClient client, string kind = "image") =>
+        await IdOfAsync(await client.SendPhotoAsync("/api/v1/media/uploads/direct", ("kind", kind)));
+
+    /// <summary>A photograph for an appeal.</summary>
+    public static async Task<Guid> UploadForAppealAsync(this HttpClient client) =>
+        await IdOfAsync(await client.SendPhotoAsync(ForAppeal));
+
+    /// <summary>A photograph in a form, with the other fields a test wants in it, and the answer.</summary>
+    public static Task<HttpResponseMessage> SendPhotoAsync(
+        this HttpClient client, string route, params (string Name, string Value)[] fields) =>
+        client.SendFileAsync(route, OnePixelPng, fields);
+
+    /// <summary>The same with any bytes, under the name of a photograph.</summary>
+    public static async Task<HttpResponseMessage> SendFileAsync(
+        this HttpClient client, string route, byte[] bytes, params (string Name, string Value)[] fields)
     {
         using var form = new MultipartFormDataContent();
-        using var file = new ByteArrayContent(OnePixelPng);
+        using var file = new ByteArrayContent(bytes);
 
         file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         form.Add(file, "file", "pixel.png");
-        form.Add(new StringContent(kind), "kind");
 
-        var uploaded = await client.PostAsync("/api/v1/media/uploads/direct", form);
+        foreach (var (name, value) in fields)
+        {
+            form.Add(new StringContent(value), name);
+        }
+
+        return await client.PostAsync(route, form);
+    }
+
+    private static async Task<Guid> IdOfAsync(HttpResponseMessage uploaded)
+    {
         uploaded.StatusCode.Should().Be(HttpStatusCode.Created, await uploaded.Content.ReadAsStringAsync());
 
         return (await IdentityApiClient.ReadDataAsync<Uploaded>(uploaded)).MediaId;
@@ -210,6 +235,9 @@ internal sealed record Refusal(HttpStatusCode Status, string? Code, string? Word
         HttpStatusCode.BadRequest,
         "media.named-file.not-found",
         "We could not find one of the files you added. Please add it again.");
+
+    /// <summary>The same on a check or an appeal: one answer, whether it is somebody else's, or gone, or never was.</summary>
+    public static readonly Refusal ReviewFileNotFound = FileNotFound with { Code = "trust.document.not-found" };
 
     public static async Task<Refusal> ReadAsync(HttpResponseMessage response)
     {

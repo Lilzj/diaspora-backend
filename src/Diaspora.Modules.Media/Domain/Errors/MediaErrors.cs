@@ -103,6 +103,10 @@ public static class MediaErrors
         MediaErrorCodes.UploadQuotaExceeded,
         "You have too many uploads in progress. Finish or cancel one first.");
 
+    public static readonly Error TooManyWaitingForAppeal = Error.RateLimited(
+        MediaErrorCodes.TooManyWaitingForAppeal,
+        "You have added too many photos without sending an appeal. Send it with the ones you have, or try again in two days.");
+
     public static Error ChunkTooSmall(ByteSize minimum) => Error.Validation(
         MediaErrorCodes.UploadChunkSizeInvalid,
         $"Every part except the last must be at least {minimum}.");
