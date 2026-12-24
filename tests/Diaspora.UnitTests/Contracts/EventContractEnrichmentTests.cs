@@ -17,6 +17,8 @@ using ListingPublishedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Event
 using ListingUpdatedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.ListingUpdatedIntegrationEvent;
 using MarketplaceReservationCancelled = Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent;
 using OfferRejectedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.OfferRejectedIntegrationEvent;
+using PlacementActivatedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.PlacementActivatedIntegrationEvent;
+using PlacementEndedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.PlacementEndedIntegrationEvent;
 
 namespace Diaspora.UnitTests.Contracts;
 
@@ -388,6 +390,16 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 24 Dec 2026 appended so that whoever is told that one paid placement started or ended can say what that
+    /// means for whoever paid: more of the same, or one that never ran. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] PlacementEnrichments =
+    [
+        (typeof(PlacementActivatedIntegrationEvent), "IsRenewal"),
+        (typeof(PlacementEndedIntegrationEvent), "HasRun")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -403,6 +415,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(CreatorAnswerEnrichments)
                      .Concat(CardEnrichments)
                      .Concat(FreeAgainEnrichments)
+                     .Concat(PlacementEnrichments)
                      .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;

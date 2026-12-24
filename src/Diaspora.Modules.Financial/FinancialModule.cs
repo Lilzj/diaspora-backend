@@ -165,6 +165,7 @@ public sealed class FinancialModule : IPlatformModule
         services.AddScoped<Diaspora.Contracts.Financial.V1.Giving.ICampaignAnalyticsSource, Application.Campaigns.CampaignAnalyticsSource>();
         services.AddScoped<Diaspora.Contracts.Financial.V1.Entitlements.IMemberEntitlementReader, Application.Services.MemberEntitlementReader>();
         services.AddScoped<Diaspora.Contracts.Financial.V1.Monetization.IMonetizationOfferSource, Application.Services.MonetizationOfferSource>();
+        services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IRunningPlacementReader, Application.Services.RunningPlacementReader>();
         services.AddScoped<IDonationRepository, DonationRepository>();
         services.AddScoped<IContributionFundRepository, ContributionFundRepository>();
         services.AddScoped<ICommunityContributionRepository, CommunityContributionRepository>();
@@ -223,6 +224,9 @@ public sealed class FinancialModule : IPlatformModule
         services.AddScoped<MemberCurrency>();
         services.AddScoped<Extensibility.Currency.IMemberCurrency>(
             provider => provider.GetRequiredService<MemberCurrency>());
+
+        // What a payment means for the placement it was for. Every way of paying for one, and of ending one, asks it.
+        services.AddScoped<PlacementSettlement>();
 
         // Drives a payment through a gateway and writes what happened into the ledger.
         services.AddScoped<PaymentProcessor>();

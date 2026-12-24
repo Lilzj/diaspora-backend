@@ -177,8 +177,13 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
     /// <summary>
     /// Puts the placement into force and announces it.
     /// <para>
-    /// Called when the payment captures, never before. A placement activated on authorisation is a
-    /// placement somebody gets for free when the authorisation later fails.
+    /// Called once it is paid for and its day has come (<see cref="IsDue"/>), never before. A placement
+    /// activated on authorisation is a placement somebody gets for free when the authorisation later
+    /// fails, and one activated ahead of its day has nothing left to announce when the day comes.
+    /// </para>
+    /// <para>
+    /// <b>It has all its days from now on</b> (24 Dec 2026). A payment can take days to arrive, and the
+    /// sweep only looks once in a while. Neither is the buyer's to pay for.
     /// </para>
     /// </summary>
     public void Activate(DateTimeOffset now)
@@ -204,39 +209,36 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
                 FinancialErrorCodes.PlacementNotActive);
         }
 
+        if (!Window.HasStarted(now))
+        {
+            throw new DomainException(
+                "That placement starts later.",
+                FinancialErrorCodes.PlacementNotActive);
+        }
+
+        Window = Window.StartingAt(now);
         Status = PlacementStatus.Active;
         ActivatedAt = now;
         Touch(now);
-
-        RaiseDomainEvent(new PlacementActivatedDomainEvent
-        {
-            PlacementId = Id,
-            SubjectType = Subject.SubjectType,
-            SubjectId = Subject.SubjectId,
-            Kind = Kind,
-            PurchasedByUserId = PurchasedByUserId,
-            PriorityWeight = PriorityWeight,
-            ProductCode = ProductCode,
-            CountryCode = CountryCode,
-            StartsAt = Window.StartsAt,
-            EndsAt = Window.EndsAt,
-            ActivatedAt = now
-        });
+        Announce(now);
     }
 
     /// <summary>
     /// Extends the window. What renewing does.
     /// <para>
     /// <b>Extends rather than opening a second placement, and that is the difference the member's
-    /// money notices.</b> B15 refuses overlapping placements over one subject, so buying the same
-    /// product again while one is running produces either a refusal or a second window that starts
-    /// when the first ends. Extending the one that exists is what "renew" was always supposed to
-    /// mean.
+    /// money notices.</b> Buying the same product again while one is running produces a second window,
+    /// and unless the buyer picks its day, the two run side by side. Extending the one that exists is
+    /// what "renew" was always supposed to mean.
     /// </para>
     /// <para>
     /// The new end is measured from the current end when the window is still open and from now when
     /// it has already closed, so renewing early does not throw away the days that remain and renewing
-    /// late does not silently backdate.
+    /// late does not silently backdate. One that is paused or starts later has used none of its days
+    /// since, whatever its window says.
+    /// </para>
+    /// <para>
+    /// Announced, because a ranking honours the end it was told and nothing else (24 Dec 2026).
     /// </para>
     /// </summary>
     public void Extend(int additionalDays, DateTimeOffset now)
@@ -250,18 +252,31 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
                 FinancialErrorCodes.PlacementNotActive);
         }
 
-        var from = Window.EndsAt is { } end && end > now ? end : now;
+        var isWaiting = Status is PlacementStatus.Paused or PlacementStatus.Scheduled;
+        var from = Window.EndsAt is { } end && (isWaiting || end > now) ? end : now;
 
         Window = DateWindow.Create(Window.StartsAt, from.AddDays(additionalDays));
-
-        if (Status == PlacementStatus.Expired)
-        {
-            Status = PlacementStatus.Active;
-        }
 
         // A window that moved is a window worth warning about again.
         ExpiryAnnouncedFor = null;
         Touch(now);
+
+        if (isWaiting)
+        {
+            return;
+        }
+
+        var isRenewal = Status == PlacementStatus.Active;
+
+        if (!isRenewal)
+        {
+            Status = PlacementStatus.Active;
+            ActivatedAt = now;
+            EndedAt = null;
+            EndReason = null;
+        }
+
+        Announce(now, isRenewal);
     }
 
     /// <summary>
@@ -291,17 +306,7 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
         Status = PlacementStatus.Paused;
         PausedAt = now;
         Touch(now);
-
-        RaiseDomainEvent(new PlacementEndedDomainEvent
-        {
-            PlacementId = Id,
-            SubjectType = Subject.SubjectType,
-            SubjectId = Subject.SubjectId,
-            Kind = Kind,
-            Status = PlacementStatus.Paused,
-            PurchasedByUserId = PurchasedByUserId,
-            EndedAt = now
-        });
+        AnnounceEnd(now);
     }
 
     /// <summary>
@@ -379,42 +384,35 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
         return true;
     }
 
-    /// <summary>Starts delivery again and gives back the paused days. Both resumes end here.</summary>
+    /// <summary>
+    /// Starts delivery again and gives back the paused days. Both resumes end here.
+    /// <para>
+    /// One that never ran goes back to waiting: it has all its days still, and whether it may start is
+    /// a question about its payment, which this cannot answer.
+    /// </para>
+    /// </summary>
     private void ResumeClock(DateTimeOffset now)
     {
         var paused = PausedAt is { } from && now > from ? now - from : TimeSpan.Zero;
 
         PausedDuration += paused;
         PausedAt = null;
+        ExpiryAnnouncedFor = null;
+        Touch(now);
+
+        if (ActivatedAt is null || !Window.HasStarted(now))
+        {
+            Status = PlacementStatus.Scheduled;
+            return;
+        }
 
         if (Window.EndsAt is { } end)
         {
             Window = DateWindow.Create(Window.StartsAt, end + paused);
         }
 
-        Status = Window.HasStarted(now) ? PlacementStatus.Active : PlacementStatus.Scheduled;
-        ExpiryAnnouncedFor = null;
-        Touch(now);
-
-        if (Status != PlacementStatus.Active)
-        {
-            return;
-        }
-
-        RaiseDomainEvent(new PlacementActivatedDomainEvent
-        {
-            PlacementId = Id,
-            SubjectType = Subject.SubjectType,
-            SubjectId = Subject.SubjectId,
-            Kind = Kind,
-            PurchasedByUserId = PurchasedByUserId,
-            PriorityWeight = PriorityWeight,
-            ProductCode = ProductCode,
-            CountryCode = CountryCode,
-            StartsAt = Window.StartsAt,
-            EndsAt = Window.EndsAt,
-            ActivatedAt = now
-        });
+        Status = PlacementStatus.Active;
+        Announce(now);
     }
 
     /// <summary>Records the buyer's renewal preference. Changes nothing about the current window.</summary>
@@ -449,9 +447,9 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
         return true;
     }
 
-    /// <summary>Whether the window closes within a lead time and nothing has said so.</summary>
+    /// <summary>Whether it runs, its window closes within a lead time and nothing has said so.</summary>
     public bool IsExpiringWithin(TimeSpan lead, DateTimeOffset moment) =>
-        Status is PlacementStatus.Active or PlacementStatus.Scheduled
+        Status == PlacementStatus.Active
         && Window.EndsAt is { } end
         && end > moment
         && end - moment <= lead
@@ -469,9 +467,9 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
     public bool IsInForce(DateTimeOffset moment) =>
         Status == PlacementStatus.Active && Window.Contains(moment);
 
-    /// <summary>Whether the window has closed and nothing has said so yet.</summary>
+    /// <summary>Whether it has used up its days and nothing has said so yet.</summary>
     public bool HasLapsed(DateTimeOffset moment) =>
-        Status is PlacementStatus.Active or PlacementStatus.Scheduled && Window.HasEnded(moment);
+        Status == PlacementStatus.Active && Window.HasEnded(moment);
 
     /// <summary>Whether the window has opened and the placement is still only scheduled.</summary>
     public bool IsDue(DateTimeOffset moment) =>
@@ -506,18 +504,38 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
         }
 
         Touch(now);
+        AnnounceEnd(now);
+    }
 
+    private void Announce(DateTimeOffset now, bool isRenewal = false) =>
+        RaiseDomainEvent(new PlacementActivatedDomainEvent
+        {
+            PlacementId = Id,
+            SubjectType = Subject.SubjectType,
+            SubjectId = Subject.SubjectId,
+            Kind = Kind,
+            PurchasedByUserId = PurchasedByUserId,
+            PriorityWeight = PriorityWeight,
+            ProductCode = ProductCode,
+            CountryCode = CountryCode,
+            StartsAt = Window.StartsAt,
+            EndsAt = Window.EndsAt,
+            ActivatedAt = now,
+            IsRenewal = isRenewal
+        });
+
+    private void AnnounceEnd(DateTimeOffset now) =>
         RaiseDomainEvent(new PlacementEndedDomainEvent
         {
             PlacementId = Id,
             SubjectType = Subject.SubjectType,
             SubjectId = Subject.SubjectId,
             Kind = Kind,
-            Status = status,
+            Status = Status,
             PurchasedByUserId = PurchasedByUserId,
-            EndedAt = now
+            EndedAt = now,
+            HasRun = ActivatedAt is not null
         });
-    }
 
     private void Touch(DateTimeOffset now)
     {

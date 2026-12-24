@@ -91,11 +91,10 @@ public sealed class MonetizationPurchase : AggregateRoot<MonetizationPurchaseId>
     /// Set when this purchase renews an existing placement rather than granting a new one.
     /// <para>
     /// <b>The one bit that tells the capture handler to extend rather than activate.</b> Renewing has
-    /// to produce a longer window on the placement that exists, not a second placement — B15 refuses
-    /// overlapping placements, so a renewal that created one would either be refused or start when the
-    /// first ended, and neither is what "renew" means. Storing the days here rather than re-deriving
-    /// them from the product at capture time keeps the renewal honest if the product is repriced or
-    /// retired in between.
+    /// to produce a longer window on the placement that exists, not a second placement, which would run
+    /// beside the first and use up its days at the same time. Storing the days here rather than
+    /// re-deriving them from the product at capture time keeps the renewal honest if the product is
+    /// repriced or retired in between.
     /// </para>
     /// </summary>
     public int? RenewalDays { get; private set; }

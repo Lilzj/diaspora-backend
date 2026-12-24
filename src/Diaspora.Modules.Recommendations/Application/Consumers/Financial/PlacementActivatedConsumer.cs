@@ -1,6 +1,6 @@
 using Diaspora.Contracts.Financial.V1.Events;
+using Diaspora.Contracts.Financial.V1.Placements;
 using Diaspora.Modules.Recommendations.Application.Projection;
-using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
 
 namespace Diaspora.Modules.Recommendations.Application.Consumers.Financial;
@@ -27,29 +27,17 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Financial;
 /// paid, which is a personalization profile shaped by spending rather than by reading.
 /// </para>
 /// </summary>
-public sealed class PlacementActivatedConsumer
-    : RecommendationEventConsumer<PlacementActivatedIntegrationEvent>
+public sealed class PlacementActivatedConsumer : PlacementConsumer<PlacementActivatedIntegrationEvent>
 {
-    public PlacementActivatedConsumer(CandidateProjector projector, ISignalStore signals)
-        : base(projector, signals) { }
+    public PlacementActivatedConsumer(
+        CandidateProjector projector, ISignalStore signals, IRunningPlacementReader placements)
+        : base(projector, signals, placements) { }
 
-    protected override SignalSource Source => SignalSource.Financial;
-
-    protected override async Task HandleAsync(
+    protected override Task HandleAsync(
         PlacementActivatedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        if (PlacementSubjectMap.Translate(integrationEvent.SubjectType) is not { } targetType)
-        {
-            return;
-        }
-
-        await Projector.PromoteAsync(
-            targetType,
-            integrationEvent.SubjectId,
-            integrationEvent.PriorityWeight,
-            integrationEvent.EndsAt,
-            cancellationToken);
+        return FollowAsync(integrationEvent.SubjectType, integrationEvent.SubjectId, cancellationToken);
     }
 }

@@ -2,8 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Placements;
+using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Infrastructure.Gateways;
+using Diaspora.Platform.Messaging.Outbox.Model;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using static Diaspora.IntegrationTests.Common.ListingsTestDriver;
 
@@ -57,7 +63,7 @@ public sealed class PlacementTimingTests : PlacementTestBase
         await (what switch
         {
             "is declined" => ProviderReportsAsync("failed", unpaid),
-            "is called off" => seller.SendAsync($"{Financial}/payment-intents/{unpaid.Payment}/cancel", new { }),
+            "is called off" => CancelPaymentAsync(seller, unpaid),
             "runs out" => Task.CompletedTask,
             _ => throw new ArgumentOutOfRangeException(nameof(what), what, "Not a way for a payment to end.")
         });
@@ -68,6 +74,22 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await DaysForwardAsync(bicycle)).Should().Be(22);
         (await DaysForwardAsync(lamp)).Should().Be(0);
         (await ToldAsync(seller)).Should().Equal("Your Premium is live");
+    }
+
+    /// <summary>A purchase from before 24 Dec 2026 was not closed together with its payment.</summary>
+    [Fact]
+    public async Task What_a_payment_left_open_when_it_ended_is_closed()
+    {
+        var (seller, bicycle, lamp) = await SellerOfTwoAsync();
+        var waiting = await BuyAsync(seller, bicycle);
+        var leftOpen = await BuyAsync(seller, lamp);
+        await CancelPaymentAsync(seller, leftOpen);
+        await OpenAgainAsync(leftOpen);
+
+        await PlatformLooksAsync();
+
+        (await StatusesAsync(seller, waiting, leftOpen)).Should().Equal("Scheduled", "Cancelled");
+        (await PurchasesAsync(seller, waiting, leftOpen)).Should().Equal("Pending", "Cancelled");
     }
 
     [Fact]
@@ -84,6 +106,37 @@ public sealed class PlacementTimingTests : PlacementTestBase
         await PlatformLooksAsync();
 
         (await StatusesAsync(seller, first, next, only)).Should().Equal("Expired", "Active", "Expired");
+        (await DaysForwardAsync(bicycle)).Should().Be(7);
+        (await DaysForwardAsync(lamp)).Should().Be(0);
+    }
+
+    /// <summary>One that is bought meanwhile is weaker and ends sooner, and the first goes on after it.</summary>
+    [Fact]
+    public async Task The_strongest_promotion_counts_while_several_run()
+    {
+        var (seller, bicycle, lamp) = await SellerOfTwoAsync();
+        await BuyAndPayAsync(seller, bicycle, product: ItemMonth);
+        await BuyAndPayAsync(seller, bicycle);
+        await BuyAndPayAsync(seller, lamp);
+
+        (await DaysForwardAsync(bicycle)).Should().Be(30);
+        (await DaysForwardAsync(lamp)).Should().Be(7);
+    }
+
+    /// <summary>A message can arrive twice, and what it says can be over by then.</summary>
+    [Fact]
+    public async Task What_is_heard_again_about_a_promotion_that_has_ended_changes_nothing()
+    {
+        var (seller, bicycle, lamp) = await SellerOfTwoAsync();
+        var before = await BuyAndPayAsync(seller, bicycle);
+        var over = await BuyAndPayAsync(seller, lamp);
+        await CallOffAsync(seller, before);
+        await CallOffAsync(seller, over);
+        await BuyAndPayAsync(seller, bicycle);
+
+        await HearAgainAsync(before);
+        await HearAgainAsync(over);
+
         (await DaysForwardAsync(bicycle)).Should().Be(7);
         (await DaysForwardAsync(lamp)).Should().Be(0);
     }
@@ -128,30 +181,70 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await DaysForwardAsync(lamp)).Should().Be(unrenewed);
     }
 
-    /// <summary>The page it is paid on may still be open, so its provider can hold the money after that.</summary>
-    [Fact]
-    public async Task Nobody_is_charged_for_a_promotion_that_has_ended()
+    /// <summary>What was paid for before is still paid for.</summary>
+    [Theory]
+    [InlineData("is declined", "Failed")]
+    [InlineData("is called off", "Cancelled")]
+    [InlineData("is returned", "Refunded")]
+    public async Task A_promotion_runs_on_when_the_payment_for_more_days(string what, string purchase)
+    {
+        var (seller, bicycle, _) = await SellerOfTwoAsync();
+        var running = await BuyAndPayAsync(seller, bicycle);
+        var more = await RenewAsync(seller, running);
+
+        await (what switch
+        {
+            "is declined" => ProviderReportsAsync("failed", more),
+            "is called off" => CancelPaymentAsync(seller, more),
+            "is returned" => PayAndReturnAsync(more),
+            _ => throw new ArgumentOutOfRangeException(nameof(what), what, "Not a way for a payment to end.")
+        });
+        await Factory.DrainOutboxAsync();
+
+        (await StatusesAsync(seller, running)).Should().Equal("Active");
+        (await PurchasesAsync(seller, running, more)).Should().Equal("Completed", purchase);
+        (await DaysForwardAsync(bicycle)).Should().BeGreaterThanOrEqualTo(7);
+    }
+
+    /// <summary>
+    /// The page it is paid on may still be open, so its provider can hold the money after that, and is asked to let go
+    /// of it. When the provider does not answer, the payment stays open for somebody to look at.
+    /// </summary>
+    [Theory]
+    [InlineData(MoneyAtProvider.Held, "Applied", "Cancelled")]
+    [InlineData(MoneyAtProvider.Lapsed, "Applied", "Cancelled")]
+    [InlineData(MoneyAtProvider.Unknown, "CaptureFailed", "Authorized")]
+    public async Task Nobody_is_charged_for_a_promotion_that_has_ended(
+        MoneyAtProvider money, string outcome, string payment)
     {
         var (seller, bicycle, lamp) = await SellerOfTwoAsync();
         var wanted = await BuyAsync(seller, bicycle);
         var calledOff = await BuyAsync(seller, lamp);
         await CallOffAsync(seller, calledOff);
+        Factory.Provider.Has(calledOff.Payment, money);
 
         var opened = await seller.PostAsync($"{Financial}/payment-intents/{calledOff.Payment}/authorize", new { });
         opened.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await opened.Content.ReadAsStringAsync()).Should().Contain("You have not been charged");
 
-        await ProviderReportsAsync("authorized", wanted);
-        await ProviderReportsAsync("authorized", calledOff);
+        (await ProviderReportsAsync("authorized", wanted)).Should().Be("Applied");
+        (await ProviderReportsAsync("authorized", calledOff)).Should().Be(outcome);
 
         (await StatusesAsync(seller, wanted, calledOff)).Should().Equal("Active", "Cancelled");
-        (await PaymentsAsync(seller, wanted, calledOff)).Should().Equal("Captured", "Cancelled");
+        (await PaymentsAsync(seller, wanted, calledOff)).Should().Equal("Captured", payment);
         (await PurchasesAsync(seller, wanted, calledOff)).Should().Equal("Completed", "Cancelled");
-        SimulatedPaymentGateway.Voided.Should().Contain(calledOff.Payment).And.NotContain(wanted.Payment);
+        SimulatedPaymentGateway.Voided.Should().NotContain(wanted.Payment);
+        SimulatedPaymentGateway.Voided.Contains(calledOff.Payment).Should().Be(money is MoneyAtProvider.Held);
     }
 
-    [Fact]
-    public async Task Money_that_was_taken_for_a_promotion_that_has_ended_waits_for_staff_to_return_it()
+    /// <summary>
+    /// The provider says that it has taken the money. Or it says once more that it holds it, because nothing came of
+    /// that here the first time, and it has taken the money since.
+    /// </summary>
+    [Theory]
+    [InlineData("captured")]
+    [InlineData("authorized")]
+    public async Task Money_that_was_taken_for_a_promotion_that_has_ended_waits_for_staff_to_return_it(string report)
     {
         var (seller, bicycle, lamp) = await SellerOfTwoAsync();
         var wanted = await BuyAsync(seller, bicycle);
@@ -159,14 +252,19 @@ public sealed class PlacementTimingTests : PlacementTestBase
 
         foreach (var bought in new[] { wanted, calledOff })
         {
-            await seller.SendAsync($"{Financial}/payment-intents/{bought.Payment}/authorize", new { });
+            if (report == "captured")
+            {
+                await seller.SendAsync($"{Financial}/payment-intents/{bought.Payment}/authorize", new { });
+            }
+
+            Factory.Provider.Has(bought.Payment, MoneyAtProvider.Taken);
         }
 
         await CallOffAsync(seller, calledOff);
 
         foreach (var bought in new[] { wanted, calledOff })
         {
-            (await ProviderReportsAsync("captured", bought)).Should().Be("Applied");
+            (await ProviderReportsAsync(report, bought)).Should().Be("Applied");
         }
 
         (await StatusesAsync(seller, wanted, calledOff)).Should().Equal("Active", "Cancelled");
@@ -241,6 +339,39 @@ public sealed class PlacementTimingTests : PlacementTestBase
 
     private static async Task CallOffAsync(ListingPerson buyer, BoughtPlacement bought) =>
         await DataAsync(await buyer.Client.DeleteAsync($"{Financial}/placements/{bought.Id}"));
+
+    private static async Task CancelPaymentAsync(ListingPerson buyer, BoughtPlacement bought) =>
+        await buyer.SendAsync($"{Financial}/payment-intents/{bought.Payment}/cancel", new { });
+
+    private async Task PayAndReturnAsync(BoughtPlacement bought)
+    {
+        await PayAsync(bought);
+        await ProviderReportsAsync("refunded", bought);
+    }
+
+    /// <summary>Everything about a promotion is delivered once more, as after a stop in the middle of a delivery.</summary>
+    private async Task HearAgainAsync(BoughtPlacement bought)
+    {
+        var id = bought.Id.ToString();
+
+        await Factory.ChangeAsync(db => db.Set<OutboxMessage>()
+            .Where(message => message.Payload.Contains(id))
+            .ExecuteUpdateAsync(row => row.SetProperty(message => message.State, OutboxState.Pending)));
+        (await Factory.DrainOutboxAsync()).Should().BeGreaterThan(0);
+    }
+
+    private Task OpenAgainAsync(BoughtPlacement bought)
+    {
+        var id = PlacementId.From(bought.Id);
+
+        return Factory.ChangeAsync(async db =>
+        {
+            await db.Set<MonetizationPurchase>().Where(row => row.PlacementId == id)
+                .ExecuteUpdateAsync(row => row.SetProperty(one => one.Status, PurchaseStatus.Pending));
+            await db.Set<Placement>().Where(row => row.Id == id)
+                .ExecuteUpdateAsync(row => row.SetProperty(one => one.Status, PlacementStatus.Scheduled));
+        });
+    }
 
     /// <summary>The same week for nothing, which staff can offer.</summary>
     private async Task<string> FreeWeekAsync()

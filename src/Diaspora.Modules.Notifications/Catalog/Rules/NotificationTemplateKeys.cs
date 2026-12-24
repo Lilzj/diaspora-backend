@@ -311,6 +311,9 @@ public static class NotificationTemplateKeys
     public const string SubscriptionEnded = "billing.subscription.ended";
     public const string PlacementActivated = "billing.placement.activated";
     public const string PlacementEnded = "billing.placement.ended";
+
+    /// <summary>A placement that was paid for and ended before its first day (24 Dec 2026).</summary>
+    public const string PlacementNotStarted = "billing.placement.not-started";
     public const string DonationReceipt = "billing.donation.receipt";
     public const string ContributionReceipt = "billing.contribution.receipt";
     public const string WalletStatusChanged = "billing.wallet.status";

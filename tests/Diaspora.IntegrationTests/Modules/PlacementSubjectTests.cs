@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.Moderation.V1;
@@ -42,7 +43,7 @@ public sealed class PlacementSubjectTests : PlacementTestBase
     [InlineData("item", "is removed")]
     [InlineData("item", "is deleted")]
     [InlineData("item", "is sold")]
-    [InlineData("business", "is closed")]
+    [InlineData("business", "is closed for good")]
     [InlineData("organisation", "is removed")]
     [InlineData("organisation", "is deleted")]
     [InlineData("guide", "is removed")]
@@ -69,6 +70,7 @@ public sealed class PlacementSubjectTests : PlacementTestBase
     [Theory]
     [InlineData("event", "goes back to a draft")]
     [InlineData("event", "is hidden by staff and put back")]
+    [InlineData("business", "is closed and opens again")]
     [InlineData("organisation", "is for its members only")]
     [InlineData("organisation", "is hidden by staff and put back")]
     public async Task A_promotion_is_kept_when_its(string thing, string what)
@@ -87,6 +89,7 @@ public sealed class PlacementSubjectTests : PlacementTestBase
                 IsModerationAction = false,
                 ArchivedAt = DateTimeOffset.UtcNow
             }),
+            "is closed and opens again" => CloseAndOpenAgainAsync(owner, promoted),
             "is for its members only" => owner.Client.PatchAsJsonAsync(
                 $"{CommunityLife}/organizations/{promoted.Id}", new { visibility = "Private" }, JsonOptions),
             "is hidden by staff and put back" => HideAndPutBackAsync(owner, promoted),
@@ -111,6 +114,29 @@ public sealed class PlacementSubjectTests : PlacementTestBase
 
         (await ToldAsync(owner)).Skip(2).Should().BeEquivalentTo(
             "Your Boost has finished", "Your Boost has finished", "Your Boost will not start");
+    }
+
+    /// <summary>Whoever had one that ran out can buy more days, and nobody is charged for them once it is gone.</summary>
+    [Fact]
+    public async Task More_days_that_are_not_paid_for_are_closed_with_what_they_were_for()
+    {
+        var (seller, bicycle, lamp) = await SellerOfTwoAsync();
+        var (goes, stays) = await AgoAsync(
+            TimeSpan.FromDays(8), async () => (await BuyAndPayAsync(seller, bicycle), await BuyAndPayAsync(seller, lamp)));
+        await PlatformLooksAsync();
+        var moreOfWhatGoes = await RenewAsync(seller, goes);
+        var moreOfWhatStays = await RenewAsync(seller, stays);
+
+        await LeaveAsync(seller, bicycle, "is removed");
+        await Factory.DrainOutboxAsync();
+
+        (await PurchasesAsync(seller, moreOfWhatGoes, moreOfWhatStays)).Should().Equal("Cancelled", "Pending");
+        (await seller.PostAsync($"{Financial}/payment-intents/{moreOfWhatGoes.Payment}/authorize", new { }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        await PayAsync(moreOfWhatStays);
+
+        (await StatusesAsync(seller, goes, stays)).Should().Equal("Expired", "Active");
     }
 
     private static async Task<PromotedThing> PublishAsync(ListingPerson owner, string thing)
@@ -168,7 +194,7 @@ public sealed class PlacementSubjectTests : PlacementTestBase
             "is filled" => owner.SendAsync($"{at}/close", new { outcome = "filled" }),
             "is let" => owner.SendAsync($"{at}/occupied", new { units = 1 }),
             "is sold" => (await BuyerAsync()).BuyItemAsync(owner, thing.Id),
-            "is closed" => CloseBusinessAsync(owner, at),
+            "is closed for good" => ChangeBusinessAsync(owner, thing, "Archived"),
             _ => throw new ArgumentOutOfRangeException(nameof(what), what, "Not a way for that to go away.")
         });
     }
@@ -176,14 +202,21 @@ public sealed class PlacementSubjectTests : PlacementTestBase
     private static async Task DeleteAsync(ListingPerson owner, string at) =>
         await DataAsync(await owner.Client.DeleteAsync(at));
 
-    private static async Task CloseBusinessAsync(ListingPerson owner, string at) =>
-        await DataAsync(await owner.Client.PutAsJsonAsync($"{at}/status", new { status = "Archived" }, JsonOptions));
+    private static async Task ChangeBusinessAsync(ListingPerson owner, PromotedThing business, string status) =>
+        await DataAsync(await owner.Client.PutAsJsonAsync(
+            $"/api/v1/providers/{business.Id}/status", new { status }, JsonOptions));
 
-    /// <summary>An event was this morning, and the platform has looked since.</summary>
+    private static async Task CloseAndOpenAgainAsync(ListingPerson owner, PromotedThing business)
+    {
+        await ChangeBusinessAsync(owner, business, "Closed");
+        await ChangeBusinessAsync(owner, business, "Active");
+    }
+
+    /// <summary>An event was yesterday, and the platform has looked since.</summary>
     private async Task TakePlaceAsync(Guid thing)
     {
         var id = CommunityEventId.From(thing);
-        var began = DateTimeOffset.UtcNow.AddHours(-6);
+        var began = DateTimeOffset.UtcNow.AddDays(-1);
 
         await Factory.ChangeAsync(async db =>
         {

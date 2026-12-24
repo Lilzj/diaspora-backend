@@ -33,6 +33,27 @@ public interface IMonetizationPurchaseRepository
         int take,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Whether a payment comes too late: its purchase was closed unpaid, or the placement it was to buy has ended.
+    /// Taking the money would sell nothing. No for a payment that is not for a purchase.
+    /// <para>
+    /// Nothing is loaded for it. The provider can take its time after this question, and whoever settles the payment
+    /// has to read the rows as they are by then.
+    /// </para>
+    /// </summary>
+    Task<bool> IsTooLateAsync(PaymentIntentId payment, CancellationToken cancellationToken = default);
+
+    /// <summary>What still waits for its payment over any of these placements: their own purchase, or more days.</summary>
+    Task<IReadOnlyList<MonetizationPurchase>> ListUnpaidAsync(
+        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Purchases that still wait for a payment that has failed, was called off or ran out, oldest first.
+    /// Nothing closed a purchase with its payment before 24 Dec 2026.
+    /// </summary>
+    Task<IReadOnlyList<MonetizationPurchase>> ListAbandonedAsync(
+        int take, CancellationToken cancellationToken = default);
+
     /// <summary>Whether this subject has ever bought this product. The one-time-only rule.</summary>
     Task<bool> HasCompletedPurchaseAsync(
         Guid buyerUserId,

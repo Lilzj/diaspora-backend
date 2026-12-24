@@ -1,3 +1,5 @@
+using Diaspora.Modules.Financial.Extensibility.Gateways;
+using Diaspora.Modules.Financial.Infrastructure.Gateways;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,10 +8,15 @@ using Xunit;
 
 namespace Diaspora.IntegrationTests.Common;
 
-/// <summary>The same host with a clock a test can set back: a promotion starts and ends on a day of its own.</summary>
+/// <summary>
+/// The same host with a clock a test can set back, because a promotion starts and ends on a day of its own, and with a
+/// provider that can have done something with the money for it already.
+/// </summary>
 public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
 {
     public MovableClock Clock { get; } = new();
+
+    public PlacementPaymentGateway Provider { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -17,7 +24,14 @@ public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
 
         base.ConfigureWebHost(builder);
 
-        builder.ConfigureServices(services => services.Replace(ServiceDescriptor.Singleton<IClock>(Clock)));
+        builder.ConfigureServices(services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IClock>(Clock));
+            services.Remove(services.Single(service =>
+                service.ServiceType == typeof(IPaymentGateway)
+                && service.ImplementationType == typeof(SimulatedPaymentGateway)));
+            services.AddSingleton<IPaymentGateway>(Provider);
+        });
     }
 }
 

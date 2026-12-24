@@ -315,7 +315,8 @@ public sealed class ProcessPaymentWebhookCommandHandler
                 var authorised = await AmountAsync(intent, result, cancellationToken);
                 var taken = await _payments.CaptureAsync(intent, authorised, cancellationToken);
 
-                if (taken.IsSuccess)
+                // Called off counts as done too: what it was for had ended, and nothing was taken.
+                if (taken.IsSuccess || intent.Status == PaymentIntentStatus.Cancelled)
                 {
                     return Result.Success();
                 }
