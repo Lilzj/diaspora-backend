@@ -84,10 +84,13 @@ public static class JobStatusTransitions
             JobStatus.Archived
         ],
 
-        // Expiry is reversible: an employer who extends the closing date reopens it.
+        // Expiry is reversible: an employer who extends the closing date reopens it. And it is not
+        // the end of hiring: most interviews and offers come after the closing date, and whoever
+        // accepts the last place then fills the job.
         [JobStatus.Expired] =
         [
             JobStatus.Open,
+            JobStatus.Filled,
             JobStatus.Archived
         ],
 

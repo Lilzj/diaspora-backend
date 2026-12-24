@@ -338,6 +338,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Api.Program>
                 ["Creator:EnableLifecycleSweep"] = "false",
                 ["Guides:EnableScheduledPublisher"] = "false",
                 ["Housing:EnableBackgroundSweeps"] = "false",
+                ["Jobs:EnableBackgroundSweeps"] = "false",
                 ["Marketplace:EnableBackgroundSweeps"] = "false",
                 ["Providers:EnableSweeper"] = "false",
 

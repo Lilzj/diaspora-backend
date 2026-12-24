@@ -189,6 +189,28 @@ public class JobPostingLifecycleTests
         posting.Status.Should().Be(JobStatus.Open, "the sweep runs speculatively over batches");
     }
 
+    /// <summary>A closing date ends the applications, not the hiring.</summary>
+    [Fact]
+    public void A_closed_posting_counts_its_seats_off_and_is_filled_with_the_last()
+    {
+        var posting = JobFixtures.Posting();
+        posting.Publish(Now);
+        SetVacancies(posting, 2);
+        posting.SetClosingDate(Now.AddDays(1), Now, baseRevision: null);
+        posting.Expire(Now.AddDays(2));
+
+        posting.FillPlace(Now.AddDays(3)).IsSuccess.Should().BeTrue();
+
+        posting.Status.Should().Be(JobStatus.Expired);
+        posting.RemainingVacancies.Should().Be(1);
+
+        posting.FillVacancy(JobFixtures.NewApplicationId(), Now.AddDays(4)).IsSuccess.Should().BeTrue();
+
+        posting.Status.Should().Be(JobStatus.Filled);
+        posting.ClosedAt.Should().Be(Now.AddDays(2), "it closed on its date and was filled later");
+        posting.FilledAt.Should().Be(Now.AddDays(4));
+    }
+
     // ── Concurrency ─────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -366,6 +388,8 @@ public class JobPostingLifecycleTests
     [InlineData(JobStatus.Filled, JobStatus.Open, false)]
     [InlineData(JobStatus.Filled, JobStatus.Archived, true)]
     [InlineData(JobStatus.Expired, JobStatus.Open, true)]
+    [InlineData(JobStatus.Expired, JobStatus.Filled, true)]
+    [InlineData(JobStatus.Expired, JobStatus.ReceivingApplications, false)]
     [InlineData(JobStatus.Archived, JobStatus.Draft, true)]
     public void The_transition_table_matches_the_documented_machine(
         JobStatus from, JobStatus to, bool allowed) =>
