@@ -215,6 +215,7 @@ public sealed class MediaModule : IPlatformModule
         services.AddScoped<UploadCoordinator>();
         services.AddScoped<MediaAccessGuard>();
         services.AddScoped<MediaCollectionGate>();
+        services.AddScoped<MediaOwnerGate>();
         services.AddScoped<MediaUrlFactory>();
 
         // Media deleted for good, files then rows (21 Dec 2026): behind IMediaAttachments' two erase

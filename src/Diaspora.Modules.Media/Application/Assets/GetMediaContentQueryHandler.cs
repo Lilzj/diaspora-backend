@@ -39,6 +39,9 @@ namespace Diaspora.Modules.Media.Application.Assets;
 public sealed class GetMediaContentQueryHandler
     : IQueryHandler<GetMediaContentQuery, MediaContentResult>
 {
+    /// <summary>The last second that a date can hold.</summary>
+    private static readonly long LastSecond = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+
     private readonly IMediaAssetRepository _assets;
     private readonly MediaAccessGuard _guard;
     private readonly SignedUrlFactory _signedUrls;
@@ -64,34 +67,43 @@ public sealed class GetMediaContentQueryHandler
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var asset = await _assets.GetAsync(MediaId.From(request.MediaId), cancellationToken);
-
-        if (asset is null)
-        {
-            return Result.Failure<MediaContentResult>(MediaErrors.AssetNotFound);
-        }
+        var mediaId = MediaId.From(request.MediaId);
 
         var purpose = MediaWireNames.ParseOrDefault(
             request.Variant, MediaVariantPurpose.Original);
 
+        SignedMediaToken? token = null;
+
         if (!string.IsNullOrWhiteSpace(request.Signature))
         {
-            var token = new SignedMediaToken
+            token = new SignedMediaToken
             {
-                MediaId = asset.Id,
+                MediaId = mediaId,
                 Purpose = purpose,
                 Audience = request.AudienceUserId is { } id ? UserId.From(id) : null,
-                ExpiresAt = DateTimeOffset.FromUnixTimeSeconds(request.ExpiresAtUnixSeconds ?? 0),
+                ExpiresAt = ReadExpiry(request.ExpiresAtUnixSeconds),
                 Signature = request.Signature
             };
 
+            // Before the file is looked up (23 Dec 2026). A link that is not one of ours is refused the same
+            // way whether or not there is such a file, or its refusal would say which.
             var valid = _signedUrls.Validate(token, _currentUser.UserId);
 
             if (valid.IsFailure)
             {
                 return Result.Failure<MediaContentResult>(valid.Error);
             }
+        }
 
+        var asset = await _assets.GetAsync(mediaId, cancellationToken);
+
+        if (asset is null)
+        {
+            return Result.Failure<MediaContentResult>(MediaErrors.AssetNotFound);
+        }
+
+        if (token is not null)
+        {
             // The signature answers "who". This answers "is it still servable" — quarantine,
             // deletion and a vertical's withdrawal all post-date the token. An unbound token
             // names no audience, and `null` is the honest caller for it: the bytes are served on
@@ -155,4 +167,13 @@ public sealed class GetMediaContentQueryHandler
             asset.Visibility is MediaVisibility.Public,
             asset.ModifiedAt ?? asset.CreatedAt));
     }
+
+    /// <summary>
+    /// When a link says that it ends. A number that is no date was never in a link of ours. It is read as a missing one
+    /// is, as a time long past, and the signature does not fit that either.
+    /// </summary>
+    private static DateTimeOffset ReadExpiry(long? unixSeconds) =>
+        unixSeconds is { } seconds && seconds > 0 && seconds <= LastSecond
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : DateTimeOffset.UnixEpoch;
 }
