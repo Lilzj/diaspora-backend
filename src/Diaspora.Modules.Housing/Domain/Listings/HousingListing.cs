@@ -1045,6 +1045,7 @@ public sealed class HousingListing
             CountryCode = Location.CountryCode,
             NeighborhoodAreaId = Location.NeighborhoodAreaId,
             IsFirstPublication = isFirstPublication,
+            WasLet = vacated > 0,
             PublishedAt = now
         });
 

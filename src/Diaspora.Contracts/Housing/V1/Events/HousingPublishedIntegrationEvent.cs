@@ -134,4 +134,10 @@ public sealed record HousingPublishedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public bool? IsListedPublicly { get; init; }
+
+    /// <summary>
+    /// Whether every unit of it was let until now, so that whoever counted it out counts it in again. Appended on
+    /// 24 Dec 2026, and false on a message from before.
+    /// </summary>
+    public bool WasLet { get; init; }
 }

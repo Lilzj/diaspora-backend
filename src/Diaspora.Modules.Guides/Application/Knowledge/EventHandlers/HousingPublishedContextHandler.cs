@@ -8,7 +8,8 @@ namespace Diaspora.Modules.Guides.Application.Knowledge.EventHandlers;
 /// <summary>
 /// Counts a home towards its country's dashboard band.
 /// <para>
-/// Consumes B11's published contract, never the Housing assembly. Guarded on first publication.
+/// Consumes B11's published contract, never the Housing assembly. One that only came back is counted already,
+/// unless it was let: then <see cref="HousingOccupiedContextHandler"/> has taken it off.
 /// </para>
 /// </summary>
 public sealed class HousingPublishedContextHandler
@@ -24,7 +25,7 @@ public sealed class HousingPublishedContextHandler
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        return integrationEvent.IsFirstPublication
+        return integrationEvent.IsFirstPublication || integrationEvent.WasLet
             ? _projector.ApplyAsync(
                 integrationEvent.CountryCode, CountryContextKind.Housing, 1, cancellationToken)
             : Task.CompletedTask;

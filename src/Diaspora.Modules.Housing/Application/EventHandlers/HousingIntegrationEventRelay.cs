@@ -188,7 +188,8 @@ public sealed class HousingIntegrationEventRelay
                 // badge, so this costs nothing, and without it a consumer that credits the person who
                 // listed the property has a profile identifier and no way to reach them.
                 LandlordUserId = landlord?.OwnerUserId.Value,
-                IsListedPublicly = listing?.IsDiscoverable ?? false
+                IsListedPublicly = listing?.IsDiscoverable ?? false,
+                WasLet = domainEvent.WasLet
             },
             cancellationToken);
     }

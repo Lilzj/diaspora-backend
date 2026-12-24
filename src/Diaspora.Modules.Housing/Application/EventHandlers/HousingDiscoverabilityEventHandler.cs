@@ -134,6 +134,7 @@ public sealed class HousingDiscoverabilityEventHandler :
                 CountryCode = home.Location.CountryCode,
                 NeighborhoodAreaId = home.Location.NeighborhoodAreaId,
                 IsFirstPublication = false,
+                WasLet = false,
                 PublishedAt = publishedAt
             },
             cancellationToken);

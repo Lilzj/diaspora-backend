@@ -75,8 +75,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification). 1,518 until PR 5b,
         // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,
         // ForgetLandlord), and a unit held on a deleted one had to come back (SettleUnits); 1,574 until 24 Dec 2026,
-        // when one that had been let got its units back by being published again (EnsurePublishable, Publish).
-        ("HousingListing", 1644),
+        // when one that had been let got its units back by being published again (EnsurePublishable, Publish);
+        // 1,644 until later that day, when that began to be announced too.
+        ("HousingListing", 1645),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
         // when opening one to everybody began to announce it (SetVisibility, Announce).
