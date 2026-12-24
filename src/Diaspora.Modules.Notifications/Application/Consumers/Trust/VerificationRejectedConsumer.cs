@@ -23,7 +23,7 @@ public sealed class VerificationRejectedConsumer
         VerificationRejectedIntegrationEvent integrationEvent)
     {
         var values = Values();
-        values["verificationType"] = integrationEvent.VerificationType;
+        values["verificationType"] = KindOfCheck.InWords(integrationEvent.VerificationType);
         values["reasonCode"] = integrationEvent.ReasonCode;
         values["targetCountry"] = integrationEvent.TargetCountry ?? string.Empty;
         values["rejectedAt"] = integrationEvent.RejectedAt;
