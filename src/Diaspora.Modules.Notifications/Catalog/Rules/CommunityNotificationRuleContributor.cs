@@ -101,7 +101,11 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             TemplateKey = NotificationTemplateKeys.EventRsvpConfirmed,
             CategoryKey = NotificationCategoryKeys.Events,
             Priority = NotificationPriority.Normal,
-            Channels = [NotificationChannelKind.InApp]
+            Channels = [NotificationChannelKind.InApp],
+
+            // No window: somebody on the waiting list can be given a place minutes after they joined it, and
+            // only this says so. An answer that stays the same is not published.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         // B13.1. The organizer side of the same response, addressable for the first time. Digested
