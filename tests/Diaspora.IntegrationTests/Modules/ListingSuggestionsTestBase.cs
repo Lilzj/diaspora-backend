@@ -16,8 +16,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
-/// Homes, things for sale, jobs, guides and services, published over HTTP by one person and suggested to another
-/// who has nothing to do with them.
+/// Homes, things for sale, jobs, guides, services, organizations and events, published over HTTP by one person and
+/// suggested to another who has nothing to do with them.
 /// <para>
 /// <b>Every page is checked for one that stays public</b>, so that a page without the one a test asks about
 /// was really read.
@@ -32,9 +32,13 @@ public abstract class ListingSuggestionsTestBase<TFactory> : IdentityTestCore<TF
     protected const string Jobs = "jobs";
     protected const string Guides = "guides";
     protected const string Services = "providers";
+    protected const string Organizations = "organizations";
+    protected const string Events = "events";
 
     protected const string FirstSummary = "Created by the integration suite.";
     protected const string FirstTown = "Harbour Town";
+
+    private const string Life = "/api/v1/community-life";
 
     private static readonly Dictionary<string, (string Path, string Id, string ContentType, string Category)> Kinds = new()
     {
@@ -42,7 +46,10 @@ public abstract class ListingSuggestionsTestBase<TFactory> : IdentityTestCore<TF
         [Listings] = ("/api/v1/marketplace/listings", "listingId", ModerationContentTypes.MarketplaceListing, "bicycles"),
         [Jobs] = ("/api/v1/jobs", "jobId", ModerationContentTypes.Job, "healthcare"),
         [Guides] = ("/api/v1/guides", "guideId", ModerationContentTypes.Guide, "immigration"),
-        [Services] = ("/api/v1/providers", "providerId", ModerationContentTypes.Provider, "food-restaurants")
+        [Services] = ("/api/v1/providers", "providerId", ModerationContentTypes.Provider, "food-restaurants"),
+        [Organizations] = (
+            $"{Life}/organizations", "organizationId", ModerationContentTypes.Organization, "cultural-association"),
+        [Events] = ($"{Life}/events", "eventId", ModerationContentTypes.Event, "community-meeting")
     };
 
     protected ListingSuggestionsTestBase(TFactory factory) : base(factory) { }
@@ -113,11 +120,7 @@ public abstract class ListingSuggestionsTestBase<TFactory> : IdentityTestCore<TF
 
     protected async Task<Thing> PublishedAsync(Scene scene, string visibility = "Public")
     {
-        var (path, id, _, _) = Kinds[scene.Kind];
-        var thing = new Thing(scene.Kind, Guid.Empty, $"Test {Guid.NewGuid():N}");
-
-        var created = await SendAsync(scene.Owner.PostAsJsonAsync(path, Details(scene, thing, visibility), JsonOptions));
-        thing = thing with { Id = created.GetProperty(id).GetGuid() };
+        var thing = await DraftAsync(scene, visibility);
 
         if (scene.Kind == Services)
         {
@@ -126,12 +129,31 @@ public abstract class ListingSuggestionsTestBase<TFactory> : IdentityTestCore<TF
             return thing;
         }
 
-        // A guide has nothing in it until it is edited, and a job is always created for everybody.
-        await ShowAsync(scene, thing, visibility);
-        await SendAsync(scene.Owner.PostAsJsonAsync($"{Page(thing)}/publish", new { visibility }, JsonOptions));
+        // A guide has nothing in it until it is edited, and a job is always created for everybody. An organization or
+        // an event says who may see it when it is published.
+        if (scene.Kind is not (Organizations or Events))
+        {
+            await ShowAsync(scene, thing, visibility);
+        }
+
+        await PublishAsync(scene, thing, visibility);
 
         return thing;
     }
+
+    /// <summary>One that only its owner has seen.</summary>
+    protected async Task<Thing> DraftAsync(Scene scene, string visibility = "Public")
+    {
+        var (path, id, _, _) = Kinds[scene.Kind];
+        var thing = new Thing(scene.Kind, Guid.Empty, $"Test {Guid.NewGuid():N}");
+
+        var created = await SendAsync(scene.Owner.PostAsJsonAsync(path, Details(scene, thing, visibility), JsonOptions));
+
+        return thing with { Id = created.GetProperty(id).GetGuid() };
+    }
+
+    protected static async Task PublishAsync(Scene scene, Thing thing, string visibility = "Public") =>
+        await SendAsync(scene.Owner.PostAsJsonAsync($"{Page(thing)}/publish", new { visibility }, JsonOptions));
 
     /// <summary>What its owner sends to create it, and to edit it. Each route leaves what it does not know.</summary>
     private object Details(Scene scene, Thing thing, string visibility) => thing.Kind switch
@@ -212,6 +234,30 @@ public abstract class ListingSuggestionsTestBase<TFactory> : IdentityTestCore<TF
                     }
                 }
             }
+        },
+        Organizations => new
+        {
+            name = thing.Title,
+            thing.Summary,
+            thing.CityName,
+            organizationTypeKey = thing.Category,
+            countryCode = Country,
+            mission = "To look after each other.",
+            membershipPolicy = "Open",
+            media = new[] { new { mediaId = Guid.NewGuid(), role = "Logo" } }
+        },
+        Events => new
+        {
+            thing.Title,
+            thing.Summary,
+            thing.CityName,
+            categoryKey = thing.Category,
+            countryCode = Country,
+            startsAt = DateTimeOffset.UtcNow.AddDays(14),
+            endsAt = DateTimeOffset.UtcNow.AddDays(14).AddHours(3),
+            venue = new { name = "Community Hall", addressLine1 = "1 High Street" },
+            requiresRsvp = true,
+            media = new[] { new { mediaId = Guid.NewGuid(), role = "Cover" } }
         },
         _ => new
         {
