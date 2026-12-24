@@ -74,19 +74,22 @@ public sealed class ReactionService : ICommunityReactionService
             return Result.Failure(CommunityErrors.ReactionUnknown(reactionKey ?? string.Empty));
         }
 
+        // Asked before whether they reacted already: a page that closed since is not there, whatever they did about it.
+        var open = await _references.RequireOpenAsync(content, cancellationToken);
+
+        if (open.IsFailure)
+        {
+            return Result.Failure(open.Error);
+        }
+
+        var descriptor = open.Value;
+
         var existing = await _reactions.FindAsync(
             content, userId, definition.Key, cancellationToken);
 
         if (existing is not null)
         {
             return Result.Failure(CommunityErrors.ReactionDuplicate);
-        }
-
-        var descriptor = await _references.DescribeAsync(content, cancellationToken);
-
-        if (descriptor is null || !descriptor.Exists)
-        {
-            return Result.Failure(CommunityErrors.ContentNotFound);
         }
 
         // Confirming your own post is not corroboration, it is assertion. Refused rather than
@@ -128,6 +131,9 @@ public sealed class ReactionService : ICommunityReactionService
         return Result.Success();
     }
 
+    /// <summary>
+    /// Takes a reaction back. It is theirs, so nothing is asked about the page: it may have closed since.
+    /// </summary>
     public async Task<Result> WithdrawAsync(
         ContentReference content,
         UserId userId,

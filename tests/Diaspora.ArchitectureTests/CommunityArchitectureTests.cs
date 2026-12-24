@@ -302,6 +302,7 @@ public class CommunityArchitectureTests
             typeof(IVisibilityEvaluator),
             typeof(Diaspora.Modules.Community.Extensibility.Enrichment.IContentEnricher),
             typeof(ICommunityContentSource),
+            typeof(IReadableContentSource),
             typeof(ICommentableContentSource)
         };
 

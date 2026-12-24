@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Community.V1;
+using Diaspora.Modules.Community.Domain.Comments;
 using Diaspora.Modules.Community.Domain.Errors;
 using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Community.Domain.Posts;
@@ -25,17 +26,20 @@ public sealed class ContentReferenceResolver
 {
     private readonly CommunityContentSourceRegistry _sources;
     private readonly ICommunityPostReader _posts;
+    private readonly ICommentRepository _comments;
     private readonly VisibilityService _visibility;
     private readonly ILeavingMembers _leaving;
 
     public ContentReferenceResolver(
         CommunityContentSourceRegistry sources,
         ICommunityPostReader posts,
+        ICommentRepository comments,
         VisibilityService visibility,
         ILeavingMembers leaving)
     {
         _sources = sources;
         _posts = posts;
+        _comments = comments;
         _visibility = visibility;
         _leaving = leaving;
     }
@@ -76,24 +80,66 @@ public sealed class ContentReferenceResolver
         type == CommunityContentType.Post || _sources.Find(type) is ICommentableContentSource;
 
     /// <summary>
-    /// Whether the caller may open the page this refers to, by the rule the page itself asks. The comments under it
-    /// and the pictures in them ask this. No for what does not exist, and for what takes no comments.
+    /// Whether the caller may open the page this refers to, by the rule the page itself asks. The comments under it,
+    /// the pictures in them and the numbers of its reactions ask this. No for what does not exist, and for a kind
+    /// whose module does not say who may open it.
     /// </summary>
     public async Task<bool> CanReadAsync(
         ContentReference reference, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(reference);
 
-        if (reference.Type != CommunityContentType.Post)
+        switch (reference.Type)
         {
-            return _sources.Find(reference.Type) is ICommentableContentSource source
-                && await source.CanReadAsync(reference.Id, cancellationToken);
+            case CommunityContentType.Post:
+                var post = await _posts.GetUntrackedAsync(CommunityPostId.From(reference.Id), cancellationToken);
+
+                return post is not null
+                    && (await _visibility.RequirePostReadAsync(post, cancellationToken)).IsSuccess;
+
+            case CommunityContentType.Comment:
+                var comment = await _comments.GetUntrackedAsync(CommentId.From(reference.Id), cancellationToken);
+
+                return comment is not null && await CanReadAsync(comment, cancellationToken);
+
+            default:
+                return _sources.Find(reference.Type) is IReadableContentSource source
+                    && await source.CanReadAsync(reference.Id, cancellationToken);
         }
+    }
 
-        var post = await _posts.GetUntrackedAsync(CommunityPostId.From(reference.Id), cancellationToken);
+    /// <summary>
+    /// Whether the caller may read a comment: one the thread shows, under a page they may open. Its picture asks this.
+    /// <para>
+    /// Answered here and not by the comments' own source, which would have to ask back about the page.
+    /// </para>
+    /// </summary>
+    public async Task<bool> CanReadAsync(Comment comment, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(comment);
 
-        return post is not null
-            && (await _visibility.RequirePostReadAsync(post, cancellationToken)).IsSuccess;
+        return comment.IsReadableByOthers
+            && !await _leaving.IncludesAsync(comment.AuthorId, cancellationToken)
+            && await _comments.IsInThreadAsync(comment.Id, cancellationToken)
+            && await CanReadAsync(comment.Content, cancellationToken);
+    }
+
+    /// <summary>
+    /// What somebody wants to comment on, react to, save or share, if it is open to them. What is closed to them and
+    /// what is gone answer like something that was never there.
+    /// </summary>
+    public async Task<Result<ContentDescriptor>> RequireOpenAsync(
+        ContentReference reference, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+
+        var open = _sources.Find(reference.Type) is IReadableContentSource source
+            ? await source.CanActOnAsync(reference.Id, cancellationToken)
+            : await CanReadAsync(reference, cancellationToken);
+
+        return open && await DescribeAsync(reference, cancellationToken) is { Exists: true } descriptor
+            ? Result.Success(descriptor)
+            : Result.Failure<ContentDescriptor>(CommunityErrors.ContentNotFound);
     }
 
     /// <summary>

@@ -18,12 +18,13 @@ namespace Diaspora.Modules.Marketplace.Application.Services;
 /// listing that provably had one.
 /// </para>
 /// <para>
-/// <b>The rule is the listing's own.</b> This does not restate when a listing is visible; it asks
-/// <see cref="MarketplaceAuthorizationService.CanSeeAsync"/>, the same method the detail screen
-/// uses. So a photograph is readable exactly when the listing carrying it is — drafts stay
-/// invisible, a hidden listing's photographs go with it, an unlisted one is reachable by whoever
-/// has the link, and a listing pulled by moderation takes its images down in the same instant. A
-/// second copy of that rule here would drift, and the drift would be a leak.
+/// <b>The rule is the listing's own.</b> This does not restate when a listing's page opens; it asks
+/// <c>MarketplaceAuthorizationService.CanOpenAsync</c>, the same method the detail screen uses. So
+/// a photograph is readable exactly when the page carrying it is — drafts stay invisible, a hidden
+/// listing's photographs go with it, an unlisted one is reachable by whoever has the link, an
+/// archived one still opens for whoever has it on their record, and a listing pulled by moderation
+/// takes its images down in the same instant. A second copy of that rule here would drift, and the
+/// drift would be a leak.
 /// </para>
 /// <para>
 /// <b>It never denies.</b> A denial in this seam is final and would remove access Media had
@@ -95,8 +96,8 @@ public sealed class MarketplaceListingMediaPolicy : IMediaAccessPolicy
             return MediaAccessDecision.Abstain();
         }
 
-        return await _authorization.CanSeeAsync(listing, cancellationToken)
-            ? MediaAccessDecision.Allow("The listing carrying this image is visible to the caller.")
+        return await _authorization.CanOpenAsync(listing, cancellationToken)
+            ? MediaAccessDecision.Allow("The page of the listing carrying this image opens for the caller.")
             : MediaAccessDecision.Abstain();
     }
 

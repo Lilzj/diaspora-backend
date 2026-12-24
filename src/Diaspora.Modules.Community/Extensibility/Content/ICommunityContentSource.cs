@@ -3,8 +3,8 @@ using Diaspora.Contracts.Community.V1;
 namespace Diaspora.Modules.Community.Extensibility.Content;
 
 /// <summary>
-/// How a module makes its content reactable, reportable and bookmarkable, and commentable with
-/// <see cref="ICommentableContentSource"/>.
+/// How a module makes its content reportable. With <see cref="IReadableContentSource"/> people can also react to it,
+/// save it and share it, and with <see cref="ICommentableContentSource"/> comment on it.
 /// <para>
 /// <b>This is the seam the brief is really asking for.</b> Guides (B8), Community Updates (B9)
 /// and Community Life (B13) are told to consume Community rather than implement their own social
