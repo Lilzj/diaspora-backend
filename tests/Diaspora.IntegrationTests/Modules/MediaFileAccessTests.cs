@@ -4,11 +4,14 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Diaspora.Contracts.Media.V1;
+using Diaspora.Contracts.Providers.V1;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Media;
 using Diaspora.Modules.Media.Domain.Assets;
 using Diaspora.Modules.Media.Domain.Uploads;
 using Diaspora.Modules.Media.Domain.ValueObjects;
+using Diaspora.Modules.Providers.Domain.Identifiers;
+using Diaspora.Modules.Providers.Domain.Providers;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using FluentAssertions.Execution;
@@ -266,6 +269,33 @@ public sealed class MediaFileAccessTests : PooledIdentityTestBase
         }
     }
 
+    /// <summary>
+    /// An upload in parts may take a day, and somebody can leave a business in less. Its parts wait out the day, for
+    /// whoever comes back.
+    /// </summary>
+    [Fact]
+    public async Task An_upload_in_parts_is_finished_for_what_they_may_still_change()
+    {
+        var owner = await PersonAsync();
+        var editor = await PersonAsync();
+        var business = await BusinessAsync(owner);
+
+        await JoinsAsync();
+        var upload = await SendInPartsAsync(editor, MediaOwnerType.Provider, business);
+        await ChangeTeamAsync(business, team => team.RemoveMember(UserId.From(editor.Id), UserId.From(owner.Id)).IsSuccess);
+
+        (await Refusal.ReadAsync(await FinishAsync(editor, upload))).Should().Be(NoSuchOwner);
+        (await SavedForAsync(editor)).Should().Be((0, 1), "no file was made of the parts");
+
+        await JoinsAsync();
+        var finished = (await DataAsync(await FinishAsync(editor, upload))).GetProperty("media").GetProperty("mediaId").GetGuid();
+        (await Factory.HolderAsync(finished)).Should().Be((MediaOwnerType.Provider, business));
+
+        Task JoinsAsync() => ChangeTeamAsync(business, team => team.AddMember(
+            ProviderMembershipId.New(), UserId.From(editor.Id), ProviderRole.Editor, DateTimeOffset.UtcNow, UserId.From(owner.Id))
+            .IsSuccess);
+    }
+
     // ── What people are told ────────────────────────────────────────────────────────────────
 
     [Theory]
@@ -400,6 +430,19 @@ public sealed class MediaFileAccessTests : PooledIdentityTestBase
             ownerType = kind.ToString(), ownerId = id, role = "gallery"
         });
 
+    /// <summary>Sends every part of one, and leaves it to be finished.</summary>
+    private static async Task<Guid> SendInPartsAsync(ListingPerson person, MediaOwnerType kind, Guid id)
+    {
+        var upload = (await DataAsync(await StartAsync(person, kind, id))).GetProperty("sessionId").GetGuid();
+        using var part = new ByteArrayContent(OnePixelPng);
+        await DataAsync(await person.Client.PutAsync($"{Media}/uploads/{upload}/chunks/1", part));
+
+        return upload;
+    }
+
+    private static Task<HttpResponseMessage> FinishAsync(ListingPerson person, Guid upload) =>
+        person.Client.PostAsync($"{Media}/uploads/{upload}/complete", content: null);
+
     /// <summary>Uploads a picture in one request, for something or for nothing yet.</summary>
     private static async Task<HttpResponseMessage> SendAsync(
         ListingPerson person,
@@ -505,6 +548,12 @@ public sealed class MediaFileAccessTests : PooledIdentityTestBase
 
         return id;
     }
+
+    /// <summary>No route changes who is on a business's team yet, so the business itself is asked.</summary>
+    private Task ChangeTeamAsync(Guid business, Func<Provider, bool> change) =>
+        Factory.ChangeAsync(async db => change(
+            await db.Set<Provider>().Include(row => row.Members).SingleAsync(row => row.Id == ProviderId.From(business)))
+            .Should().BeTrue());
 
     /// <summary>What a scanner or a moderator decides about a file, through what each of them calls.</summary>
     private Task BecomesAsync(Guid file, string state) =>

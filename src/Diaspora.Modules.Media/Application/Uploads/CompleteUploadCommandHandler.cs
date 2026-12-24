@@ -17,6 +17,7 @@ public sealed class CompleteUploadCommandHandler
 {
     private readonly IUploadSessionRepository _sessions;
     private readonly UploadCoordinator _uploads;
+    private readonly MediaOwnerGate _owners;
     private readonly UploadMapper _mapper;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
@@ -24,12 +25,14 @@ public sealed class CompleteUploadCommandHandler
     public CompleteUploadCommandHandler(
         IUploadSessionRepository sessions,
         UploadCoordinator uploads,
+        MediaOwnerGate owners,
         UploadMapper mapper,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _sessions = sessions;
         _uploads = uploads;
+        _owners = owners;
         _mapper = mapper;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
@@ -53,6 +56,15 @@ public sealed class CompleteUploadCommandHandler
         if (session is null || session.StartedBy != userId)
         {
             return Result.Failure<UploadSessionResponse>(MediaErrors.UploadSessionNotFound);
+        }
+
+        // Asked when the upload began as well, but it is now that the file goes on the thing. The parts stay until the
+        // upload runs out, for a member who gets the right back.
+        var owner = await _owners.ConfirmAsync(session.Owner, cancellationToken);
+
+        if (owner.IsFailure)
+        {
+            return Result.Failure<UploadSessionResponse>(owner.Error);
         }
 
         var asset = await _uploads.CompleteAsync(session, cancellationToken);

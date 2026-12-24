@@ -30,13 +30,19 @@ public sealed class MediaOwnerGate
     {
         var owner = StartUploadCommandHandler.ResolveOwner(ownerType, ownerId);
 
-        if (owner.IsFailure || !owner.Value.IsAssigned)
-        {
-            return owner;
-        }
+        return owner.IsFailure ? owner : await ConfirmAsync(owner.Value, cancellationToken);
+    }
 
-        var allowed = await _guard.CanManageOwnerAsync(owner.Value, cancellationToken);
+    /// <summary>
+    /// The same about an owner that the caller named earlier (24 Dec 2026): an upload in parts may end a day after it
+    /// began, and what they could change then they may not change now.
+    /// </summary>
+    public async Task<Result<MediaOwner>> ConfirmAsync(MediaOwner owner, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
 
-        return allowed.IsSuccess ? owner : Result.Failure<MediaOwner>(MediaErrors.ReferenceOwnerInvalid);
+        var allowed = !owner.IsAssigned || (await _guard.CanManageOwnerAsync(owner, cancellationToken)).IsSuccess;
+
+        return allowed ? Result.Success(owner) : Result.Failure<MediaOwner>(MediaErrors.ReferenceOwnerInvalid);
     }
 }
