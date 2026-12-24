@@ -625,7 +625,8 @@ public sealed class AutomationSubjectHorizonRepository : IAutomationSubjectHoriz
             .Where(row =>
                 row.SubjectId == subjectId &&
                 (row.Status == AutomationOccurrenceStatus.Pending ||
-                 row.Status == AutomationOccurrenceStatus.Claimed))
+                 row.Status == AutomationOccurrenceStatus.Claimed ||
+                 row.Status == AutomationOccurrenceStatus.Skipped))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<AutomationSubjectHorizon>> ListDueAsync(
@@ -693,10 +694,16 @@ public sealed class AutomationReminderRepository : IAutomationReminderRepository
         AutomationReminderId id, CancellationToken cancellationToken = default) =>
         Reminders.FirstOrDefaultAsync(row => row.Id == id, cancellationToken);
 
-    public Task<AutomationReminder?> FindByKeyAsync(
-        string deduplicationKey, CancellationToken cancellationToken = default) =>
-        Reminders.FirstOrDefaultAsync(
+    public async Task<AutomationReminder?> FindByKeyAsync(
+        string deduplicationKey, CancellationToken cancellationToken = default)
+    {
+        // Staged first, because what was just added is not in the database yet.
+        var staged = Reminders.Local.FirstOrDefault(
+            row => string.Equals(row.DeduplicationKey, deduplicationKey, StringComparison.Ordinal));
+
+        return staged ?? await Reminders.FirstOrDefaultAsync(
             row => row.DeduplicationKey == deduplicationKey, cancellationToken);
+    }
 
     public async Task<IReadOnlyList<AutomationReminder>> ListForSubjectAsync(
         UserId memberId,

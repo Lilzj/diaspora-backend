@@ -258,10 +258,13 @@ public interface IAutomationSubjectHorizonRepository
         string triggerKey, Guid subjectId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Every horizon on one subject, whatever the trigger.
+    /// Every horizon on one subject that could still speak, whatever the trigger.
     /// <para>
     /// The cancellation path reads this: a listing that sold cancels both its expiry horizon and its
     /// reservation-ending horizon, and a caller that had to name each trigger would forget one.
+    /// </para>
+    /// <para>
+    /// One that was skipped is among them: a later date would bring it back.
     /// </para>
     /// </summary>
     Task<IReadOnlyList<AutomationSubjectHorizon>> ListForSubjectAsync(

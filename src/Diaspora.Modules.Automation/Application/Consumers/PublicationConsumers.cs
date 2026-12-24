@@ -11,6 +11,8 @@ using Diaspora.Modules.Automation.Application.Engine;
 using Diaspora.Modules.Automation.Application.Services;
 using Diaspora.Modules.Automation.Domain.Catalog;
 using Diaspora.Modules.Automation.Domain.Enums;
+using Diaspora.Modules.Automation.Domain.Repositories;
+using Diaspora.Platform.Services.Abstractions;
 
 namespace Diaspora.Modules.Automation.Application.Consumers;
 
@@ -48,10 +50,21 @@ public sealed class JobPublishedAutomationConsumer
     : SavedSearchConsumer<JobPublishedIntegrationEvent>
 {
     private readonly AutomationSubjectHorizonService _horizons;
+    private readonly IAutomationReminderRepository _reminders;
+    private readonly IClock _clock;
 
     public JobPublishedAutomationConsumer(
-        SavedSearchMatcher matcher, AutomationEngine engine, AutomationSubjectHorizonService horizons)
-        : base(matcher, engine) => _horizons = horizons;
+        SavedSearchMatcher matcher,
+        AutomationEngine engine,
+        AutomationSubjectHorizonService horizons,
+        IAutomationReminderRepository reminders,
+        IClock clock)
+        : base(matcher, engine)
+    {
+        _horizons = horizons;
+        _reminders = reminders;
+        _clock = clock;
+    }
 
     protected override SavedSearchSubject Subject => SavedSearchSubject.Jobs;
 
@@ -88,6 +101,7 @@ public sealed class JobPublishedAutomationConsumer
         if (integrationEvent.ClosingAt is not { } closingAt)
         {
             // "Null means open until the employer closes it." There is no horizon to remember.
+            await _reminders.CancelPendingAsync(integrationEvent.JobId, cancellationToken);
             return;
         }
 
@@ -98,6 +112,10 @@ public sealed class JobPublishedAutomationConsumer
             integrationEvent.CountryCode,
             integrationEvent.CategoryKey,
             cancellationToken);
+
+        // Members can have asked for a reminder before the posting was hidden, and it may have been moved since.
+        await _reminders.MovePendingAsync(
+            integrationEvent.JobId, closingAt, _clock.UtcNow, cancellationToken);
     }
 
     protected override SavedSearchCandidate? ToCandidate(JobPublishedIntegrationEvent integrationEvent)

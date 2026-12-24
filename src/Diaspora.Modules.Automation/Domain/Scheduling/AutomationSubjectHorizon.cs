@@ -165,14 +165,21 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
     /// <b>One that was skipped is (24 Dec 2026).</b> Its date had come too near to say anything, so nobody
     /// has heard, and the subject is still there.
     /// </para>
+    /// <para>
+    /// <b>The audience is given anew with the date (24 Dec 2026).</b> Who may find the subject can change
+    /// while this waits. As for a new one, empty means everybody.
+    /// </para>
     /// </summary>
     public bool Rebase(
         DateTimeOffset subjectMoment,
         DateTimeOffset dueAt,
+        IReadOnlyList<Guid> concernedOwnerIds,
         string subjectTitle,
         string summary,
         string values)
     {
+        ArgumentNullException.ThrowIfNull(concernedOwnerIds);
+
         if (Status is not (AutomationOccurrenceStatus.Pending
             or AutomationOccurrenceStatus.Claimed
             or AutomationOccurrenceStatus.Skipped))
@@ -182,6 +189,7 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
 
         SubjectMoment = subjectMoment;
         DueAt = dueAt;
+        ConcernedOwnerIds = Join(concernedOwnerIds);
         SubjectTitle = Cap(subjectTitle, 200) ?? SubjectTitle;
         Summary = Cap(summary, 300) ?? Summary;
         Values = values;
@@ -193,6 +201,14 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
         Revision++;
         return true;
     }
+
+    /// <summary>
+    /// Whether it still has to speak of this very moment. One that fell due waits for the next sweep, so the
+    /// clock alone does not say that it is too late.
+    /// </summary>
+    public bool IsWaitingFor(DateTimeOffset subjectMoment) =>
+        Status is AutomationOccurrenceStatus.Pending or AutomationOccurrenceStatus.Claimed &&
+        SubjectMoment == subjectMoment;
 
     /// <summary>Takes the horizon for this instance. False when somebody holds an unexpired claim.</summary>
     public bool TryClaim(string owner, DateTimeOffset now, TimeSpan claimFor)

@@ -7,6 +7,7 @@ using Diaspora.Contracts.Marketplace.V1.Events;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Contracts.Providers.V1.Events;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Repositories;
 using Diaspora.Modules.Automation.Domain.Scheduling;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
@@ -215,6 +216,21 @@ public sealed class ListingSuggestionsFollowEditsTests : ListingSuggestionsTestB
         (await RememberedAsync(job)).Should().BeEmpty();
     }
 
+    /// <summary>An employer can remove a job that is still open, without closing it first.</summary>
+    [Fact]
+    public async Task A_job_that_is_removed_is_neither_suggested_nor_remembered()
+    {
+        var scene = await SceneAsync(Jobs);
+        var job = await PublishedAsync(scene);
+        (await SuggestedAsync(scene, job)).Should().NotBeNull();
+        (await RememberedAsync(job)).Should().ContainSingle();
+
+        await SendAsync(scene.Owner.PostAsync($"{Page(job)}/archive", content: null));
+
+        (await SuggestedAsync(scene, job)).Should().BeNull();
+        (await RememberedAsync(job)).Should().BeEmpty();
+    }
+
     // ── When a service comes back ───────────────────────────────────────────────────────────
 
     /// <summary>
@@ -387,9 +403,11 @@ public sealed class ListingSuggestionsFollowEditsTests : ListingSuggestionsTestB
 
         using var scope = Factory.Services.CreateScope();
 
-        return await scope.ServiceProvider
+        var reminders = await scope.ServiceProvider
             .GetRequiredService<IAutomationSubjectHorizonRepository>()
             .ListForSubjectAsync(job.Id);
+
+        return [.. reminders.Where(reminder => reminder.Status == AutomationOccurrenceStatus.Pending)];
     }
 
     /// <summary>Two months go by.</summary>
