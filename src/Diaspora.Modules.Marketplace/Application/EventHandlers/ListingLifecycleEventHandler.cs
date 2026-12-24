@@ -3,6 +3,7 @@ using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Domain.Catalog;
 using Diaspora.Modules.Marketplace.Domain.Events;
 using Diaspora.Modules.Marketplace.Domain.Listings;
+using Diaspora.Modules.Marketplace.Domain.Policies;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Marketplace.Extensibility.Search;
 using Diaspora.SharedKernel.Identity;
@@ -72,13 +73,14 @@ public sealed class ListingLifecycleEventHandler :
         await _relay.PublishAsync(domainEvent, cancellationToken);
         await ReindexAsync(domainEvent.ListingId, cancellationToken);
 
-        // A listing that has left the market takes its category count with it. Publication added
-        // it; the first departure removes it, and a republication adds it back.
-        if (!Domain.Policies.ListingStatusTransitions.IsPubliclyVisible(domainEvent.CurrentStatus)
-            && Domain.Policies.ListingStatusTransitions.IsPubliclyVisible(
-                domainEvent.PreviousStatus))
+        // A category counts what is on the market. A listing is added each time it comes and taken off each time
+        // it leaves, and both are said here, so that one that comes back is counted again.
+        var wasCounted = ListingStatusTransitions.IsPubliclyVisible(domainEvent.PreviousStatus);
+        var isCounted = ListingStatusTransitions.IsPubliclyVisible(domainEvent.CurrentStatus);
+
+        if (wasCounted != isCounted)
         {
-            await AdjustCategoryCountAsync(domainEvent.ListingId, -1, cancellationToken);
+            await AdjustCategoryCountAsync(domainEvent.ListingId, isCounted ? 1 : -1, cancellationToken);
         }
     }
 

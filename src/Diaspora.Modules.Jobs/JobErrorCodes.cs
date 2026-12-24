@@ -60,6 +60,7 @@ public static class JobErrorCodes
     public const string ClosingDateInPast = "jobs.posting.closing-date.in-past";
     public const string NoVacanciesRemaining = "jobs.posting.no-vacancies";
     public const string ScheduleInvalid = "jobs.posting.schedule-invalid";
+    public const string ScheduleOver = "jobs.posting.schedule-over";
 
     // ── Posting content ─────────────────────────────────────────────────────────────────────
 

@@ -1071,18 +1071,50 @@ public sealed class JobPosting
     // ════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Publishes the posting, optionally opening it for applications at once.
+    /// Publishes the posting, optionally opening it for applications at once. Also the way back for one that ran
+    /// out, was closed or was archived: it is the same job, with everybody who applied.
     /// <para>
     /// Guarded by <see cref="IsPublishable"/>, because an empty advert in a search result is
     /// worse than no advert. <paramref name="openImmediately"/> is the ordinary case; publishing
     /// without opening is the employer who wants the role visible before the window starts.
     /// </para>
+    /// <para>
+    /// <b>A closing date that has passed does not come along.</b> One that is still ahead is kept, unless
+    /// <paramref name="closingAt"/> gives another, and a simple job without one closes when its work is over. A
+    /// job past its date has run out whether or not the sweep has run to notice, as it has for an applicant.
+    /// </para>
     /// </summary>
-    public Result Publish(DateTimeOffset now, UserId? publishedBy = null, bool openImmediately = true)
+    public Result Publish(
+        DateTimeOffset now,
+        UserId? publishedBy = null,
+        bool openImmediately = true,
+        DateTimeOffset? closingAt = null)
     {
         if (IsDeleted)
         {
             return Result.Failure(JobErrors.PostingDeleted);
+        }
+
+        // One that was filled and then archived is still filled.
+        if (Status == JobStatus.Filled || FilledAt is not null)
+        {
+            return Result.Failure(JobErrors.PostingFilled);
+        }
+
+        if (RemainingVacancies == 0)
+        {
+            return Result.Failure(JobErrors.NoVacanciesRemaining);
+        }
+
+        var hasRunOut = HasClosingDatePassed(now);
+        var from = hasRunOut && JobStatusTransitions.CanTransition(Status, JobStatus.Expired)
+            ? JobStatus.Expired
+            : Status;
+        var target = openImmediately ? JobStatus.Open : JobStatus.Published;
+
+        if (!JobStatusTransitions.CanTransition(from, target))
+        {
+            return Result.Failure(JobErrors.PostingAlreadyPublished);
         }
 
         if (!IsPublishable)
@@ -1090,25 +1122,22 @@ public sealed class JobPosting
             return Result.Failure(JobErrors.PostingNotPublishable);
         }
 
-        if (ClosingAt is { } closing && closing <= now)
-        {
-            return Result.Failure(JobErrors.ClosingDateInPast);
-        }
+        var until = closingAt ?? (hasRunOut ? null : ClosingAt) ?? ScheduleEndsAt;
 
-        var target = openImmediately ? JobStatus.Open : JobStatus.Published;
-
-        if (Status == target)
+        if (until <= now)
         {
-            return Result.Failure(JobErrors.PostingAlreadyPublished);
-        }
-
-        if (!JobStatusTransitions.CanTransition(Status, target))
-        {
-            return Result.Failure(JobErrors.PostingAlreadyPublished);
+            return Result.Failure(
+                until == ScheduleEndsAt ? JobErrors.ScheduleOver : JobErrors.ClosingDateInPast);
         }
 
         var isFirstPublication = FirstPublishedAt is null;
         var previous = Status;
+
+        if (ClosingAt != until)
+        {
+            ClosingAt = until;
+            RaiseUpdated(["closing-date"], publishedBy);
+        }
 
         Status = target;
         PublishedAt = now;
@@ -1118,7 +1147,10 @@ public sealed class JobPosting
         ArchivedAt = null;
         Touch();
 
-        RaiseStatusChanged(previous, target, now, publishedBy, reason: null);
+        if (previous != target)
+        {
+            RaiseStatusChanged(previous, target, now, publishedBy, reason: null);
+        }
 
         RaiseDomainEvent(new JobPostingPublishedDomainEvent
         {

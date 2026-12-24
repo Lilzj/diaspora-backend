@@ -1,4 +1,6 @@
 using Diaspora.Modules.Jobs.Domain.Enums;
+using Diaspora.Modules.Jobs.Domain.Errors;
+using Diaspora.Modules.Jobs.Domain.Events;
 using Diaspora.Modules.Jobs.Domain.Policies;
 using Diaspora.Modules.Jobs.Domain.Postings;
 using Diaspora.Modules.Jobs.Domain.ValueObjects;
@@ -85,12 +87,26 @@ public class JobPostingLifecycleTests
     {
         var posting = JobFixtures.Posting();
 
+        posting.Publish(Now, closingAt: Now.AddDays(-1)).Error.Should().Be(JobErrors.ClosingDateInPast);
+
+        posting.Status.Should().Be(JobStatus.Draft,
+            "publishing an already-shut vacancy would fire every matching alert for nothing");
+    }
+
+    /// <summary>The clock moved past the date before anybody published. It opens without one.</summary>
+    [Fact]
+    public void A_closing_date_that_has_passed_does_not_come_along()
+    {
+        var posting = JobFixtures.Posting();
+        var later = Now.AddDays(10);
+
         posting.SetClosingDate(Now.AddDays(5), Now, baseRevision: null)
             .IsSuccess.Should().BeTrue();
 
-        // The clock moved past the date before anybody published.
-        posting.Publish(Now.AddDays(10)).IsFailure.Should().BeTrue(
-            "publishing an already-shut vacancy would fire every matching alert for nothing");
+        posting.Publish(later).IsSuccess.Should().BeTrue();
+
+        posting.ClosingAt.Should().BeNull();
+        posting.AcceptsApplications(later).Should().BeTrue();
     }
 
     // ── Vacancies ───────────────────────────────────────────────────────────────────────────
@@ -175,6 +191,43 @@ public class JobPostingLifecycleTests
             .IsSuccess.Should().BeTrue();
 
         posting.Status.Should().Be(JobStatus.Open);
+    }
+
+    /// <summary>
+    /// Closed, run out or removed, it comes back the way its employer asks: open, or advertised before people can
+    /// apply. It is the same job, so this is not its first publication.
+    /// </summary>
+    [Theory]
+    [InlineData(JobStatus.Expired, true, JobStatus.Open)]
+    [InlineData(JobStatus.Expired, false, JobStatus.Published)]
+    [InlineData(JobStatus.Archived, true, JobStatus.Open)]
+    [InlineData(JobStatus.Archived, false, JobStatus.Published)]
+    public void Publishing_brings_back_a_posting_that_went_off(JobStatus off, bool openImmediately, JobStatus back)
+    {
+        var posting = JobFixtures.Posting();
+        posting.Publish(Now);
+        posting.MoveTo(off, Now, changedBy: null, reason: null).IsSuccess.Should().BeTrue();
+        posting.ClearDomainEvents();
+
+        posting.Publish(Now, openImmediately: openImmediately).IsSuccess.Should().BeTrue();
+
+        posting.Status.Should().Be(back);
+        posting.ArchivedAt.Should().BeNull();
+        posting.DomainEvents.OfType<JobPostingPublishedDomainEvent>().Should().ContainSingle()
+            .Which.IsFirstPublication.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_posting_with_every_place_taken_does_not_come_back()
+    {
+        var posting = JobFixtures.Posting();
+        posting.Publish(Now);
+        SetVacancies(posting, 2);
+        posting.FillVacancy(JobFixtures.NewApplicationId(), Now).IsSuccess.Should().BeTrue();
+        SetVacancies(posting, 1);
+        posting.MoveTo(JobStatus.Expired, Now, changedBy: null, reason: null).IsSuccess.Should().BeTrue();
+
+        posting.Publish(Now).Error.Should().Be(JobErrors.NoVacanciesRemaining);
     }
 
     [Fact]
@@ -387,10 +440,12 @@ public class JobPostingLifecycleTests
     [InlineData(JobStatus.OfferMade, JobStatus.Interviewing, true)]
     [InlineData(JobStatus.Filled, JobStatus.Open, false)]
     [InlineData(JobStatus.Filled, JobStatus.Archived, true)]
+    [InlineData(JobStatus.Expired, JobStatus.Published, true)]
     [InlineData(JobStatus.Expired, JobStatus.Open, true)]
     [InlineData(JobStatus.Expired, JobStatus.Filled, true)]
     [InlineData(JobStatus.Expired, JobStatus.ReceivingApplications, false)]
     [InlineData(JobStatus.Archived, JobStatus.Draft, true)]
+    [InlineData(JobStatus.Archived, JobStatus.Published, true)]
     public void The_transition_table_matches_the_documented_machine(
         JobStatus from, JobStatus to, bool allowed) =>
         JobStatusTransitions.CanTransition(from, to).Should().Be(allowed);

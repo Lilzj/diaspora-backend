@@ -89,24 +89,6 @@ public sealed class PublishListingCommandHandler
 
         var now = _clock.UtcNow;
 
-        if (command.Request.ExpiresAt is { } requested)
-        {
-            var expiry = listing.SetExpiry(requested, now, baseRevision: null);
-
-            if (expiry.IsFailure)
-            {
-                return Result.Failure<ListingResponse>(expiry.Error);
-            }
-        }
-        else if (listing.ExpiresAt is null && _options.Value.DefaultListingLifetimeDays > 0)
-        {
-            // A default lifetime, so a one-off seller who lists something and forgets does not
-            // leave it advertised for years. A shop that wants a permanent listing sets no expiry
-            // and clears it explicitly.
-            listing.SetExpiry(
-                now.AddDays(_options.Value.DefaultListingLifetimeDays), now, baseRevision: null);
-        }
-
         var category = await _categories.FindAsync(listing.CategoryKey, cancellationToken);
 
         if (category is not null)
@@ -120,8 +102,13 @@ public sealed class PublishListingCommandHandler
             }
         }
 
+        // The date goes in with the publication and not before it. A later date by itself opens a listing that
+        // ran out, and what is open cannot be published.
         var published = listing.Publish(
-            now, _authorization.CallerId, command.Request.ActivateImmediately);
+            now,
+            _authorization.CallerId,
+            command.Request.ActivateImmediately,
+            command.Request.ExpiresAt ?? DefaultExpiryFor(listing, now));
 
         if (published.IsFailure)
         {
@@ -140,6 +127,19 @@ public sealed class PublishListingCommandHandler
             _authorization.IsStaff,
             category: category));
     }
+
+    /// <summary>
+    /// The deployment's lifetime, counted from today, for a listing with no end date ahead of it. Null for one
+    /// that has: it keeps its own.
+    /// <para>
+    /// A default lifetime, so a one-off seller who lists something and forgets does not leave it advertised for
+    /// years. A shop that wants a permanent listing clears the date once it is published.
+    /// </para>
+    /// </summary>
+    private DateTimeOffset? DefaultExpiryFor(MarketplaceListing listing, DateTimeOffset now) =>
+        listing.ExpiresAt > now || _options.Value.DefaultListingLifetimeDays <= 0
+            ? null
+            : now.AddDays(_options.Value.DefaultListingLifetimeDays);
 
     /// <summary>
     /// Runs the fraud providers and acts on what they found.

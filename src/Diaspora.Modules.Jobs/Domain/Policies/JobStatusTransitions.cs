@@ -89,6 +89,7 @@ public static class JobStatusTransitions
         // accepts the last place then fills the job.
         [JobStatus.Expired] =
         [
+            JobStatus.Published,
             JobStatus.Open,
             JobStatus.Filled,
             JobStatus.Archived
@@ -98,6 +99,7 @@ public static class JobStatusTransitions
         [JobStatus.Archived] =
         [
             JobStatus.Draft,
+            JobStatus.Published,
             JobStatus.Open
         ]
     };

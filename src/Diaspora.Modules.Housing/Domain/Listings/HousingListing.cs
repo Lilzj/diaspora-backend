@@ -255,8 +255,10 @@ public sealed class HousingListing
         _mediaReferences.Count > 0
         && Description.Summary.Length > 0
         && AccommodationTypeKey.Length > 0
-        && ModerationState is not (HousingModerationState.Hidden
-            or HousingModerationState.Suspended);
+        && !IsHeldByStaff;
+
+    private bool IsHeldByStaff =>
+        ModerationState is HousingModerationState.Hidden or HousingModerationState.Suspended;
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Creation
@@ -922,36 +924,100 @@ public sealed class HousingListing
     // ════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Puts the property on the market.
-    /// <para>
-    /// Lands in <see cref="HousingListingStatus.Available"/> when the move-in date has arrived and
-    /// in <see cref="HousingListingStatus.Published"/> when it has not. That is the whole reason
-    /// the two states exist: a flat advertised in March for a June tenancy is discoverable and not
-    /// yet occupiable, and one status cannot say both.
-    /// </para>
+    /// Whether it may be put on the market now, and what is in the way if not. Asked before the fraud check as
+    /// well, so that a home already on offer is not looked at, or held, a second time.
     /// </summary>
-    public Result Publish(DateTimeOffset now, UserId? publishedBy = null)
+    public Result EnsurePublishable(DateTimeOffset now)
     {
         if (IsDeleted)
         {
             return Result.Failure(HousingErrors.ListingNotFound);
         }
 
-        if (Status is HousingListingStatus.Published or HousingListingStatus.Available)
+        if (Status == HousingListingStatus.Archived)
+        {
+            return Result.Failure(HousingErrors.ListingArchivedImmutable);
+        }
+
+        // One that somebody has asked for is still on offer: its landlord may yet say no.
+        if (Status is HousingListingStatus.Published
+                or HousingListingStatus.Available
+                or HousingListingStatus.Reserved
+            && !Availability.HasEnded(now))
         {
             return Result.Failure(HousingErrors.ListingAlreadyPublished);
         }
 
-        if (!IsPublishable)
+        if (IsHeldByStaff)
         {
-            return Result.Failure(HousingErrors.ListingNotPublishable);
+            return Result.Failure(HousingErrors.ListingHeldByStaff);
         }
 
-        var target = Availability.IsAvailableOn(now)
-            ? HousingListingStatus.Available
-            : HousingListingStatus.Published;
+        return IsPublishable
+            ? Result.Success()
+            : Result.Failure(HousingErrors.ListingNotPublishable);
+    }
 
-        var moved = MoveTo(target, now, publishedBy, reason: null);
+    /// <summary>
+    /// Puts the property on the market, for the first time or again: after it was let, after it was taken off for a
+    /// while, or once it was restored from the archive. It is the same home, with whoever saved it.
+    /// <para>
+    /// Lands in <see cref="HousingListingStatus.Available"/> when the move-in date has arrived and
+    /// in <see cref="HousingListingStatus.Published"/> when it has not. That is the whole reason
+    /// the two states exist: a flat advertised in March for a June tenancy is discoverable and not
+    /// yet occupiable, and one status cannot say both.
+    /// </para>
+    /// <para>
+    /// <b>Publishing a home that is let says that its tenants are leaving.</b> Without that it would be shown with
+    /// no unit free, and nobody could ask for it. It holds only when every unit is let: a home with one free is
+    /// still on offer. The database settles the counts, so they are not changed here
+    /// (<see cref="HousingUnitsVacatedDomainEvent"/>).
+    /// </para>
+    /// <para>
+    /// An end date that has passed does not come along, as with a listing or a job.
+    /// </para>
+    /// </summary>
+    public Result Publish(DateTimeOffset now, UserId? publishedBy = null, DateTimeOffset? availableFrom = null)
+    {
+        var ready = EnsurePublishable(now);
+
+        if (ready.IsFailure)
+        {
+            return ready;
+        }
+
+        var window = Availability.WithWindow(
+            availableFrom ?? Availability.AvailableFrom,
+            Availability.HasEnded(now) ? null : Availability.AvailableUntil,
+            Availability.MinimumStayNights,
+            Availability.MaximumStayNights);
+
+        if (window.IsFailure)
+        {
+            return Result.Failure(window.Error);
+        }
+
+        var offered = window.Value;
+        var vacated = offered.IsFullyOccupied ? offered.OccupiedUnits : 0;
+
+        // Before anything else is said about it, so that whoever is told reads a home with its units free.
+        if (vacated > 0)
+        {
+            RaiseDomainEvent(new HousingUnitsVacatedDomainEvent
+            {
+                ListingId = Id,
+                Units = vacated,
+                VacatedAt = now
+            });
+        }
+
+        if (!offered.Equals(Availability))
+        {
+            Availability = offered;
+            RaiseUpdated([nameof(Availability)], publishedBy);
+        }
+
+        var moved = MoveTo(StatusOnMarket(offered.Vacate(vacated), now), now, publishedBy, reason: null);
 
         if (moved.IsFailure)
         {
@@ -965,6 +1031,9 @@ public sealed class HousingListing
         Visibility = Visibility == HousingVisibility.Private
             ? HousingVisibility.Public
             : Visibility;
+
+        // Of two publications at once only one goes through.
+        Touch();
 
         RaiseDomainEvent(new HousingListingPublishedDomainEvent
         {
@@ -1485,9 +1554,8 @@ public sealed class HousingListing
     /// </summary>
     private Result SynchroniseStatusWithUnits(DateTimeOffset now)
     {
-        // Nothing to synchronise on a listing that is not on the market. A draft with units held
-        // is not a state the module can reach, and an archived one must not be resurrected by a
-        // reservation expiring.
+        // Nothing to synchronise on a listing that is not on the market. An archived one must not be
+        // resurrected by a reservation expiring, nor the draft that it becomes when it is restored.
         if (IsDeleted || Status is HousingListingStatus.Draft
             or HousingListingStatus.Archived
             or HousingListingStatus.Unavailable)
@@ -1495,16 +1563,18 @@ public sealed class HousingListing
             return Result.Success();
         }
 
-        var target = Availability switch
+        return MoveTo(StatusOnMarket(Availability, now), now);
+    }
+
+    /// <summary>What a home on the market is, by its units and its move-in date.</summary>
+    private static HousingListingStatus StatusOnMarket(HousingAvailability availability, DateTimeOffset now) =>
+        availability switch
         {
             { IsFullyOccupied: true } => HousingListingStatus.Occupied,
             { IsFullyCommitted: true } => HousingListingStatus.Reserved,
-            _ when Availability.IsAvailableOn(now) => HousingListingStatus.Available,
+            _ when availability.IsAvailableOn(now) => HousingListingStatus.Available,
             _ => HousingListingStatus.Published
         };
-
-        return Status == target ? Result.Success() : MoveTo(target, now);
-    }
 
     private void ChangeModeration(
         HousingModerationState state, UserId? moderatorId, string? reason, DateTimeOffset now)
