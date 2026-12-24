@@ -2,9 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Guides.Domain.CountryContext;
+using Diaspora.Modules.Guides.Domain.Enums;
+using Diaspora.Modules.Housing.Domain.Identifiers;
+using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Jobs.Domain.Identifiers;
 using Diaspora.Modules.Jobs.Domain.Postings;
 using Diaspora.Modules.Marketplace.Domain.Listings;
+using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -230,6 +235,43 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         (await StatusAsync(thing)).Should().Be(status);
     }
 
+    /// <summary>Nobody could find it, and its owner would read that it is on offer.</summary>
+    [Theory]
+    [InlineData(Home, "let", "housing.listing.held-by-staff")]
+    [InlineData(Listing, "ran out", "marketplace.listing.held-by-staff")]
+    [InlineData(Job, "ran out", "jobs.posting.held-by-staff")]
+    [InlineData(Job, "closed, archived", "jobs.posting.held-by-staff")]
+    public async Task What_our_team_has_hidden_stays_off(string kind, string what, string code)
+    {
+        var thing = await OnOfferAsync(kind);
+        await HappenAsync(thing, $"{what}, hidden by our team");
+        var status = await StatusAsync(thing);
+
+        var answer = await RefusalAsync(thing);
+
+        answer.Status.Should().Be(HttpStatusCode.Conflict);
+        answer.Code.Should().Be(code);
+        answer.Words.Should().StartWith("Our team has hidden this");
+        (await StatusAsync(thing)).Should().Be(status);
+    }
+
+    /// <summary>So its page does not offer what is always refused.</summary>
+    [Theory]
+    [InlineData("closed, archived", false, false)]
+    [InlineData("filled, archived", true, false)]
+    [InlineData("closed, hidden by our team", false, true)]
+    public async Task An_employer_reads_why_a_job_stays_off(string what, bool isFilled, bool isHidden)
+    {
+        var job = await OnOfferAsync(Job);
+        await HappenAsync(job, what);
+
+        var page = await job.Owner.GetAsync(job.Page);
+
+        (page.TryGetProperty("filledAt", out var filled) && filled.ValueKind != JsonValueKind.Null)
+            .Should().Be(isFilled);
+        page.GetProperty("isHeldByStaff").GetBoolean().Should().Be(isHidden);
+    }
+
     /// <summary>It is on offer: people can look round, and are next if the request falls through.</summary>
     [Fact]
     public async Task A_home_that_somebody_has_asked_for_is_still_on_offer()
@@ -279,6 +321,47 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         DateOnly.FromDateTime(back.GetProperty("closingAt").GetDateTimeOffset().UtcDateTime)
             .Should().Be(day.AddDays(2));
         await AskForAsync(await PersonAsync(), job);
+    }
+
+    // ── Where its owner finds it ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A job is put back on its page, and their own list is the way there. A draft, and one that was removed or
+    /// hidden, was on no list once there were five newer ones.
+    /// </summary>
+    [Theory]
+    [InlineData("never published", false)]
+    [InlineData("closed", true)]
+    [InlineData("closed, archived", false)]
+    [InlineData("hidden by our team", false)]
+    public async Task An_employer_finds_each_of_their_jobs(string what, bool isForEverybody)
+    {
+        var job = await DraftAsync(Job);
+
+        if (what != "never published")
+        {
+            await PublishAsync(job);
+            await HappenAsync(job, what);
+        }
+
+        (await JobsOfAsync(job.Owner, job)).Should().Equal(job.Id);
+        (await JobsOfAsync(await PersonAsync(), job)).Should().HaveCount(isForEverybody ? 1 : 0);
+        (await JobsOfAsync(job.Owner, job, openOnly: true)).Should().BeEmpty("that is what everybody is shown");
+    }
+
+    /// <summary>A draft has no day of publication, and the next page began after the last one's.</summary>
+    [Fact]
+    public async Task An_employer_reads_on_past_a_draft()
+    {
+        var oldest = await DraftAsync(Job);
+        var published = await DraftAsync(Job, beside: oldest);
+        await PublishAsync(published);
+        var draft = await DraftAsync(Job, beside: oldest);
+        var newest = await DraftAsync(Job, beside: oldest);
+        await PublishAsync(newest);
+
+        (await JobsOfAsync(oldest.Owner, oldest, pageSize: 1))
+            .Should().Equal(newest.Id, draft.Id, published.Id, oldest.Id);
     }
 
     // ── Who hears of it ─────────────────────────────────────────────────────────────────────
@@ -331,6 +414,31 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         (await CountInCategoryAsync()).Should().Be(others + 1);
     }
 
+    /// <summary>
+    /// Homes that are let are taken off the number of homes a country has. One that came back was not added again.
+    /// </summary>
+    [Theory]
+    [InlineData("let", 0)]
+    [InlineData("let, archived, restored", 0)]
+    [InlineData("taken off for a while", 1)]
+    public async Task A_country_counts_a_home_that_comes_back(string what, int meanwhile)
+    {
+        var home = await DraftAsync(Home);
+        var others = await HomesInCountryAsync();
+
+        await PublishAsync(home);
+        (await HomesInCountryAsync()).Should().Be(others + 1);
+
+        for (var time = 0; time < 2; time++)
+        {
+            await HappenAsync(home, what);
+            (await HomesInCountryAsync()).Should().Be(others + meanwhile);
+
+            await PublishAgainAsync(home);
+            (await HomesInCountryAsync()).Should().Be(others + 1);
+        }
+    }
+
     // ── What people do ──────────────────────────────────────────────────────────────────────
 
     private sealed record Thing(string Kind, Guid Id, string Title, ListingPerson Owner)
@@ -347,13 +455,14 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         return Factory.Person(auth);
     }
 
-    /// <summary>With everything it needs to be published.</summary>
-    private async Task<Thing> DraftAsync(string kind, bool simple = false)
+    /// <summary>With everything it needs to be published. A job can be the same employer's as another.</summary>
+    private async Task<Thing> DraftAsync(string kind, bool simple = false, Thing? beside = null)
     {
-        var owner = await PersonAsync();
+        var owner = beside?.Owner ?? await PersonAsync();
+        var employer = beside is null ? (Guid?)null : await EmployerAsync(beside);
         var title = $"Test {Guid.NewGuid():N}";
         var (route, id, _) = Kinds[kind];
-        var created = await SendAsync(owner, route, await DetailsAsync(kind, owner, title, simple));
+        var created = await SendAsync(owner, route, await DetailsAsync(kind, owner, title, simple, employer));
 
         return new Thing(kind, created.GetProperty(id).GetGuid(), title, owner);
     }
@@ -366,7 +475,8 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         return thing;
     }
 
-    private static async Task<object> DetailsAsync(string kind, ListingPerson owner, string title, bool simple)
+    private static async Task<object> DetailsAsync(
+        string kind, ListingPerson owner, string title, bool simple, Guid? employer)
     {
         const string summary = "Created by the integration suite.";
 
@@ -411,14 +521,14 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
                 };
 
             default:
-                var employer = await SendAsync(owner, "/api/v1/jobs/employers", new
+                employer ??= (await SendAsync(owner, "/api/v1/jobs/employers", new
                 {
                     displayName = $"The Integration Suite {title}", organizationType = "Company", countryCode = Country
-                });
+                })).GetProperty("employerId").GetGuid();
 
                 return new
                 {
-                    employerId = employer.GetProperty("employerId").GetGuid(),
+                    employerId = employer,
                     title,
                     summary,
                     description = "Full training is given, and the hours are regular.",
@@ -480,19 +590,51 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
                 "taken off for a while" => SendAsync(thing.Owner, $"{thing.Page}/archive", new { temporarily = true }),
                 "archived" => SendAsync(thing.Owner, $"{thing.Page}/archive", new { }),
                 "restored" => SendAsync(thing.Owner, $"{thing.Page}/restore", new { }),
+                "hidden by our team" => HideAsync(thing),
                 _ => throw new ArgumentOutOfRangeException(nameof(what), step, "Not something that happens to it.")
             });
         }
     }
 
+    /// <summary>Until our team has looked at it, whatever its owner does with it.</summary>
+    private Task HideAsync(Thing thing) => Factory.ChangeAsync(async db =>
+    {
+        const string reason = "Somebody reported it.";
+        var now = DateTimeOffset.UtcNow;
+
+        switch (thing.Kind)
+        {
+            case Home:
+                var home = HousingListingId.From(thing.Id);
+                (await db.Set<HousingListing>().AsTracking().SingleAsync(row => row.Id == home))
+                    .Hide(reason, UserId.New(), now);
+                break;
+
+            case Listing:
+                var item = MarketplaceListingId.From(thing.Id);
+                (await db.Set<MarketplaceListing>().AsTracking().SingleAsync(row => row.Id == item))
+                    .Hide(reason, UserId.New(), now);
+                break;
+
+            default:
+                var job = JobPostingId.From(thing.Id);
+                (await db.Set<JobPosting>().AsTracking().SingleAsync(row => row.Id == job))
+                    .Hide(reason, UserId.New(), now);
+                break;
+        }
+    });
+
     /// <summary>
     /// Its last day was yesterday, which the platform notices within a quarter of an hour. The work of a simple job
-    /// was then too.
+    /// was then too, and whatever suggests it has the same last day.
     /// </summary>
     private Task RunOutAsync(Thing thing, bool isNoticed) => Factory.ChangeAsync(async db =>
     {
         var now = DateTimeOffset.UtcNow;
         DateTimeOffset? yesterday = now.AddDays(-1);
+
+        await db.Set<RecommendationCandidate>().Where(entry => entry.Target.TargetId == thing.Id)
+            .ExecuteUpdateAsync(row => row.SetProperty(entry => entry.ExpiresAt, yesterday));
 
         if (thing.Kind == Job)
         {
@@ -558,6 +700,29 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         return Ids(page.GetProperty("items"), Kinds[thing.Kind].Id).Contains(thing.Id);
     }
 
+    private static async Task<Guid> EmployerAsync(Thing job) =>
+        (await job.Owner.GetAsync(job.Page)).GetProperty("employer").GetProperty("employerId").GetGuid();
+
+    /// <summary>All that this person finds of the employer of a job, page after page.</summary>
+    private static async Task<List<Guid>> JobsOfAsync(
+        ListingPerson person, Thing job, bool openOnly = false, int pageSize = 50)
+    {
+        var employerId = await EmployerAsync(job);
+        var found = new List<Guid>();
+        string? cursor = null;
+
+        do
+        {
+            var page = await SendAsync(
+                person, "/api/v1/jobs/search", new { employerId, openOnly, cursor, limit = pageSize });
+            found.AddRange(Ids(page.GetProperty("items"), Kinds[Job].Id));
+            cursor = page.TryGetProperty("nextCursor", out var next) ? next.GetString() : null;
+        }
+        while (cursor is not null && found.Count < 20);
+
+        return found;
+    }
+
     private async Task<bool> IsSuggestedAsync(ListingPerson person, Thing thing)
     {
         await Factory.DrainOutboxAsync();
@@ -577,6 +742,17 @@ public sealed class BackOnOfferTests : PooledIdentityTestBase
         (await DataAsync(await HttpClient.GetAsync($"{ListingsTestDriver.Marketplace}/categories"))).EnumerateArray()
             .Single(category => category.GetProperty("key").GetString() == Category)
             .GetProperty("listingCount").GetInt32();
+
+    /// <summary>What the country's page calls "Homes available".</summary>
+    private async Task<int> HomesInCountryAsync()
+    {
+        await Factory.DrainOutboxAsync();
+
+        var country = await Factory.ReadAsync(db => db.Set<CountryContextSummary>().AsNoTracking()
+            .SingleOrDefaultAsync(summary => summary.CountryCode == Country));
+
+        return country?.CountOf(CountryContextKind.Housing) ?? 0;
+    }
 
     private static DateTimeOffset InDays(int days) => DateTimeOffset.UtcNow.AddDays(days);
 
