@@ -145,8 +145,8 @@ public sealed class EfJobSearchEngine : IJobSearchEngine
     /// <summary>
     /// Turns the engine-independent request into the repository's filter.
     /// <para>
-    /// The audience fields are left unset on purpose. This engine answers as the anonymous
-    /// public would see the world; the caller re-applies its own visibility to the hits, which
+    /// This engine answers as the anonymous public would see the world, except about the one employer
+    /// whose own team is asking. Either way the caller re-applies its own visibility to the hits, which
     /// is the property that makes an over-returning engine harmless.
     /// </para>
     /// </summary>
@@ -178,6 +178,10 @@ public sealed class EfJobSearchEngine : IJobSearchEngine
             VerifiedEmployersOnly = request.VerifiedEmployersOnly,
             FeaturedOnly = request.FeaturedOnly,
             OpenOnly = request.OpenOnly,
+            ViewerEmployerId = request.ViewerEmployerId is { } viewerEmployerId
+                ? Domain.Identifiers.EmployerProfileId.From(viewerEmployerId)
+                : null,
+            IncludeNonPublic = request.ViewerEmployerId is not null,
             MinimumSalary = request.MinimumSalary,
             SalaryCurrency = request.SalaryCurrency,
             SalaryPeriod = request.SalaryPeriod,

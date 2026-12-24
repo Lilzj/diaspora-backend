@@ -9,7 +9,8 @@ namespace Diaspora.Modules.Jobs.Application.Discovery;
 /// <para>
 /// Unauthenticated, like the detail read: somebody looking for work sees the market before
 /// anybody asks who they are. A signed-in caller additionally gets the "you applied" and
-/// "you saved" annotations, which is the only difference.
+/// "you saved" annotations, and may read all jobs of an employer they work for. Nothing else is
+/// different.
 /// </para>
 /// </summary>
 [AllowAnonymous(

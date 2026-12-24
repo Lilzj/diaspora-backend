@@ -732,6 +732,24 @@ public sealed class JobPostingRepository : IJobPostingRepository, IJobPostingRea
             {
                 var after = cursor?.AsTimestamp();
 
+                // An employer's own list has drafts in it. One was never published, so it stands where it was
+                // written, as the cursor says of it. Ordered by its missing date PostgreSQL puts every draft
+                // first, and whatever comes after one is lost with the page.
+                if (filter.IncludeNonPublic)
+                {
+                    if (after is { } place)
+                    {
+                        query = query.Where(posting =>
+                            (posting.PublishedAt ?? posting.CreatedAt) < place
+                            || ((posting.PublishedAt ?? posting.CreatedAt) == place
+                                && string.Compare(posting.Slug.Value, cursor!.LastKey) > 0));
+                    }
+
+                    return query
+                        .OrderByDescending(posting => posting.PublishedAt ?? posting.CreatedAt)
+                        .ThenBy(posting => posting.Slug.Value);
+                }
+
                 if (after is { } value)
                 {
                     query = query.Where(posting =>

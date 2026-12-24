@@ -78,6 +78,8 @@ public static class JobMapper
             LengthAmount = posting.LengthAmount,
             LengthUnit = posting.LengthUnit?.ToString(),
             ClosureReason = posting.ClosureReason,
+            FilledAt = isOnEmployerTeam || canModerate ? posting.FilledAt : null,
+            IsHeldByStaff = posting.IsHeldByStaff,
 
             Media = [.. posting.MediaReferences.Select(reference =>
                 new JobMediaReferenceResponse
@@ -129,6 +131,9 @@ public static class JobMapper
         UserId? viewer = null)
     {
         ArgumentNullException.ThrowIfNull(posting);
+
+        // The employer is already loaded for the card, so this costs no query.
+        bool? canManage = viewer is null ? null : employer?.RoleOf(viewer) is not null;
 
         return new JobCardResponse
         {
@@ -182,8 +187,8 @@ public static class JobMapper
 
             HasApplied = appliedPostingIds?.Contains(posting.Id.Value),
             IsSaved = savedPostingIds?.Contains(posting.Id.Value),
-            // The employer is already loaded for the card, so this costs no query.
-            CanManage = viewer is null ? null : employer?.RoleOf(viewer) is not null,
+            CanManage = canManage,
+            IsHeldByStaff = canManage is true && posting.IsHeldByStaff,
             RecommendationReason = recommendationReason
         };
     }

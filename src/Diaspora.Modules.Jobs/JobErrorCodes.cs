@@ -48,6 +48,7 @@ public static class JobErrorCodes
 
     public const string PostingNotPublishable = "jobs.posting.not-publishable";
     public const string PostingAlreadyPublished = "jobs.posting.already-published";
+    public const string PostingHeldByStaff = "jobs.posting.held-by-staff";
     public const string PostingNotPublished = "jobs.posting.not-published";
     public const string PostingNotOpen = "jobs.posting.not-open";
     public const string PostingClosed = "jobs.posting.closed";

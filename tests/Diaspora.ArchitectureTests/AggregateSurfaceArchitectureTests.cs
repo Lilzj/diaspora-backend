@@ -68,8 +68,8 @@ public sealed class AggregateSurfaceArchitectureTests
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner); 1,792 until PR 5b, when
         // what a reviewer wrote about it had to go as well; 1,798 until 24 Dec 2026, when one past its closing date
-        // could be published again (Publish).
-        ("JobPosting", 1830),
+        // could be published again (Publish); 1,830 until later that day, when one our team had hidden could not.
+        ("JobPosting", 1838),
         // 1,501 until 22 Dec 2026, when Trust's decisions began to arrive and one delivered late had to be
         // kept from undoing a newer one (ApplyVerificationOutcome, SubmitForVerification). 1,518 until PR 5b,
         // when an erasure needed to empty one other people had viewed or lived in (HoldsLandlordsDetails,

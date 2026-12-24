@@ -77,8 +77,10 @@ public sealed class SearchJobsQueryHandler
             new KeyValuePair<string, object?>(
                 "has_term", !string.IsNullOrWhiteSpace(request.Query)));
 
+        var ownEmployerId = await FindOwnEmployerAsync(request, cancellationToken);
+
         var (searchRequest, circle) = await ApplyGeographyAsync(
-            ToSearchRequest(request), request, cancellationToken);
+            ToSearchRequest(request) with { ViewerEmployerId = ownEmployerId }, request, cancellationToken);
 
         var outcome = await _engine.SearchAsync(searchRequest, cancellationToken);
 
@@ -101,7 +103,9 @@ public sealed class SearchJobsQueryHandler
         var postings = await _postings.GetManyAsync(ids, cancellationToken);
 
         var visible = _geography.WithinCircle(
-            [.. postings.Where(posting => posting.IsDiscoverable)], circle);
+            [.. postings.Where(posting =>
+                posting.IsDiscoverable || posting.EmployerId.Value == ownEmployerId)],
+            circle);
 
         // The engine's order, preserved. It knows why it ranked as it did; this does not.
         var order = outcome.Hits
@@ -127,6 +131,21 @@ public sealed class SearchJobsQueryHandler
                 : null
         });
     }
+
+    /// <summary>
+    /// The employer asked about, when one of its team wants all its jobs and not only the open ones
+    /// (24 Dec 2026).
+    /// <para>
+    /// A draft, and a job that was removed, is put on offer from its own page. This list is the way there, and it
+    /// left both out: the dashboard names only the five newest.
+    /// </para>
+    /// </summary>
+    private async Task<Guid?> FindOwnEmployerAsync(
+        Contracts.V1.Requests.SearchJobsRequest request, CancellationToken cancellationToken) =>
+        request is { OpenOnly: false, EmployerId: { } employerId }
+            && await _authorization.IsMemberOfAsync(EmployerProfileId.From(employerId), cancellationToken)
+                ? employerId
+                : null;
 
     /// <summary>
     /// Narrows the search request to whatever geography the client sent, through B4, without the

@@ -144,6 +144,13 @@ public static class JobErrors
         JobErrorCodes.PostingAlreadyPublished,
         "This job is already published.");
 
+    /// <summary>
+    /// Its employer asks, who may see it, so this says what <see cref="PostingHidden"/> keeps from a stranger.
+    /// </summary>
+    public static readonly Error PostingHeldByStaff = Error.Conflict(
+        JobErrorCodes.PostingHeldByStaff,
+        "Our team has hidden this job, so it cannot be published for now.");
+
     public static readonly Error PostingNotPublished = Error.Conflict(
         JobErrorCodes.PostingNotPublished,
         "This job has not been published.");

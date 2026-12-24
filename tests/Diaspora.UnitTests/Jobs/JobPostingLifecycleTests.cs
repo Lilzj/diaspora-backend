@@ -397,6 +397,30 @@ public class JobPostingLifecycleTests
         posting.IsDiscoverable.Should().BeTrue();
     }
 
+    /// <summary>Its employer would read that it is on offer, and nobody could find it.</summary>
+    [Theory]
+    [InlineData(JobStatus.Draft)]
+    [InlineData(JobStatus.Expired)]
+    [InlineData(JobStatus.Archived)]
+    public void A_hidden_posting_is_published_only_once_it_is_shown_again(JobStatus status)
+    {
+        var posting = JobFixtures.Posting();
+
+        if (status != JobStatus.Draft)
+        {
+            posting.Publish(Now);
+            posting.MoveTo(status, Now, changedBy: null, reason: null).IsSuccess.Should().BeTrue();
+        }
+
+        posting.Hide("Under review", JobFixtures.NewUserId(), Now).IsSuccess.Should().BeTrue();
+
+        posting.Publish(Now).Error.Should().Be(JobErrors.PostingHeldByStaff);
+        posting.Status.Should().Be(status);
+
+        posting.Unhide(JobFixtures.NewUserId(), Now).IsSuccess.Should().BeTrue();
+        posting.Publish(Now).IsSuccess.Should().BeTrue();
+    }
+
     // ── Archival ────────────────────────────────────────────────────────────────────────────
 
     [Fact]

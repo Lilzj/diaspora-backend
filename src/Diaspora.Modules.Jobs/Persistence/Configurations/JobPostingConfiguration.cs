@@ -140,6 +140,7 @@ public sealed class JobPostingConfiguration : IEntityTypeConfiguration<JobPostin
         builder.Ignore(posting => posting.OwnerId);
         builder.Ignore(posting => posting.IsPublishable);
         builder.Ignore(posting => posting.IsDiscoverable);
+        builder.Ignore(posting => posting.IsHeldByStaff);
         builder.Ignore(posting => posting.RemainingVacancies);
         builder.Ignore(posting => posting.ScheduleEndsAt);
         builder.Ignore(posting => posting.Responsibilities);

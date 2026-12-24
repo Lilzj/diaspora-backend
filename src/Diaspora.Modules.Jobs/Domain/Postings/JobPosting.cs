@@ -279,7 +279,10 @@ public sealed class JobPosting
         !IsDeleted
         && JobStatusTransitions.IsPubliclyVisible(Status)
         && Visibility == JobVisibility.Public
-        && ModerationState != JobModerationState.Hidden;
+        && !IsHeldByStaff;
+
+    /// <summary>Whether our team has hidden it. Only its employer can open it then, whatever its status.</summary>
+    public bool IsHeldByStaff => ModerationState == JobModerationState.Hidden;
 
     /// <summary>Seats still to fill.</summary>
     public int RemainingVacancies => Math.Max(0, VacancyCount - FilledCount);
@@ -290,7 +293,7 @@ public sealed class JobPosting
     /// </summary>
     public bool AcceptsApplications(DateTimeOffset now) =>
         !IsDeleted
-        && ModerationState != JobModerationState.Hidden
+        && !IsHeldByStaff
         && JobStatusTransitions.AcceptsApplications(Status)
         && RemainingVacancies > 0
         && (ClosingAt is not { } closing || closing > now);
@@ -1115,6 +1118,11 @@ public sealed class JobPosting
         if (!JobStatusTransitions.CanTransition(from, target))
         {
             return Result.Failure(JobErrors.PostingAlreadyPublished);
+        }
+
+        if (IsHeldByStaff)
+        {
+            return Result.Failure(JobErrors.PostingHeldByStaff);
         }
 
         if (!IsPublishable)

@@ -92,6 +92,12 @@ public sealed record JobSearchRequest
     public bool OpenOnly { get; init; } = true;
 
     /// <summary>
+    /// The employer whose own team is asking, for a list of all its jobs. An engine that knows its drafts, and
+    /// what was removed or hidden, finds them too. Null for everybody else.
+    /// </summary>
+    public Guid? ViewerEmployerId { get; init; }
+
+    /// <summary>
     /// The floor, with its currency. An engine must not convert between currencies — a rate has
     /// a date, and a salary silently restated is a number nobody can act on.
     /// </summary>

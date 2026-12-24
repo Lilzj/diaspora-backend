@@ -140,7 +140,7 @@ public sealed class GetEmployerDashboardQueryHandler
             Responsiveness = EmployerMapper.ToResponsiveness(employer.Value),
 
             RecentJobs = [.. recent.Items.Select(posting =>
-                JobMapper.ToCard(posting, employer.Value))]
+                JobMapper.ToCard(posting, employer.Value, viewer: _authorization.CallerId))]
         });
     }
 
