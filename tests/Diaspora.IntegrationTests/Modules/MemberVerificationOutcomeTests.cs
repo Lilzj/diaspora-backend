@@ -172,6 +172,121 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         after.Badges.Should().NotContain(BadgeType.CountryVerified);
     }
 
+    /// <summary>
+    /// A second check on a country they have proven takes nothing from them, whatever becomes of it (24 Dec 2026).
+    /// Trust counted the country all along, and Location took the answer to the second check for the answer to both.
+    /// </summary>
+    [Theory]
+    [InlineData(StillOpen, false)]
+    [InlineData(StillOpen, true)]
+    [InlineData(Refused, false)]
+    [InlineData(Refused, true)]
+    [InlineData(PartlyApproved, false)]
+    [InlineData(PartlyApproved, true)]
+    public async Task A_second_check_on_a_country_takes_nothing_from_the_first(string second, bool heardLast)
+    {
+        var person = await NewcomerAsync();
+        var first = await AskAboutACountryAsync(person, "MU");
+
+        if (heardLast)
+        {
+            await DecideAsync(first, Approve, meanwhile: AskAgainAsync);
+        }
+        else
+        {
+            await DecideAsync(first, Approve);
+            await AskAgainAsync();
+        }
+
+        await ShouldLiveThereAsync(person, first);
+
+        await DecideAsync(first, Withdraw);
+
+        await ShouldLiveNowhereAsync(person);
+
+        async Task AskAgainAsync()
+        {
+            var asked = await AskAboutACountryAsync(person, "MU");
+            await Factory.DrainOutboxAsync();
+
+            if (second != StillOpen)
+            {
+                await DecideAsync(asked, second == Refused ? Refuse : ApproveInPart);
+            }
+        }
+    }
+
+    /// <summary>Trust and Location say the same, in whatever order Location hears of the checks (24 Dec 2026).</summary>
+    [Fact]
+    public async Task The_order_of_the_news_changes_nothing_about_a_country()
+    {
+        var person = await NewcomerAsync();
+        var first = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(first, Approve);
+
+        var second = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(second, Approve, meanwhile: () => DecideAsync(first, Withdraw));
+        await ShouldLiveThereAsync(person, second);
+
+        var third = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(third, Approve);
+        await DecideAsync(second, Withdraw, meanwhile: () => DecideAsync(third, Withdraw));
+        await ShouldLiveNowhereAsync(person);
+    }
+
+    /// <summary>
+    /// A check that an appeal gives back ends when it always would have, and the one that was approved meanwhile lasts
+    /// longer (24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task A_country_lasts_as_long_as_the_longest_check_on_it()
+    {
+        var person = await NewcomerAsync();
+        var older = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(older, Approve);
+        await DecideAsync(older, Withdraw);
+        var newer = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(newer, Approve);
+
+        await DecideAppealAsync(person, older, "Approve");
+        await ShouldLiveThereAsync(person, newer);
+
+        await DecideAsync(newer, Withdraw);
+        await ShouldLiveThereAsync(person, older);
+    }
+
+    [Fact]
+    public async Task A_check_that_runs_out_leaves_a_country_that_another_one_proves()
+    {
+        var person = await NewcomerAsync();
+        var first = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(first, Approve);
+        var second = await AskAboutACountryAsync(person, "MU");
+        await DecideAsync(second, Approve);
+
+        await LapseAsync(second);
+
+        await ShouldLiveThereAsync(person, first);
+    }
+
+    /// <summary>Trust and Location both say Mauritius, for as long as this check lasts.</summary>
+    private async Task ShouldLiveThereAsync(Person person, Guid check)
+    {
+        var held = await HeldAsync(person);
+
+        held.Countries.Should().Equal(["MU"], "Trust counts it");
+        held.Residencies.Should().Equal(["MU"], "Location says what Trust says");
+        (await ResidencyAsync(person)).Should().Be((check, (await CheckAsync(check)).ExpiresAt));
+    }
+
+    private async Task ShouldLiveNowhereAsync(Person person)
+    {
+        var held = await HeldAsync(person);
+
+        held.Countries.Should().BeEmpty("nothing stands for it any more");
+        held.Residencies.Should().BeEmpty();
+    }
+
     // ── The last one ───────────────────────────────────
 
     /// <summary>A check on their business stands throughout, and says nothing about who they are.</summary>
@@ -584,19 +699,6 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         await DecideAsync(passport, Withdraw);
 
         (await StandingAsync(person)).Should().Be(Dropped, "the starting point");
-    }
-
-    private async Task DecideAppealAsync(Person person, Guid verificationId, string decision)
-    {
-        var appealId = await AppealAsync(person, verificationId);
-
-        // Somebody other than the reviewer who decided the check, who may not decide the appeal against it.
-        await SucceededAsync(await (await StaffAsync()).Client.PostAsJsonAsync(
-            $"/api/v1/trust/appeals/{appealId}/review",
-            new { decision, explanation = "The register was read again." },
-            JsonOptions));
-
-        await Factory.DrainOutboxAsync();
     }
 
     private async Task<HttpStatusCode> ReapplyAsync(Guid verificationId)

@@ -102,8 +102,9 @@ public sealed class VerifiedResidency : Entity<VerifiedResidencyId>
         }
 
         // Asking again takes nothing from what an earlier check proved, and neither does an answer that gives
-        // nothing.
-        if (state is ResidencyVerificationState.UnderReview or ResidencyVerificationState.Unverified &&
+        // nothing. Only news of that check itself ends it.
+        if (state is ResidencyVerificationState.UnderReview or ResidencyVerificationState.Unverified
+                or ResidencyVerificationState.Rejected &&
             VerificationId != verificationId &&
             IsVerifiedAt(decidedAt))
         {

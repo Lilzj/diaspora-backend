@@ -6,7 +6,7 @@ using Diaspora.Modules.Guides.Domain.Enums;
 namespace Diaspora.Modules.Guides.Application.EventHandlers;
 
 /// <summary>
-/// Trust refused a verification. Clears the guide's pending mark.
+/// Trust refused a verification. Clears the guide's pending mark, and leaves alone a badge that another check gave.
 /// <para>
 /// Rejection returns the guide to <see cref="GuideVerificationState.None"/> rather than to
 /// <c>Revoked</c>: nothing was ever granted, and marking an unverified guide as revoked would
@@ -25,10 +25,9 @@ public sealed class GuideVerificationRejectedEventHandler
     /// <b>One module subscribes to one published contract exactly once, and the platform
     /// fails the build otherwise.</b> Two handlers for one Trust decision would be two
     /// subscriptions racing over the same delivery, and the architecture suite catches it —
-    /// which is how B8.2 found out that adding its own was wrong. Both projectors correlate on
-    /// the case identifier they stored at submission, so each silently ignores what is not its
-    /// own; a Trust decision about a guide reaches the guide, and one about a ministry reaches
-    /// the register.
+    /// which is how B8.2 found out that adding its own was wrong. Both projectors look the
+    /// subject up, so each silently ignores what is not its own; a Trust decision about a guide
+    /// reaches the guide, and one about a ministry reaches the register.
     /// </para>
     /// </summary>
     private readonly AuthorityVerificationProjector _authorities;
@@ -48,6 +47,7 @@ public sealed class GuideVerificationRejectedEventHandler
 
         await _projector.ApplyAsync(
             integrationEvent.VerificationId,
+            integrationEvent.SubjectId,
             integrationEvent.VerificationType,
             GuideVerificationState.None,
             integrationEvent.RejectedAt,
@@ -57,6 +57,7 @@ public sealed class GuideVerificationRejectedEventHandler
         await _authorities.ApplyAsync(
             integrationEvent.VerificationType,
             integrationEvent.VerificationId,
+            integrationEvent.SubjectId,
             verified: false,
             cancellationToken);
     }

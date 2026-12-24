@@ -9,11 +9,9 @@ namespace Diaspora.Modules.Guides.Persistence.Configurations;
 /// <summary>
 /// Maps the register of issuing authorities.
 /// <para>
-/// <b>The index on the verification case is the one that makes Trust integration work.</b> A decision
-/// arrives from Trust carrying its own case identifier and nothing this module chose, so the inbound
-/// projection's only way to find the authority is a lookup on that column — and without an index it
-/// is a scan of the register on every Trust event the platform emits, for every module, whether or
-/// not it concerns an authority.
+/// <b>The index on the verification case serves Trust's messages from before 24 Dec 2026.</b> They do
+/// not name the authority, so the inbound projection looks it up on that column — and without an index
+/// that is a scan of the register on every one of them, whether or not it concerns an authority.
 /// </para>
 /// <para>
 /// <b>No unique index on (country, name), deliberately.</b> The obvious constraint is wrong twice

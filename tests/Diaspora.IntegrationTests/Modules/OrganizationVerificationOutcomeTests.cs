@@ -222,7 +222,7 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(SignedOut(), organization)).VerificationState.Should().Be("Verified");
     }
 
-    /// <summary>Trust reviews people and names a case, so the case is all there is to match on.</summary>
+    /// <summary>One person asked for both, so an answer has to say which page it is about.</summary>
     [Fact]
     public async Task Two_organisations_run_by_one_person_are_checked_separately()
     {
@@ -235,6 +235,68 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
 
         (await ReadAsync(creator, approved)).VerificationState.Should().Be("Verified");
         (await ReadAsync(creator, waiting)).VerificationState.Should().Be("Pending", "that case is still open");
+    }
+
+    // ── Checked more than once ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Asking again used to take the badge off at once, and any answer but a whole approval left the page without one,
+    /// although the check that gave it still stood (24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(StillOpen, false)]
+    [InlineData(StillOpen, true)]
+    [InlineData(Refused, false)]
+    [InlineData(Refused, true)]
+    [InlineData(PartlyApproved, false)]
+    public async Task A_second_check_takes_nothing_from_the_first(string second, bool heardLast) =>
+        await TheFirstCheckStandsAsync(await PageOfAsync(await MemberAsync()), second, heardLast);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_badge_goes_with_the_last_of_two_checks(bool firstGoesFirst) =>
+        await TheLastCheckTakesTheBadgeAsync(await PageOfAsync(await MemberAsync()), firstGoesFirst);
+
+    [Fact]
+    public async Task The_order_of_the_news_changes_nothing() =>
+        await TheOrderOfTheNewsChangesNothingAsync(await PageOfAsync(await MemberAsync()));
+
+    [Fact]
+    public async Task The_reviewer_of_a_second_check_is_answered_through_the_page() =>
+        await TheReviewerOfASecondCheckIsAnsweredAsync(await PageOfAsync(await MemberAsync()));
+
+    /// <summary>A check is the organisation's, whoever of those who run it asked for it.</summary>
+    [Fact]
+    public async Task The_badge_rests_on_a_check_that_somebody_else_who_runs_it_asked_for()
+    {
+        var creator = await MemberAsync();
+        var page = await PageOfAsync(creator);
+        var administrator = await JoinAsync(creator, page.Id, "Administrator");
+
+        var first = await AskAboutAsync(page);
+        await DecideAsync(first, Approve);
+        await SucceededAsync(await administrator.Client.PostAsJsonAsync(
+            $"{Root}/{page.Id}/verification", await EvidenceAsync(administrator)));
+        var second = await NewestCheckOnAsync(page.Id);
+        await DecideAsync(second, Approve);
+
+        await DecideAsync(second, Withdraw);
+        (await page.IsVerified()).Should().BeTrue("the check the creator asked for stands");
+
+        await DecideAsync(first, Withdraw);
+        (await page.IsVerified()).Should().BeFalse();
+    }
+
+    private async Task<CheckedPage> PageOfAsync(Person creator)
+    {
+        var organization = await PublishAsync(creator);
+
+        return new CheckedPage(
+            organization,
+            creator,
+            document => creator.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence(document)),
+            async () => (await ReadAsync(SignedOut(), organization)).IsVerified);
     }
 
     // ── Asking and reading ───────────────────────────────────────────────────────────────────

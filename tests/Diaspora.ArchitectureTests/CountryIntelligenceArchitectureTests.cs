@@ -268,8 +268,7 @@ public class CountryIntelligenceArchitectureTests
     /// subscriptions racing over one delivery, and
     /// <c>DomainEventSafetyArchitectureTests.No_module_consumes_one_integration_event_twice</c>
     /// fails the build on it. So the four Trust handlers this module already had now call both
-    /// projectors, and each ignores what is not its own — both correlate on the case identifier they
-    /// stored at submission.
+    /// projectors, and each ignores what is not its own — both look the subject up.
     /// </para>
     /// </summary>
     [Fact]

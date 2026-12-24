@@ -344,6 +344,49 @@ public sealed class TrustContractEvolutionTests
     }
 
     /// <summary>
+    /// Which page an answer is about, and which check a residency rests on, were added to every event of a check on
+    /// 24 Dec 2026. An event with nothing to say there reads as it always did, and one from before that date as one that
+    /// says nothing.
+    /// </summary>
+    [Fact]
+    public void What_a_check_says_about_pages_and_residencies_is_written_only_when_there_is_something_to_say()
+    {
+        IIntegrationEvent[] silent =
+        [
+            new VerificationSubmittedIntegrationEvent
+            {
+                VerificationId = Guid.NewGuid(), UserId = Member.Value, VerificationType = "Country", SubmittedAt = Now
+            },
+            new VerificationApprovedIntegrationEvent
+            {
+                VerificationId = Guid.NewGuid(), UserId = Member.Value, VerificationType = "Country", Partial = false,
+                ApprovedAt = Now
+            },
+            new VerificationRejectedIntegrationEvent
+            {
+                VerificationId = Guid.NewGuid(), UserId = Member.Value, VerificationType = "Country",
+                ReasonCode = "ILLEGIBLE_DOCUMENT", RejectedAt = Now
+            },
+            new VerificationRevokedIntegrationEvent
+            {
+                VerificationId = Guid.NewGuid(), UserId = Member.Value, VerificationType = "Country",
+                Reason = "Evidence forged", RevokedAt = Now
+            },
+            new VerificationExpiredIntegrationEvent
+            {
+                VerificationId = Guid.NewGuid(), UserId = Member.Value, VerificationType = "Country", ExpiredAt = Now
+            }
+        ];
+
+        foreach (var said in silent)
+        {
+            JsonSerializer.Serialize(said, said.GetType(), WireJson)
+                .Should().NotContain("subjectId", "{0} is about no page", said.GetType().Name)
+                .And.NotContain("residencyRestsOn", "{0} names no other check", said.GetType().Name);
+        }
+    }
+
+    /// <summary>
     /// The other direction: a consumer built before B3.0.1 reading a post-patch payload. A
     /// reader that does not know the member ignores it, which is what `System.Text.Json` does
     /// by default and what every JSON consumer in the estate relies on.
@@ -659,7 +702,7 @@ public sealed class TrustContractEvolutionTests
     public async Task The_organisation_publisher_carries_the_country_onto_the_published_event()
     {
         var dispatcher = new CapturingDispatcher();
-        var handler = new VerificationApprovedEventHandler(dispatcher, new NoOpDecisionPublisher());
+        var handler = new VerificationApprovedEventHandler(dispatcher, new NoOpDecisionPublisher(), NoOtherChecks());
 
         var request = VerificationRequest
             .Open(Member, VerificationType.Organization, Now)

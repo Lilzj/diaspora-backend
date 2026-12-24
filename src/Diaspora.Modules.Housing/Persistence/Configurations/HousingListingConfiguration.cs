@@ -464,7 +464,7 @@ public sealed class HousingListingConfiguration : IEntityTypeConfiguration<Housi
                 .HasColumnName("verification_reason")
                 .HasMaxLength(HousingLimits.MaxNoteLength);
 
-            // The correlation key a Trust outcome arrives against.
+            // For a message from Trust that names the case and not the page.
             mark.HasIndex(value => value.VerificationId)
                 .HasDatabaseName("ix_housing_listings_verification");
 

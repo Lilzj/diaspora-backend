@@ -33,7 +33,7 @@ namespace Diaspora.Modules.Housing.Domain.Landlords;
 /// </para>
 /// </summary>
 public sealed class LandlordProfile
-    : AggregateRoot<LandlordProfileId>, IAuditableEntity, ISoftDeletable
+    : AggregateRoot<LandlordProfileId>, IAuditableEntity, ISoftDeletable, ICheckedPage
 {
     private LandlordProfile(
         LandlordProfileId id,
@@ -315,19 +315,32 @@ public sealed class LandlordProfile
     /// open case when there is one. A different case means the last one was decided, whatever the mark says,
     /// so a landlord left on Pending by a decision nobody heard is repaired by asking again.
     /// </para>
+    /// <para>
+    /// <b>A badge stays while a second check is open (owner, 24 Dec 2026).</b> The one that gave it still stands, so
+    /// nothing changes on the page until there is an answer, and only an approval changes it then.
+    /// </para>
     /// </summary>
+    /// <param name="verificationId">Trust's case.</param>
+    /// <param name="requestedBy">Who asked.</param>
+    /// <param name="now">When.</param>
+    /// <param name="isDuplicate">
+    /// Whether that case was open before. A page with a badge does not name it, so only Trust can say so.
+    /// </param>
     public Result SubmitForVerification(
-        Guid verificationId, UserId requestedBy, DateTimeOffset now)
+        Guid verificationId, UserId requestedBy, DateTimeOffset now, bool isDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
-        if (TrustMark.VerificationId == verificationId)
+        if (TrustMark.VerificationId == verificationId || (isDuplicate && TrustMark.IsVerified))
         {
             return Result.Failure(HousingErrors.VerificationAlreadyPending);
         }
 
-        TrustMark = HousingTrustMark.Submitted(verificationId, now);
-        ModifiedAt = now;
+        if (!TrustMark.IsVerified)
+        {
+            TrustMark = HousingTrustMark.Submitted(verificationId, now);
+            ModifiedAt = now;
+        }
 
         RaiseDomainEvent(new HousingVerificationRequestedDomainEvent
         {
@@ -355,7 +368,7 @@ public sealed class LandlordProfile
         string? reason,
         DateTimeOffset decidedAt)
     {
-        if (TrustMark.IsNewerThan(decidedAt))
+        if (TrustMark.IsNewerThan(verificationId, decidedAt))
         {
             return;
         }
@@ -384,8 +397,8 @@ public sealed class LandlordProfile
     }
 
     /// <summary>
-    /// Applies a check that Trust had approved before this landlord asked for one, or before the one they were
-    /// verified by was withdrawn (24 Dec 2026).
+    /// Applies the check that stands (24 Dec 2026): the one just approved, one approved before this landlord asked, or
+    /// the one that is left when another has gone.
     /// <para>
     /// The mark keeps the moment Trust decided, so that a withdrawal counts whenever it arrives. The change is
     /// reported as of now, because that is when the page changed: the notice about it is kept for a while from its

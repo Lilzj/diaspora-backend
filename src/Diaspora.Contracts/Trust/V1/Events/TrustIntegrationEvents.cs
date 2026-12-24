@@ -47,6 +47,13 @@ public sealed record VerificationSubmittedIntegrationEvent : IntegrationEvent
     public string? TargetCountry { get; init; }
 
     public required DateTimeOffset SubmittedAt { get; init; }
+
+    /// <summary>
+    /// The approved country check that still proves <see cref="TargetCountry"/> while this one is open. See
+    /// <see cref="VerificationRevokedIntegrationEvent.ResidencyRestsOn"/>. Added on 24 Dec 2026, additive and optional.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StandingVerification? ResidencyRestsOn { get; init; }
 }
 
 /// <summary>
@@ -104,6 +111,27 @@ public sealed record VerificationApprovedIntegrationEvent : IntegrationEvent
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? VerifiesMember { get; init; }
+
+    /// <summary>
+    /// The page this check was on, such as a guide, a home or an organisation: the subject it was asked for with. Null
+    /// for a check on the member.
+    /// <para>
+    /// A page can be checked more than once and keeps one case, so this finds it when the case does not. What stands on
+    /// it now is <c>IMemberVerificationReader</c>'s to say, and no event's: another check may have been decided since.
+    /// </para>
+    /// <para>
+    /// Added on 24 Dec 2026, additive and optional.
+    /// </para>
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SubjectId { get; init; }
+
+    /// <summary>
+    /// Another approved country check that proves <see cref="TargetCountry"/> for longer than this one does. See
+    /// <see cref="VerificationRevokedIntegrationEvent.ResidencyRestsOn"/>. Added on 24 Dec 2026, additive and optional.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StandingVerification? ResidencyRestsOn { get; init; }
 }
 
 public sealed record VerificationRejectedIntegrationEvent : IntegrationEvent
@@ -133,6 +161,20 @@ public sealed record VerificationRejectedIntegrationEvent : IntegrationEvent
     public string? Details { get; init; }
 
     public required DateTimeOffset RejectedAt { get; init; }
+
+    /// <summary>
+    /// The page this check was on, such as a guide, a home or an organisation. Null for a check on the member.
+    /// See <see cref="VerificationApprovedIntegrationEvent.SubjectId"/>. Added on 24 Dec 2026, additive and optional.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SubjectId { get; init; }
+
+    /// <summary>
+    /// The approved country check that proves <see cref="TargetCountry"/> although this one was refused. See
+    /// <see cref="VerificationRevokedIntegrationEvent.ResidencyRestsOn"/>. Added on 24 Dec 2026, additive and optional.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StandingVerification? ResidencyRestsOn { get; init; }
 }
 
 /// <summary>A granted verification lapsed because its evidence expired.</summary>
@@ -158,6 +200,20 @@ public sealed record VerificationExpiredIntegrationEvent : IntegrationEvent
     public string? TargetCountry { get; init; }
 
     public required DateTimeOffset ExpiredAt { get; init; }
+
+    /// <summary>
+    /// The page this check was on, such as a guide, a home or an organisation. Null for a check on the member.
+    /// See <see cref="VerificationApprovedIntegrationEvent.SubjectId"/>. Added on 24 Dec 2026, additive and optional.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SubjectId { get; init; }
+
+    /// <summary>
+    /// The approved country check that proves <see cref="TargetCountry"/> although this one ran out. See
+    /// <see cref="VerificationRevokedIntegrationEvent.ResidencyRestsOn"/>. Added on 24 Dec 2026, additive and optional.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StandingVerification? ResidencyRestsOn { get; init; }
 }
 
 /// <summary>An approved verification was withdrawn for cause.</summary>
@@ -210,7 +266,9 @@ public sealed record VerificationRevokedIntegrationEvent : IntegrationEvent
     /// this one, and rests on that one instead. Left out when no other stands, and for every other kind of check.
     /// <para>
     /// This is how things were at <see cref="RevokedAt"/>. The events of two checks arrive in no fixed order, so do not
-    /// apply it over something decided later.
+    /// apply it over something decided later. Every event about a country check says it, so the latest of them has it
+    /// right, whichever check that one was about. Only the withdrawal of a part does not: it proved nothing, so there is
+    /// nothing to end or to move, and that event is to be passed over.
     /// </para>
     /// <para>
     /// Added on 24 Dec 2026, additive and optional.
@@ -218,6 +276,13 @@ public sealed record VerificationRevokedIntegrationEvent : IntegrationEvent
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StandingVerification? ResidencyRestsOn { get; init; }
+
+    /// <summary>
+    /// The page this check was on, such as a guide, a home or an organisation. Null for a check on the member.
+    /// See <see cref="VerificationApprovedIntegrationEvent.SubjectId"/>. Added on 24 Dec 2026, additive and optional.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SubjectId { get; init; }
 }
 
 public sealed record AppealSubmittedIntegrationEvent : IntegrationEvent

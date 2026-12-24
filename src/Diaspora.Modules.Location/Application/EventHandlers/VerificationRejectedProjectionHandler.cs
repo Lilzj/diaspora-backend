@@ -20,6 +20,9 @@ namespace Diaspora.Modules.Location.Application.EventHandlers;
 /// the same conservative behaviour as before rather than a new failure mode, and it is why the
 /// property is read rather than required.
 /// </para>
+/// <para>
+/// A country that another check has proven stays proven (24 Dec 2026). Trust says on the event which one that is.
+/// </para>
 /// </summary>
 public sealed class VerificationRejectedProjectionHandler
     : IntegrationEventHandler<VerificationRejectedIntegrationEvent>
@@ -50,16 +53,24 @@ public sealed class VerificationRejectedProjectionHandler
             return;
         }
 
-        var applied = await _projector.ApplyAsync(
-            integrationEvent.UserId,
-            integrationEvent.TargetCountry,
-            ResidencyVerificationState.Rejected,
-            integrationEvent.VerificationId,
-            integrationEvent.RejectedAt,
-            _clock.UtcNow,
-            expiresAt: null,
-            integrationEvent.ReasonCode,
-            cancellationToken);
+        var applied = integrationEvent.ResidencyRestsOn is { } other
+            ? await _projector.RestOnAsync(
+                integrationEvent.UserId,
+                integrationEvent.TargetCountry,
+                other,
+                integrationEvent.RejectedAt,
+                _clock.UtcNow,
+                cancellationToken)
+            : await _projector.ApplyAsync(
+                integrationEvent.UserId,
+                integrationEvent.TargetCountry,
+                ResidencyVerificationState.Rejected,
+                integrationEvent.VerificationId,
+                integrationEvent.RejectedAt,
+                _clock.UtcNow,
+                expiresAt: null,
+                integrationEvent.ReasonCode,
+                cancellationToken);
 
         if (applied)
         {

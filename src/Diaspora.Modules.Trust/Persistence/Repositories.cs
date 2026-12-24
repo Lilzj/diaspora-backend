@@ -112,6 +112,20 @@ public interface IVerificationRequestRepository
     Task AddAsync(VerificationRequest request, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// What pages such as guides, homes and organisations have passed (24 Dec 2026). A role of the repository above, which
+/// answers as many questions as one may.
+/// </summary>
+public interface IPageVerifications
+{
+    /// <summary>
+    /// Every approved check on this page that has not run out, whoever asked for it. Of any kind: until 24 Dec 2026
+    /// homes and items were checked as organisations.
+    /// </summary>
+    Task<IReadOnlyList<VerificationRequest>> ListGrantedOnAsync(
+        Guid subjectId, DateTimeOffset asOf, CancellationToken cancellationToken = default);
+}
+
 /// <summary>An upload one check or appeal was sent with, and what decides for how long it is needed.</summary>
 /// <param name="MediaId">The upload.</param>
 /// <param name="ReviewId">The check or the appeal.</param>

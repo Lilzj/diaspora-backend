@@ -140,8 +140,7 @@ public class IntelligenceCatalogueTests
     }
 
     /// <summary>
-    /// <b>The case identifier is the whole Trust integration.</b> B8 shipped its equivalent without
-    /// storing one: submissions went out, Trust decided, and every approval had nowhere to land.
+    /// The case identifier tells the next ask from one that is still open.
     /// </summary>
     [Fact]
     public void The_verification_case_is_stored_and_an_empty_one_is_ignored()
@@ -180,6 +179,20 @@ public class IntelligenceCatalogueTests
             .Should().Be(IntelligenceChangeKinds.Rejected);
 
         authority.VerifiedAt.Should().BeNull();
+    }
+
+    /// <summary>Nobody checked the platform, so a check that is refused or withdrawn takes nothing from it (24 Dec 2026).</summary>
+    [Fact]
+    public void The_platforms_own_authority_keeps_its_mark_whatever_a_check_says()
+    {
+        var platform = IssuingAuthority.CreatePlatform(IssuingAuthorityId.New(), "MU", Now).Value;
+        platform.ClearDomainEvents();
+
+        platform.ApplyVerification(verified: false, Now.AddDays(1));
+
+        platform.IsVerified.Should().BeTrue();
+        platform.VerifiedAt.Should().Be(Now);
+        platform.DomainEvents.Should().BeEmpty();
     }
 
     [Fact]

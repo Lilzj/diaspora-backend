@@ -221,7 +221,7 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(SignedOut(), subject)).IsVerified.Should().BeTrue();
     }
 
-    /// <summary>Trust reviews people and names a case, so the case is all there is to match on.</summary>
+    /// <summary>One person asked for both, so an answer has to say which page it is about.</summary>
     [Fact]
     public async Task A_seller_and_their_listing_are_checked_separately()
     {
@@ -233,6 +233,71 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
 
         (await ReadAsync(SignedOut(), listing)).IsVerified.Should().BeTrue();
         (await MarkAsync(seller)).State.Should().Be(ListingVerificationState.Pending, "that case is still open");
+    }
+
+    // ── Checked more than once ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Asking again used to take the badge off at once, and any answer but a whole approval left the page without one,
+    /// although the check that gave it still stood (24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(Seller, StillOpen, false)]
+    [InlineData(Seller, StillOpen, true)]
+    [InlineData(Seller, Refused, false)]
+    [InlineData(Seller, Refused, true)]
+    [InlineData(Seller, PartlyApproved, false)]
+    [InlineData(Listing, StillOpen, false)]
+    [InlineData(Listing, StillOpen, true)]
+    [InlineData(Listing, Refused, false)]
+    [InlineData(Listing, Refused, true)]
+    [InlineData(Listing, PartlyApproved, false)]
+    public async Task A_second_check_takes_nothing_from_the_first(string kind, string second, bool heardLast) =>
+        await TheFirstCheckStandsAsync(PageOf(await SubjectAsync(kind)), second, heardLast);
+
+    [Theory]
+    [InlineData(Seller, true)]
+    [InlineData(Seller, false)]
+    [InlineData(Listing, true)]
+    [InlineData(Listing, false)]
+    public async Task A_badge_goes_with_the_last_of_two_checks(string kind, bool firstGoesFirst) =>
+        await TheLastCheckTakesTheBadgeAsync(PageOf(await SubjectAsync(kind)), firstGoesFirst);
+
+    [Theory]
+    [InlineData(Seller)]
+    [InlineData(Listing)]
+    public async Task The_order_of_the_news_changes_nothing(string kind) =>
+        await TheOrderOfTheNewsChangesNothingAsync(PageOf(await SubjectAsync(kind)));
+
+    [Theory]
+    [InlineData(Seller)]
+    [InlineData(Listing)]
+    public async Task The_reviewer_of_a_second_check_is_answered_through_the_page(string kind) =>
+        await TheReviewerOfASecondCheckIsAnsweredAsync(PageOf(await SubjectAsync(kind)));
+
+    /// <summary>
+    /// A check on a business says nothing about somebody who stopped selling as one. Selling as one again, they are
+    /// checked again, and only an approval gives the page its badge (24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task A_seller_who_changed_type_is_shown_what_was_approved_since()
+    {
+        var seller = await SubjectAsync(Seller);
+        await DecideAsync(await AskAsync(seller), Approve);
+
+        await SellAsAsync(nameof(SellerKind.Individual));
+        await SellAsAsync(nameof(SellerKind.Business));
+        (await ReadAsync(SignedOut(), seller)).Should().Be(NothingProven, "the starting point");
+
+        await DecideAsync(await AskAsync(seller), Refuse);
+        (await MarkAsync(seller)).State.Should().Be(ListingVerificationState.Rejected);
+
+        await DecideAsync(await AskAsync(seller), Approve);
+        (await ReadAsync(SignedOut(), seller)).Should().Be(new Told(true, "Business"));
+
+        async Task SellAsAsync(string kind) =>
+            await SucceededAsync(await seller.Owner.Client.PutAsJsonAsync(
+                $"{Root}/sellers/me", new { displayName = "Port Louis Cycles", countryCode = "MU", kind }));
     }
 
     // ── What proves an item ──────────────────────────────────────────────────────────────────
@@ -363,6 +428,32 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
         await DecideAsync(second, Withdraw);
 
         (await MarkAsync(subject)).State.Should().Be(ListingVerificationState.Revoked);
+        (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
+    }
+
+    /// <summary>
+    /// Their page waits for one check, and an appeal gives them back another. Either says who they are (24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task An_individual_is_verified_by_whichever_identity_check_stands()
+    {
+        var subject = await SubjectAsync(Seller, nameof(SellerKind.Individual));
+        var first = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(first, Refuse);
+        var second = await AskAsync(subject, new
+        {
+            evidenceMediaIds = new[] { await subject.Owner.Client.UploadIdentityPhotoAsync() },
+            selfieMediaId = await subject.Owner.Client.UploadIdentityPhotoAsync()
+        });
+        second.Should().NotBe(first);
+
+        await DecideAppealAsync(subject.Owner, first, "Approve");
+        (await ReadAsync(SignedOut(), subject)).Should().Be(new Told(true, "Identity"));
+
+        await DecideAsync(second, Refuse);
+        (await ReadAsync(SignedOut(), subject)).Should().Be(new Told(true, "Identity"), "the first check stands");
+
+        await DecideAsync(first, Withdraw);
         (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
     }
 
@@ -520,6 +611,14 @@ public sealed class MarketplaceVerificationOutcomeTests : TrustOutcomeTestBase
 
         return page.Trust ?? new Told(page.IsVerified, page.Badge);
     }
+
+    /// <summary>The page as the shared scenarios see it. A listing's paper says what it is, a seller's need not.</summary>
+    private CheckedPage PageOf(Subject subject) => new(
+        subject.ListingId ?? subject.SellerId,
+        subject.Owner,
+        document => subject.Owner.Client.PostAsJsonAsync(
+            subject.Ask, subject.ListingId is null ? Evidence(document) : Papers((document, "ProofOfOwnership"))),
+        async () => (await ReadAsync(SignedOut(), subject)).IsVerified);
 
     // ── Seeding ──────────────────────────────────────────────────────────────────────────────
 

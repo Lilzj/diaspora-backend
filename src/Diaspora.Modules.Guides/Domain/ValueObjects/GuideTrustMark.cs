@@ -16,6 +16,10 @@ namespace Diaspora.Modules.Guides.Domain.ValueObjects;
 /// compares an incoming decision's timestamp against this one and drops the stale — without it,
 /// a delayed redelivery of an old approval would silently re-verify a revoked guide.
 /// </para>
+/// <para>
+/// <b>It names one check, and a guide may have passed several (24 Dec 2026).</b> A verified mark therefore says that
+/// one of them stands, and goes with the last. Trust is asked which that is.
+/// </para>
 /// </summary>
 public sealed class GuideTrustMark : ValueObject
 {
@@ -45,7 +49,7 @@ public sealed class GuideTrustMark : ValueObject
 
     public GuideVerificationState State { get; private set; }
 
-    /// <summary>Trust's own identifier for the claim, for matching decisions back.</summary>
+    /// <summary>Trust's case: the one that is open, the one the badge rests on, or the last one decided.</summary>
     public Guid? VerificationId { get; private set; }
 
     /// <summary>The badge Trust granted, when it granted one.</summary>
@@ -81,9 +85,13 @@ public sealed class GuideTrustMark : ValueObject
         Guid? verificationId, string? reason, DateTimeOffset clearedAt) =>
         new(GuideVerificationState.None, verificationId, null, reason, null, clearedAt);
 
-    /// <summary>Whether a decision made at <paramref name="decidedAt"/> is older than this mark.</summary>
-    public bool IsNewerThan(DateTimeOffset decidedAt) =>
-        ChangedAt is { } changedAt && decidedAt <= changedAt;
+    /// <summary>
+    /// Whether this is later news than a decision on that case, or that decision itself. A pending mark holds the moment
+    /// of asking and not of a decision, so no decision on its own case is ever older than it, and one on any other
+    /// always is (24 Dec 2026): Trust opens a case only once the last one is decided.
+    /// </summary>
+    public bool IsNewerThan(Guid? verificationId, DateTimeOffset decidedAt) =>
+        State == GuideVerificationState.Pending ? VerificationId != verificationId : ChangedAt >= decidedAt;
 
     protected override IEnumerable<object?> GetEqualityComponents()
     {

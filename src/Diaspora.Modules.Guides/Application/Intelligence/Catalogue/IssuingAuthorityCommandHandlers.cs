@@ -228,16 +228,13 @@ public sealed class UpdateIssuingAuthorityCommandHandler
 /// <summary>
 /// Raises a claim that a body is what it says it is.
 /// <para>
-/// <b>The case identifier is stored before the transaction closes, and that is the entire point of
-/// the command.</b> B8 shipped its equivalent without doing so: submissions went out, Trust decided,
-/// approvals came back, and every one of them had nowhere to land. Each half was correct on its own,
-/// which is precisely why only an end-to-end test can catch it.
+/// <b>The case identifier is stored before the transaction closes.</b> It tells the next ask from one that is still
+/// open. The badge stays as it is meanwhile, because an earlier check may have given it.
 /// </para>
 /// <para>
 /// <b>A submission with a claim already pending is refused.</b> Two open cases for one institution
-/// means two reviewers deciding the same question and two decisions arriving out of order at one
-/// projection — the second overwriting the first for no reason anybody can see. Whether one is pending is
-/// for Trust to say: the record remembers the last case, and not whether it has been answered.
+/// means two reviewers deciding the same question. Whether one is pending is for Trust to say: the record
+/// remembers the last case, and not whether it has been answered.
 /// </para>
 /// </summary>
 public sealed class SubmitAuthorityVerificationCommandHandler
@@ -316,7 +313,6 @@ public sealed class SubmitAuthorityVerificationCommandHandler
                 : Result.Failure<IssuingAuthorityResponse>(IntelligenceErrors.VerificationAlreadyPending);
         }
 
-        // The write the whole integration depends on.
         authority.RecordVerificationCase(submitted.Value.CaseId);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);

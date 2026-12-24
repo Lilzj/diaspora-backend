@@ -17,6 +17,10 @@ namespace Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 /// interpreted a badge value it would have taken a share of the decision, and Trust could no longer
 /// change its own vocabulary without breaking a vertical.
 /// </para>
+/// <para>
+/// <b>It names one check, and an organization may have passed several (24 Dec 2026).</b> A verified mark therefore says
+/// that one of them stands, and goes with the last. Trust is asked which that is.
+/// </para>
 /// </summary>
 public sealed class CommunityLifeTrustMark : ValueObject
 {
@@ -42,7 +46,7 @@ public sealed class CommunityLifeTrustMark : ValueObject
 
     public OrganizationVerificationState State { get; private set; }
 
-    /// <summary>Trust's case identifier. The correlation key an outcome arrives against.</summary>
+    /// <summary>Trust's case: the one that is open, the one the badge rests on, or the last one decided.</summary>
     public Guid? VerificationId { get; private set; }
 
     /// <summary>Trust's own badge name, stored verbatim.</summary>
@@ -58,10 +62,12 @@ public sealed class CommunityLifeTrustMark : ValueObject
     public bool IsPending => State == OrganizationVerificationState.Pending;
 
     /// <summary>
-    /// Whether a later decision has already been applied. A pending mark holds the moment of asking and not
-    /// of a decision, so no decision is ever older than it.
+    /// Whether this is later news than a decision on that case. A pending mark holds the moment of asking and not
+    /// of a decision, so no decision on its own case is ever older than it, and one on any other always is
+    /// (24 Dec 2026): Trust opens a case only once the last one is decided.
     /// </summary>
-    public bool IsNewerThan(DateTimeOffset decidedAt) => !IsPending && DecidedAt > decidedAt;
+    public bool IsNewerThan(Guid? verificationId, DateTimeOffset decidedAt) =>
+        IsPending ? VerificationId != verificationId : DecidedAt > decidedAt;
 
     /// <summary>Records that a case has been opened. The only state this module may set itself.</summary>
     public static CommunityLifeTrustMark Submitted(Guid verificationId, DateTimeOffset at) =>

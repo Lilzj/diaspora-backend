@@ -18,8 +18,8 @@ public sealed record GuideVerificationOutcome
 
     /// <summary>
     /// The deciding system's own identifier for the case — Trust's verification id, or an
-    /// external workflow's reference. Stored so the two systems can be reconciled, and so the
-    /// outcome events can find the guide that raised the claim.
+    /// external workflow's reference. Stored so the two systems can be reconciled, and so an
+    /// outcome can be told from one on another case.
     /// </summary>
     public Guid? VerificationId { get; init; }
 
@@ -28,6 +28,9 @@ public sealed record GuideVerificationOutcome
     /// the case that was waiting.
     /// </summary>
     public bool IsAnswer { get; init; }
+
+    /// <summary>Whether the case was open before, and the claim brought it nothing new (24 Dec 2026).</summary>
+    public bool IsDuplicate { get; init; }
 
     /// <summary>SCREAMING_SNAKE, matching the deciding system's vocabulary where one applies.</summary>
     public string? ReasonCode { get; init; }
@@ -48,10 +51,12 @@ public sealed record GuideVerificationOutcome
     };
 
     /// <summary>Handed to a queue. Somebody will decide later.</summary>
-    public static GuideVerificationOutcome Deferred(Guid verificationId, bool isAnswer = false) => new()
+    public static GuideVerificationOutcome Deferred(
+        Guid verificationId, bool isAnswer = false, bool isDuplicate = false) => new()
     {
         State = GuideVerificationState.Pending,
         VerificationId = verificationId,
-        IsAnswer = isAnswer
+        IsAnswer = isAnswer,
+        IsDuplicate = isDuplicate
     };
 }

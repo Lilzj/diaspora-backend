@@ -1,11 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Diaspora.IntegrationTests.Common;
-using Diaspora.Modules.Trust.Domain;
-using Diaspora.Persistence;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Modules;
@@ -77,6 +73,52 @@ public sealed class RegisterVerificationOutcomeTests : TrustOutcomeTestBase
         (await IsVerifiedAsync(editor, entry)).Should().BeTrue();
     }
 
+    // ── Checked more than once ───────────────────────────────────────────────────────────────
+
+    /// <summary>An entry holds the number of the last case, and shows what stands (24 Dec 2026).</summary>
+    [Theory]
+    [InlineData("authorities", StillOpen, false)]
+    [InlineData("authorities", StillOpen, true)]
+    [InlineData("authorities", Refused, false)]
+    [InlineData("authorities", Refused, true)]
+    [InlineData("authorities", PartlyApproved, false)]
+    [InlineData("embassies", StillOpen, false)]
+    [InlineData("embassies", StillOpen, true)]
+    [InlineData("embassies", Refused, false)]
+    [InlineData("embassies", Refused, true)]
+    [InlineData("embassies", PartlyApproved, false)]
+    public async Task A_second_check_takes_nothing_from_the_first(string register, string second, bool heardLast) =>
+        await TheFirstCheckStandsAsync(await PageOfAsync(register), second, heardLast);
+
+    [Theory]
+    [InlineData("authorities", true)]
+    [InlineData("authorities", false)]
+    [InlineData("embassies", true)]
+    [InlineData("embassies", false)]
+    public async Task A_badge_goes_with_the_last_of_two_checks(string register, bool firstGoesFirst) =>
+        await TheLastCheckTakesTheBadgeAsync(await PageOfAsync(register), firstGoesFirst);
+
+    [Theory]
+    [InlineData("authorities")]
+    [InlineData("embassies")]
+    public async Task The_order_of_the_news_changes_nothing(string register) =>
+        await TheOrderOfTheNewsChangesNothingAsync(await PageOfAsync(register));
+
+    [Theory]
+    [InlineData("authorities")]
+    [InlineData("embassies")]
+    public async Task The_reviewer_of_a_second_check_is_answered_through_the_page(string register) =>
+        await TheReviewerOfASecondCheckIsAnsweredAsync(await PageOfAsync(register));
+
+    private async Task<CheckedPage> PageOfAsync(string register)
+    {
+        var editor = await StaffAsync("Admin");
+        var entry = await AddAsync(editor, register);
+
+        return new CheckedPage(
+            entry.Id, editor, document => AskAsync(editor, entry, document), () => IsVerifiedAsync(editor, entry));
+    }
+
     // ── Seeding and reading ──────────────────────────────────────────────────────────────────
 
     private sealed record Entry(string Register, Guid Id)
@@ -121,15 +163,7 @@ public sealed class RegisterVerificationOutcomeTests : TrustOutcomeTestBase
     {
         await SucceededAsync(await AskAsync(editor, entry));
 
-        using var scope = Factory.Services.CreateScope();
-
-        var cases = await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
-            .Set<VerificationRequest>()
-            .AsNoTracking()
-            .Where(request => request.SubjectId == entry.Id)
-            .ToListAsync();
-
-        return cases.MaxBy(request => request.SubmittedAt)!.Id.Value;
+        return await NewestCheckOnAsync(entry.Id);
     }
 
     private static async Task<bool> IsVerifiedAsync(Person editor, Entry entry) =>

@@ -16,7 +16,11 @@ namespace Diaspora.Modules.Marketplace.Domain.ValueObjects;
 /// <para>
 /// <b><see cref="ChangedAt"/> is persisted because the staleness guard is only as durable as the
 /// timestamp it compares against.</b> Trust delivery is at-least-once and unordered, so a delayed
-/// redelivery of an old approval must not re-verify a seller Trust has since revoked.
+/// redelivery of an old refusal must not replace what Trust has decided since.
+/// </para>
+/// <para>
+/// <b>It names one check, and a page may have passed several (24 Dec 2026).</b> A verified mark therefore says that one
+/// of them stands, and goes with the last. Trust is asked which that is.
 /// </para>
 /// <para>
 /// The factories are properties or methods returning fresh instances rather than cached statics:
@@ -46,7 +50,7 @@ public sealed class ListingTrustMark : ValueObject
 
     public ListingVerificationState State { get; private set; }
 
-    /// <summary>Trust's case identifier. How an outcome finds its way back to this row.</summary>
+    /// <summary>Trust's case: the one that is open, the one the badge rests on, or the last one decided.</summary>
     public Guid? VerificationId { get; private set; }
 
     /// <summary>Trust's badge label. Rendered, never interpreted.</summary>
@@ -67,11 +71,12 @@ public sealed class ListingTrustMark : ValueObject
     public bool IsVerified => State == ListingVerificationState.Verified;
 
     /// <summary>
-    /// Whether a decision that arrived is older than the one already applied. A pending mark holds the
-    /// moment of asking and not of a decision, so no decision is ever older than it.
+    /// Whether this is later news than a decision on that case. A pending mark holds the moment of asking and not
+    /// of a decision, so no decision on its own case is ever older than it, and one on any other always is
+    /// (24 Dec 2026): Trust opens a case only once the last one is decided.
     /// </summary>
-    public bool IsNewerThan(DateTimeOffset decidedAt) =>
-        State != ListingVerificationState.Pending && ChangedAt is { } changed && changed > decidedAt;
+    public bool IsNewerThan(Guid? verificationId, DateTimeOffset decidedAt) =>
+        State == ListingVerificationState.Pending ? VerificationId != verificationId : ChangedAt > decidedAt;
 
     public static ListingTrustMark Pending(DateTimeOffset now, Guid? verificationId) =>
         new(ListingVerificationState.Pending, verificationId, null, null, null, now);

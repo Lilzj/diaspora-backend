@@ -17,7 +17,7 @@ namespace Diaspora.Modules.Trust.Persistence;
 /// only what the projection renders.
 /// </para>
 /// </summary>
-public sealed class VerificationRequestRepository : IVerificationRequestRepository
+public sealed class VerificationRequestRepository : IVerificationRequestRepository, IPageVerifications
 {
     private readonly DiasporaDbContext _dbContext;
 
@@ -93,6 +93,15 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
         await Requests
             .AsNoTracking()
             .Where(request => request.UserId == userId
+                && request.Status == VerificationStatus.Approved
+                && (request.ExpiresAt == null || request.ExpiresAt > asOf))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<VerificationRequest>> ListGrantedOnAsync(
+        Guid subjectId, DateTimeOffset asOf, CancellationToken cancellationToken = default) =>
+        await Requests
+            .AsNoTracking()
+            .Where(request => request.SubjectId == subjectId
                 && request.Status == VerificationStatus.Approved
                 && (request.ExpiresAt == null || request.ExpiresAt > asOf))
             .ToListAsync(cancellationToken);

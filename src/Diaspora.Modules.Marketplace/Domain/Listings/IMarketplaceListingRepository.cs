@@ -41,7 +41,7 @@ public interface IMarketplaceListingRepository
         IReadOnlyCollection<MarketplaceListingId> ids,
         CancellationToken cancellationToken = default);
 
-    /// <summary>The listing a Trust outcome names, found by the case identifier it was stamped with.</summary>
+    /// <summary>The listing whose mark names this case, for a message from before 24 Dec 2026, which does not name the listing.</summary>
     Task<MarketplaceListing?> GetByVerificationIdAsync(
         Guid verificationId, CancellationToken cancellationToken = default);
 
