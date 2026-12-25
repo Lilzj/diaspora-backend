@@ -58,20 +58,28 @@ public sealed class VerificationApprovedProjectionHandler
         }
 
         // Part of a claim proves nothing yet, but it is an answer, so the country stops reading under review.
-        var state = integrationEvent.Partial
+        var state = integrationEvent is { Partial: true, ResidencyRestsOn: null }
             ? ResidencyVerificationState.Unverified
             : ResidencyVerificationState.Verified;
 
-        var applied = await _projector.ApplyAsync(
-            integrationEvent.UserId,
-            integrationEvent.TargetCountry,
-            state,
-            integrationEvent.VerificationId,
-            integrationEvent.ApprovedAt,
-            _clock.UtcNow,
-            integrationEvent.ExpiresAt,
-            reason: null,
-            cancellationToken);
+        var applied = integrationEvent.ResidencyRestsOn is { } other
+            ? await _projector.RestOnAsync(
+                integrationEvent.UserId,
+                integrationEvent.TargetCountry,
+                other,
+                integrationEvent.ApprovedAt,
+                _clock.UtcNow,
+                cancellationToken)
+            : await _projector.ApplyAsync(
+                integrationEvent.UserId,
+                integrationEvent.TargetCountry,
+                state,
+                integrationEvent.VerificationId,
+                integrationEvent.ApprovedAt,
+                _clock.UtcNow,
+                integrationEvent.ExpiresAt,
+                reason: null,
+                cancellationToken);
 
         if (!applied)
         {

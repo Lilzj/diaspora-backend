@@ -6,7 +6,7 @@ using Diaspora.Modules.CommunityLife.Domain.Enums;
 namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 
 /// <summary>
-/// Applies Trust's approval to the organization that asked. The only path to a verified mark in this module.
+/// Applies Trust's approval to the organization it is about. The only path to a verified mark in this module.
 /// </summary>
 public sealed class TrustVerificationOutcomeHandler
     : IntegrationEventHandler<VerificationApprovedIntegrationEvent>
@@ -22,25 +22,17 @@ public sealed class TrustVerificationOutcomeHandler
 
         // Part of a claim earns no badge, but it is an answer, so the page stops reading Pending. Trust may
         // approve the rest of the same case later, which is why the mark keeps the case.
-        if (integrationEvent.Partial)
-        {
-            return _outcomes.ApplyAsync(
-                integrationEvent.VerificationId,
-                OrganizationVerificationState.Unverified,
-                badge: null,
-                integrationEvent.Details,
-                integrationEvent.ApprovedAt,
-                cancellationToken);
-        }
-
         return _outcomes.ApplyAsync(
-            integrationEvent.VerificationId,
-            OrganizationVerificationState.Verified,
-
-            // Trust's own name for the check, shown as it is and never interpreted.
-            badge: integrationEvent.VerificationType,
-            reason: null,
-            integrationEvent.ApprovedAt,
+            new TrustOutcome
+            {
+                VerificationId = integrationEvent.VerificationId,
+                SubjectId = integrationEvent.SubjectId,
+                State = integrationEvent.Partial
+                    ? OrganizationVerificationState.Unverified
+                    : OrganizationVerificationState.Verified,
+                Reason = integrationEvent.Details,
+                DecidedAt = integrationEvent.ApprovedAt
+            },
             cancellationToken);
     }
 }

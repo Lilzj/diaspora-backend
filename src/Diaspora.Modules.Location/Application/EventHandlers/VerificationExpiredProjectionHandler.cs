@@ -23,6 +23,9 @@ namespace Diaspora.Modules.Location.Application.EventHandlers;
 /// in-flight event published before the upgrade, and dropping it would turn a rolling deploy
 /// into a window where lapses are silently lost.
 /// </para>
+/// <para>
+/// A country that another check proves as well does not lapse with this one (24 Dec 2026).
+/// </para>
 /// </summary>
 public sealed class VerificationExpiredProjectionHandler
     : IntegrationEventHandler<VerificationExpiredIntegrationEvent>
@@ -51,8 +54,16 @@ public sealed class VerificationExpiredProjectionHandler
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        var applied = await ApplyByCountryAsync(integrationEvent, cancellationToken)
-                      || await ApplyByVerificationIdAsync(integrationEvent, cancellationToken);
+        var applied = integrationEvent is { ResidencyRestsOn: { } other, TargetCountry: { } country }
+            ? await _projector.RestOnAsync(
+                integrationEvent.UserId,
+                country,
+                other,
+                integrationEvent.ExpiredAt,
+                _clock.UtcNow,
+                cancellationToken)
+            : await ApplyByCountryAsync(integrationEvent, cancellationToken)
+              || await ApplyByVerificationIdAsync(integrationEvent, cancellationToken);
 
         if (applied)
         {

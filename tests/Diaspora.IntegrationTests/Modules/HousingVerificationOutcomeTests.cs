@@ -13,6 +13,7 @@ using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -232,7 +233,7 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(SignedOut(), subject)).State.Should().Be("Verified");
     }
 
-    /// <summary>Trust reviews people and names a case, so the case is all there is to match on.</summary>
+    /// <summary>One person asked for both, so an answer has to say which page it is about.</summary>
     [Fact]
     public async Task A_landlord_and_their_home_are_checked_separately()
     {
@@ -244,6 +245,78 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
 
         (await ReadAsync(home.Owner, home)).State.Should().Be("Verified");
         (await ReadAsync(home.Owner, landlord)).State.Should().Be("Pending", "that case is still open");
+    }
+
+    // ── Checked more than once ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Asking again used to take the badge off at once, and any answer but a whole approval left the page without one,
+    /// although the check that gave it still stood (24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(Landlord, StillOpen, false)]
+    [InlineData(Landlord, StillOpen, true)]
+    [InlineData(Landlord, Refused, false)]
+    [InlineData(Landlord, Refused, true)]
+    [InlineData(Landlord, PartlyApproved, false)]
+    [InlineData(Home, StillOpen, false)]
+    [InlineData(Home, StillOpen, true)]
+    [InlineData(Home, Refused, false)]
+    [InlineData(Home, Refused, true)]
+    [InlineData(Home, PartlyApproved, false)]
+    public async Task A_second_check_takes_nothing_from_the_first(string kind, string second, bool heardLast) =>
+        await TheFirstCheckStandsAsync(PageOf(await SubjectAsync(kind)), second, heardLast);
+
+    [Theory]
+    [InlineData(Landlord, true)]
+    [InlineData(Landlord, false)]
+    [InlineData(Home, true)]
+    [InlineData(Home, false)]
+    public async Task A_badge_goes_with_the_last_of_two_checks(string kind, bool firstGoesFirst) =>
+        await TheLastCheckTakesTheBadgeAsync(PageOf(await SubjectAsync(kind)), firstGoesFirst);
+
+    [Theory]
+    [InlineData(Landlord)]
+    [InlineData(Home)]
+    public async Task The_order_of_the_news_changes_nothing(string kind) =>
+        await TheOrderOfTheNewsChangesNothingAsync(PageOf(await SubjectAsync(kind)));
+
+    [Theory]
+    [InlineData(Landlord)]
+    [InlineData(Home)]
+    public async Task The_reviewer_of_a_second_check_is_answered_through_the_page(string kind) =>
+        await TheReviewerOfASecondCheckIsAnsweredAsync(PageOf(await SubjectAsync(kind)));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_decided_while_a_home_is_deleted_counts(bool isApproval)
+    {
+        var home = await SubjectAsync(Home);
+
+        await ADeletedPageHearsOfItsCheckAsync(PageOf(home), home.Page, isApproval, "restore");
+    }
+
+    // ── When its landlord is erased ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Approved while the landlord's account was going, and heard of once it had gone (24 Dec 2026). The check stands
+    /// and its news names the home, which stays because somebody asked to view it.
+    /// </summary>
+    [Fact]
+    public async Task A_home_whose_landlord_is_erased_gets_no_badge_afterwards()
+    {
+        var home = await SubjectAsync(Home);
+        var seeker = await MemberAsync();
+        await new ListingPerson(seeker.Id, "Ana", seeker.Client).AskToViewAsync(home.PageId);
+        var asked = await AskAsync(home);
+
+        await DecideAsync(asked, Approve, meanwhile: () =>
+            Factory.EraseModuleAsync(HousingModuleMetadata.Name, home.Owner.Id));
+
+        (await Factory.ReadAsync(context => context.Set<HousingListing>()
+            .SingleAsync(row => row.Id == HousingListingId.From(home.PageId))))
+            .TrustMark.Should().Be(HousingTrustMark.Unverified);
     }
 
     // ── What proves a home ───────────────────────────────────────────────────────────────────
@@ -403,6 +476,32 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
     }
 
+    /// <summary>
+    /// Their page waits for one check, and an appeal gives them back another. Either says who they are (24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task An_individual_is_verified_by_whichever_identity_check_stands()
+    {
+        var subject = await SubjectAsync(Landlord, nameof(LandlordKind.Individual));
+        var first = await AskAboutThemselvesAsync(subject.Owner);
+        await DecideAsync(first, Refuse);
+        var second = await AskAsync(subject, new
+        {
+            evidenceMediaIds = new[] { await subject.Owner.Client.UploadIdentityPhotoAsync() },
+            selfieMediaId = await subject.Owner.Client.UploadIdentityPhotoAsync()
+        });
+        second.Should().NotBe(first);
+
+        await DecideAppealAsync(subject.Owner, first, "Approve");
+        (await ReadAsync(SignedOut(), subject)).State.Should().Be("Verified");
+
+        await DecideAsync(second, Refuse);
+        (await ReadAsync(SignedOut(), subject)).State.Should().Be("Verified", "the first check stands");
+
+        await DecideAsync(first, Withdraw);
+        (await ReadAsync(SignedOut(), subject)).Should().Be(NothingProven);
+    }
+
     [Fact]
     public async Task An_individual_whose_identity_is_not_verified_sends_a_selfie_with_the_ask()
     {
@@ -545,6 +644,12 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
         public object Proof(Guid document) =>
             Page == LandlordPage ? Evidence(document) : Papers((document, "TitleDeed"));
     }
+
+    private CheckedPage PageOf(Subject subject) => new(
+        subject.PageId,
+        subject.Owner,
+        document => subject.Owner.Client.PostAsJsonAsync(subject.Ask, subject.Proof(document)),
+        async () => (await ReadAsync(SignedOut(), subject)).IsVerified);
 
     private static async Task<object> ProofAsync(Subject subject) =>
         subject.Proof(await subject.Owner.Client.UploadIdentityPhotoAsync());

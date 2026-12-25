@@ -6,7 +6,7 @@ using Diaspora.Modules.Marketplace.Domain.Enums;
 namespace Diaspora.Modules.Marketplace.Application.EventHandlers;
 
 /// <summary>
-/// Applies Trust's approval to whichever seller or listing raised the claim.
+/// Applies Trust's approval to the seller or the listing it is about.
 /// <para>
 /// <b>The only path to a verified mark anywhere in B10,</b> but for a seller whom Trust had approved before
 /// they asked (<c>ApplyStandingVerification</c>). Nothing a seller does can set one; this handler is
@@ -34,26 +34,19 @@ public sealed class TrustVerificationOutcomeHandler
         // A partial approval is not a badge. Trust says the claim is partly substantiated, and
         // rendering "Verified" from that would be the platform overstating what it checked. It is
         // still an answer, so the page stops reading Pending and the seller is told what is missing.
-        if (integrationEvent.Partial)
-        {
-            return _outcomes.ApplyAsync(
-                integrationEvent.VerificationId,
-                ListingVerificationState.None,
-                badge: null,
-                integrationEvent.Details,
-                integrationEvent.ApprovedAt,
-                cancellationToken);
-        }
-
         return _outcomes.ApplyAsync(
-            integrationEvent.VerificationId,
-            ListingVerificationState.Verified,
-
-            // Trust's own type name is the badge label. B10 renders it and never interprets it,
-            // which is what lets Trust add a verification type without B10 changing.
-            badge: integrationEvent.VerificationType,
-            reason: null,
-            integrationEvent.ApprovedAt,
+            new TrustOutcome
+            {
+                VerificationId = integrationEvent.VerificationId,
+                SubjectId = integrationEvent.SubjectId,
+                MemberUserId = integrationEvent.UserId,
+                VerificationType = integrationEvent.VerificationType,
+                State = integrationEvent.Partial
+                    ? ListingVerificationState.None
+                    : ListingVerificationState.Verified,
+                Reason = integrationEvent.Details,
+                DecidedAt = integrationEvent.ApprovedAt
+            },
             cancellationToken);
     }
 }

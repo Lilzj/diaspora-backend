@@ -259,7 +259,7 @@ public sealed class UpdateEmbassyCommandHandler
 /// Raises a claim that a mission is what it says it is.
 /// <para>
 /// The same shape as an authority's submission, and it stores the case identifier for the same
-/// reason: the inbound projection has nothing else to correlate a Trust decision against.
+/// reason.
 /// </para>
 /// </summary>
 public sealed class SubmitEmbassyVerificationCommandHandler

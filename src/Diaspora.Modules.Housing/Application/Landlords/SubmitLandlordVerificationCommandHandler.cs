@@ -90,9 +90,12 @@ public sealed class SubmitLandlordVerificationCommandHandler
             return Result.Success();
         }
 
-        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        return asked.IsAnswer && landlord.TrustMark.VerificationId == asked.VerificationId
-            ? Result.Success()
-            : landlord.SubmitForVerification(asked.VerificationId, caller, _clock.UtcNow);
+        // An answer to a reviewer (23 Dec 2026) is on a case that this page asked for already: nothing to record. A page
+        // with a badge does not name that case (24 Dec 2026).
+        return asked.IsAnswer
+            && (landlord.IsVerified || landlord.TrustMark.VerificationId == asked.VerificationId)
+                ? Result.Success()
+                : landlord.SubmitForVerification(
+                    asked.VerificationId, caller, _clock.UtcNow, asked.IsDuplicate);
     }
 }

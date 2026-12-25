@@ -43,15 +43,18 @@ public sealed class VerificationSubmittedEventHandler
 {
     private readonly IIntegrationEventPublisher _events;
     private readonly ITrustDecisionPublisher _decisions;
+    private readonly IVerificationRequestRepository _verifications;
     private readonly ILogger<VerificationSubmittedEventHandler> _logger;
 
     public VerificationSubmittedEventHandler(
         IIntegrationEventPublisher events,
         ITrustDecisionPublisher decisions,
+        IVerificationRequestRepository verifications,
         ILogger<VerificationSubmittedEventHandler> logger)
     {
         _events = events;
         _decisions = decisions;
+        _verifications = verifications;
         _logger = logger;
     }
 
@@ -69,7 +72,8 @@ public sealed class VerificationSubmittedEventHandler
                 Nationality = domainEvent.Nationality,
                 ResidenceCountry = domainEvent.ResidenceCountry,
                 TargetCountry = domainEvent.TargetCountry,
-                SubmittedAt = domainEvent.At
+                SubmittedAt = domainEvent.At,
+                ResidencyRestsOn = await _verifications.FindOtherCountryCheckAsync(domainEvent, cancellationToken)
             },
             cancellationToken);
 
@@ -110,12 +114,16 @@ public sealed class VerificationApprovedEventHandler
 {
     private readonly IIntegrationEventPublisher _events;
     private readonly ITrustDecisionPublisher _decisions;
+    private readonly IVerificationRequestRepository _verifications;
 
     public VerificationApprovedEventHandler(
-        IIntegrationEventPublisher events, ITrustDecisionPublisher decisions)
+        IIntegrationEventPublisher events,
+        ITrustDecisionPublisher decisions,
+        IVerificationRequestRepository verifications)
     {
         _events = events;
         _decisions = decisions;
+        _verifications = verifications;
     }
 
     protected override async Task HandleAsync(
@@ -133,7 +141,9 @@ public sealed class VerificationApprovedEventHandler
                 Partial = false,
                 ExpiresAt = domainEvent.ExpiresAt,
                 ApprovedAt = domainEvent.At,
-                VerifiesMember = domainEvent.Type.VerifiesTheMember()
+                VerifiesMember = domainEvent.Type.VerifiesTheMember(),
+                SubjectId = domainEvent.SubjectId,
+                ResidencyRestsOn = await _verifications.FindLongerCountryCheckAsync(domainEvent, cancellationToken)
             },
             cancellationToken);
 
@@ -204,12 +214,16 @@ public sealed class VerificationPartiallyApprovedEventHandler
 {
     private readonly IIntegrationEventPublisher _events;
     private readonly ITrustDecisionPublisher _decisions;
+    private readonly IVerificationRequestRepository _verifications;
 
     public VerificationPartiallyApprovedEventHandler(
-        IIntegrationEventPublisher events, ITrustDecisionPublisher decisions)
+        IIntegrationEventPublisher events,
+        ITrustDecisionPublisher decisions,
+        IVerificationRequestRepository verifications)
     {
         _events = events;
         _decisions = decisions;
+        _verifications = verifications;
     }
 
     protected override async Task HandleAsync(
@@ -227,7 +241,9 @@ public sealed class VerificationPartiallyApprovedEventHandler
                 Partial = true,
                 Details = domainEvent.Details,
                 ApprovedAt = domainEvent.At,
-                VerifiesMember = false
+                VerifiesMember = false,
+                SubjectId = domainEvent.SubjectId,
+                ResidencyRestsOn = await _verifications.FindOtherCountryCheckAsync(domainEvent, cancellationToken)
             },
             cancellationToken);
 
@@ -277,7 +293,9 @@ public sealed class VerificationRejectedEventHandler
                 TargetCountry = domainEvent.TargetCountry,
                 ReasonCode = domainEvent.Reason.ToString(),
                 Details = domainEvent.Details,
-                RejectedAt = domainEvent.At
+                RejectedAt = domainEvent.At,
+                SubjectId = domainEvent.SubjectId,
+                ResidencyRestsOn = await _verifications.FindOtherCountryCheckAsync(domainEvent, cancellationToken)
             },
             cancellationToken);
 
@@ -330,7 +348,9 @@ public sealed class VerificationExpiredEventHandler
                 // B3.0.1. A consumer could already match this lapse to a country by the
                 // verification id it recorded at approval — but only if it saw the approval.
                 TargetCountry = domainEvent.TargetCountry,
-                ExpiredAt = domainEvent.At
+                ExpiredAt = domainEvent.At,
+                SubjectId = domainEvent.SubjectId,
+                ResidencyRestsOn = await _verifications.FindOtherCountryCheckAsync(domainEvent, cancellationToken)
             },
             cancellationToken);
 
@@ -401,7 +421,8 @@ public sealed class VerificationRevokedEventHandler
                 // Part of a check proved no residency, so none can move to another check.
                 ResidencyRestsOn = domainEvent.Partial || ended
                     ? null
-                    : await _verifications.FindOtherCountryCheckAsync(domainEvent, cancellationToken)
+                    : await _verifications.FindOtherCountryCheckAsync(domainEvent, cancellationToken),
+                SubjectId = domainEvent.SubjectId
             },
             cancellationToken);
 

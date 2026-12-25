@@ -1,9 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
+using Diaspora.Platform.Messaging.Outbox.Model;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -222,7 +226,7 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
         (await ReadAsync(SignedOut(), organization)).VerificationState.Should().Be("Verified");
     }
 
-    /// <summary>Trust reviews people and names a case, so the case is all there is to match on.</summary>
+    /// <summary>One person asked for both, so an answer has to say which page it is about.</summary>
     [Fact]
     public async Task Two_organisations_run_by_one_person_are_checked_separately()
     {
@@ -235,6 +239,118 @@ public sealed class OrganizationVerificationOutcomeTests : TrustOutcomeTestBase
 
         (await ReadAsync(creator, approved)).VerificationState.Should().Be("Verified");
         (await ReadAsync(creator, waiting)).VerificationState.Should().Be("Pending", "that case is still open");
+    }
+
+    // ── Checked more than once ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Asking again used to take the badge off at once, and any answer but a whole approval left the page without one,
+    /// although the check that gave it still stood (24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(StillOpen, false)]
+    [InlineData(StillOpen, true)]
+    [InlineData(Refused, false)]
+    [InlineData(Refused, true)]
+    [InlineData(PartlyApproved, false)]
+    public async Task A_second_check_takes_nothing_from_the_first(string second, bool heardLast) =>
+        await TheFirstCheckStandsAsync(await PageOfAsync(await MemberAsync()), second, heardLast);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_badge_goes_with_the_last_of_two_checks(bool firstGoesFirst) =>
+        await TheLastCheckTakesTheBadgeAsync(await PageOfAsync(await MemberAsync()), firstGoesFirst);
+
+    [Fact]
+    public async Task The_order_of_the_news_changes_nothing() =>
+        await TheOrderOfTheNewsChangesNothingAsync(await PageOfAsync(await MemberAsync()));
+
+    [Fact]
+    public async Task The_reviewer_of_a_second_check_is_answered_through_the_page() =>
+        await TheReviewerOfASecondCheckIsAnsweredAsync(await PageOfAsync(await MemberAsync()));
+
+    /// <summary>It comes back as a draft, and its owner publishes it once more.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_decided_while_an_organisation_is_deleted_counts(bool isApproval)
+    {
+        var page = await PageOfAsync(await MemberAsync());
+
+        await ADeletedPageHearsOfItsCheckAsync(page, $"{Root}/{page.Id}", isApproval, "restore", "publish");
+
+        (await NamesAnnouncedAsync(page.Id)).Should().NotBeEmpty().And.OnlyContain(
+            name => name.StartsWith("Harbour Association", StringComparison.Ordinal),
+            "it has its name while it is deleted too");
+    }
+
+    /// <summary>The name that each announcement about an organisation's badge gave it.</summary>
+    private async Task<List<string>> NamesAnnouncedAsync(Guid organization)
+    {
+        var aboutTheBadge = typeof(OrganizationVerifiedIntegrationEvent).FullName;
+        var announced = await Factory.ReadAsync(db => db.Set<OutboxMessage>().AsNoTracking()
+            .Where(row => row.EventType == aboutTheBadge && row.Payload.Contains(organization.ToString()))
+            .Select(row => row.Payload)
+            .ToListAsync());
+
+        return
+        [
+            .. announced.Select(payload =>
+                JsonSerializer.Deserialize<OrganizationVerifiedIntegrationEvent>(payload, JsonOptions)!.Name)
+        ];
+    }
+
+    /// <summary>A check is the organisation's, whoever of those who run it asked for it.</summary>
+    [Fact]
+    public async Task The_badge_rests_on_a_check_that_somebody_else_who_runs_it_asked_for()
+    {
+        var creator = await MemberAsync();
+        var page = await PageOfAsync(creator);
+        var administrator = await JoinAsync(creator, page.Id, "Administrator");
+
+        var first = await AskAboutAsync(page);
+        await DecideAsync(first, Approve);
+        await SucceededAsync(await administrator.Client.PostAsJsonAsync(
+            $"{Root}/{page.Id}/verification", await EvidenceAsync(administrator)));
+        var second = await NewestCheckOnAsync(page.Id);
+        await DecideAsync(second, Approve);
+
+        await DecideAsync(second, Withdraw);
+        (await page.IsVerified()).Should().BeTrue("the check the creator asked for stands");
+
+        await DecideAsync(first, Withdraw);
+        (await page.IsVerified()).Should().BeFalse();
+    }
+
+    private async Task<CheckedPage> PageOfAsync(Person creator)
+    {
+        var organization = await PublishAsync(creator);
+
+        return new CheckedPage(
+            organization,
+            creator,
+            document => creator.Client.PostAsJsonAsync($"{Root}/{organization}/verification", Evidence(document)),
+            async () => (await ReadAsync(SignedOut(), organization)).IsVerified);
+    }
+
+    // ── When whoever runs it is erased ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Approved while the account of the only person running it was going, and heard of once it had gone (24 Dec 2026).
+    /// The check stands and its news names the organisation, which stays without anybody to ask again.
+    /// </summary>
+    [Fact]
+    public async Task An_organisation_whose_only_owner_is_erased_gets_no_badge_afterwards()
+    {
+        var owner = await MemberAsync();
+        var organization = await PublishAsync(owner);
+        var asked = await AskAsync(owner, organization);
+
+        await DecideAsync(asked, Approve, meanwhile: () =>
+            Factory.EraseModuleAsync(CommunityLifeModuleMetadata.Name, owner.Id));
+
+        (await StoredAsync(organization, found => found.TrustMark)).Should().Be(CommunityLifeTrustMark.Unverified);
     }
 
     // ── Asking and reading ───────────────────────────────────────────────────────────────────

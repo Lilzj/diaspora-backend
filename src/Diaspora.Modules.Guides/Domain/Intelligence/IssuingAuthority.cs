@@ -77,8 +77,8 @@ public sealed class IssuingAuthority
     public DateTimeOffset? VerifiedAt { get; private set; }
 
     /// <summary>
-    /// The Trust case a submission opened, kept so an approval has somewhere to land. B8 shipped
-    /// without this field once and every Trust decision arrived with nothing to correlate against.
+    /// The Trust case the last submission opened, which tells a repeated ask from a new one. The badge may rest on an
+    /// earlier case.
     /// </summary>
     public Guid? VerificationCaseId { get; private set; }
 
@@ -240,7 +240,10 @@ public sealed class IssuingAuthority
     // Verification
     // ════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>Records the Trust case a submission opened, so a decision has somewhere to land.</summary>
+    /// <summary>
+    /// Records the Trust case a submission opened. A badge that an earlier check gave stays meanwhile (owner,
+    /// 24 Dec 2026).
+    /// </summary>
     public void RecordVerificationCase(Guid caseId)
     {
         if (caseId != Guid.Empty)
@@ -256,10 +259,14 @@ public sealed class IssuingAuthority
     /// verification verb rather than an update, because a consumer showing an "official" badge cares
     /// about this transition and about no other edit to the record.
     /// </para>
+    /// <para>
+    /// <b>The platform's own authority keeps its mark whatever a check says (24 Dec 2026).</b> No check gave it that, see
+    /// <see cref="CreatePlatform"/>, so none can take it.
+    /// </para>
     /// </summary>
     public void ApplyVerification(bool verified, DateTimeOffset now)
     {
-        if (IsVerified == verified)
+        if (IsVerified == verified || (IsPlatform && !verified))
         {
             return;
         }

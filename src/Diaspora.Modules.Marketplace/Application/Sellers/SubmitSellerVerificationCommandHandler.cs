@@ -12,9 +12,8 @@ namespace Diaspora.Modules.Marketplace.Application.Sellers;
 /// <summary>
 /// Sends a seller verification claim to Trust and records that it went.
 /// <para>
-/// Trust is asked first and the profile is stamped second: the case identifier it returns is what
-/// lets the outcome find this seller again, and a claim recorded without one is a claim whose
-/// approval arrives with nowhere to land.
+/// Trust is asked first and the profile is stamped second: a profile that names no case hears nothing
+/// from Trust, so a claim recorded without one is a claim whose approval arrives with nowhere to land.
 /// </para>
 /// <para>
 /// <b>Somebody who sells as themselves may have been checked already (24 Dec 2026).</b> They are verified at once, by
@@ -85,9 +84,12 @@ public sealed class SubmitSellerVerificationCommandHandler
             return Result.Success();
         }
 
-        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        return asked.IsAnswer && seller.TrustMark.VerificationId == asked.VerificationId
-            ? Result.Success()
-            : seller.SubmitForVerification(_clock.UtcNow, caller, asked.VerificationId);
+        // An answer to a reviewer (23 Dec 2026) is on a case that this page asked for already: nothing to record. A page
+        // with a badge does not name that case (24 Dec 2026).
+        return asked.IsAnswer
+            && (seller.TrustMark.IsVerified || seller.TrustMark.VerificationId == asked.VerificationId)
+                ? Result.Success()
+                : seller.SubmitForVerification(
+                    _clock.UtcNow, caller, asked.VerificationId, asked.IsDuplicate);
     }
 }

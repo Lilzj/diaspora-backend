@@ -50,9 +50,8 @@ public static class AuthorityVerificationTypeMap
     /// <para>
     /// <b>This filter is necessary but not sufficient, and the distinction matters.</b> B8.2 and any
     /// other consumer of <c>Embassy</c> verifications share the type name, so a matching type only
-    /// means "possibly ours". What decides is whether the case identifier resolves to a row in this
-    /// module's registers — which is why both projections look the subject up rather than trusting
-    /// the type.
+    /// means "possibly ours". What decides is whether the subject is a row in this module's
+    /// registers — which is why the projection looks it up rather than trusting the type.
     /// </para>
     /// </summary>
     public static bool IsAuthorityVerification(string? verificationType) =>

@@ -432,7 +432,8 @@ public sealed class CommunityLifeIntegrationEventRelay
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        var organization = await _organizations.GetAsync(
+        // Also one that was deleted: it hears of its check, and is named like any other.
+        var organization = await _organizations.GetIncludingDeletedAsync(
             domainEvent.OrganizationId, cancellationToken);
 
         await PublishSafelyAsync(

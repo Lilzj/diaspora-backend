@@ -2,6 +2,7 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Guides.Application.Services;
 using Diaspora.Modules.Guides.Contracts.V1.Responses;
+using Diaspora.Modules.Guides.Domain.Enums;
 using Diaspora.Modules.Guides.Domain.Errors;
 using Diaspora.Modules.Guides.Domain.Guides;
 using Diaspora.Modules.Guides.Extensibility.Verification;
@@ -22,9 +23,8 @@ namespace Diaspora.Modules.Guides.Application.Verification;
 /// </para>
 /// <para>
 /// <b>The deciding system's case identifier is stamped on the trust mark as the claim is
-/// recorded.</b> That is what lets the outcome find its way home: Trust's events name a member,
-/// a member may have many guides, and only the case identifier says which one raised this claim.
-/// Submitting without recording it would leave every approval arriving with nowhere to land.
+/// recorded.</b> A guide that names no case hears nothing from Trust, so submitting without
+/// recording it would leave every approval arriving with nowhere to land.
 /// </para>
 /// </summary>
 public sealed class SubmitGuideVerificationCommandHandler
@@ -85,10 +85,18 @@ public sealed class SubmitGuideVerificationCommandHandler
             return Result.Failure<GuideVerificationStatusResponse>(outcome.Error);
         }
 
-        // An answer to a reviewer (23 Dec 2026) is on the case that this guide waits for already: nothing to record.
-        var submitted = outcome.Value.IsAnswer && guide.TrustMark.VerificationId == outcome.Value.VerificationId
+        var asked = outcome.Value;
+        var mark = guide.TrustMark;
+
+        // An answer to a reviewer (23 Dec 2026) is on a case that this guide asked for already: nothing to record. A guide
+        // with a badge does not name that case (24 Dec 2026).
+        var isRecorded = asked.IsAnswer
+            && (mark.State == GuideVerificationState.Verified || mark.VerificationId == asked.VerificationId);
+
+        var submitted = isRecorded
             ? Result.Success()
-            : guide.SubmitForVerification(_clock.UtcNow, caller.Value, outcome.Value.VerificationId);
+            : guide.SubmitForVerification(
+                _clock.UtcNow, caller.Value, asked.VerificationId, asked.IsDuplicate);
 
         if (submitted.IsFailure)
         {
@@ -101,7 +109,7 @@ public sealed class SubmitGuideVerificationCommandHandler
         {
             GuideId = guide.Id.Value,
             State = GuideWireNames.ToWire(guide.TrustMark.State),
-            VerificationId = outcome.Value.VerificationId ?? guide.TrustMark.VerificationId,
+            VerificationId = asked.VerificationId ?? guide.TrustMark.VerificationId,
             Badge = guide.TrustMark.Badge,
             Reason = guide.TrustMark.Reason,
             VerifiedAt = guide.TrustMark.VerifiedAt,

@@ -19,7 +19,7 @@ using Xunit;
 namespace Diaspora.UnitTests.Trust;
 
 /// <summary>
-/// What Trust tells Identity about a member's checks, and what it publishes when one is withdrawn.
+/// What Trust tells Identity about a member's checks, and what it publishes about them.
 /// <para>
 /// Every test asks about every kind of check. One handler used to ask about none of them, and another kept its
 /// own list with a kind missing, and a test naming only the kinds its author thought of would have passed both.
@@ -101,38 +101,6 @@ public sealed class MemberVerificationTests
         _identity.Told.Should().Equal(TrustDecisionOutcome.Revoked);
     }
 
-    /// <summary>
-    /// Location keeps one check for each country, so it has to be told which one the residency rests on now
-    /// (24 Dec 2026).
-    /// </summary>
-    [Fact]
-    public async Task A_withdrawn_country_check_names_the_other_one_on_that_country()
-    {
-        var withdrawn = Granted(VerificationType.Country, "MU");
-        var other = Granted(VerificationType.Country, "MU");
-        Holds(withdrawn, Granted(VerificationType.Country, "CA"), other);
-
-        await WithdrawAsync(withdrawn);
-
-        Withdrawal().ResidencyRestsOn.Should().Be(new StandingVerification
-        {
-            VerificationId = other.Id.Value,
-            VerificationType = "Country",
-            ApprovedAt = Now
-        });
-    }
-
-    [Theory]
-    [MemberData(nameof(EveryKind))]
-    public async Task A_withdrawal_names_no_other_check_when_none_is_on_that_country(VerificationType type)
-    {
-        Holds(Granted(type), Granted(VerificationType.Country, "CA"));
-
-        await WithdrawAsync(Granted(type, "MU"));
-
-        Withdrawal().ResidencyRestsOn.Should().BeNull();
-    }
-
     [Theory]
     [MemberData(nameof(EveryKind))]
     public async Task A_lapse_follows_the_same_rule(VerificationType type)
@@ -155,19 +123,14 @@ public sealed class MemberVerificationTests
     public async Task Asking_and_being_answered_move_the_account_for_the_same_kinds(VerificationType type)
     {
         var request = Queued(type);
-        await HandleAsync<VerificationSubmittedDomainEvent>(
-            new VerificationSubmittedEventHandler(
-                _outbox, _identity, NullLogger<VerificationSubmittedEventHandler>.Instance),
-            request);
+        await AskAsync(request);
 
         request.ClearDomainEvents();
         request.Assign(Reviewer, Now);
         await HandleAsync<VerificationStatusChangedDomainEvent>(
             new VerificationStatusChangedEventHandler(_identity), request);
 
-        request.Approve(Reviewer, "Compliance", null, Now);
-        await HandleAsync<VerificationApprovedDomainEvent>(
-            new VerificationApprovedEventHandler(_outbox, _identity), request);
+        await ApproveAsync(request);
 
         await RefuseAsync(Queued(type));
 
@@ -186,11 +149,7 @@ public sealed class MemberVerificationTests
     [MemberData(nameof(EveryKind))]
     public async Task An_approval_says_whether_it_verifies_the_member(VerificationType type)
     {
-        var request = Queued(type);
-        request.Approve(Reviewer, "Compliance", null, Now);
-
-        await HandleAsync<VerificationApprovedDomainEvent>(
-            new VerificationApprovedEventHandler(_outbox, _identity), request);
+        await ApproveAsync(Queued(type));
 
         _outbox.Published.OfType<VerificationApprovedIntegrationEvent>().Should().ContainSingle()
             .Which.VerifiesMember.Should().Be(type.VerifiesTheMember());
@@ -206,8 +165,7 @@ public sealed class MemberVerificationTests
     [MemberData(nameof(EveryKind))]
     public async Task Part_of_an_approval_gives_nothing(VerificationType type)
     {
-        await HandleAsync<VerificationPartiallyApprovedDomainEvent>(
-            new VerificationPartiallyApprovedEventHandler(_outbox, _identity), ApprovedInPart(type));
+        await ApproveInPartAsync(Queued(type));
 
         _identity.Told.Should().Equal(type.VerifiesTheMember() ? [TrustDecisionOutcome.Unchanged] : []);
 
@@ -222,7 +180,10 @@ public sealed class MemberVerificationTests
     [MemberData(nameof(EveryKind))]
     public async Task Withdrawing_part_of_an_approval_ends_nothing(VerificationType type)
     {
-        await WithdrawAsync(ApprovedInPart(type));
+        var check = Queued(type);
+        check.PartiallyApprove(Reviewer, "Compliance", StillNeeded, null, Now);
+
+        await WithdrawAsync(check);
 
         _identity.Told.Should().BeEmpty();
         Withdrawal().Partial.Should().BeTrue();
@@ -255,6 +216,90 @@ public sealed class MemberVerificationTests
         _identity.Told.Should().Equal(TrustDecisionOutcome.Rejected);
     }
 
+    // ── A country that is checked twice ───────────────────────────────────
+
+    /// <summary>
+    /// Location keeps one check for each country, so whatever there is news of, it is told which one the residency rests
+    /// on now (24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(VerificationStatus.Pending)]
+    [InlineData(VerificationStatus.PartiallyApproved)]
+    [InlineData(VerificationStatus.Rejected)]
+    [InlineData(VerificationStatus.Revoked)]
+    [InlineData(VerificationStatus.Expired)]
+    public async Task News_of_a_country_check_names_the_other_one_on_that_country(VerificationStatus news)
+    {
+        var check = Queued(VerificationType.Country, "MU");
+        var other = Granted(VerificationType.Country, "MU");
+        Holds(check, Granted(VerificationType.Country, "CA"), other);
+
+        await TellAsync(news, check);
+
+        RestsOn().Should().Be(new StandingVerification
+        {
+            VerificationId = other.Id.Value,
+            VerificationType = "Country",
+            ApprovedAt = Now
+        });
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public async Task A_withdrawal_names_no_other_check_when_none_is_on_that_country(VerificationType type)
+    {
+        Holds(Granted(type), Granted(VerificationType.Country, "CA"));
+
+        await WithdrawAsync(Granted(type, "MU"));
+
+        Withdrawal().ResidencyRestsOn.Should().BeNull();
+    }
+
+    /// <summary>An appeal can give back a check that ends sooner than the one approved meanwhile (24 Dec 2026).</summary>
+    /// <param name="years">How long the approved check lasts. Null is for good.</param>
+    /// <param name="others">How long the other one lasts.</param>
+    /// <param name="named">Whether the other one is named.</param>
+    [Theory]
+    [InlineData(1, 2, true)]
+    [InlineData(1, null, true)]
+    [InlineData(1, 1, false)]
+    [InlineData(2, 1, false)]
+    [InlineData(null, 2, false)]
+    [InlineData(null, null, false)]
+    public async Task An_approval_names_the_other_check_only_when_that_one_lasts_longer(
+        int? years, int? others, bool named)
+    {
+        var other = Queued(VerificationType.Country, "MU");
+        other.Approve(Reviewer, "Compliance", null, Now, Lasting(others));
+        Holds(other);
+
+        await ApproveAsync(Queued(VerificationType.Country, "MU"), Lasting(years));
+
+        Guid? expected = named ? other.Id.Value : null;
+        (RestsOn()?.VerificationId).Should().Be(expected);
+
+        static DateTimeOffset? Lasting(int? years) => years is { } count ? Now.AddYears(count) : null;
+    }
+
+    // ── A check on a page ───────────────────────────────────
+
+    /// <summary>A page names one of its checks, so an answer about any of them says which page it is for (24 Dec 2026).</summary>
+    [Theory]
+    [InlineData(VerificationStatus.Approved)]
+    [InlineData(VerificationStatus.PartiallyApproved)]
+    [InlineData(VerificationStatus.Rejected)]
+    [InlineData(VerificationStatus.Revoked)]
+    [InlineData(VerificationStatus.Expired)]
+    public async Task An_answer_names_the_page_and_one_about_a_person_names_none(VerificationStatus answer)
+    {
+        var home = Guid.NewGuid();
+
+        await TellAsync(answer, Queued(VerificationType.HousingListing).WithSubject("HousingListing", home));
+        await TellAsync(answer, Queued(VerificationType.Identity));
+
+        _outbox.Published.Select(PageOf).Should().Equal(home, null);
+    }
+
     // ── Checks ───────────────────────────────────
 
     /// <summary>Every check the member holds a grant for, as the repository would list them.</summary>
@@ -276,23 +321,53 @@ public sealed class MemberVerificationTests
         return request;
     }
 
-    private static VerificationRequest Granted(VerificationType type, string? country = null)
-    {
-        var request = Queued(type, country);
-        request.Approve(Reviewer, "Compliance", null, Now);
-        request.ClearDomainEvents();
+    private static VerificationRequest Granted(VerificationType type, string? country = null) =>
+        Grant(Queued(type, country));
 
-        return request;
+    private static VerificationRequest Grant(VerificationRequest check)
+    {
+        check.Approve(Reviewer, "Compliance", null, Now);
+        check.ClearDomainEvents();
+
+        return check;
     }
 
     private const string StillNeeded = "The photo of the back of the card is missing.";
 
-    private static VerificationRequest ApprovedInPart(VerificationType type)
-    {
-        var request = Queued(type);
-        request.PartiallyApprove(Reviewer, "Compliance", StillNeeded, null, Now);
+    // ── News of them ───────────────────────────────────
 
-        return request;
+    /// <summary>Takes a check from the queue to this state, and passes on the news of it.</summary>
+    private Task TellAsync(VerificationStatus news, VerificationRequest check) => news switch
+    {
+        VerificationStatus.Pending => AskAsync(check),
+        VerificationStatus.Approved => ApproveAsync(check),
+        VerificationStatus.PartiallyApproved => ApproveInPartAsync(check),
+        VerificationStatus.Rejected => RefuseAsync(check),
+        VerificationStatus.Revoked => WithdrawAsync(Grant(check)),
+        VerificationStatus.Expired => LapseAsync(Grant(check)),
+        _ => throw new ArgumentOutOfRangeException(nameof(news), news, "Nobody is told of that.")
+    };
+
+    private Task AskAsync(VerificationRequest check) =>
+        HandleAsync<VerificationSubmittedDomainEvent>(
+            new VerificationSubmittedEventHandler(
+                _outbox, _identity, _verifications, NullLogger<VerificationSubmittedEventHandler>.Instance),
+            check);
+
+    private Task ApproveAsync(VerificationRequest check, DateTimeOffset? expiresAt = null)
+    {
+        check.Approve(Reviewer, "Compliance", null, Now, expiresAt);
+
+        return HandleAsync<VerificationApprovedDomainEvent>(
+            new VerificationApprovedEventHandler(_outbox, _identity, _verifications), check);
+    }
+
+    private Task ApproveInPartAsync(VerificationRequest check)
+    {
+        check.PartiallyApprove(Reviewer, "Compliance", StillNeeded, null, Now);
+
+        return HandleAsync<VerificationPartiallyApprovedDomainEvent>(
+            new VerificationPartiallyApprovedEventHandler(_outbox, _identity, _verifications), check);
     }
 
     private Task WithdrawAsync(VerificationRequest check)
@@ -328,6 +403,26 @@ public sealed class MemberVerificationTests
 
     private VerificationRevokedIntegrationEvent Withdrawal() =>
         _outbox.Published.OfType<VerificationRevokedIntegrationEvent>().Single();
+
+    /// <summary>The check that the one event says a residency rests on.</summary>
+    private StandingVerification? RestsOn() => _outbox.Published.Should().ContainSingle().Subject switch
+    {
+        VerificationSubmittedIntegrationEvent told => told.ResidencyRestsOn,
+        VerificationApprovedIntegrationEvent told => told.ResidencyRestsOn,
+        VerificationRejectedIntegrationEvent told => told.ResidencyRestsOn,
+        VerificationRevokedIntegrationEvent told => told.ResidencyRestsOn,
+        VerificationExpiredIntegrationEvent told => told.ResidencyRestsOn,
+        var other => throw new InvalidOperationException($"{other.GetType().Name} says nothing about a residency.")
+    };
+
+    private static Guid? PageOf(IIntegrationEvent told) => told switch
+    {
+        VerificationApprovedIntegrationEvent answer => answer.SubjectId,
+        VerificationRejectedIntegrationEvent answer => answer.SubjectId,
+        VerificationRevokedIntegrationEvent answer => answer.SubjectId,
+        VerificationExpiredIntegrationEvent answer => answer.SubjectId,
+        _ => throw new InvalidOperationException($"{told.GetType().Name} is not an answer.")
+    };
 
     // ── Who hears about it ───────────────────────────────────
 

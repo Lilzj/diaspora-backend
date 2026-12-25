@@ -34,7 +34,7 @@ namespace Diaspora.Modules.Marketplace.Infrastructure.Trust;
 public sealed class MarketplaceTrustVerificationProvider
 {
     /// <summary>The check on a person, which is the check on somebody who sells as themselves.</summary>
-    private const string Identity = "Identity";
+    public const string Identity = "Identity";
 
     private readonly ITrustVerificationSubmission? _submission;
     private readonly IMemberVerificationReader? _verifications;
@@ -54,17 +54,37 @@ public sealed class MarketplaceTrustVerificationProvider
     public bool IsAvailable => _submission is not null;
 
     /// <summary>
-    /// The approved check that verifies this seller, or null when none stands (24 Dec 2026). Only somebody who sells as
-    /// themselves can have one: a business may have changed since it was checked.
+    /// The approved check that verifies this seller, or null when none stands (24 Dec 2026): on the business, or on the
+    /// person who sells as themselves.
+    /// <para>
+    /// For a badge that is there already. It answers nobody who asks for one: a business may have changed since it was
+    /// checked, so somebody has to read what it sends now.
+    /// </para>
     /// </summary>
     public async Task<StandingVerification?> FindStandingAsync(
         SellerProfile seller, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(seller);
 
-        return seller.Identity.Kind == Domain.Enums.SellerKind.Business || _verifications is null
-            ? null
+        if (_verifications is null)
+        {
+            return null;
+        }
+
+        return seller.Identity.Kind == Domain.Enums.SellerKind.Business
+            ? await _verifications.FindStandingOnPageAsync(seller.Id.Value, cancellationToken)
             : await _verifications.FindStandingAsync(seller.OwnerUserId.Value, Identity, cancellationToken);
+    }
+
+    /// <summary>The approved check on this listing, or null when none stands (24 Dec 2026).</summary>
+    public async Task<StandingVerification?> FindStandingAsync(
+        MarketplaceListing listing, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+
+        return _verifications is null
+            ? null
+            : await _verifications.FindStandingOnPageAsync(listing.Id.Value, cancellationToken);
     }
 
     /// <summary>
@@ -255,7 +275,8 @@ public sealed class MarketplaceTrustVerificationProvider
             return Result.Success(new MarketplaceVerificationCase
             {
                 VerificationId = result.Value.VerificationId,
-                IsAnswer = result.Value.IsAnswer
+                IsAnswer = result.Value.IsAnswer,
+                IsDuplicate = result.Value.IsDuplicate
             });
         }
         catch (OperationCanceledException)
@@ -279,11 +300,14 @@ public sealed class MarketplaceTrustVerificationProvider
 /// <summary>The case that an ask is on (24 Dec 2026).</summary>
 public sealed record MarketplaceVerificationCase
 {
-    /// <summary>Trust's identifier for it. How a decision finds the page again.</summary>
+    /// <summary>Trust's identifier for it.</summary>
     public required Guid VerificationId { get; init; }
 
     /// <summary>Whether the ask answered a reviewer who had wanted more.</summary>
     public bool IsAnswer { get; init; }
+
+    /// <summary>Whether the case was open before, and the ask brought it nothing new.</summary>
+    public bool IsDuplicate { get; init; }
 
     /// <summary>
     /// The check itself, when Trust had approved it before anybody asked from here. There is then no decision to wait

@@ -99,7 +99,11 @@ public sealed class TrustModule : IPlatformModule
 
     private static void RegisterRepositories(IServiceCollection services)
     {
-        services.AddScoped<IVerificationRequestRepository, VerificationRequestRepository>();
+        services.AddScoped<VerificationRequestRepository>();
+        services.AddScoped<IVerificationRequestRepository>(
+            services => services.GetRequiredService<VerificationRequestRepository>());
+        services.AddScoped<IPageVerifications>(
+            services => services.GetRequiredService<VerificationRequestRepository>());
         services.AddScoped<ITrustProfileRepository, TrustProfileRepository>();
         services.AddScoped<IReputationProfileRepository, ReputationProfileRepository>();
         services.AddScoped<IAppealRepository, AppealRepository>();

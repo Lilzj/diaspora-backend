@@ -51,11 +51,9 @@ public interface IGuideRepository
     /// <summary>
     /// The guide holding Trust's verification identifier, tracked.
     /// <para>
-    /// <b>How an outcome finds the claim that raised it.</b> Trust reviews people and its events
-    /// name a member, but a member may have many guides and only one of them raised this case —
-    /// so the correlation is the identifier B8 stored when it submitted, not the author. It also
-    /// works for a claim this deployment never saw submitted: after a replay, or a decision that
-    /// arrives across a deployment gap.
+    /// <b>How an outcome from before 24 Dec 2026 finds its guide.</b> Such a message names a member
+    /// and a case. A member may have many guides, so it is matched by the identifier B8 stored when it
+    /// submitted. One from after that date names the guide itself.
     /// </para>
     /// </summary>
     Task<Guide?> GetByVerificationIdAsync(
