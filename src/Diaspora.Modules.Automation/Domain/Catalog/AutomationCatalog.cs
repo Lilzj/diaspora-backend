@@ -256,6 +256,8 @@ public static class AutomationCatalog
                 null, true, null, null, UserOnly, false),
 
             // ── Saved searches — one trigger family, five publishing modules ────────────────
+            // The first two are fired by `SavedSearchTriggers`, from the publications that a saved search is
+            // matched against (24 Dec 2026).
             new("savedSearch.newMatch", "search", AutomationTriggerDelivery.DomainEvent,
                 null, true, null, null, UserOnly, false),
             new("savedSearch.availabilityChanged", "search", AutomationTriggerDelivery.DomainEvent,
@@ -693,9 +695,9 @@ public static class AutomationCatalog
     /// <para>
     /// <b>The saved-search family fans in from five publishing modules</b> — a job, a listing, a
     /// housing advert, a provider and an event all produce "something new matched a search I saved" —
-    /// so no one contract name belongs on the entry. They are consumed by the saved-search matcher
-    /// rather than by the engine's trigger dispatch, which is why the absence is correct rather than a
-    /// gap.
+    /// so no one contract name belongs on the entry. That says nothing about whether anything fires them.
+    /// It was read here as if it did, and for two of the three nothing did until 24 Dec 2026: whether each
+    /// trigger is fired has a test of its own now.
     /// </para>
     /// <para>
     /// Named here rather than left implicit, so the test that requires every available event-driven

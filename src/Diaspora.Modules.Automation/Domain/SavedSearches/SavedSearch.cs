@@ -64,7 +64,10 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
 
     public int NewMatchCount { get; private set; }
 
-    /// <summary>The automation this search's alert is delivered by, when the member made one.</summary>
+    /// <summary>
+    /// The automation this search's alert is delivered by. Nothing sets it: a search tells its member by itself, and
+    /// an automation that looks for something new does its own looking (<c>SavedSearchTriggers</c>).
+    /// </summary>
     public AutomationId? AutomationId { get; private set; }
 
     public int Revision { get; private set; }
@@ -132,13 +135,6 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
         Revision++;
     }
 
-    public void LinkAutomation(AutomationId automationId, DateTimeOffset now)
-    {
-        AutomationId = automationId;
-        UpdatedAt = now;
-        Revision++;
-    }
-
     public void RecordMatch(DateTimeOffset at)
     {
         LastMatchedAt = at;
@@ -179,6 +175,11 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
 /// later would notify again — so the barrier is a durable row with a unique index on
 /// <c>(SavedSearchId, MatchedItemId)</c> and the insert is what fails, not a prior read.
 /// </para>
+/// <para>
+/// <b>An automation on <c>savedSearch.newMatch</c> or <c>savedSearch.availabilityChanged</c> has its own
+/// rows</b> (24 Dec 2026), under its own id: see <see cref="FinderId"/>. Its run history cannot be the
+/// barrier. Runs are kept for ninety days, and a home comes back on offer after a tenancy.
+/// </para>
 /// </summary>
 public sealed class SavedSearchMatch : Entity<Guid>
 {
@@ -186,6 +187,7 @@ public sealed class SavedSearchMatch : Entity<Guid>
 
     private SavedSearchMatch(Guid id) : base(id) { }
 
+    /// <summary>The search that found it, or the automation that did.</summary>
     public SavedSearchId SavedSearchId { get; private set; } = null!;
 
     /// <summary>The published item's own identifier, as the publishing module names it.</summary>
@@ -211,6 +213,14 @@ public sealed class SavedSearchMatch : Entity<Guid>
             Change = change,
             MatchedAt = at
         };
+
+    /// <summary>What an automation's rows are filed under.</summary>
+    public static SavedSearchId FinderId(AutomationId automationId)
+    {
+        ArgumentNullException.ThrowIfNull(automationId);
+
+        return SavedSearchId.From(automationId.Value);
+    }
 
     public void MarkNotified() => Notified = true;
 }

@@ -3,6 +3,16 @@ using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Automation.Application.Engine;
 
+/// <summary>The ways somebody can be told something.</summary>
+[Flags]
+public enum AutomationChannels
+{
+    None = 0,
+    Inbox = 1,
+    Push = 2,
+    Email = 4
+}
+
 /// <summary>
 /// What a consumed contract, a due occurrence or a manual press yields: facts, and no decisions.
 /// <para>
@@ -125,6 +135,17 @@ public sealed record AutomationTriggerContext
     /// </para>
     /// </summary>
     public bool IsPreview { get; init; }
+
+    /// <summary>
+    /// Whether it is an item the automation looked for, as a saved search does. There can be many in an hour.
+    /// </summary>
+    public bool IsSearchResult { get; init; }
+
+    /// <summary>
+    /// How the owner has been told of this very thing already, by a saved search or by another automation of
+    /// theirs. The home is the news, so one that several of them find is one message (24 Dec 2026).
+    /// </summary>
+    public AutomationChannels AlreadyTold { get; init; }
 
     /// <summary>Set only when a member pressed the button. The engine refuses any other manual claim.</summary>
     public UserId? ManualActor { get; init; }

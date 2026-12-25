@@ -90,18 +90,24 @@ public sealed class NotificationDigestDeliveryTests : IdentityTestBase<PushRecor
         digest.Entries.Should().ContainSingle().Which.NotificationId.Should().Be(message.Id);
     }
 
-    /// <summary>The app saves every search as "instant", and promises alerts as they happen.</summary>
-    [Fact]
-    public async Task An_instant_search_pushes_its_first_match_at_once_and_the_rest_of_the_hour_in_the_morning()
+    /// <summary>
+    /// The app saves every search as "instant", and promises alerts as they happen. An automation that looks for
+    /// something new and pushes promises the same (24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(false, "New match for Bicycles")]
+    [InlineData(true, "Bicycles for me")]
+    public async Task What_looks_for_something_pushes_its_first_match_at_once_and_the_rest_of_the_hour_in_the_morning(
+        bool isAutomation, string title)
     {
         var member = await SignInWithPhoneAsync();
-        await SaveSearchAsync("instant");
+        await (isAutomation ? AutomateAsync(title) : SaveSearchAsync("instant"));
         Factory.Clock.MoveTo(Evening);
 
         await PublishAsync(Listing("Road bike"));
 
         var first = Pushes(member).Should().ContainSingle().Subject;
-        first.Title.Should().Be("New match for Bicycles");
+        first.Title.Should().Be(title);
         first.Body.Should().Be("Road bike");
         first.IsDigest.Should().BeFalse("it did not wait");
 
@@ -109,13 +115,13 @@ public sealed class NotificationDigestDeliveryTests : IdentityTestBase<PushRecor
         await PublishAsync(Listing("Tandem"));
 
         (await UnreadAsync(member)).Should().HaveCount(3, "every match is in the inbox");
-        Pushes(member).Should().ContainSingle("one search is pushed once an hour at most");
+        Pushes(member).Should().ContainSingle("it is pushed once an hour at most");
 
         await RunAtAsync(8);
 
         var morning = Pushes(member).Skip(1).Should().ContainSingle().Subject;
         morning.Title.Should().Be("2 new notifications", "the first match has been announced already");
-        morning.Body.Should().Be("New match for Bicycles, and 1 more.");
+        morning.Body.Should().Be($"{title}, and 1 more.");
         morning.Route.Should().Be("/notifications");
         morning.IsDigest.Should().BeTrue();
     }
@@ -341,6 +347,20 @@ public sealed class NotificationDigestDeliveryTests : IdentityTestBase<PushRecor
                 alertsEnabled = true,
                 alertFrequency,
                 watchFor = new[] { "newMatch" }
+            },
+            JsonOptions));
+
+    private async Task AutomateAsync(string name) =>
+        await EnsureSuccessAsync(await HttpClient.PostAsJsonAsync(
+            "/api/v1/automations",
+            new
+            {
+                name,
+                trigger = new { key = "savedSearch.newMatch", parameters = """{"subject":"marketplace"}""" },
+                conditions = new[] { new { key = "category", @operator = "equals", value = _category } },
+                actions = new[] { new { key = "notify.push" } },
+                status = "ACTIVE",
+                idempotencyKey = Guid.NewGuid().ToString("N")
             },
             JsonOptions));
 

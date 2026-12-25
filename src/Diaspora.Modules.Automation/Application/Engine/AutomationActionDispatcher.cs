@@ -233,6 +233,9 @@ public sealed class AutomationActionDispatcher
     /// a member's preferences, quiet hours and digest window apply without this module knowing they
     /// exist.
     /// </para>
+    /// <para>
+    /// <b>Not when they know it already</b>, by every way this action has of telling them. The run says so.
+    /// </para>
     /// </summary>
     private async Task NotifyOwnerAsync(
         AutomationDefinition automation,
@@ -261,6 +264,14 @@ public sealed class AutomationActionDispatcher
             return;
         }
 
+        if ((ChannelsOf(action.Key) & ~context.AlreadyTold) == AutomationChannels.None)
+        {
+            Record(run, action, action.Key, AutomationActionOutcomeStatus.Suppressed,
+                "Another of your alerts has told you about this already.",
+                AutomationFailureKind.None, null, now);
+            return;
+        }
+
         await PublishNotificationAsync(
             automation, action, run, context, audience, recipient, null, cancellationToken);
 
@@ -270,6 +281,18 @@ public sealed class AutomationActionDispatcher
         Record(run, action, action.Key, AutomationActionOutcomeStatus.Pending,
             null, AutomationFailureKind.None, "Sent to the notification platform.", null);
     }
+
+    /// <summary>
+    /// How an action tells the owner, as <c>AutomationNotificationRuleContributor</c> has it. Nothing for one
+    /// that does not tell them.
+    /// </summary>
+    public static AutomationChannels ChannelsOf(string actionKey) => actionKey switch
+    {
+        "notify.self" => AutomationChannels.Inbox,
+        "notify.push" => AutomationChannels.Inbox | AutomationChannels.Push,
+        "notify.email" => AutomationChannels.Inbox | AutomationChannels.Email,
+        _ => AutomationChannels.None
+    };
 
     /// <summary>
     /// Asks the Communication Platform to tell a scope's members.
@@ -397,7 +420,8 @@ public sealed class AutomationActionDispatcher
                 SubjectId = context.SubjectId?.ToString("D"),
                 SubjectTitle = context.SubjectTitle,
                 SubjectMoment = context.SubjectMoment,
-                OccurredAt = context.OccurredAt
+                OccurredAt = context.OccurredAt,
+                IsSearchResult = context.IsSearchResult
             },
             cancellationToken);
 

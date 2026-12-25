@@ -46,7 +46,8 @@ internal static class AutomationPrivacy
 /// <para>
 /// <b>What is the member's goes:</b> the automations they own (with their conditions, actions and
 /// history, which the database cascades), their runs (with the outcomes, likewise), the occurrences
-/// scheduled for them, their reminders, and their saved searches with the matches found for them.
+/// scheduled for them, their reminders, and their saved searches. What those searches and automations found
+/// for them goes as well.
 /// Runs, occurrences and matches have no foreign key to what they belong to, so each is deleted by
 /// name: an occurrence left behind is one the scheduler could pick up for an automation that no longer
 /// exists. Runs and occurrences are found by owner as well as by automation, so those of an automation
@@ -123,7 +124,7 @@ public sealed class AutomationDataErasureProvider : IDataErasureProvider
             occurrences: await Occurrences(ownerIds, automationIds).CountAsync(cancellationToken),
             reminders: await Reminders(member).CountAsync(cancellationToken),
             savedSearches: savedSearchIds.Count,
-            matches: await Matches(savedSearchIds).CountAsync(cancellationToken),
+            matches: await Matches(savedSearchIds, automationIds).CountAsync(cancellationToken),
             shared: await SharedAutomations(member).CountAsync(cancellationToken),
             sharedReminders: (await SharedRemindersAsync(ownerIds, tracked: false, cancellationToken)).Count);
     }
@@ -154,7 +155,8 @@ public sealed class AutomationDataErasureProvider : IDataErasureProvider
         var reminders = await Reminders(member).ToListAsync(cancellationToken);
         var savedSearches = await SavedSearches(member).ToListAsync(cancellationToken);
 
-        var matches = await Matches([.. savedSearches.Select(row => row.Id)]).ToListAsync(cancellationToken);
+        var matches = await Matches([.. savedSearches.Select(row => row.Id)], automationIds)
+            .ToListAsync(cancellationToken);
 
         // Counted, and left as they are. See the class summary.
         var shared = await SharedAutomations(member).CountAsync(cancellationToken);
@@ -233,9 +235,15 @@ public sealed class AutomationDataErasureProvider : IDataErasureProvider
         _dbContext.Set<SavedSearch>().IgnoreQueryFilters()
             .Where(row => row.MemberId == member);
 
-    private IQueryable<SavedSearchMatch> Matches(List<SavedSearchId> savedSearchIds) =>
-        _dbContext.Set<SavedSearchMatch>().IgnoreQueryFilters()
-            .Where(row => savedSearchIds.Contains(row.SavedSearchId));
+    /// <summary>What was found for the member, by a search they saved or by an automation of theirs.</summary>
+    private IQueryable<SavedSearchMatch> Matches(
+        List<SavedSearchId> savedSearchIds, List<AutomationId> automationIds)
+    {
+        List<SavedSearchId> finderIds = [.. savedSearchIds, .. automationIds.Select(SavedSearchMatch.FinderId)];
+
+        return _dbContext.Set<SavedSearchMatch>().IgnoreQueryFilters()
+            .Where(row => finderIds.Contains(row.SavedSearchId));
+    }
 
     /// <summary>
     /// The automations a community, an organisation or the platform owns that the member created or
@@ -374,11 +382,12 @@ public sealed class AutomationDataExportProvider : IDataExportProvider
             .OrderBy(row => row.CreatedAt)
             .ToListAsync(cancellationToken);
 
-        var savedSearchIds = savedSearches.Select(row => row.Id).ToList();
+        List<SavedSearchId> finderIds =
+            [.. savedSearches.Select(row => row.Id), .. automationIds.Select(SavedSearchMatch.FinderId)];
 
         var matches = await _dbContext.Set<SavedSearchMatch>().IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(row => savedSearchIds.Contains(row.SavedSearchId))
+            .Where(row => finderIds.Contains(row.SavedSearchId))
             .OrderBy(row => row.MatchedAt)
             .ToListAsync(cancellationToken);
 
@@ -392,15 +401,17 @@ public sealed class AutomationDataExportProvider : IDataExportProvider
                 row.Audit.Any(entry => entry.ActorUserId == member))
             .ToListAsync(cancellationToken);
 
-        var matchesBySearch = matches.ToLookup(row => row.SavedSearchId);
+        var matchesByFinder = matches.ToLookup(row => row.SavedSearchId);
 
         return
         [
-            Section(AutomationPrivacy.AutomationsDataSet, automations.Select(AutomationRecord)),
+            Section(AutomationPrivacy.AutomationsDataSet,
+                automations.Select(automation => AutomationRecord(
+                    automation, matchesByFinder[SavedSearchMatch.FinderId(automation.Id)]))),
             Section(AutomationPrivacy.RunsDataSet, runs.Select(RunRecord)),
             Section(AutomationPrivacy.RemindersDataSet, reminders.Select(ReminderRecord)),
             Section(AutomationPrivacy.SavedSearchesDataSet,
-                savedSearches.Select(search => SavedSearchRecord(search, matchesBySearch[search.Id]))),
+                savedSearches.Select(search => SavedSearchRecord(search, matchesByFinder[search.Id]))),
             Section(AutomationPrivacy.SharedChangesDataSet,
                 shared
                     .SelectMany(automation => automation.Audit
@@ -410,7 +421,8 @@ public sealed class AutomationDataExportProvider : IDataExportProvider
         ];
     }
 
-    private static Dictionary<string, object?> AutomationRecord(AutomationDefinition automation) =>
+    private static Dictionary<string, object?> AutomationRecord(
+        AutomationDefinition automation, IEnumerable<SavedSearchMatch> matches) =>
         new(StringComparer.Ordinal)
         {
             ["name"] = automation.Name,
@@ -479,6 +491,7 @@ public sealed class AutomationDataExportProvider : IDataExportProvider
                     ["detail"] = entry.Detail,
                 })
                 .ToList(),
+            ["matches"] = MatchRecords(matches),
         };
 
     private static Dictionary<string, object?> RunRecord(AutomationRun run) =>
@@ -545,16 +558,18 @@ public sealed class AutomationDataExportProvider : IDataExportProvider
             ["createdAt"] = search.CreatedAt,
             ["updatedAt"] = search.UpdatedAt,
             ["lastMatchedAt"] = search.LastMatchedAt,
-            ["matches"] = matches
-                .Select(match => new Dictionary<string, object?>(StringComparer.Ordinal)
-                {
-                    ["matchedItemId"] = match.MatchedItemId,
-                    ["change"] = match.Change,
-                    ["matchedAt"] = match.MatchedAt,
-                    ["notified"] = match.Notified,
-                })
-                .ToList(),
+            ["matches"] = MatchRecords(matches),
         };
+
+    private static List<Dictionary<string, object?>> MatchRecords(IEnumerable<SavedSearchMatch> matches) =>
+        [.. matches
+            .Select(match => new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["matchedItemId"] = match.MatchedItemId,
+                ["change"] = match.Change,
+                ["matchedAt"] = match.MatchedAt,
+                ["notified"] = match.Notified,
+            })];
 
     private static Dictionary<string, object?> SharedChangeRecord(
         AutomationDefinition automation, AutomationAuditRecord entry) =>

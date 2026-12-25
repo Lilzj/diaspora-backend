@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Diaspora.Contracts.Automation.V1.Events;
+using Diaspora.Modules.Automation.Application.Engine;
 using Diaspora.Modules.Automation.Catalog;
 using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Repositories;
@@ -20,12 +21,17 @@ namespace Diaspora.Modules.Automation.Application.Services;
 /// <param name="Fields">
 /// The item's public, filterable attributes — country, category, city, price. Keyed on the same names
 /// the module's own list route accepts, which is what makes one matcher serve five subjects.
+/// <c>neighbourhood</c> is everything its place is called: see <see cref="AreaNames"/>.
 /// </param>
 public readonly record struct SavedSearchCandidate(
     Guid ItemId,
     string Title,
     IReadOnlyDictionary<string, string?> Fields,
-    string? DeepLink);
+    string? DeepLink)
+{
+    /// <summary>What a message about it says. Its title, unless there is more to say than that it came up.</summary>
+    public string Summary { get; init; } = Title;
+}
 
 /// <summary>
 /// One implementation shared by jobs, marketplace, housing, providers and events.
@@ -78,7 +84,50 @@ public sealed class SavedSearchMatcher
         string change,
         CancellationToken cancellationToken = default)
     {
-        var searches = await _searches.ListWatchingAsync(subject, cancellationToken);
+        var found = await FindAsync(subject, candidate, change, cancellationToken);
+
+        await RecordAsync(subject, candidate, change, found, new HashSet<Guid>(), cancellationToken);
+    }
+
+    /// <summary>The searches the item fits that have not had it. Nothing is kept or said yet.</summary>
+    public async Task<IReadOnlyList<SavedSearch>> FindAsync(
+        SavedSearchSubject subject,
+        SavedSearchCandidate candidate,
+        string change,
+        CancellationToken cancellationToken = default)
+    {
+        var found = new List<SavedSearch>();
+
+        foreach (var search in await _searches.ListWatchingAsync(subject, cancellationToken))
+        {
+            if (search.Watches(change) &&
+                Matches(search, candidate) &&
+                !await _searches.HasMatchedAsync(search.Id, candidate.ItemId, cancellationToken))
+            {
+                found.Add(search);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Keeps what <see cref="FindAsync"/> found, and tells the members.
+    /// <para>
+    /// <paramref name="told"/> have just heard of the item from an automation of theirs. A search that asked to
+    /// push at once still does; one that waits for the push of the day has nothing left to say.
+    /// </para>
+    /// </summary>
+    public async Task RecordAsync(
+        SavedSearchSubject subject,
+        SavedSearchCandidate candidate,
+        string change,
+        IReadOnlyCollection<SavedSearch> searches,
+        IReadOnlySet<Guid> told,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(searches);
+        ArgumentNullException.ThrowIfNull(told);
 
         if (searches.Count == 0)
         {
@@ -90,21 +139,12 @@ public sealed class SavedSearchMatcher
 
         foreach (var search in searches)
         {
-            if (!search.Watches(change) || !Matches(search, candidate))
-            {
-                continue;
-            }
-
-            if (await _searches.HasMatchedAsync(search.Id, candidate.ItemId, cancellationToken))
-            {
-                continue;
-            }
-
             var match = SavedSearchMatch.Record(search.Id, candidate.ItemId, change, now);
             _searches.AddMatch(match);
             search.RecordMatch(now);
 
-            if (search.AlertFrequency != SavedSearchAlertFrequency.Off)
+            if (search.AlertFrequency == SavedSearchAlertFrequency.Instant ||
+                (search.AlertFrequency != SavedSearchAlertFrequency.Off && !told.Contains(search.MemberId.Value)))
             {
                 // Publishes a fact and stops. B13 decides the channel, the hour of the daily push and the
                 // recipient's quiet hours. What the member asked of this one search it cannot know, so the
@@ -127,7 +167,7 @@ public sealed class SavedSearchMatcher
                             : AutomationNotificationKeys.SavedSearchAudience,
                         SavedSearchId = search.Id.Value,
                         AutomationName = search.Name,
-                        Summary = candidate.Title,
+                        Summary = candidate.Summary,
                         SubjectType = subject.ToString().ToLowerInvariant(),
                         SubjectId = candidate.ItemId.ToString("D"),
                         SubjectTitle = candidate.Title,
@@ -190,9 +230,9 @@ public sealed class SavedSearchMatcher
     /// notify a member about every listing on the platform.
     /// </para>
     /// <para>
-    /// Three comparison shapes and no more: equality, membership in a comma-separated set, and a
-    /// numeric bound for keys named <c>minX</c> or <c>maxX</c>. There is no operator syntax in a
-    /// criteria bag and nothing here parses one.
+    /// Four comparison shapes and no more: equality, membership in a comma-separated set, a numeric
+    /// bound for keys named <c>minX</c> or <c>maxX</c>, and any name a place goes by for
+    /// <c>neighbourhood</c>. There is no operator syntax in a criteria bag and nothing here parses one.
     /// </para>
     /// </summary>
     private static bool Matches(SavedSearch search, SavedSearchCandidate candidate)
@@ -229,6 +269,16 @@ public sealed class SavedSearchMatcher
             if (!candidate.Fields.TryGetValue(key, out var actual) || string.IsNullOrWhiteSpace(actual))
             {
                 return false;
+            }
+
+            if (string.Equals(key, "neighbourhood", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!AreaNames.HaveOneInCommon(actual, expected))
+                {
+                    return false;
+                }
+
+                continue;
             }
 
             var options = expected.Split(
