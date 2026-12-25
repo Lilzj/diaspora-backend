@@ -337,7 +337,7 @@ public sealed class EventContractEnrichmentTests
 
     /// <summary>
     /// What 24 Dec 2026 appended, so that whoever shows a copy of something published can keep it as the thing is
-    /// now. Recorded for the same reason as those above.
+    /// now. What an event is matched by came a day later. Recorded for the same reason as those above.
     /// </summary>
     public static readonly (Type Contract, string Property)[] CardEnrichments =
     [
@@ -377,6 +377,12 @@ public sealed class EventContractEnrichmentTests
         (typeof(EventUpdatedIntegrationEvent), "RegionName"),
         (typeof(EventUpdatedIntegrationEvent), "CityName"),
         (typeof(EventUpdatedIntegrationEvent), "NeighborhoodName"),
+        (typeof(EventUpdatedIntegrationEvent), "AttendanceMode"),
+        (typeof(EventUpdatedIntegrationEvent), "Facets"),
+        (typeof(EventUpdatedIntegrationEvent), "IsFree"),
+        (typeof(EventUpdatedIntegrationEvent), "IsFamilyFriendly"),
+        (typeof(EventUpdatedIntegrationEvent), "IsChildFriendly"),
+        (typeof(EventUpdatedIntegrationEvent), "IsStudentFocused"),
         (typeof(ProviderUpdatedIntegrationEvent), "Name"),
         (typeof(ProviderUpdatedIntegrationEvent), "CategoryId"),
         (typeof(ProviderUpdatedIntegrationEvent), "CategoryKey"),
