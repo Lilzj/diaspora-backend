@@ -189,8 +189,8 @@ public class RankingStrategyTests
 
         var scores = await strategy.RankAsync(RecommendationTestData.RankingContext(
             [
-                RecommendationTestData.Candidate(isVerified: false, quality: 0m),
-                RecommendationTestData.Candidate(isVerified: true, quality: 0m)
+                RecommendationTestData.Candidate(RecommendationTargetType.Job, isVerified: false, quality: 0m),
+                RecommendationTestData.Candidate(RecommendationTargetType.Job, isVerified: true, quality: 0m)
             ],
             RecommendationTestData.Strategy(
                 TrustRankingStrategy.StrategyKey, RankingStrategyKind.Trust)));

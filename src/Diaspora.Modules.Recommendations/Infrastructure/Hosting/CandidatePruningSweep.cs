@@ -29,6 +29,9 @@ namespace Diaspora.Modules.Recommendations.Infrastructure.Hosting;
 /// so after the delay the row goes, and does not only stop being found. What an erased member had
 /// published does not wait for it: see <c>CandidateProjector.WithdrawAsync</c>.
 /// </para>
+/// <para>
+/// The badge of a publisher goes after the same delay, once there is no candidate left that copies it.
+/// </para>
 /// </summary>
 public sealed class CandidatePruningSweep : BackgroundService
 {
@@ -105,6 +108,11 @@ public sealed class CandidatePruningSweep : BackgroundService
                     break;
                 }
             }
+
+            await services.GetRequiredService<IPublisherBadgeRepository>()
+                .DeleteUnusedAsync(before, BatchSize, cancellationToken);
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

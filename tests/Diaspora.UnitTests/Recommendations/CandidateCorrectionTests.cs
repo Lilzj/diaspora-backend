@@ -173,5 +173,8 @@ public sealed class CandidateCorrectionTests
             RecommendationTargetType.Event, targetId, title: "After", slug: "after", expiresAt: Ends);
 
     private CandidateProjector Projector() =>
-        new(_candidates, Substitute.For<IGuidGenerator>(), Substitute.For<IErasedMemberCheck>());
+        new(_candidates,
+            Substitute.For<IPublisherBadgeRepository>(),
+            Substitute.For<IGuidGenerator>(),
+            Substitute.For<IErasedMemberCheck>());
 }

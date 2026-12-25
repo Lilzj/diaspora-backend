@@ -21,8 +21,8 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// consumer into loading a candidate, mutating it and saving it, which is the shape that admits the
 /// merge mistakes above. This offers one operation for each thing an event can say of a subject:
 /// that it is there, that it was edited, how popular it is, that somebody reviewed it, that it is featured
-/// or no longer is, that it changed hands, that it is promoted or no longer is, that it is gone, and that it
-/// is back.
+/// or no longer is, that it changed hands, that whoever published it is verified or no longer is, that it is
+/// promoted or no longer is, that it is gone, and that it is back.
 /// </para>
 /// <para>
 /// <b>Only a publication says that a subject is there</b>, so only a publication goes through
@@ -33,14 +33,25 @@ namespace Diaspora.Modules.Recommendations.Application.Projection;
 /// </summary>
 public sealed class CandidateProjector
 {
+    /// <summary>
+    /// How much older than its message the answer of a publication may be. A request reads the check when it begins and
+    /// writes its message when it ends, so what is decided in between is newer, although the message about it is older.
+    /// </summary>
+    private static readonly TimeSpan LongestRequest = TimeSpan.FromMinutes(1);
+
     private readonly IRecommendationCandidateRepository _candidates;
+    private readonly IPublisherBadgeRepository _badges;
     private readonly IGuidGenerator _guids;
     private readonly IErasedMemberCheck _erased;
 
     public CandidateProjector(
-        IRecommendationCandidateRepository candidates, IGuidGenerator guids, IErasedMemberCheck erased)
+        IRecommendationCandidateRepository candidates,
+        IPublisherBadgeRepository badges,
+        IGuidGenerator guids,
+        IErasedMemberCheck erased)
     {
         _candidates = candidates;
+        _badges = badges;
         _guids = guids;
         _erased = erased;
     }
@@ -84,9 +95,17 @@ public sealed class CandidateProjector
             candidate.Rewrite(card);
         }
 
-        candidate.Attribute(request.OwnerUserId, request.IsVerified, request.IsFeatured);
+        candidate.Attribute(request.OwnerUserId, request.Publisher?.PublisherId, request.IsFeatured);
 
         candidate.Rate(request.PopularityScore, request.QualityScore, request.EngagementCount);
+
+        if (request.Publisher is { } publisher)
+        {
+            candidate.Vouch(publisher.PublisherId is { } publisherId
+                ? await VouchAsync(
+                    publisherId, publisher.IsVerified, publisher.SaidAt - LongestRequest, cancellationToken)
+                : publisher.IsVerified);
+        }
 
         if (request.Visibility is { } visibility)
         {
@@ -345,6 +364,37 @@ public sealed class CandidateProjector
         candidate.Attribute(ownerUserId);
 
         _candidates.Update(candidate);
+    }
+
+    /// <summary>
+    /// Records whether the check on a publisher stands, and corrects all of theirs that says otherwise.
+    /// <para>
+    /// <b>The newest message decides, and not the last one to arrive</b>: see <see cref="PublisherBadge"/>. That goes
+    /// for a publication too, which says how the check stood when its request began: see <see cref="LongestRequest"/>.
+    /// </para>
+    /// <para>
+    /// Not through <see cref="ProjectAsync"/>, for the reason <see cref="ChangeOwnerAsync"/> gives. A check is no
+    /// news of what somebody published, so it looks no newer. What is hidden is left alone, because it is deleted 60
+    /// days after its last change. It comes back only by being published again, and gets the badge then.
+    /// </para>
+    /// </summary>
+    /// <param name="saidAt">The moment that the message speaks of.</param>
+    /// <returns>Whether the check stands, going by the newest message.</returns>
+    public async Task<bool> VouchAsync(
+        Guid publisherId, bool isVerified, DateTimeOffset saidAt, CancellationToken cancellationToken = default)
+    {
+        var badge = await _badges.GetOrAddAsync(publisherId, cancellationToken);
+
+        badge.Hear(isVerified, saidAt);
+
+        foreach (var candidate in await _badges.ListContradictingAsync(badge, cancellationToken))
+        {
+            candidate.Vouch(badge.IsVerified);
+
+            _candidates.Update(candidate);
+        }
+
+        return badge.IsVerified;
     }
 
     /// <summary>

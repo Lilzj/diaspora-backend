@@ -54,7 +54,13 @@ internal static class RecommendationTestData
 
         candidate.Describe(title, categoryKey: categoryKey);
         candidate.Place(countryCode, cityName: cityName, neighborhoodName: neighborhoodName);
-        candidate.Attribute(owner, isVerified, isFeatured);
+        candidate.Attribute(owner, isFeatured: isFeatured);
+
+        if (isVerified)
+        {
+            candidate.Vouch(true);
+        }
+
         candidate.Rate(popularity, quality, engagement);
 
         if (promotionWeight > 0m)

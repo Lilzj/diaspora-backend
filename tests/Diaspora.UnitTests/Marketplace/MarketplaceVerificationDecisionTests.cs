@@ -91,12 +91,16 @@ public sealed class MarketplaceVerificationDecisionTests
         subject.Revision().Should().Be(before);
     }
 
-    /// <summary>A check on a business says nothing about a person, however far it had got.</summary>
+    /// <summary>
+    /// A check on a business says nothing about a person, however far it had got. Whoever holds a copy of the badge
+    /// is told that it is gone.
+    /// </summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData(ListingVerificationState.None)]
-    [InlineData(ListingVerificationState.Verified)]
-    public void A_seller_who_changes_type_lets_go_of_the_old_check(ListingVerificationState? decision)
+    [InlineData(null, ListingVerificationState.Pending)]
+    [InlineData(ListingVerificationState.None, null)]
+    [InlineData(ListingVerificationState.Verified, ListingVerificationState.Verified)]
+    public void A_seller_who_changes_type_lets_go_of_the_old_check(
+        ListingVerificationState? decision, ListingVerificationState? gone)
     {
         var seller = MarketplaceFixtures.Seller(kind: SellerKind.Business);
         var verification = Guid.NewGuid();
@@ -107,12 +111,18 @@ public sealed class MarketplaceVerificationDecisionTests
             seller.ApplyVerificationDecision(state, verification, "Business", null, Decided);
         }
 
+        seller.ClearDomainEvents();
+
         var person = SellerIdentity.Create("Amara Obi", null, null, SellerKind.Individual).Value;
         seller.UpdateProfile(person, seller.Contact, "DE", Decided.AddDays(1), baseRevision: null)
             .IsSuccess.Should().BeTrue();
 
         seller.IsVerified.Should().BeFalse();
         seller.TrustMark.VerificationId.Should().BeNull("a later approval of it must not find this seller");
+
+        seller.DomainEvents.OfType<SellerVerificationChangedDomainEvent>()
+            .Select(change => (ListingVerificationState?)change.PreviousState)
+            .Should().Equal(gone is null ? Array.Empty<ListingVerificationState?>() : [gone]);
     }
 
     /// <summary>

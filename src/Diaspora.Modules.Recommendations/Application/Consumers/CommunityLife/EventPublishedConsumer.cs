@@ -76,9 +76,9 @@ public sealed class EventPublishedConsumer
                 CityName = integrationEvent.CityName,
                 NeighborhoodName = integrationEvent.NeighborhoodName,
                 OwnerUserId = UserId.From(integrationEvent.OrganizerUserId),
-                IsVerified = integrationEvent.IsOrganizerVerified,
+                Publisher = new PublisherStatement(
+                    integrationEvent.OrganizationId, integrationEvent.IsOrganizerVerified, integrationEvent.OccurredAt),
                 PopularityScore = Jobs.JobPublishedConsumer.InitialPopularity,
-                QualityScore = integrationEvent.IsOrganizerVerified ? 0.7m : 0.4m,
                 Visibility = CandidateVisibility.Members,
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,
