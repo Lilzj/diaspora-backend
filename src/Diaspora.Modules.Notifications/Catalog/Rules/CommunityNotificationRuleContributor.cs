@@ -264,7 +264,8 @@ public sealed class CommunityNotificationRuleContributor : INotificationRuleCont
             Channels = InAppAndPush,
 
             // Never dropped as a repeat. Whoever was waiting before has been answered, and if this one
-            // were lost nobody would know that somebody is waiting again.
+            // were lost nobody would know that somebody is waiting again. Somebody who takes a request back
+            // and asks again the same day comes under the rule below: nobody has answered them.
             DeduplicationWindow = TimeSpan.Zero
         };
 

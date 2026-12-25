@@ -131,6 +131,24 @@ public sealed class OrganizationMembership
     public bool OpensPrivateOrganization =>
         Status is MembershipStatus.Active or MembershipStatus.Invited or MembershipStatus.Lapsed;
 
+    /// <summary>
+    /// Whether this is a request from somebody who took their last one back, less than
+    /// <paramref name="window"/> before they asked again.
+    /// <para>
+    /// The three steps have to follow each other. Somebody who was declined, or was let in and left, has had
+    /// an answer in between, and their next request is a new one.
+    /// </para>
+    /// </summary>
+    public bool AsksAgainWithin(TimeSpan window) =>
+        History is
+        [
+            ..,
+            { Status: MembershipStatus.Requested },
+            { Status: MembershipStatus.Left } withdrawn,
+            { Status: MembershipStatus.Requested } asked
+        ]
+        && asked.OccurredAt - withdrawn.OccurredAt < window;
+
     /// <summary>Whether the member holds at least the given role. The module's permission check.</summary>
     public bool HasAtLeast(MembershipRole role) => IsCurrent && Role >= role;
 
@@ -342,6 +360,23 @@ public sealed class OrganizationMembership
             reason,
             isReasonShared: isReasonShared);
     }
+
+    /// <summary>
+    /// The person who asked takes the request back before it is answered (24 Dec 2026).
+    /// <para>
+    /// <b>Apart from <see cref="Leave"/>, which ends a membership.</b> An administrator may approve the
+    /// request at the same moment. Whoever meant to take it back would then leave an organization that had
+    /// just let them in.
+    /// </para>
+    /// <para>
+    /// They end up where somebody who left is, so they can ask again and can be invited. A refusal would say
+    /// that the organization had decided something.
+    /// </para>
+    /// </summary>
+    public Result WithdrawRequest(Guid historyEntryId, DateTimeOffset now) =>
+        Status == MembershipStatus.Requested
+            ? MoveTo(MembershipStatus.Left, historyEntryId, now)
+            : Result.Failure(CommunityLifeErrors.MembershipRequestAnswered);
 
     /// <summary>
     /// The member walks away.

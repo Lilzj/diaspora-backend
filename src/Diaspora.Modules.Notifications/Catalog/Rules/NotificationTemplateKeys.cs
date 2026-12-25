@@ -151,10 +151,18 @@ public static class NotificationTemplateKeys
     public const string EventRsvpForOrganizer = "events.rsvp.received";
 
     public const string EventCheckedIn = "events.checkin.recorded";
-    public const string OrganizationMembershipApproved = "organizations.membership.approved";
 
-    /// <summary>An administrator brought them back after a removal — 22 Dec 2026.</summary>
-    public const string OrganizationMembershipRestored = "organizations.membership.restored";
+    /// <summary>
+    /// Their request to join was approved. Since 24 Dec 2026 it goes to nobody else, and names the
+    /// organization. New key: the seeder never updates.
+    /// </summary>
+    public const string OrganizationMembershipApproved = "organizations.membership.approved.v2";
+
+    /// <summary>
+    /// An administrator brought them back after a removal — 22 Dec 2026. Names the organization since
+    /// 24 Dec 2026. New key: the seeder never updates.
+    /// </summary>
+    public const string OrganizationMembershipRestored = "organizations.membership.restored.v2";
 
     // ── Community Life, B13.3 ────────────────────────────────────────────
     //

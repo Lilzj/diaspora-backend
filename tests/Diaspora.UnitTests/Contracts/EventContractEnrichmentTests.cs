@@ -326,6 +326,16 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 24 Dec 2026 appended so that only somebody whose request to join was approved is told that it was, and
+    /// by whom. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] ApprovedRequestEnrichments =
+    [
+        (typeof(OrganizationMemberJoinedIntegrationEvent), "WasApproved"),
+        (typeof(OrganizationMemberJoinedIntegrationEvent), "OrganizationName")
+    ];
+
+    /// <summary>
     /// What 24 Dec 2026 appended, so that whoever shows a copy of something published can keep it as the thing is
     /// now. Recorded for the same reason as those above.
     /// </summary>
@@ -413,6 +423,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(ListingEndingEnrichments)
                      .Concat(FindabilityEnrichments)
                      .Concat(CreatorAnswerEnrichments)
+                     .Concat(ApprovedRequestEnrichments)
                      .Concat(CardEnrichments)
                      .Concat(FreeAgainEnrichments)
                      .Concat(PlacementEnrichments)
@@ -662,6 +673,7 @@ public sealed class EventContractEnrichmentTests
             .Concat(HiringEndingEnrichments)
             .Concat(ListingEndingEnrichments)
             .Concat(FindabilityEnrichments)
+            .Concat(ApprovedRequestEnrichments)
             .Concat(CardEnrichments)
             .Where(entry => entry.Contract == contract)
             .Select(entry => entry.Property)

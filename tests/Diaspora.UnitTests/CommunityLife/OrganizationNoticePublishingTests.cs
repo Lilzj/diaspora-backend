@@ -98,7 +98,7 @@ public sealed class OrganizationNoticePublishingTests : IDisposable
         var owner = Somebody(MembershipRole.Owner);
         var administrator = Somebody(MembershipRole.Administrator);
 
-        // May answer a request, and may not read who is waiting.
+        // Looks after what people post. Who is let in is for the two above.
         Somebody(MembershipRole.Moderator);
 
         var applicant = UserId.New();
@@ -131,6 +131,47 @@ public sealed class OrganizationNoticePublishingTests : IDisposable
 
         notice.IsFirst.Should().BeFalse();
         notice.WaitingCount.Should().Be(3);
+    }
+
+    /// <summary>
+    /// The first to wait is told about every time, so one person could otherwise have everybody who runs the
+    /// place told over and over (owner, 24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(23, false)]
+    [InlineData(25, true)]
+    public async Task Somebody_who_takes_a_request_back_and_asks_again_is_news_after_a_day(
+        int hoursLater, bool isNews)
+    {
+        Somebody(MembershipRole.Owner);
+
+        var membership = await WaitingAsync(UserId.New());
+
+        membership.WithdrawRequest(Guid.NewGuid(), Now.AddHours(1)).IsSuccess.Should().BeTrue();
+        await ShouldTellNobodyAsync(membership);
+
+        AskAgain(membership, Now.AddHours(1 + hoursLater));
+
+        (await TellAsync<OrganizationRequestWaitingIntegrationEvent>(membership))
+            .Should().ContainSingle().Which.IsFirst.Should().Be(isNews);
+    }
+
+    /// <summary>They have had their answer, and the administrator who gave it knows that nobody waits now.</summary>
+    [Fact]
+    public async Task Somebody_declined_who_asks_again_is_news_at_once()
+    {
+        Somebody(MembershipRole.Owner);
+
+        var membership = await WaitingAsync(UserId.New());
+
+        membership.Reject(Guid.NewGuid(), Now.AddHours(1), UserId.New(), reason: null)
+            .IsSuccess.Should().BeTrue();
+        await TellAsync<OrganizationRequestDeclinedIntegrationEvent>(membership);
+
+        AskAgain(membership, Now.AddHours(2));
+
+        (await TellAsync<OrganizationRequestWaitingIntegrationEvent>(membership))
+            .Should().ContainSingle().Which.IsFirst.Should().BeTrue();
     }
 
     [Fact]
@@ -402,6 +443,10 @@ public sealed class OrganizationNoticePublishingTests : IDisposable
 
         return membership;
     }
+
+    private static void AskAgain(OrganizationMembership membership, DateTimeOffset at) =>
+        membership.Rejoin(MembershipStatus.Requested, MembershipRole.Member, Guid.NewGuid(), at)
+            .IsSuccess.Should().BeTrue();
 
     private OrganizationMembership Opened(
         MembershipStatus status,

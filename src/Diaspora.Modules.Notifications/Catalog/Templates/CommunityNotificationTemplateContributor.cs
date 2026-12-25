@@ -267,20 +267,21 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             CategoryKey = NotificationCategoryKeys.Organizations,
             Priority = NotificationPriority.Normal,
             RouteTemplate = "/community-life/org/{organizationid}",
-            Description = "A member joined an organization.",
+            Description = "An organisation approved a member's request to join.",
             Variables =
             [
-                new TemplateVariableSeed { Name = "role", Sample = "Member" },
-                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" }
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "role", Sample = "a member" }
             ],
             Localizations =
             [
                 new TemplateLocalizationSeed
                 {
                     Language = "en",
-                    Title = "You are now a member",
-                    Body = "Your membership has been approved. You joined as {role}.",
-                    ShortBody = "Your membership was approved."
+                    Title = "Your request was approved",
+                    Body = "{organization} approved your request to join. You are now {role}.",
+                    ShortBody = "An organisation approved your request to join."
                 }
             ]
         };
@@ -297,8 +298,9 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
             Description = "An administrator brought back a member who had been removed.",
             Variables =
             [
-                new TemplateVariableSeed { Name = "role", Sample = "Member" },
-                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" }
+                new TemplateVariableSeed { Name = "organization", Sample = "Lagos Supper Club" },
+                new TemplateVariableSeed { Name = "organizationid", Sample = "8f2c" },
+                new TemplateVariableSeed { Name = "role", Sample = "a member" }
             ],
             Localizations =
             [
@@ -306,9 +308,8 @@ public sealed class CommunityNotificationTemplateContributor : INotificationTemp
                 {
                     Language = "en",
                     Title = "You are a member again",
-                    Body = "An administrator brought you back into an organization you belonged to. "
-                        + "Your role is {role}.",
-                    ShortBody = "An administrator brought you back into an organization."
+                    Body = "An administrator of {organization} brought you back as {role}.",
+                    ShortBody = "An administrator brought you back into an organisation."
                 }
             ]
         };

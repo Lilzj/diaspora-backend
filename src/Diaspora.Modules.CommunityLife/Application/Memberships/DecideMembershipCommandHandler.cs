@@ -134,7 +134,7 @@ public sealed class DecideMembershipCommandHandler
         }
 
         var role = await _authorization.RequireRoleAsync(
-            membership.OrganizationId, MembershipRole.Moderator, cancellationToken);
+            membership.OrganizationId, MembershipRole.Administrator, cancellationToken);
 
         return role.IsSuccess ? Result.Success() : Result.Failure(role.Error);
     }

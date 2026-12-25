@@ -477,6 +477,7 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// </summary>
     public async Task PublishAsync(
         OrganizationMembershipStatusChangedDomainEvent domainEvent,
+        string? organizationName,
         bool isMembershipPublic,
         int memberCount,
         CancellationToken cancellationToken = default)
@@ -499,7 +500,11 @@ public sealed class CommunityLifeIntegrationEventRelay
                     // The only way out of a removal is an administrator undoing it.
                     WasRestored = domainEvent.PreviousStatus == MembershipStatus.Removed,
                     OrganizerUserId =
-                        await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken)
+                        await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken),
+
+                    // Also when they opened a private link while they waited. An administrator made it.
+                    WasApproved = domainEvent.PreviousStatus == MembershipStatus.Requested,
+                    OrganizationName = organizationName
                 },
                 cancellationToken);
 
