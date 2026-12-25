@@ -145,9 +145,10 @@ public sealed class SubmitMembershipApplicationCommandHandler
         var organization = await _access.FindOrganizationAsync(command.OrganizationId, cancellationToken);
 
         // What the programme's page asks as well. Whoever is told there that the organization runs no
-        // programme, because it is private or closes with somebody's account, applies for nothing in it.
+        // programme applies for nothing in it: one of the two is private, or closes with somebody's account.
         if (programme is null
             || organization is null
+            || !await _access.CanSeeAsync(programme, cancellationToken)
             || !await _access.CanOpenAsync(organization, cancellationToken))
         {
             return Result.Failure<ProgrammeMembershipResponse>(

@@ -88,15 +88,10 @@ public sealed class GetMembershipProgrammeQueryHandler
 
         // "Not visible to you" and "does not exist" answer alike, deliberately. A caller probing for
         // a private group learns nothing from a 404 they did not already know.
-        if (programme.Visibility is ProgrammeVisibility.Private or ProgrammeVisibility.InviteOnly)
+        if (!await _access.CanSeeAsync(programme, cancellationToken))
         {
-            var memberOf = await _access.MemberOfAsync(cancellationToken);
-
-            if (!memberOf.Contains(query.OrganizationId))
-            {
-                return Result.Failure<MembershipProgrammeResponse>(
-                    CommunityProgrammeErrors.ProgrammeNotFound);
-            }
+            return Result.Failure<MembershipProgrammeResponse>(
+                CommunityProgrammeErrors.ProgrammeNotFound);
         }
 
         var membership = _access.CallerId is { } caller
@@ -206,21 +201,10 @@ public sealed class ListMembershipTiersQueryHandler
         var programme = await _programmes.FindByOrganizationAsync(
             query.OrganizationId, cancellationToken);
 
-        if (programme is null)
+        if (programme is null || !await _access.CanSeeAsync(programme, cancellationToken))
         {
             return Result.Failure<IReadOnlyList<MembershipTierResponse>>(
                 CommunityProgrammeErrors.ProgrammeNotFound);
-        }
-
-        if (programme.Visibility is ProgrammeVisibility.Private or ProgrammeVisibility.InviteOnly)
-        {
-            var memberOf = await _access.MemberOfAsync(cancellationToken);
-
-            if (!memberOf.Contains(query.OrganizationId))
-            {
-                return Result.Failure<IReadOnlyList<MembershipTierResponse>>(
-                    CommunityProgrammeErrors.ProgrammeNotFound);
-            }
         }
 
         var organization = await _access.FindOrganizationAsync(
