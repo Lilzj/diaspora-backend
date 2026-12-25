@@ -138,7 +138,9 @@ public static class CommunityErrors
     public static Error CommentDepthExceeded(int max) => Error.Validation(
         CommunityErrorCodes.CommentDepthExceeded,
         string.Format(
-            CultureInfo.InvariantCulture, "Replies cannot nest more than {0} deep.", max));
+            CultureInfo.InvariantCulture,
+            "Replies can go at most {0} levels deep. Reply to a comment further up instead.",
+            max));
 
     public static readonly Error CommentParentMismatch = Error.Validation(
         CommunityErrorCodes.CommentParentMismatch,

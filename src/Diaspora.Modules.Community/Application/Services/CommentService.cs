@@ -148,8 +148,9 @@ public sealed class CommentService : ICommunityCommentService
         var replies = roots.Items.Count == 0
             ? []
             : await _comments.ListRepliesAsync(
+                content,
                 roots.Items.Select(comment => comment.Id).ToList(),
-                CommunityLimits.MaxFeedPageSize,
+                CommunityLimits.MaxRepliesPerRootComment,
                 includeHidden,
                 cancellationToken);
 
