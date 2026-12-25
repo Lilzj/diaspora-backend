@@ -142,6 +142,12 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
         Revision++;
     }
 
+    /// <summary>
+    /// Something it found is gone, which is not another match. The search is saved with its record all the same, so
+    /// that one deleted in the meantime keeps none.
+    /// </summary>
+    public void RecordGone() => Revision++;
+
     public IReadOnlyList<string> WatchForList() =>
         string.IsNullOrWhiteSpace(WatchFor)
             ? []
@@ -183,6 +189,12 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
 /// </summary>
 public sealed class SavedSearchMatch : Entity<Guid>
 {
+    /// <summary>It came up, and the search found it.</summary>
+    public const string Found = "newMatch";
+
+    /// <summary>It was found, and is gone.</summary>
+    public const string Gone = "availabilityChange";
+
     private SavedSearchMatch() { }
 
     private SavedSearchMatch(Guid id) : base(id) { }
@@ -193,9 +205,13 @@ public sealed class SavedSearchMatch : Entity<Guid>
     /// <summary>The published item's own identifier, as the publishing module names it.</summary>
     public Guid MatchedItemId { get; private set; }
 
-    /// <summary>Which change produced it — <c>newMatch</c>, <c>availabilityChange</c>.</summary>
+    /// <summary>
+    /// What was last kept about it: <see cref="Found"/> or <see cref="Gone"/>. A saved search's row goes from one
+    /// to the other and never back, so each is said once.
+    /// </summary>
     public string Change { get; private set; } = string.Empty;
 
+    /// <summary>When the row was made. For a saved search that is when it found the item.</summary>
     public DateTimeOffset MatchedAt { get; private set; }
 
     /// <summary>
@@ -221,6 +237,8 @@ public sealed class SavedSearchMatch : Entity<Guid>
 
         return SavedSearchId.From(automationId.Value);
     }
+
+    public void RecordGone() => Change = Gone;
 
     public void MarkNotified() => Notified = true;
 }

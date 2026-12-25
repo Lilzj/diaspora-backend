@@ -904,7 +904,7 @@ public sealed class SavedSearchRepository : ISavedSearchRepository
             row => row.SavedSearchId == savedSearchId && row.MatchedItemId == matchedItemId,
             cancellationToken);
 
-    public async Task<IReadOnlySet<SavedSearchId>> ListMatchedAsync(
+    public async Task<IReadOnlyList<SavedSearchMatch>> ListMatchesAsync(
         IReadOnlyCollection<SavedSearchId> finderIds,
         Guid matchedItemId,
         CancellationToken cancellationToken = default)
@@ -914,11 +914,11 @@ public sealed class SavedSearchRepository : ISavedSearchRepository
         var finders = finderIds.ToList();
 
         return finders.Count == 0
-            ? new HashSet<SavedSearchId>()
+            ? []
             : await Matches
+                .AsTracking()
                 .Where(row => finders.Contains(row.SavedSearchId) && row.MatchedItemId == matchedItemId)
-                .Select(row => row.SavedSearchId)
-                .ToHashSetAsync(cancellationToken);
+                .ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -955,8 +955,8 @@ public sealed class SavedSearchRepository : ISavedSearchRepository
             .Concat(automations.Select(row => (Finder: SavedSearchMatch.FinderId(row.Id), Member: row.OwnerId)))
             .ToDictionary(row => row.Finder, row => row.Member);
 
-        return (await ListMatchedAsync(owners.Keys, matchedItemId, cancellationToken))
-            .Select(finder => owners[finder])
+        return (await ListMatchesAsync(owners.Keys, matchedItemId, cancellationToken))
+            .Select(match => owners[match.SavedSearchId])
             .ToHashSet();
     }
 

@@ -77,9 +77,9 @@ public sealed class SavedSearchTriggers
     {
         ArgumentNullException.ThrowIfNull(fact);
 
-        return string.Equals(change, "newMatch", StringComparison.Ordinal)
-            ? FoundAsync(subject, item, change, fact, cancellationToken)
-            : GoneAsync(subject, item, change, fact, cancellationToken);
+        return string.Equals(change, SavedSearchMatch.Found, StringComparison.Ordinal)
+            ? FoundAsync(subject, item, fact, cancellationToken)
+            : GoneAsync(subject, item, fact, cancellationToken);
     }
 
     /// <summary>
@@ -89,18 +89,11 @@ public sealed class SavedSearchTriggers
     private async Task FoundAsync(
         SavedSearchSubject subject,
         SavedSearchCandidate item,
-        string change,
         IIntegrationEvent fact,
         CancellationToken cancellationToken)
     {
-        var searches = await _matcher.FindAsync(subject, item, change, cancellationToken);
-
-        var told = searches
-            .GroupBy(search => search.MemberId.Value)
-            .ToDictionary(
-                member => member.Key,
-                member => member.Aggregate(
-                    AutomationChannels.None, (channels, search) => channels | ChannelsOf(search.AlertFrequency)));
+        var searches = await _matcher.FindAsync(subject, item, cancellationToken);
+        var told = WhoHears(searches, SavedSearchMatch.Found);
 
         var automations = (await _automations.ListWatchesAsync(NewMatch, cancellationToken))
             .Where(automation => SubjectOf(automation.TriggerParameters) is { } named
@@ -109,19 +102,25 @@ public sealed class SavedSearchTriggers
             .ToList();
 
         var reached = await RunAsync(
-            automations, ContextOf(NewMatch, subject, item, fact), item.ItemId, change, told, cancellationToken);
+            automations,
+            ContextOf(NewMatch, subject, item, fact),
+            item.ItemId,
+            SavedSearchMatch.Found,
+            told,
+            cancellationToken);
 
-        await _matcher.RecordAsync(subject, item, change, searches, reached, cancellationToken);
+        await _matcher.RecordAsync(subject, item, searches, reached, cancellationToken);
     }
 
     /// <summary>Only for those it was once found for. Nobody else has heard of it.</summary>
     private async Task GoneAsync(
         SavedSearchSubject subject,
         SavedSearchCandidate item,
-        string change,
         IIntegrationEvent fact,
         CancellationToken cancellationToken)
     {
+        var findings = await _matcher.ListGoneAsync(subject, item, cancellationToken);
+
         var automations = (await _automations.ListWatchesAsync(NoLongerAvailable, cancellationToken))
             .Where(automation =>
                 SubjectOf(automation.TriggerParameters) is not { } named || IsThis(subject, named))
@@ -133,16 +132,28 @@ public sealed class SavedSearchTriggers
             NewMatch,
             cancellationToken);
 
-        await RunAsync(
+        var reached = await RunAsync(
             [.. automations.Where(automation => foundFor.Contains(automation.OwnerId))],
             ContextOf(NoLongerAvailable, subject, item, fact),
             item.ItemId,
-            change,
-            [],
+            SavedSearchMatch.Gone,
+            WhoHears(findings.Select(finding => finding.Search), SavedSearchMatch.Gone),
             cancellationToken);
 
-        await _matcher.MatchAsync(subject, item, change, cancellationToken);
+        await _matcher.RecordGoneAsync(subject, item, findings, reached, cancellationToken);
     }
+
+    /// <summary>Whose searches these are, and how those that watch for this change will tell them of it.</summary>
+    private static Dictionary<Guid, AutomationChannels> WhoHears(IEnumerable<SavedSearch> searches, string change) =>
+        searches
+            .GroupBy(search => search.MemberId.Value)
+            .ToDictionary(
+                member => member.Key,
+                member => member
+                    .Where(search => search.Watches(change))
+                    .Aggregate(
+                        AutomationChannels.None,
+                        (channels, search) => channels | ChannelsOf(search.AlertFrequency)));
 
     /// <summary>Runs those that the item fits and that have not had it.</summary>
     /// <returns>The members they told.</returns>
@@ -213,10 +224,12 @@ public sealed class SavedSearchTriggers
         Guid itemId,
         CancellationToken cancellationToken)
     {
-        var hadIt = await _searches.ListMatchedAsync(
-            [.. automations.Select(automation => SavedSearchMatch.FinderId(automation.Id))],
-            itemId,
-            cancellationToken);
+        var hadIt = (await _searches.ListMatchesAsync(
+                [.. automations.Select(automation => SavedSearchMatch.FinderId(automation.Id))],
+                itemId,
+                cancellationToken))
+            .Select(match => match.SavedSearchId)
+            .ToHashSet();
 
         var fitting = new List<AutomationDefinition>();
 

@@ -370,8 +370,8 @@ public interface ISavedSearchRepository
     Task<bool> HasMatchedAsync(
         SavedSearchId savedSearchId, Guid matchedItemId, CancellationToken cancellationToken = default);
 
-    /// <summary>The same for several at once: which of them have this item already.</summary>
-    Task<IReadOnlySet<SavedSearchId>> ListMatchedAsync(
+    /// <summary>The same for several searches and automations: what those that have this item keep of it.</summary>
+    Task<IReadOnlyList<SavedSearchMatch>> ListMatchesAsync(
         IReadOnlyCollection<SavedSearchId> finderIds,
         Guid matchedItemId,
         CancellationToken cancellationToken = default);

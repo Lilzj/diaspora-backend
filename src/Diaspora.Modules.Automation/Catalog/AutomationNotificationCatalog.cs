@@ -62,6 +62,7 @@ public static class AutomationNotificationKeys
     public const string OrganizationTemplate = "automation.organization";
     public const string CreatorTemplate = "automation.creator";
     public const string SavedSearchTemplate = "automation.saved-search";
+    public const string SavedSearchGoneTemplate = "automation.saved-search.gone";
     public const string StoppedTemplate = "automation.stopped";
     public const string OwnStoppedTemplate = "automation.stopped.own";
     public const string UnverifiedCreatorTemplate = "automation.unverified-creator";
@@ -97,6 +98,11 @@ public static class AutomationNotificationKeys
 
     /// <summary>The same, for a search whose member asked to hear at once.</summary>
     public const string SavedSearchInstantAudience = "saved-search-instant";
+
+    /// <summary>The two again, for something a search found that is gone.</summary>
+    public const string SavedSearchGoneAudience = "saved-search-gone";
+
+    public const string SavedSearchGoneInstantAudience = "saved-search-gone-instant";
 
     /// <summary>The people who run a group, when the platform switches one of its automations off.</summary>
     public const string StoppedAudience = "stopped";
@@ -296,6 +302,19 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             DeduplicationWindow = TimeSpan.FromMinutes(30)
         };
 
+        // Something a search found is gone. Its own words, and its own template for a second reason: a message is
+        // a repeat of another with the same template about the same item, and something can go within half an hour
+        // of coming up. It counts towards the search's one push an hour like any other.
+        yield return SavedSearchGone(
+            "automation.saved-search.gone",
+            AutomationNotificationKeys.SavedSearchGoneAudience,
+            DeliveryPolicy.Digest);
+
+        yield return SavedSearchGone(
+            "automation.saved-search.gone.instant",
+            AutomationNotificationKeys.SavedSearchGoneInstantAudience,
+            DeliveryPolicy.Immediate);
+
         // The three that reach other people. In-app only: a rule authored by one member that could
         // put a push on hundreds of devices is a different product decision from one that puts a card
         // in their inbox, and it is not one this phase was asked to make.
@@ -356,6 +375,19 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             AutomationNotificationKeys.UnverifiedCreatorAudience,
             AutomationNotificationKeys.UnverifiedCreatorTemplate);
     }
+
+    private static NotificationRuleSeed SavedSearchGone(string key, string audience, DeliveryPolicy policy) => new()
+    {
+        Key = key,
+        EventName = AutomationNotificationKeys.DeliveryRequestedEvent,
+        Audience = audience,
+        TemplateKey = AutomationNotificationKeys.SavedSearchGoneTemplate,
+        CategoryKey = AutomationNotificationKeys.PersonalCategory,
+        Priority = NotificationPriority.Normal,
+        Policy = policy,
+        Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
+        DeduplicationWindow = TimeSpan.FromMinutes(30)
+    };
 
     private static NotificationRuleSeed About(string key, string audience, string templateKey) => new()
     {
@@ -478,6 +510,30 @@ public sealed class AutomationNotificationTemplateContributor : INotificationTem
                 new TemplateVariableSeed { Name = "searchName" },
                 new TemplateVariableSeed { Name = "summary" },
                 new TemplateVariableSeed { Name = "count", IsRequired = false }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = AutomationNotificationKeys.SavedSearchGoneTemplate,
+            CategoryKey = AutomationNotificationKeys.PersonalCategory,
+            Priority = NotificationPriority.Normal,
+            Description = "Something a saved search had found is no longer available.",
+            RouteTemplate = "/automation/searches",
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "No longer available: {subjectTitle}",
+                    Body = "It was in your saved search {searchName}.",
+                    ShortBody = "It was in your saved search {searchName}."
+                }
+            ],
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "subjectTitle" },
+                new TemplateVariableSeed { Name = "searchName" }
             ]
         };
 

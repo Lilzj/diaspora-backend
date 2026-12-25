@@ -1661,6 +1661,7 @@ namespace Diaspora.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("Change")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
