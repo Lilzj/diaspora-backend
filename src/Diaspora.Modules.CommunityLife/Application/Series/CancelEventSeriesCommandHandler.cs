@@ -112,7 +112,7 @@ public sealed class CancelEventSeriesCommandHandler
             CommunityLifeLimits.MaxSeriesOccurrences,
             cancellationToken);
 
-        var affected = 0;
+        var calledOff = new List<CommunityEventId>();
 
         foreach (var occurrence in occurrences)
         {
@@ -122,15 +122,20 @@ public sealed class CancelEventSeriesCommandHandler
                 continue;
             }
 
-            affected++;
+            calledOff.Add(occurrence.Id);
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (affected > 0)
+        foreach (var occurrenceId in calledOff)
+        {
+            await _cancellations.ReleaseAllAsync(occurrenceId, _unitOfWork, now, cancellationToken);
+        }
+
+        if (calledOff.Count > 0)
         {
             CommunityLifeTelemetry.EventsCancelled.Add(
-                affected, new KeyValuePair<string, object?>("source", "series"));
+                calledOff.Count, new KeyValuePair<string, object?>("source", "series"));
         }
 
         return Result.Success(await _read.ToResponseAsync(series, cancellationToken));

@@ -147,11 +147,19 @@ public static class EventSeriesTestDriver
         await ReadAsync(await organiser.Client.SendAsync(request));
     }
 
-    public static async Task AnswerAsync(this ListingPerson person, Guid date, string status = "Going")
+    /// <summary>Says somebody is coming, with how many people, themselves included.</summary>
+    public static async Task AnswerAsync(this ListingPerson person, Guid date, string status = "Going", int party = 1)
     {
         ArgumentNullException.ThrowIfNull(person);
 
-        await ReadAsync(await person.Client.PutAsJsonAsync($"{Events}/{date}/rsvp", new { status, partySize = 1 }, JsonOptions));
+        await ReadAsync(await person.Client.PutAsJsonAsync($"{Events}/{date}/rsvp", new { status, partySize = party }, JsonOptions));
+    }
+
+    public static async Task WithdrawAsync(this ListingPerson person, Guid date)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+
+        await ReadAsync(await person.Client.DeleteAsync($"{Events}/{date}/rsvp"));
     }
 
     /// <summary>Every date the API serves for the series, read a small page at a time.</summary>

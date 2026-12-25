@@ -254,14 +254,15 @@ public sealed class CommunityLifeErasureTests : IDisposable
 
     /// <summary>
     /// "You are off the waiting list" is good news for a dinner still to come, and the platform's mistake for
-    /// last week's.
+    /// last week's. Where waiting lists are turned off, nobody is let in from one.
     /// </summary>
     [Theory]
-    [InlineData(2, false, true)]
-    [InlineData(-2, false, false)]
-    [InlineData(2, true, false)]
+    [InlineData(2, false, true, true)]
+    [InlineData(-2, false, true, false)]
+    [InlineData(2, true, true, false)]
+    [InlineData(2, false, false, false)]
     public async Task A_place_given_up_goes_to_the_next_in_line_only_while_there_is_an_event(
-        int daysAway, bool calledOff, bool promoted)
+        int daysAway, bool calledOff, bool waitingLists, bool promoted)
     {
         var communityEvent = Event(startsAt: Now.AddDays(daysAway));
         communityEvent.SetCapacity(1, null).IsSuccess.Should().BeTrue();
@@ -278,11 +279,13 @@ public sealed class CommunityLifeErasureTests : IDisposable
         var events = Substitute.For<ICommunityEventRepository>();
         events.GetAsync(communityEvent.Id, Arg.Any<CancellationToken>()).Returns(communityEvent);
         var responses = Substitute.For<IEventRsvpRepository>();
-        responses.FindWaitlistAsync(communityEvent.Id, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([waiting]);
+        responses.FindWaitlistAsync(communityEvent.Id, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([waiting]);
 
         var service = new RsvpWithdrawalService(
             events, responses, Substitute.For<IEventAnalyticsRepository>(),
-            Microsoft.Extensions.Options.Options.Create(new CommunityLifeOptions { EnableWaitlist = true }), Guids());
+            new WaitlistPromotionService(
+                responses, Microsoft.Extensions.Options.Options.Create(new CommunityLifeOptions { EnableWaitlist = waitingLists }), Guids()),
+            Guids());
 
         (await service.WithdrawAsync(leaving, reason: null, Now)).IsSuccess.Should().BeTrue();
 
