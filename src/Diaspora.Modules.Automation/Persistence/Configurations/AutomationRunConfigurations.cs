@@ -494,7 +494,9 @@ internal sealed class SavedSearchMatchConfiguration : IEntityTypeConfiguration<S
 
         builder.Property(row => row.MatchedItemId).IsRequired();
 
-        builder.Property(row => row.Change).HasMaxLength(32).IsRequired();
+        // A token, because what is said once is said by whoever moves the row from found to gone. The same fact
+        // delivered twice at one moment would otherwise move it twice.
+        builder.Property(row => row.Change).HasMaxLength(32).IsRequired().IsConcurrencyToken();
 
         // "Once, ever." A member must be told about a listing once even if it is republished, edited
         // or re-indexed. A de-duplication window would not do it — a listing republished a month later

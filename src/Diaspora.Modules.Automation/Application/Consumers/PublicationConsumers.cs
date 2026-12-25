@@ -624,8 +624,17 @@ public sealed class ProviderPublishedAutomationConsumer
         fields["providerType"] = integrationEvent.ProviderType;
         fields["neighbourhood"] = integrationEvent.AreaId?.ToString("D");
 
+        // What the app saves is `q` and `categoryId` (25 Dec 2026). Neither was here, so no search it saved ever
+        // found a business. A category takes in those under it, as it does on the search screen.
+        fields["categoryId"] = string.Join(
+            ',', integrationEvent.CategoryIds.Append(integrationEvent.CategoryId).Distinct());
+
         return new SavedSearchCandidate(
-            integrationEvent.ProviderId, integrationEvent.Name, fields, null);
+            integrationEvent.ProviderId, integrationEvent.Name, fields, null)
+        {
+            Text = [integrationEvent.Name, integrationEvent.Summary ?? string.Empty, .. integrationEvent.Tags],
+            Terms = integrationEvent.CategoryTerms
+        };
     }
 }
 

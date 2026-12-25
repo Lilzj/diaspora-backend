@@ -615,6 +615,8 @@ public sealed class Provider
                 ProviderType = Type,
                 CategoryId = CategoryId,
                 Name = Name.Value,
+                Summary = Profile.Description.Summary,
+                Tags = [.. _tags.Select(tag => tag.Label)],
                 Visibility = Visibility.Level,
                 CountryCode = Location.CountryCode,
                 AreaId = Location.AreaId,

@@ -58,8 +58,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // says about them, in states where every edit is refused, and to empty a page listed as a person
         // (HoldsDetailsOf, NamesAPerson, ForgetOwner). 2,125 until 23 Dec 2026, when part of an approval stopped
         // being a badge, and a late answer about a claim stopped undoing a newer one (ApplyVerificationOutcome);
-        // 2,140 until later that day, when what became of its checks had to go with the rest of it.
-        ("Provider", 2146),
+        // 2,140 until later that day, when what became of its checks had to go with the rest of it. 2,146 until
+        // 25 Dec 2026, when a new one began to say what the search looks through (Summary, Tags).
+        ("Provider", 2148),
         // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
         // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification). 1,888 until
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).

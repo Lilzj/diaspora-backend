@@ -437,6 +437,17 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 25 Dec 2026 appended for saved searches: the words and the categories that lead somebody to a business.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] SearchedForEnrichments =
+    [
+        (typeof(ProviderPublishedIntegrationEvent), "Summary"),
+        (typeof(ProviderPublishedIntegrationEvent), "Tags"),
+        (typeof(ProviderPublishedIntegrationEvent), "CategoryIds"),
+        (typeof(ProviderPublishedIntegrationEvent), "CategoryTerms")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -455,6 +466,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(FreeAgainEnrichments)
                      .Concat(PlacementEnrichments)
                      .Concat(LookedForEnrichments)
+                     .Concat(SearchedForEnrichments)
                      .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;

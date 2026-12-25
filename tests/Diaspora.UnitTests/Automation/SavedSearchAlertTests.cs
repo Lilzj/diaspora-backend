@@ -1,13 +1,16 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Automation.V1.Events;
 using Diaspora.Contracts.Events;
+using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Automation.Application.Services;
 using Diaspora.Modules.Automation.Catalog;
 using Diaspora.Modules.Automation.Domain.Enums;
+using Diaspora.Modules.Automation.Domain.Identifiers;
 using Diaspora.Modules.Automation.Domain.Repositories;
 using Diaspora.Modules.Automation.Domain.SavedSearches;
 using Diaspora.Modules.Notifications.Application.Consumers.Automation;
 using Diaspora.Modules.Notifications.Application.Dispatch;
+using Diaspora.Modules.Notifications.Extensibility.Routing;
 using Diaspora.Platform.Messaging;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
@@ -175,6 +178,42 @@ public sealed class SavedSearchAlertTests
     }
 
     /// <summary>
+    /// Something can go within half an hour of coming up, and a message is a repeat of another with the same template
+    /// about the same item. So "gone" has rules and a template of its own, and counts towards the search's one push an
+    /// hour all the same (25 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(SavedSearchAlertFrequency.Instant, DeliveryPolicy.Immediate)]
+    [InlineData(SavedSearchAlertFrequency.Daily, DeliveryPolicy.Digest)]
+    [InlineData(SavedSearchAlertFrequency.Weekly, DeliveryPolicy.Digest)]
+    public async Task Something_that_is_gone_has_words_of_its_own_and_the_same_stream(
+        SavedSearchAlertFrequency frequency, DeliveryPolicy timing)
+    {
+        var search = Search("Bicycles", frequency: frequency, watchFor: ["newMatch", "availabilityChange"]);
+        Watching(search);
+
+        var road = await PublishItemAsync("Road bike");
+        _searches.ListMatchesAsync(
+                Arg.Is<IReadOnlyCollection<SavedSearchId>>(ids => ids.Contains(search.Id)),
+                road,
+                Arg.Any<CancellationToken>())
+            .Returns(_recorded);
+        await TakeAwayAsync(road, "Road bike");
+        await TakeAwayAsync(road, "Road bike");
+
+        var templates = Requested.Select(request => RuleFor(request.Audience).TemplateKey).ToList();
+        templates.Should().Equal("automation.saved-search", "automation.saved-search.gone");
+        RuleFor(Requested[1].Audience).Policy.Should().Be(timing);
+
+        (await DeliverAsync(Requested[1])).Stream.Should().Be((await DeliverAsync(Requested[0])).Stream);
+        _recorded.Should().ContainSingle().Which.Change.Should().Be(SavedSearchMatch.Gone);
+    }
+
+    private static NotificationRuleSeed RuleFor(string audience) =>
+        new AutomationNotificationRuleContributor().GetRules()
+            .Should().ContainSingle(rule => rule.Audience == audience).Subject;
+
+    /// <summary>
     /// An automation that looks for something can find as many in an hour, so what it finds is one stream too
     /// (24 Dec 2026). The member said what it does and not how soon, so their digest setting still counts.
     /// </summary>
@@ -209,16 +248,39 @@ public sealed class SavedSearchAlertTests
     /// <summary>One listing going live, as the publication consumer hands it over, and its id.</summary>
     private async Task<Guid> PublishItemAsync(string title)
     {
-        var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(Now);
-
         var item = new SavedSearchCandidate(
             Guid.NewGuid(), title, new Dictionary<string, string?> { ["category"] = "bicycles" }, null);
 
-        await new SavedSearchMatcher(_searches, _publisher, clock, NullLogger<SavedSearchMatcher>.Instance)
-            .MatchAsync(SavedSearchSubject.Marketplace, item, "newMatch");
+        var matcher = Matcher();
+
+        await matcher.RecordAsync(
+            SavedSearchSubject.Marketplace,
+            item,
+            await matcher.FindAsync(SavedSearchSubject.Marketplace, item),
+            new HashSet<Guid>());
 
         return item.ItemId;
+    }
+
+    /// <summary>The same listing sold.</summary>
+    private async Task TakeAwayAsync(Guid item, string title)
+    {
+        var matcher = Matcher();
+        var sold = new SavedSearchCandidate(item, title, new Dictionary<string, string?>(), null);
+
+        await matcher.RecordGoneAsync(
+            SavedSearchSubject.Marketplace,
+            sold,
+            await matcher.ListGoneAsync(SavedSearchSubject.Marketplace, sold),
+            new HashSet<Guid>());
+    }
+
+    private SavedSearchMatcher Matcher()
+    {
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(Now);
+
+        return new SavedSearchMatcher(_searches, _publisher, clock, NullLogger<SavedSearchMatcher>.Instance);
     }
 
     /// <summary>What the notification module asks its dispatcher to send for one request.</summary>
@@ -236,7 +298,8 @@ public sealed class SavedSearchAlertTests
     private static SavedSearch Search(
         string name,
         UserId? member = null,
-        SavedSearchAlertFrequency frequency = SavedSearchAlertFrequency.Instant)
+        SavedSearchAlertFrequency frequency = SavedSearchAlertFrequency.Instant,
+        string[]? watchFor = null)
     {
         const string criteria = """{"category":"bicycles"}""";
 
@@ -249,7 +312,7 @@ public sealed class SavedSearchAlertTests
             name,
             alertsEnabled: true,
             frequency,
-            ["newMatch"],
+            watchFor ?? ["newMatch"],
             Now);
     }
 
