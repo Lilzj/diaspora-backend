@@ -1,7 +1,6 @@
-using Diaspora.Contracts.Authorization;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
 using Diaspora.Modules.CommunityProgramme.Domain.Memberships;
-using Diaspora.Platform.Services.Abstractions;
+using Diaspora.Platform.Authorization;
 
 namespace Diaspora.Modules.CommunityProgramme.Application.Services;
 
@@ -16,7 +15,7 @@ namespace Diaspora.Modules.CommunityProgramme.Application.Services;
 /// <para>
 /// <b>Three kinds are genuinely evaluable today, and the rest answer honestly rather than
 /// optimistically.</b> A <see cref="MembershipRequirementKind.Verification"/> requirement is the
-/// platform's access tier, which this module reads from the presented token.
+/// platform's access tier, which this module asks the kernel for.
 /// <see cref="MembershipRequirementKind.Invitation"/> is an existing invitation, which is B12's edge.
 /// Everything else — residency, age, a referral, a document — depends on a fact the platform does not
 /// yet hold about a member, and the honest answer is <b>not met</b>.
@@ -31,16 +30,9 @@ namespace Diaspora.Modules.CommunityProgramme.Application.Services;
 /// </summary>
 public sealed class MembershipEligibilityEvaluator
 {
-    private readonly ICurrentUser _currentUser;
+    private readonly IAuthorizationSubjectAccessor _subjects;
 
-    public MembershipEligibilityEvaluator(ICurrentUser currentUser) => _currentUser = currentUser;
-
-    /// <summary>The caller's tier, as the token asserts it. Anonymous when there is no token.</summary>
-    public AccessTier CallerTier =>
-        _currentUser.Claims.TryGetValue(PlatformClaimTypes.AccessTier, out var raw)
-            && Enum.TryParse<AccessTier>(raw, ignoreCase: true, out var tier)
-                ? tier
-                : AccessTier.Anonymous;
+    public MembershipEligibilityEvaluator(IAuthorizationSubjectAccessor subjects) => _subjects = subjects;
 
     /// <summary>Whether one requirement is met by the caller.</summary>
     public bool IsMet(TierRequirement requirement, bool holdsInvitation)
@@ -49,7 +41,7 @@ public sealed class MembershipEligibilityEvaluator
 
         return requirement.Kind switch
         {
-            MembershipRequirementKind.Verification => CallerTier >= AccessTier.Verified,
+            MembershipRequirementKind.Verification => _subjects.Current.IsVerified,
             MembershipRequirementKind.Invitation => holdsInvitation,
 
             // Residency, Age, Referral, Document, Other. See the class summary: the platform holds no
@@ -59,11 +51,11 @@ public sealed class MembershipEligibilityEvaluator
         };
     }
 
-    /// <summary>Whether every requirement on a tier is met.</summary>
-    public bool AllMet(MembershipTier tier, bool holdsInvitation)
+    /// <summary>The requirements on a tier that the caller does not meet.</summary>
+    public IReadOnlyList<TierRequirement> Unmet(MembershipTier tier, bool holdsInvitation)
     {
         ArgumentNullException.ThrowIfNull(tier);
 
-        return tier.Requirements.All(requirement => IsMet(requirement, holdsInvitation));
+        return [.. tier.Requirements.Where(requirement => !IsMet(requirement, holdsInvitation))];
     }
 }

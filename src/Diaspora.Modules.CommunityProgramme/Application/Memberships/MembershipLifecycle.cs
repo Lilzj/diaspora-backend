@@ -188,10 +188,12 @@ public sealed class SubmitMembershipApplicationCommandHandler
         var organizationMembership = await _access.FindOrganizationMembershipAsync(
             command.OrganizationId, caller.Value.Value, cancellationToken);
 
-        if (!_eligibility.AllMet(tier, organizationMembership is not null))
+        var unmet = _eligibility.Unmet(tier, organizationMembership is not null);
+
+        if (unmet.Count > 0)
         {
             return Result.Failure<ProgrammeMembershipResponse>(
-                CommunityProgrammeErrors.RequirementsNotMet);
+                CommunityProgrammeErrors.RequirementsNotMet(unmet.Select(requirement => requirement.Label)));
         }
 
         if (existing is not null)
