@@ -27,7 +27,7 @@ namespace Diaspora.UnitTests.Marketplace;
 /// <para>
 /// The rule under test is one line: a photograph is readable exactly when the listing carrying it
 /// is. What the tests below are really pinning is that this policy does not <em>restate</em> that
-/// rule — it delegates to the same <c>CanSeeAsync</c> the detail screen uses, so the two cannot
+/// rule — it delegates to the same <c>CanOpenAsync</c> the detail screen uses, so the two cannot
 /// drift apart. A drift here would be a leak, not a bug.
 /// </para>
 /// </remarks>

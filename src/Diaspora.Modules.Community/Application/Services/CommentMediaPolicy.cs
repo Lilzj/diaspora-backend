@@ -2,7 +2,6 @@ using Diaspora.Contracts.Media.V1;
 using Diaspora.Modules.Community.Domain.Comments;
 using Diaspora.Modules.Community.Domain.Identifiers;
 using Diaspora.Modules.Media.Extensibility.Access;
-using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 
 namespace Diaspora.Modules.Community.Application.Services;
@@ -15,18 +14,13 @@ public sealed class CommentMediaPolicy : PageMediaPolicy
     private readonly ICommentRepository _comments;
     private readonly ContentReferenceResolver _references;
     private readonly ICurrentUser _currentUser;
-    private readonly ILeavingMembers _leaving;
 
     public CommentMediaPolicy(
-        ICommentRepository comments,
-        ContentReferenceResolver references,
-        ICurrentUser currentUser,
-        ILeavingMembers leaving)
+        ICommentRepository comments, ContentReferenceResolver references, ICurrentUser currentUser)
     {
         _comments = comments;
         _references = references;
         _currentUser = currentUser;
-        _leaving = leaving;
     }
 
     public override MediaOwnerType OwnerType => MediaOwnerType.Comment;
@@ -44,10 +38,8 @@ public sealed class CommentMediaPolicy : PageMediaPolicy
 
         var comment = await _comments.GetUntrackedAsync(CommentId.From(request.OwnerId), cancellationToken);
 
-        return comment is { IsReadableByOthers: true }
+        return comment is not null
             && comment.AttachmentMediaId?.Value == request.MediaId.Value
-            && !await _leaving.IncludesAsync(comment.AuthorId, cancellationToken)
-            && await _comments.IsInThreadAsync(comment.Id, cancellationToken)
-            && await _references.CanReadAsync(comment.Content, cancellationToken);
+            && await _references.CanReadAsync(comment, cancellationToken);
     }
 }

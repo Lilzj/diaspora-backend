@@ -2,17 +2,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Community.Application.Services;
-using Diaspora.Modules.Community.Domain.Comments;
-using Diaspora.Modules.Community.Domain.Identifiers;
-using Diaspora.Modules.Community.Domain.Posts;
-using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
-using Diaspora.Modules.CommunityLife.Domain.Identifiers;
-using Diaspora.Modules.Guides.Domain.Guides;
-using Diaspora.Modules.Guides.Domain.Identifiers;
-using Diaspora.Modules.Guides.Domain.Intelligence;
-using Diaspora.Modules.Housing.Domain.Identifiers;
-using Diaspora.Modules.Housing.Domain.Listings;
-using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Providers.Domain.Identifiers;
 using Diaspora.Modules.Providers.Domain.Providers;
 using Diaspora.Modules.Providers.Domain.ValueObjects;
@@ -22,9 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Diaspora.IntegrationTests.Common.HiddenWhileWaitingTestBase;
 using static Diaspora.IntegrationTests.Common.ListingsTestDriver;
-using static Diaspora.IntegrationTests.Common.PagePicturesTestDriver;
-using GuideId = Diaspora.Modules.Guides.Domain.Identifiers.GuideId;
-using MarketplaceListingId = Diaspora.SharedKernel.Identity.MarketplaceListingId;
 
 namespace Diaspora.IntegrationTests.Modules;
 
@@ -37,32 +23,20 @@ namespace Diaspora.IntegrationTests.Modules;
 /// </para>
 /// </summary>
 [Collection(AssortedCollection.Name)]
-public sealed class PageCommentsTests : PageReadersTestBase
+public sealed class PageCommentsTests : PublishedPagesTestBase
 {
-    private const string Content = "/api/v1/community/content";
-    private const string Replies = "/api/v1/community/comments/{0}/replies";
-    private const string Intelligence = "/api/v1/intelligence";
+    private const string Content = $"{Community}/content";
+    private const string Replies = $"{Community}/comments/{{0}}/replies";
 
-    /// <summary>Who decides about comments, and so reads every thread, also one under a page they may not open.</summary>
-    private const string Staff = "staff";
+    private static readonly string[] Discussable =
+        ["post", "event", "guide", "notice", "housing", "marketplace", "provider"];
 
     private static readonly object Remark = new { body = "Is it still on?" };
 
-    /// <summary>Every kind of page that takes comments, by its name in the address of a thread, and where it opens.</summary>
-    private static readonly Dictionary<string, string> Pages = new(StringComparer.Ordinal)
-    {
-        ["post"] = $"{Posts}/",
-        ["event"] = $"{Life}/events/",
-        ["guide"] = $"{Guides}/",
-        ["notice"] = $"{Intelligence}/notices/",
-        ["housing"] = $"{Housing}/listings/",
-        ["marketplace"] = $"{Marketplace}/listings/",
-        ["provider"] = "/api/v1/providers/"
-    };
-
     public PageCommentsTests(CustomWebApplicationFactory factory) : base(factory) { }
 
-    public static TheoryData<string> Kinds => new([.. Pages.Keys]);
+    /// <summary>Every kind of page that takes comments, by its name in the address of a thread.</summary>
+    public static TheoryData<string> Kinds => new([.. Discussable]);
 
     // ── Every kind of page ───────────────────────────────────────────────────────────────────
 
@@ -77,10 +51,10 @@ public sealed class PageCommentsTests : PageReadersTestBase
         (await OpensForAsync(page, readers)).Should().Equal(NamesOf(readers), "it is public");
         await EachAddsOneAsync(page, readers);
 
-        await TakeDownAsync(owner, page);
+        await TakeDownAsync(owner, kind, page.Id);
         (await OpensForAsync(page, readers)).Should().Equal(["whoever put it up", Staff], "staff took it down");
 
-        await PutBackAsync(owner, page);
+        await PutBackAsync(owner, kind, page.Id);
         (await OpensForAsync(page, readers)).Should().Equal(NamesOf(readers), "staff put it back");
         await EachAddsOneAsync(page, readers);
     }
@@ -111,7 +85,7 @@ public sealed class PageCommentsTests : PageReadersTestBase
         var references = scope.ServiceProvider.GetRequiredService<ContentReferenceResolver>();
 
         references.SupportedTypes.Where(references.TakesComments).Should().BeEquivalentTo(
-            Pages.Keys.Select(kind => references.Resolve(kind, Guid.NewGuid()).Value.Type));
+            Discussable.Select(kind => references.Resolve(kind, Guid.NewGuid()).Value.Type));
     }
 
     /// <summary>Their threads say so without looking for the one that is named.</summary>
@@ -275,16 +249,16 @@ public sealed class PageCommentsTests : PageReadersTestBase
 
         await ShowsAsync(reader, page, page.Comment, kept, taken);
 
-        await HideAsync(taken);
+        await HideCommentAsync(taken);
         await ShowsAsync(reader, page, page.Comment, kept);
 
-        await RestoreAsync(taken);
+        await RestoreCommentAsync(taken);
         await ShowsAsync(reader, page, page.Comment, kept, taken);
 
-        await HideAsync(page.Comment);
+        await HideCommentAsync(page.Comment);
         await ShowsAsync(reader, page);
 
-        await RestoreAsync(page.Comment);
+        await RestoreCommentAsync(page.Comment);
         await ShowsAsync(reader, page, page.Comment, kept, taken);
     }
 
@@ -302,14 +276,14 @@ public sealed class PageCommentsTests : PageReadersTestBase
 
         (await GotByAsync(others, $"{Media}/{picture}/content")).Should().Equal(NamesOf(others));
 
-        await HideAsync(taken);
+        await HideCommentAsync(taken);
 
         await ShowsAsync(reader, page, page.Comment);
         await RefusesAsForNothingAsync(reader.Client, HttpMethod.Post, Replies, taken, Remark);
         await RefusesAsForNothingAsync(reader.Client, HttpMethod.Post, Replies, beneath, Remark);
         (await GotByAsync(others, $"{Media}/{picture}/content")).Should().BeEmpty("the thread leaves it out");
 
-        await RestoreAsync(taken);
+        await RestoreCommentAsync(taken);
 
         await ReplyAsync(reader, taken);
         await ReplyAsync(reader, beneath);
@@ -415,16 +389,7 @@ public sealed class PageCommentsTests : PageReadersTestBase
 
     private static string ThreadOf(string kind, Guid id) => AddressOf(ThreadOf(kind), id);
 
-    private static string AddressOf(string path, Guid id) => path.Replace("{0}", id.ToString(), StringComparison.Ordinal);
-
-    // ── People, and what they put up ─────────────────────────────────────────────────────────
-
-    /// <summary>A member with nothing to do with a page, and a moderator. A thread is for those with an account.</summary>
-    private async Task<Reader[]> SignedInAsync() => (await OthersAsync())[..2];
-
-    /// <summary>Whoever puts up a page of this kind. An official notice is put up by an administrator.</summary>
-    private async Task<ListingPerson> OwnerAsync(string kind) =>
-        kind == "notice" ? Factory.Person((await SignInAsRoleAsync("Admin")).Auth) : await PersonAsync();
+    // ── What people say under it ─────────────────────────────────────────────────────────────
 
     /// <summary>Somebody comments on it, with a picture. Media gives everybody their own, so a test asks others for it.</summary>
     private async Task<Discussed> DiscussedAsync(string kind, Guid id, ListingPerson? by = null)
@@ -440,165 +405,4 @@ public sealed class PageCommentsTests : PageReadersTestBase
     private static Task<Guid> ReplyAsync(ListingPerson writer, Guid comment, Guid? picture = null) =>
         writer.MakeAsync(
             AddressOf(Replies, comment), new { body = "So was I.", attachmentMediaId = picture }, "commentId");
-
-    private async Task<Guid> PublishAsync(ListingPerson owner, string kind) => kind switch
-    {
-        "post" => await owner.PublishPostAsync("The market is open until six."),
-        "event" => await owner.PublishEventAsync("Ama Mensah"),
-        "guide" => await owner.PublishGuideAsync("Renewing a passport"),
-        "notice" => await PublishNoticeAsync(owner, await DraftAsync(owner, kind)),
-        "housing" => await owner.PublishHomeAsync("Two rooms by the harbour"),
-        "marketplace" => await owner.PublishListingAsync("A red bicycle"),
-        "provider" => await owner.PublishBusinessAsync("12 Harbour Street"),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "No page of this kind is put up here.")
-    };
-
-    private async Task<Guid> DraftAsync(ListingPerson owner, string kind)
-    {
-        switch (kind)
-        {
-            case "post":
-                return (await owner.PostWithPhotoAsync(publish: false)).Id;
-            case "event":
-                return (await owner.EventAsync(publish: false)).Id;
-            case "guide":
-                return (await owner.GuideAsync(publish: false)).Id;
-            case "notice":
-                return await DraftNoticeAsync(owner);
-            case "housing":
-                await owner.LandlordAsync("Ama Lets");
-                return await owner.HomeAsync("Two rooms by the harbour", publish: false);
-            case "marketplace":
-                await owner.SellerAsync("Ama's Attic");
-                return await owner.ItemAsync("A red bicycle", publish: false);
-            default:
-                throw new ArgumentOutOfRangeException(nameof(kind), kind, "No draft of this kind is made here.");
-        }
-    }
-
-    /// <summary>A notice with a source, from an office that was checked. Checking one is Trust's own test.</summary>
-    private async Task<Guid> DraftNoticeAsync(ListingPerson editor)
-    {
-        var office = await editor.MakeAsync(
-            $"{Intelligence}/authorities",
-            new { countryCode = "MU", name = $"Passport Office {Guid.NewGuid():N}", authorityType = "ImmigrationDepartment" },
-            "issuingAuthorityId");
-        await ChangeAsync<IssuingAuthority>(
-            row => row.Id == IssuingAuthorityId.From(office), row => row.ApplyVerification(true, DateTimeOffset.UtcNow));
-
-        var notice = (await DataAsync(await editor.PostAsync($"{Intelligence}/notices", new
-        {
-            countryCode = "MU",
-            categoryKey = "visa-advisories",
-            authorityId = office,
-            title = "New opening hours",
-            summary = "The office opens at eight from 1 April.",
-            content = "The office opens at eight from 1 April, and closes at three.",
-            severity = "Informational"
-        }))).GetProperty("card").GetProperty("officialNoticeId").GetGuid();
-        await DataAsync(await editor.Client.PutAsJsonAsync(
-            Pages["notice"] + notice,
-            new { referenceNumber = "PO/2026/014", sourceUrl = "https://immigration.example.gov/circulars/14" },
-            JsonOptions));
-
-        return notice;
-    }
-
-    private static async Task<Guid> PublishNoticeAsync(ListingPerson editor, Guid notice)
-    {
-        await editor.SendAsync($"{Pages["notice"]}{notice}/submit", new { });
-        await editor.SendAsync($"{Pages["notice"]}{notice}/verify", new { approved = true, note = "Checked against the gazette." });
-        await editor.SendAsync($"{Pages["notice"]}{notice}/publish", new { });
-
-        return notice;
-    }
-
-    // ── What staff decide ────────────────────────────────────────────────────────────────────
-
-    /// <summary>A notice is the platform's own, so staff archive it.</summary>
-    private async Task TakeDownAsync(ListingPerson owner, Discussed page)
-    {
-        var now = DateTimeOffset.UtcNow;
-
-        switch (page.Kind)
-        {
-            case "post":
-                await ChangeAsync<CommunityPost>(
-                    row => row.Id == CommunityPostId.From(page.Id),
-                    row => row.HidePendingReview().IsSuccess.Should().BeTrue());
-                break;
-            case "event":
-                await ChangeAsync<CommunityEvent>(
-                    row => row.Id == CommunityEventId.From(page.Id), row => row.Hide("Reported.", null, now));
-                break;
-            case "guide":
-                await ChangeAsync<Guide>(
-                    row => row.Id == GuideId.From(page.Id),
-                    row => row.Hide("Reported.", null, now).IsSuccess.Should().BeTrue());
-                break;
-            case "housing":
-                await ChangeAsync<HousingListing>(
-                    row => row.Id == HousingListingId.From(page.Id), row => row.Hide("Reported.", null, now));
-                break;
-            case "marketplace":
-                await ChangeAsync<MarketplaceListing>(
-                    row => row.Id == MarketplaceListingId.From(page.Id),
-                    row => row.Hide("Reported.", null, now).IsSuccess.Should().BeTrue());
-                break;
-            case "provider":
-                await ChangeAsync<Provider>(
-                    row => row.Id == ProviderId.From(page.Id),
-                    row => row.Suspend(now, "Reported.").IsSuccess.Should().BeTrue());
-                break;
-            default:
-                await DataAsync(await owner.Client.DeleteAsync(Pages[page.Kind] + page.Id));
-                break;
-        }
-    }
-
-    /// <summary>A notice comes back as a draft, and is checked and published again.</summary>
-    private async Task PutBackAsync(ListingPerson owner, Discussed page)
-    {
-        var now = DateTimeOffset.UtcNow;
-
-        switch (page.Kind)
-        {
-            case "post":
-                await ChangeAsync<CommunityPost>(
-                    row => row.Id == CommunityPostId.From(page.Id),
-                    row => row.RestoreFromModeration().IsSuccess.Should().BeTrue());
-                break;
-            case "event":
-                await ChangeAsync<CommunityEvent>(
-                    row => row.Id == CommunityEventId.From(page.Id), row => row.Clear(null, now));
-                break;
-            case "guide":
-                await ChangeAsync<Guide>(
-                    row => row.Id == GuideId.From(page.Id), row => row.Unhide().IsSuccess.Should().BeTrue());
-                break;
-            case "housing":
-                await ChangeAsync<HousingListing>(
-                    row => row.Id == HousingListingId.From(page.Id), row => row.Clear(null, now));
-                break;
-            case "marketplace":
-                await ChangeAsync<MarketplaceListing>(
-                    row => row.Id == MarketplaceListingId.From(page.Id),
-                    row => row.Unhide(null, now).IsSuccess.Should().BeTrue());
-                break;
-            case "provider":
-                await ChangeAsync<Provider>(
-                    row => row.Id == ProviderId.From(page.Id), row => row.Reinstate(now).IsSuccess.Should().BeTrue());
-                break;
-            default:
-                await owner.SendAsync($"{Pages[page.Kind]}{page.Id}/restore", new { });
-                await PublishNoticeAsync(owner, page.Id);
-                break;
-        }
-    }
-
-    private Task HideAsync(Guid comment) => ChangeAsync<Comment>(
-        row => row.Id == CommentId.From(comment), row => row.HidePendingReview().IsSuccess.Should().BeTrue());
-
-    private Task RestoreAsync(Guid comment) => ChangeAsync<Comment>(
-        row => row.Id == CommentId.From(comment), row => row.RestoreFromModeration().IsSuccess.Should().BeTrue());
 }

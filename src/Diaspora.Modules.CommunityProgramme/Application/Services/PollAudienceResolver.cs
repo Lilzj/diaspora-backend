@@ -1,11 +1,14 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Diaspora.Modules.CommunityProgramme.Domain.Capabilities;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
+using Diaspora.Modules.CommunityProgramme.Domain.Errors;
 using Diaspora.Modules.CommunityProgramme.Domain.Identifiers;
 using Diaspora.Modules.CommunityProgramme.Domain.Polls;
 using Diaspora.Modules.CommunityProgramme.Options;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Results;
 using Microsoft.Extensions.Options;
 
 namespace Diaspora.Modules.CommunityProgramme.Application.Services;
@@ -30,6 +33,35 @@ public sealed class PollAudienceResolver
     {
         _access = access;
         _options = options;
+    }
+
+    /// <summary>
+    /// Whether the caller may open a poll, and when they may, whether they run it. Its page, its result and what
+    /// people do about it ask this.
+    /// <para>
+    /// Whoever runs its organization's polls opens it at any time. Everybody else finds one that is announced, and is
+    /// told so when it is not for them; a draft and one that was called off are not there.
+    /// </para>
+    /// </summary>
+    public async Task<Result<bool>> RequireReadAsync(
+        CommunityPoll poll, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(poll);
+
+        if (poll.OrganizationId is { } organizationId
+            && await _access.HoldsAsync(organizationId, OrganizationCapability.ManagePolls, cancellationToken))
+        {
+            return Result.Success(true);
+        }
+
+        if (!poll.IsDiscoverable)
+        {
+            return Result.Failure<bool>(CommunityProgrammeErrors.PollNotFound);
+        }
+
+        return await IsInAudienceAsync(poll, _access.CallerId, cancellationToken)
+            ? Result.Success(false)
+            : Result.Failure<bool>(CommunityProgrammeErrors.OutsideAudience);
     }
 
     /// <summary>

@@ -69,8 +69,11 @@ public sealed class ReactCommandHandler : ICommandHandler<ReactCommand, Reaction
             return Result.Failure<ReactionResponse>(outcome.Error);
         }
 
-        var social = await _social.GetSummariesAsync(
-            [reference.Value], userId, cancellationToken);
+        // A reaction can be taken back after the page closed. What is left there is for whoever may open it.
+        var summary = await _references.CanReadAsync(reference.Value, cancellationToken)
+            ? (await _social.GetSummariesAsync([reference.Value], userId, cancellationToken))
+                .GetValueOrDefault(reference.Value.Key)
+            : null;
 
         return Result.Success(new ReactionResponse
         {
@@ -80,7 +83,7 @@ public sealed class ReactCommandHandler : ICommandHandler<ReactCommand, Reaction
             ContentId = reference.Value.Id,
             ReactionKey = request.ReactionKey,
             CreatedAt = _clock.UtcNow,
-            Summary = ReactionMapper.ToResponse(social.GetValueOrDefault(reference.Value.Key))
+            Summary = ReactionMapper.ToResponse(summary)
         });
     }
 }

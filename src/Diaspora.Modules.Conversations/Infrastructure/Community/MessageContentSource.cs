@@ -8,7 +8,7 @@ using Diaspora.Platform.Services.Abstractions;
 namespace Diaspora.Modules.Conversations.Infrastructure.Community;
 
 /// <summary>
-/// Makes one direct message reportable through B6, and nothing more than reportable.
+/// Makes one direct message reportable through B6, by the people in its conversation and by nobody else.
 /// <para>
 /// <b>The gap this closes was the worst one on the platform.</b> A member could report a guide, a
 /// listing, a property, an event, a post, a comment — and could not report a message somebody sent
@@ -64,7 +64,7 @@ namespace Diaspora.Modules.Conversations.Infrastructure.Community;
 /// routes the case to the people who can act on it.
 /// </para>
 /// </summary>
-public sealed class MessageContentSource : ICommunityContentSource
+public sealed class MessageContentSource : IReadableContentSource
 {
     private readonly IConversationMessageRepository _messages;
     private readonly IConversationRepository _conversations;
@@ -81,6 +81,10 @@ public sealed class MessageContentSource : ICommunityContentSource
     }
 
     public CommunityContentType ContentType => CommunityContentType.Message;
+
+    /// <summary>The first rule above is the one its conversation asks: a message is there for whoever is in it.</summary>
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await DescribeAsync(contentId, cancellationToken) is not null;
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

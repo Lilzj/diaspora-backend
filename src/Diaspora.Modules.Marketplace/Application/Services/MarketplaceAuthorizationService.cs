@@ -272,7 +272,7 @@ public sealed class MarketplaceAuthorizationService
 
     /// <summary>
     /// Whether the caller may open a listing's page: whoever may see it, and somebody on whose record it is. The
-    /// page and the comments under it ask this.
+    /// page, its pictures, the comments under it, reactions, saves and shares ask this.
     /// </summary>
     public async Task<bool> CanOpenAsync(
         MarketplaceListing listing, CancellationToken cancellationToken = default) =>
@@ -284,8 +284,8 @@ public sealed class MarketplaceAuthorizationService
     /// (22 Dec 2026) or its seller is waiting for their account to be deleted (23 Dec 2026).
     /// <para>
     /// Either takes a listing off every surface but its own page: what they agreed is the buyer's too, and their own
-    /// list of offers and reservations still opens it. Reading it is all this allows; an offer, a reservation, a
-    /// message and a report ask <see cref="CanSeeAsync"/>, which still says no. One a moderator has taken down stays
+    /// list of offers and reservations still opens it. It opens the page and no more than that; an offer, a
+    /// reservation, a message and a report ask <see cref="CanSeeAsync"/>, which still says no. One a moderator has taken down stays
     /// down for everybody but its seller.
     /// </para>
     /// </summary>

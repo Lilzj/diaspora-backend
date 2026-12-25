@@ -10,9 +10,9 @@ namespace Diaspora.Modules.Providers.Application.Bookmarks;
 /// <summary>
 /// Saves or unsaves a provider, through Community.
 /// <para>
-/// The provider is loaded first purely to confirm it exists and is visible — saving a provider
-/// that was deleted five minutes ago would create a bookmark the saved-collections screen can
-/// never render, and B6 has no way to know that on its own.
+/// A provider is saved by whoever may open its page — saving one that was deleted five minutes ago
+/// would create a bookmark the saved-collections screen can never render. Taking one off the list
+/// asks nothing about the provider: the list is the member's own, and the page may have closed since.
 /// </para>
 /// </summary>
 public sealed class SetProviderBookmarkCommandHandler : ICommandHandler<SetProviderBookmarkCommand>
@@ -44,18 +44,16 @@ public sealed class SetProviderBookmarkCommandHandler : ICommandHandler<SetProvi
         }
 
         var providerId = ProviderId.From(command.ProviderId);
-        var provider = await _providers.GetForReadAsync(providerId, cancellationToken);
 
-        // One already saved can still be taken off the list while nobody can open it.
-        if (provider is null
-            || provider.IsDeleted
-            || (command.IsSaved && await _authorization.IsHiddenByLeavingAsync(provider, cancellationToken)))
+        if (!command.IsSaved)
         {
-            return Result.Failure(ProviderErrors.NotFound);
+            return await _bookmarks.RemoveAsync(providerId, caller.Value, cancellationToken);
         }
 
-        return command.IsSaved
+        var provider = await _providers.GetForReadAsync(providerId, cancellationToken);
+
+        return provider is not null && await _authorization.CanOpenAsync(provider, cancellationToken)
             ? await _bookmarks.SaveAsync(providerId, caller.Value, cancellationToken)
-            : await _bookmarks.RemoveAsync(providerId, caller.Value, cancellationToken);
+            : Result.Failure(ProviderErrors.NotFound);
     }
 }

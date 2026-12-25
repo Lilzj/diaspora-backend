@@ -264,8 +264,8 @@ public sealed class HousingAuthorizationService
         !await IsHiddenByLeavingAsync(landlord, cancellationToken);
 
     /// <summary>
-    /// Whether the caller may open a home's page: whoever may see it, and somebody on whose record it is. The page
-    /// and the comments under it ask this.
+    /// Whether the caller may open a home's page: whoever may see it, and somebody on whose record it is. The page,
+    /// its pictures, the comments under it, reactions, saves and shares ask this.
     /// </summary>
     public async Task<bool> CanOpenAsync(
         HousingListing listing, CancellationToken cancellationToken = default) =>
@@ -276,8 +276,8 @@ public sealed class HousingAuthorizationService
     /// Whether the caller asked to view this home, asked for it or lives in it, and it has since been archived
     /// (22 Dec 2026) or its landlord is waiting for their account to be deleted (23 Dec 2026).
     /// <para>
-    /// Either takes a home off every surface but its own page: their own list of viewings still opens it. Reading it
-    /// is all this allows; a viewing, a request, a message and a report ask <see cref="CanSeeAsync"/>, which still
+    /// Either takes a home off every surface but its own page: their own list of viewings still opens it. It opens
+    /// the page and no more than that; a viewing, a request, a message and a report ask <see cref="CanSeeAsync"/>, which still
     /// says no. How much of the address they read is decided where it always was. One a moderator has taken down
     /// stays down for everybody but its landlord.
     /// </para>

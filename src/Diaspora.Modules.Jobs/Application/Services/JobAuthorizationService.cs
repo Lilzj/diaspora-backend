@@ -227,7 +227,7 @@ public sealed class JobAuthorizationService
 
     /// <summary>
     /// Whether the caller may open a posting's page: whoever may see it, and somebody whose application it is
-    /// the record of. The page and its pictures ask this.
+    /// the record of. The page, its pictures and the numbers of its reactions ask this.
     /// </summary>
     public async Task<bool> CanOpenAsync(
         JobPosting posting, CancellationToken cancellationToken = default) =>
@@ -245,7 +245,8 @@ public sealed class JobAuthorizationService
     /// <para>
     /// Either takes a job off every surface but its own page: their own list of applications still opens it, and
     /// until then it opened on "not found", for an employer that closed as for one that only tidied up. Reading
-    /// it is all this allows; applying, saving and reporting ask <see cref="CanSeeAsync"/>, which still says no.
+    /// it is all this allows; applying, saving, sharing, reacting and reporting ask <see cref="CanSeeAsync"/>, which
+    /// still says no.
     /// A posting a moderator has hidden stays hidden from everybody but its own team.
     /// </para>
     /// </summary>
