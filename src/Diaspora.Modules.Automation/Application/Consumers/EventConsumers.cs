@@ -1,4 +1,5 @@
 using System.Globalization;
+using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.CommunityProgramme.V1.Events;
 using Diaspora.Modules.Automation.Application.Engine;
@@ -8,6 +9,7 @@ using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Repositories;
 using Diaspora.Modules.Automation.Domain.Scheduling;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Automation.Application.Consumers;
 
@@ -247,25 +249,30 @@ public sealed class RsvpSubmittedAutomationConsumer
     protected override IEnumerable<AutomationTriggerContext> Translate(
         RsvpSubmittedIntegrationEvent integrationEvent)
     {
-        var values = Values();
-        values["eventType"] = integrationEvent.Status;
+        // Going, and nothing less. "Interested" and a wait for a place are answers too, and neither is a
+        // registration. Somebody who gets a place later is published again, as going.
+        if (string.Equals(integrationEvent.Status, "Going", StringComparison.OrdinalIgnoreCase))
+        {
+            var values = Values();
+            values["eventType"] = integrationEvent.Status;
 
-        yield return Context(
-            "event.rsvpConfirmed",
-            integrationEvent.EventId,
+            yield return Context(
+                "event.rsvpConfirmed",
+                integrationEvent.EventId,
 
-            // This one concerns the attendee specifically: it is their registration and their rule.
-            Owners(integrationEvent.AttendeeUserId),
-            integrationEvent.EventTitle is { Length: > 0 } title
-                ? $"You registered for {title}."
-                : "You registered for an event.",
-            integrationEvent.OccurredAt,
-            "event",
-            integrationEvent.CommunityEventId,
-            integrationEvent.EventTitle,
-            integrationEvent.EventStartsAt,
-            null,
-            values);
+                // This one concerns the attendee specifically: it is their registration and their rule.
+                Owners(integrationEvent.AttendeeUserId),
+                integrationEvent.EventTitle is { Length: > 0 } title
+                    ? $"You registered for {title}."
+                    : "You registered for an event.",
+                integrationEvent.OccurredAt,
+                "event",
+                integrationEvent.CommunityEventId,
+                integrationEvent.EventTitle,
+                integrationEvent.EventStartsAt,
+                null,
+                values);
+        }
 
         if (integrationEvent.OrganizationId is not { } organizationId ||
             organizationId == Guid.Empty)
@@ -301,6 +308,39 @@ public sealed class RsvpSubmittedAutomationConsumer
             integrationEvent.EventStartsAt,
             null,
             organizationValues);
+    }
+}
+
+/// <summary>
+/// Somebody is not going any more, so the reminder that their automation set for it goes too.
+/// <para>
+/// It produces no trigger: nothing in the catalogue watches for this.
+/// </para>
+/// </summary>
+public sealed class RsvpWithdrawnAutomationConsumer : IntegrationEventHandler<RsvpWithdrawnIntegrationEvent>
+{
+    private readonly AutomationReminderRecall _recall;
+    private readonly IAutomationReminderRepository _reminders;
+
+    public RsvpWithdrawnAutomationConsumer(
+        AutomationReminderRecall recall, IAutomationReminderRepository reminders)
+    {
+        _recall = recall;
+        _reminders = reminders;
+    }
+
+    protected override async Task HandleAsync(
+        RsvpWithdrawnIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        await _recall.NoLongerGoingAsync(
+            UserId.From(integrationEvent.AttendeeUserId),
+            integrationEvent.CommunityEventId,
+            integrationEvent.OccurredAt,
+            cancellationToken);
+
+        await _reminders.SaveChangesAsync(cancellationToken);
     }
 }
 

@@ -470,8 +470,12 @@ public sealed class AutomationActionDispatcher
             // The mandatory idempotency on (member, subject, offset, anchor). A second identical
             // reminder is two identical pushes a minute apart, which is the most common way an
             // automation feature loses a member's trust.
+            //
+            // It is named all the same, so that this automation still counts as one that asked for it when
+            // the other that did is switched off (`AutomationReminderRecall`).
             Record(run, action, action.Key, AutomationActionOutcomeStatus.Suppressed,
-                "You already have this reminder set.", AutomationFailureKind.None, null, now);
+                "You already have this reminder set.", AutomationFailureKind.None, null, now,
+                AutomationReminder.KindInHistory, existing.NameInHistory());
             return;
         }
 
@@ -497,7 +501,7 @@ public sealed class AutomationActionDispatcher
         Record(run, action, action.Key, AutomationActionOutcomeStatus.Succeeded,
             null, AutomationFailureKind.None,
             $"Reminder set for {AutomationScheduleCalculator.Describe(dueAt, zone)}.", now,
-            "reminder", reminder.Id.Value.ToString("D"),
+            AutomationReminder.KindInHistory, reminder.NameInHistory(),
             AutomationSubjectKinds.DeepLink(subjectKind, subjectId));
     }
 

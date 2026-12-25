@@ -605,6 +605,7 @@ public sealed class ChangeAutomationStatusCommandHandler
     private readonly AutomationAccessService _access;
     private readonly AutomationRuleValidator _validator;
     private readonly AutomationScheduleService _schedule;
+    private readonly AutomationReminderRecall _reminders;
     private readonly AutomationConditionAvailability _conditions;
     private readonly IIntegrationEventPublisher _publisher;
     private readonly IClock _clock;
@@ -615,6 +616,7 @@ public sealed class ChangeAutomationStatusCommandHandler
         AutomationAccessService access,
         AutomationRuleValidator validator,
         AutomationScheduleService schedule,
+        AutomationReminderRecall reminders,
         AutomationConditionAvailability conditions,
         IIntegrationEventPublisher publisher,
         IClock clock,
@@ -624,6 +626,7 @@ public sealed class ChangeAutomationStatusCommandHandler
         _access = access;
         _validator = validator;
         _schedule = schedule;
+        _reminders = reminders;
         _conditions = conditions;
         _publisher = publisher;
         _clock = clock;
@@ -696,6 +699,11 @@ public sealed class ChangeAutomationStatusCommandHandler
                     AutomationMapper.StatusName(from), AutomationMapper.StatusName(target)));
         }
 
+        if (target != AutomationStatus.Active)
+        {
+            await _reminders.NoLongerRunningAsync(automation, cancellationToken);
+        }
+
         var change = ChangeNameFor(target);
 
         // Only the three transitions the vocabulary names produce a fact. A move back to draft is a
@@ -762,6 +770,7 @@ public sealed class DeleteAutomationCommandHandler
     private readonly IAutomationRepository _automations;
     private readonly AutomationAccessService _access;
     private readonly AutomationScheduleService _schedule;
+    private readonly AutomationReminderRecall _reminders;
     private readonly IIntegrationEventPublisher _publisher;
     private readonly IClock _clock;
 
@@ -769,12 +778,14 @@ public sealed class DeleteAutomationCommandHandler
         IAutomationRepository automations,
         AutomationAccessService access,
         AutomationScheduleService schedule,
+        AutomationReminderRecall reminders,
         IIntegrationEventPublisher publisher,
         IClock clock)
     {
         _automations = automations;
         _access = access;
         _schedule = schedule;
+        _reminders = reminders;
         _publisher = publisher;
         _clock = clock;
     }
@@ -816,6 +827,8 @@ public sealed class DeleteAutomationCommandHandler
 
         var cancelled = await _schedule.CancelPendingAsync(
             automation, "The automation was deleted.", cancellationToken);
+
+        await _reminders.NoLongerRunningAsync(automation, cancellationToken);
 
         automation.RecordDeletion(member.Value, authorized.Value.Label, _clock.UtcNow);
         _automations.Remove(automation);

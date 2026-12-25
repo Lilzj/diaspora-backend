@@ -242,6 +242,8 @@ public static class AutomationCatalog
             new("event.cancelled", "events", AutomationTriggerDelivery.DomainEvent,
                 "Diaspora.Contracts.CommunityLife.V1.Events.EventCancelledIntegrationEvent",
                 true, null, null, UserOnly, false),
+
+            // 24 Dec 2026. Going, and not "Interested" or a wait for a place. The contract carries all three.
             new("event.rsvpConfirmed", "events", AutomationTriggerDelivery.DomainEvent,
                 "Diaspora.Contracts.CommunityLife.V1.Events.RsvpSubmittedIntegrationEvent",
                 true, null, null, UserOnly, false),

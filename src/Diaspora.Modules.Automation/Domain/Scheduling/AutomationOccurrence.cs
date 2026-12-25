@@ -299,6 +299,12 @@ public sealed class AutomationReminder : AggregateRoot<AutomationReminderId>
     /// <summary>Whether sending now would arrive too long after the moment it was about.</summary>
     public bool IsTooLateToSend(DateTimeOffset now) => now > SubjectMoment + LateGrace;
 
+    /// <summary>What a run calls a reminder it asked for, beside <see cref="NameInHistory"/>.</summary>
+    public const string KindInHistory = "reminder";
+
+    /// <summary>How a run names this one: the only word there is of which automation asked for it.</summary>
+    public string NameInHistory() => Id.Value.ToString("D");
+
     public static string BuildKey(
         UserId memberId, string subjectKind, Guid subjectId, int offsetMinutes, string anchor) =>
         $"{memberId.Value:N}:{subjectKind}:{subjectId:N}:{offsetMinutes}:{anchor}";

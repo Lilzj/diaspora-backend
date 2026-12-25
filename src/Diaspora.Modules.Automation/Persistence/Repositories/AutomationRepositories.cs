@@ -502,14 +502,34 @@ public sealed class AutomationRunRepository : IAutomationRunRepository
     /// thirty seconds, so bounded batches converge without ever being the longest transaction on the
     /// connection.
     /// </para>
+    /// <para>
+    /// <b>A run that asked for a reminder stays until that reminder has gone.</b> Nothing else says that an
+    /// automation set it, so without its run it would pass for one the member set by hand, and it would still
+    /// come after they stopped going. An event can be further off than the horizon is long.
+    /// </para>
     /// </summary>
     public async Task<int> DeleteOlderThanAsync(
         DateTimeOffset cutoff, CancellationToken cancellationToken = default)
     {
         const int BatchSize = 500;
 
+        // A run starts a moment before the reminder it sets, so none that old asked for one newer than this.
+        var newest = cutoff.AddDays(1);
+
+        var waiting = await _dbContext.Set<AutomationReminder>()
+            .AsNoTracking()
+            .Where(row =>
+                row.CreatedAt < newest &&
+                (row.State == AutomationReminderState.Configured ||
+                 row.State == AutomationReminderState.Scheduled))
+            .ToListAsync(cancellationToken);
+
+        var names = waiting.Select(reminder => reminder.NameInHistory()).ToList();
+
         var expired = await Runs
             .Where(row => row.StartedAt < cutoff)
+            .Where(row => !row.ActionOutcomes.Any(outcome =>
+                outcome.ResultKind == AutomationReminder.KindInHistory && names.Contains(outcome.ResultId!)))
             .OrderBy(row => row.StartedAt)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
@@ -725,6 +745,58 @@ public sealed class AutomationReminderRepository : IAutomationReminderRepository
                 (row.State == AutomationReminderState.Configured ||
                  row.State == AutomationReminderState.Scheduled))
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<AutomationReminder>> ListPendingForMemberAsync(
+        UserId memberId, CancellationToken cancellationToken = default) =>
+        await Reminders
+            .Where(row =>
+                row.MemberId == memberId &&
+                (row.State == AutomationReminderState.Configured ||
+                 row.State == AutomationReminderState.Scheduled))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// Reads the history of the members whose reminders these are, and no more of it: a run is found by its
+    /// owner, and nothing finds one by what it produced.
+    /// </summary>
+    public async Task<IReadOnlyList<AutomationReminderAsk>> ListAsksAsync(
+        IReadOnlyCollection<AutomationReminder> reminders, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reminders);
+
+        if (reminders.Count == 0)
+        {
+            return [];
+        }
+
+        var named = reminders.ToDictionary(reminder => reminder.NameInHistory(), reminder => reminder.Id);
+        var names = named.Keys.ToList();
+        var owners = reminders.Select(reminder => reminder.MemberId.Value).Distinct().ToList();
+
+        var asks = await (
+                from run in _dbContext.Set<AutomationRun>()
+                where owners.Contains(run.OwnerId)
+                join outcome in _dbContext.Set<AutomationRunActionOutcome>() on run.Id equals outcome.RunId
+                where outcome.ResultKind == AutomationReminder.KindInHistory && names.Contains(outcome.ResultId!)
+                join automation in _dbContext.Set<AutomationDefinition>()
+                    on run.AutomationId equals automation.Id into still
+                from automation in still.DefaultIfEmpty()
+                select new
+                {
+                    Name = outcome.ResultId!,
+                    run.AutomationId,
+                    IsOn = automation != null && automation.Status == AutomationStatus.Active,
+                    SetIt = outcome.Status == AutomationActionOutcomeStatus.Succeeded,
+                    run.TriggeredAt
+                })
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. asks.Select(ask => new AutomationReminderAsk(
+                named[ask.Name], ask.AutomationId, ask.IsOn, ask.SetIt, ask.TriggeredAt))
+        ];
+    }
 
     public async Task<IReadOnlyList<AutomationReminder>> ListDueAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default) =>
