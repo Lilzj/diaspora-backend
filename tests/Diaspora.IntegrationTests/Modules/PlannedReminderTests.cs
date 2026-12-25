@@ -201,8 +201,7 @@ public sealed class PlannedReminderTests : IdentityTestBase<PushRecordingWebAppl
             .GetAsync(NotificationId.From(reminder.Id));
 
         Factory.Clock.MoveTo(reminder.DueAt.AddSeconds(10));
-        await InScopeAsync(services => services.GetRequiredService<INotificationDispatcher>()
-            .CallOffAsync(UserId.From(seeker.Person.Id), "Housing", "viewing", viewing.ViewingId.ToString()));
+        await CallOffAsync(viewing);
         var send = () => sweep.ServiceProvider.GetRequiredService<NotificationDeliveryRunner>().DeliverAsync(read!);
 
         await send.Should().ThrowAsync<ConcurrencyConflictException>();
@@ -304,6 +303,26 @@ public sealed class PlannedReminderTests : IdentityTestBase<PushRecordingWebAppl
         Pushes(seeker, reminder).Should().HaveCount(pushes);
     }
 
+    [Fact]
+    public async Task One_planned_the_old_way_leaves_the_inbox_when_it_is_called_off()
+    {
+        var seeker = await SignInWithPhoneAsync();
+        var viewing = Viewing(seeker, DateTimeOffset.UtcNow.AddDays(3));
+        await PublishAsync(viewing);
+        var reminder = await ReminderAsync(seeker);
+        await KeepTheOldWayAsync(seeker, reminder);
+        (await UnreadAsync(seeker)).Should().Be(2);
+
+        await CallOffAsync(viewing);
+
+        (await ListAsync(seeker)).Should().NotContain(message => message.Id == reminder.Id);
+        (await UnreadAsync(seeker)).Should().Be(1);
+
+        await ReachAsync(reminder.DueAt.AddMinutes(1));
+
+        Pushes(seeker, reminder).Should().BeEmpty();
+    }
+
     protected override void Dispose(bool disposing)
     {
         Factory.Clock.Reset();
@@ -399,6 +418,10 @@ public sealed class PlannedReminderTests : IdentityTestBase<PushRecordingWebAppl
 
         await scope.ServiceProvider.GetRequiredService<NotificationDeliveryRunner>().RunAsync(batchSize: 500);
     }
+
+    private Task CallOffAsync(ViewingScheduledIntegrationEvent viewing) =>
+        InScopeAsync(services => services.GetRequiredService<INotificationDispatcher>()
+            .CallOffAsync(UserId.From(viewing.SeekerUserId), "Housing", "viewing", viewing.ViewingId.ToString()));
 
     private Task KeepTheOldWayAsync(Member member, Reminder reminder) => InScopeAsync(async services =>
     {
