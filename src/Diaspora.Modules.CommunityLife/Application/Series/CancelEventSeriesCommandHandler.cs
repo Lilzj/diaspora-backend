@@ -104,7 +104,6 @@ public sealed class CancelEventSeriesCommandHandler
 
         var occurrences = await _communityEventSeries.FindOccurrencesToRewriteAsync(
             series.Id,
-            fromSequence: 1,
             notBefore: now,
 
             // Individually moved dates go too. Somebody who shifted one week's meeting to the

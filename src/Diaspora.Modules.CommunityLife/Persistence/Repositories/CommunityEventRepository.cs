@@ -1,10 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Memberships;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
+using Diaspora.Modules.CommunityLife.Domain.Series;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Platform.Operations.Privacy;
@@ -318,12 +320,11 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
     /// <summary>
     /// One series' dates, soonest first, windowed and paged.
     /// <para>
-    /// <b>The cursor is the sequence number, not a timestamp, and that is the whole point.</b>
-    /// Within a series the sequence is unique and orders identically to the start time, so the
-    /// keyset predicate is a plain integer comparison — no tie group, no boundary identifiers to
-    /// carry, and no possibility of the defect a timestamp cursor has when an organizer moves two
-    /// occurrences onto the same evening. The composite index over series and sequence serves the
-    /// predicate and the ordering together.
+    /// <b>The cursor is the start and the sequence number together.</b> The number was enough while it
+    /// grew with the start. It no longer does (24 Dec 2026): a pattern that is changed keeps the dates it
+    /// has, and the days it adds between them take the next numbers. On its own a start would lose a date
+    /// when an organizer moves two onto the same evening, and the number, which is unique within a series,
+    /// is what tells those apart.
     /// </para>
     /// </summary>
     public async Task<CursorPagedResult<CommunityEvent>> FindOccurrencesAsync(
@@ -363,17 +364,22 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
             query = query.Where(communityEvent => communityEvent.Schedule.StartsAt <= windowEnd);
         }
 
-        if (CommunityLifeCursor.Parse(cursor)?.AsNumber() is { } boundary)
+        if (CommunityLifeCursor.Parse(cursor) is { } last
+            && last.AsTimestamp() is { } startsAt
+            && int.TryParse(
+                last.LastKey, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sequence))
         {
-            var after = (int)boundary;
-
-            query = query.Where(communityEvent => communityEvent.SeriesSequence > after);
+            query = query.Where(communityEvent =>
+                communityEvent.Schedule.StartsAt > startsAt
+                || (communityEvent.Schedule.StartsAt == startsAt
+                    && communityEvent.SeriesSequence > sequence));
         }
 
         var page = Math.Clamp(limit, 1, CommunityLifeLimits.MaxPageSize);
 
         var rows = await query
-            .OrderBy(communityEvent => communityEvent.SeriesSequence)
+            .OrderBy(communityEvent => communityEvent.Schedule.StartsAt)
+            .ThenBy(communityEvent => communityEvent.SeriesSequence)
             .Take(page + 1)
             .ToListAsync(cancellationToken);
 
@@ -386,7 +392,9 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
 
         var next = hasMore && rows.Count > 0
             ? CommunityLifeCursor
-                .FromNumber(rows[^1].SeriesSequence ?? 0, rows[^1].Slug.Value)
+                .FromTimestamp(
+                    rows[^1].Schedule.StartsAt,
+                    (rows[^1].SeriesSequence ?? 0).ToString(CultureInfo.InvariantCulture))
                 .Encode()
             : null;
 
@@ -395,7 +403,6 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
 
     public async Task<IReadOnlyList<CommunityEvent>> FindOccurrencesToRewriteAsync(
         EventSeriesId seriesId,
-        int fromSequence,
         DateTimeOffset notBefore,
         bool includeExceptions,
         int limit,
@@ -405,7 +412,6 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
 
         var query = Events
             .Where(communityEvent => communityEvent.SeriesId == seriesId
-                && communityEvent.SeriesSequence >= fromSequence
                 && communityEvent.Schedule.StartsAt >= notBefore
                 && communityEvent.Status != EventStatus.Cancelled
                 && communityEvent.Status != EventStatus.Completed
@@ -417,7 +423,7 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
         }
 
         return await query
-            .OrderBy(communityEvent => communityEvent.SeriesSequence)
+            .OrderBy(communityEvent => communityEvent.Schedule.StartsAt)
             .Take(Math.Clamp(limit, 1, CommunityLifeLimits.MaxSeriesOccurrences))
             .ToListAsync(cancellationToken);
     }
@@ -512,14 +518,14 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
     }
 
     /// <summary>
-    /// The ordinals already written, including cancelled and archived ones.
+    /// What is already written, including the cancelled and archived ones.
     /// <para>
     /// <b>Deleted rows are counted too</b>, through <c>IgnoreQueryFilters</c>, and that is what
-    /// makes expansion idempotent rather than nearly idempotent: a soft-deleted occurrence still
-    /// holds its slug and its sequence, and regenerating the date would collide with both.
+    /// makes expansion idempotent rather than nearly idempotent: a date the organizer deleted would
+    /// otherwise come back with the next pass.
     /// </para>
     /// </summary>
-    public async Task<IReadOnlyList<int>> FindOccurrenceSequencesAsync(
+    public async Task<IReadOnlyList<WrittenOccurrence>> FindWrittenOccurrencesAsync(
         EventSeriesId seriesId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(seriesId);
@@ -527,9 +533,14 @@ public sealed class CommunityEventRepository : ICommunityEventRepository, ICommu
         return await Events
             .AsNoTracking()
             .IgnoreQueryFilters()
-            .Where(communityEvent => communityEvent.SeriesId == seriesId
-                && communityEvent.SeriesSequence != null)
-            .Select(communityEvent => communityEvent.SeriesSequence!.Value)
+            .Where(communityEvent => communityEvent.SeriesId == seriesId)
+            .Select(communityEvent => new WrittenOccurrence(
+                communityEvent.Schedule.StartsAt,
+                communityEvent.OriginalStartsAt,
+                communityEvent.Schedule.TimeZoneId,
+                communityEvent.Status,
+                communityEvent.CancellationReason,
+                communityEvent.IsDeleted))
             .ToListAsync(cancellationToken);
     }
 

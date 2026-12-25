@@ -149,11 +149,10 @@ public sealed class CommunityEvent
     public EventSeriesId? SeriesId { get; private set; }
 
     /// <summary>
-    /// Its 1-based ordinal in the series' generated dates.
+    /// The number it was given when it was written, counted from 1.
     /// <para>
-    /// <b>Never renumbered.</b> Cancelling the third of ten leaves the fourth as the fourth, which
-    /// is what lets "this and future" be a comparison rather than a recount, and what gives the
-    /// occurrence page a tie-break that is unique within its series.
+    /// <b>Never renumbered, and not its place in the calendar.</b> A changed pattern adds dates between
+    /// the ones it keeps. What the number gives is a tie-break between two that start at one time.
     /// </para>
     /// </summary>
     public int? SeriesSequence { get; private set; }
@@ -162,8 +161,8 @@ public sealed class CommunityEvent
     /// The instant the rule generated, when the occurrence has since been moved off it.
     /// <para>
     /// Null on an occurrence still sitting where the rule put it. Set once and never updated, so an
-    /// occurrence moved twice still reports the slot it came from — which is the date the series
-    /// holds an exception for.
+    /// occurrence moved twice still reports the slot it came from — which is the day the series must
+    /// not write another one on.
     /// </para>
     /// </summary>
     public DateTimeOffset? OriginalStartsAt { get; private set; }
@@ -651,6 +650,11 @@ public sealed class CommunityEvent
         if (updated.IsFailure)
         {
             return Result.Failure(updated.Error);
+        }
+
+        if (updated.Value.Maximum == Capacity.Maximum)
+        {
+            return Result.Success();
         }
 
         Capacity = updated.Value;
@@ -1289,6 +1293,23 @@ public sealed class CommunityEvent
         {
             IsSeriesException = true;
         }
+    }
+
+    /// <summary>
+    /// The same for a date that was changed as an event of its own and not through its series, so that
+    /// the next save of the series leaves it alone too (24 Dec 2026). Nothing changed when the revision is
+    /// still the one from before. One that was moved keeps the start its series gave it, as in
+    /// <see cref="RescheduleOccurrence"/>.
+    /// </summary>
+    public void MarkOwnChange(int previousRevision, DateTimeOffset? previousStart = null)
+    {
+        if (SeriesId is null || Revision == previousRevision)
+        {
+            return;
+        }
+
+        MarkSeriesException();
+        OriginalStartsAt ??= previousStart == Schedule.StartsAt ? null : previousStart;
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════

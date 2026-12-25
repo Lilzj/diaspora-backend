@@ -85,6 +85,7 @@ public sealed class RescheduleEventCommandHandler
             return Result.Failure<EventResponse>(schedule.Error);
         }
 
+        var (revision, startedAt) = (communityEvent.Revision, communityEvent.Schedule.StartsAt);
         var moved = communityEvent.Reschedule(
             schedule.Value, request.BaseRevision, caller.Value, now);
 
@@ -93,6 +94,7 @@ public sealed class RescheduleEventCommandHandler
             return Result.Failure<EventResponse>(moved.Error);
         }
 
+        communityEvent.MarkOwnChange(revision, startedAt);
         _events.Update(communityEvent);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

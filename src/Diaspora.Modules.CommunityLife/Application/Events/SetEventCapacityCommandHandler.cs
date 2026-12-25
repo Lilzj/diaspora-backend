@@ -59,6 +59,7 @@ public sealed class SetEventCapacityCommandHandler
             return Result.Failure<EventResponse>(caller.Error);
         }
 
+        var revision = communityEvent.Revision;
         var applied = communityEvent.SetCapacity(
             command.Request.Capacity, command.Request.BaseRevision);
 
@@ -67,6 +68,7 @@ public sealed class SetEventCapacityCommandHandler
             return Result.Failure<EventResponse>(applied.Error);
         }
 
+        communityEvent.MarkOwnChange(revision);
         _events.Update(communityEvent);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 

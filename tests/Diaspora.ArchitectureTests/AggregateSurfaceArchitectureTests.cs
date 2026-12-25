@@ -82,8 +82,9 @@ public sealed class AggregateSurfaceArchitectureTests
         ("HousingListing", 1688),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
-        // when opening one to everybody began to announce it (SetVisibility, Announce).
-        ("CommunityEvent", 1621),
+        // when opening one to everybody began to announce it (SetVisibility, Announce); 1,621 until 24 Dec 2026,
+        // when a date of a series that is changed as an event had to be marked as its own (MarkOwnChange).
+        ("CommunityEvent", 1642),
         // 1,409 until 23 Dec 2026, when an erasure needed to take what a reviewer wrote off one that stays because
         // other members built on it (HoldsAnUngrantedCheck, ForgetUngrantedCheck). 1,438 until 24 Dec 2026, when its
         // badge began to last as long as one approved check on it stands (ApplyStandingVerification).
@@ -124,8 +125,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // 851 until 21 Dec 2026, when an erasure needed a way to turn a mention of an erased member in
         // somebody else's post back into the text that was typed (ForgetMentionOf).
         ("CommunityPost", 873),
-        // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
-        ("EventSeries", 867),
+        // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event. 867 until 24 Dec 2026,
+        // when a changed pattern stopped going by the numbers of the dates (GeneratesOccurrences, Rebase).
+        ("EventSeries", 864),
         // 794, and so not on this list, until 22 Dec 2026 (PR 6), when an erasure needed to clear the words and the
         // picture of an ad whose cost stays on the books (HoldsAdvertisersWords, ForgetWords).
         ("AdCampaign", 833),

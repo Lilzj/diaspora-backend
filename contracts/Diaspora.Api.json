@@ -126068,6 +126068,12 @@
             ],
             "format": "int32"
           },
+          "clearCapacity": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "requiresRsvp": {
             "type": [
               "null",

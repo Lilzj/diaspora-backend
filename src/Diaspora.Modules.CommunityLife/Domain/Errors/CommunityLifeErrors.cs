@@ -247,6 +247,10 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.CapacityBelowCommitted,
         "More people are already coming than that.");
 
+    public static readonly Error CapacityConflict = Error.Validation(
+        CommunityLifeErrorCodes.CapacityConflict,
+        "Send a new limit on places or take it away, not both.");
+
     public static readonly Error RegistrationDeadlineInvalid = Error.Validation(
         CommunityLifeErrorCodes.RegistrationDeadlineInvalid,
         "The registration deadline has to fall before the event ends.");

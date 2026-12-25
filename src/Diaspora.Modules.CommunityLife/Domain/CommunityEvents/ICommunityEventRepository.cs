@@ -1,4 +1,5 @@
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Series;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Pagination;
 
@@ -128,10 +129,9 @@ public interface ICommunityEventSeries
     /// One series' dates, soonest first, windowed and paged.
     /// <para>
     /// <b>Tie-broken on the sequence number rather than on the slug</b>, and that is the one place
-    /// the occurrence page departs from every other page in the module. Within a series the sequence
-    /// is unique, is an integer, and orders identically to the start time even when two occurrences
-    /// have been moved onto the same instant — which the slug, allocated per date and unrelated to
-    /// the pattern, does not.
+    /// the occurrence page departs from every other page in the module. The number is unique within a
+    /// series and is an integer. It is a tie-break and not the order: a date that a changed pattern
+    /// added has a higher number than the later dates that were there before it.
     /// </para>
     /// </summary>
     Task<CursorPagedResult<CommunityEvent>> FindOccurrencesAsync(
@@ -144,16 +144,15 @@ public interface ICommunityEventSeries
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The occurrences a series edit has to rewrite: at or after a sequence, still ahead of the
-    /// clock, and not individually edited.
+    /// The occurrences a series edit has to rewrite, soonest first: still ahead of the clock, not called
+    /// off, and not individually edited.
     /// <para>
-    /// The three conditions are the scope rules made executable. An occurrence that has happened
-    /// cannot be moved, and one the organizer edited on its own is not the rule's to rewrite.
+    /// The conditions are the scope rules made executable. An occurrence that has happened cannot be
+    /// moved, and one the organizer edited on its own is not the rule's to rewrite.
     /// </para>
     /// </summary>
     Task<IReadOnlyList<CommunityEvent>> FindOccurrencesToRewriteAsync(
         EventSeriesId seriesId,
-        int fromSequence,
         DateTimeOffset notBefore,
         bool includeExceptions,
         int limit,
@@ -180,14 +179,14 @@ public interface ICommunityEventSeries
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The sequence numbers a series has already written.
+    /// Every occurrence a series has written, reduced to its day and whether it is on.
     /// <para>
     /// What makes expansion idempotent: two sweeps racing, or one retried after a partial failure,
-    /// must not write the same date twice. Read as a set of integers rather than as rows, because
-    /// the sweep asks this before deciding whether to load anything.
+    /// must not write the same day twice. A few columns rather than the events, because the sweep asks
+    /// this before deciding whether to load anything.
     /// </para>
     /// </summary>
-    Task<IReadOnlyList<int>> FindOccurrenceSequencesAsync(
+    Task<IReadOnlyList<WrittenOccurrence>> FindWrittenOccurrencesAsync(
         EventSeriesId seriesId, CancellationToken cancellationToken = default);
 
     Task<int> CountOccurrencesAsync(
