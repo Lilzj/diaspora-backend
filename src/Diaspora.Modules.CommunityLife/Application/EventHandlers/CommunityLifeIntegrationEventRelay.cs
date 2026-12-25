@@ -768,7 +768,7 @@ public sealed class CommunityLifeIntegrationEventRelay
             return;
         }
 
-        // 24 Dec 2026. What a suggestion shows is sent only of an event that anybody can find.
+        // 24 Dec 2026. What a suggestion shows, and whom it is for, is sent only of an event that anybody can find.
         var found = communityEvent.IsListedPublicly ? communityEvent : null;
 
         await PublishSafelyAsync(
@@ -795,7 +795,13 @@ public sealed class CommunityLifeIntegrationEventRelay
                 CountryCode = found?.Location.CountryCode,
                 RegionName = found?.Location.RegionName,
                 CityName = found?.Location.CityName,
-                NeighborhoodName = found?.Location.NeighborhoodName
+                NeighborhoodName = found?.Location.NeighborhoodName,
+                AttendanceMode = found?.AttendanceMode.ToString(),
+                Facets = found is null ? null : await FacetsForAsync(found.CategoryKey, cancellationToken),
+                IsFree = found?.Audience.IsFree,
+                IsFamilyFriendly = found?.Audience.IsFamilyFriendly,
+                IsChildFriendly = found?.Audience.IsChildFriendly,
+                IsStudentFocused = found?.Audience.IsStudentFocused
             },
             cancellationToken);
     }

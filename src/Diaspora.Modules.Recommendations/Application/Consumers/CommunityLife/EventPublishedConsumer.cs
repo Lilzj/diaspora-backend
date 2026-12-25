@@ -51,15 +51,6 @@ public sealed class EventPublishedConsumer
             return;
         }
 
-        var attributes = new List<(InterestKind Kind, string Key)>();
-        attributes.AddRange(Attributes(InterestKind.Tag, integrationEvent.Facets));
-        attributes.Add((InterestKind.Tag, integrationEvent.AttendanceMode));
-
-        if (integrationEvent.IsFree) attributes.Add((InterestKind.Tag, "free"));
-        if (integrationEvent.IsFamilyFriendly) attributes.Add((InterestKind.Tag, "family-friendly"));
-        if (integrationEvent.IsChildFriendly) attributes.Add((InterestKind.Tag, "child-friendly"));
-        if (integrationEvent.IsStudentFocused) attributes.Add((InterestKind.Tag, "student-focused"));
-
         await Projector.ProjectAsync(
             new CandidateProjectionRequest
             {
@@ -85,7 +76,13 @@ public sealed class EventPublishedConsumer
 
                 // The end, not the start. See the class summary.
                 ExpiresAt = integrationEvent.EndsAt,
-                Attributes = attributes,
+                Attributes = EventCandidateMap.Attributes(
+                    integrationEvent.Facets,
+                    integrationEvent.AttendanceMode,
+                    integrationEvent.IsFree,
+                    integrationEvent.IsFamilyFriendly,
+                    integrationEvent.IsChildFriendly,
+                    integrationEvent.IsStudentFocused),
                 ReplaceAttributes = true
             },
             cancellationToken);
