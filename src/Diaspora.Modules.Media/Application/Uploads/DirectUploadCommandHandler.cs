@@ -16,6 +16,7 @@ public sealed class DirectUploadCommandHandler
     : ICommandHandler<DirectUploadCommand, MediaAssetResponse>
 {
     private readonly UploadCoordinator _uploads;
+    private readonly MediaKindGate _kinds;
     private readonly MediaOwnerGate _owners;
     private readonly MediaMapper _mapper;
     private readonly ICurrentUser _currentUser;
@@ -23,12 +24,14 @@ public sealed class DirectUploadCommandHandler
 
     public DirectUploadCommandHandler(
         UploadCoordinator uploads,
+        MediaKindGate kinds,
         MediaOwnerGate owners,
         MediaMapper mapper,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _uploads = uploads;
+        _kinds = kinds;
         _owners = owners;
         _mapper = mapper;
         _currentUser = currentUser;
@@ -54,6 +57,13 @@ public sealed class DirectUploadCommandHandler
         if (kind.IsFailure)
         {
             return Result.Failure<MediaAssetResponse>(kind.Error);
+        }
+
+        var permitted = await _kinds.ConfirmAsync(kind.Value, cancellationToken);
+
+        if (permitted.IsFailure)
+        {
+            return Result.Failure<MediaAssetResponse>(permitted.Error);
         }
 
         var contentType = MediaContentType.TryCreate(request.ContentType);

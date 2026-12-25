@@ -24,6 +24,7 @@ public sealed class StartUploadCommandHandler
     : ICommandHandler<StartUploadCommand, UploadSessionResponse>
 {
     private readonly UploadCoordinator _uploads;
+    private readonly MediaKindGate _kinds;
     private readonly MediaOwnerGate _owners;
     private readonly UploadMapper _mapper;
     private readonly ICurrentUser _currentUser;
@@ -31,12 +32,14 @@ public sealed class StartUploadCommandHandler
 
     public StartUploadCommandHandler(
         UploadCoordinator uploads,
+        MediaKindGate kinds,
         MediaOwnerGate owners,
         UploadMapper mapper,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _uploads = uploads;
+        _kinds = kinds;
         _owners = owners;
         _mapper = mapper;
         _currentUser = currentUser;
@@ -62,6 +65,13 @@ public sealed class StartUploadCommandHandler
         if (kind.IsFailure)
         {
             return Result.Failure<UploadSessionResponse>(kind.Error);
+        }
+
+        var permitted = await _kinds.ConfirmAsync(kind.Value, cancellationToken);
+
+        if (permitted.IsFailure)
+        {
+            return Result.Failure<UploadSessionResponse>(permitted.Error);
         }
 
         var contentType = MediaContentType.TryCreate(request.Request.ContentType);
