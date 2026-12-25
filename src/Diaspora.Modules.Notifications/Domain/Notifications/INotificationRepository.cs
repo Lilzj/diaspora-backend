@@ -40,7 +40,8 @@ public interface INotificationRepository
         NotificationId id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether this member already has a recent message from the same template about the same subject.
+    /// Whether this member already has a recent message from the same template about the same subject,
+    /// or one that waits for its moment, when <paramref name="onlyWaiting"/> asks for those alone.
     /// Only messages created without a group key of their own can be found by it: the key is stored in
     /// the subject's place.
     /// </summary>
@@ -49,6 +50,7 @@ public interface INotificationRepository
         string templateKey,
         string deduplicationKey,
         DateTimeOffset since,
+        bool onlyWaiting,
         CancellationToken cancellationToken = default);
 
     /// <summary>

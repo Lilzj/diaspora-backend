@@ -211,21 +211,29 @@ public sealed class PlannedReminderTests : IdentityTestBase<PushRecordingWebAppl
         Pushes(seeker, reminder).Should().BeEmpty();
     }
 
-    /// <summary>Within an hour it is not news a second time, and the hour counts from the day it came.</summary>
-    [Fact]
-    public async Task An_answer_changed_just_after_it_came_brings_no_second_one()
+    /// <summary>
+    /// Somebody who was only interested reads it, and says that they are going. Within an hour that is not news a
+    /// second time, unless the event has moved since: the day it is on now has not had its reminder.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(7, 2)]
+    public async Task An_answer_changed_just_after_it_came_brings_another_only_for_a_new_day(int daysLater, int reminders)
     {
         var member = await SignInWithPhoneAsync();
         var gathering = Guid.NewGuid();
         var startsAt = DateTimeOffset.UtcNow.AddDays(3);
 
-        await PublishAsync(Answer(member, gathering, "Going", startsAt));
+        await PublishAsync(Answer(member, gathering, "Interested", startsAt));
         await ReachAsync(startsAt.AddDays(-1).AddMinutes(1));
 
         Factory.Clock.MoveTo(startsAt.AddDays(-1).AddMinutes(20));
-        await PublishAsync(Answer(member, gathering, "Interested", startsAt));
+        await PublishAsync(Answer(member, gathering, "Going", startsAt.AddDays(daysLater)));
+        await ReachAsync(startsAt.AddDays(daysLater - 1).AddMinutes(21));
 
-        (await StoredAsync(member, "events.reminder")).Should().ContainSingle();
+        var planned = (await StoredAsync(member, "events.reminder")).ConvertAll(message => message.Id.Value);
+        planned.Should().HaveCount(reminders);
+        (await ListAsync(member)).Select(message => message.Id).Should().Contain(planned, "every one of them has come");
     }
 
     /// <summary>Agreed for two hours from now, when three hours before it has gone by.</summary>

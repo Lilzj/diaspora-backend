@@ -242,9 +242,11 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             trigger.SourceModule, trigger.EventName, trigger.SubjectType, trigger.SubjectId);
 
         var id = NotificationIdentity.For(trigger.EventId, rule.Key, trigger.RecipientUserId, source);
+        var scheduledFor = ResolveSchedule(rule, trigger, now);
+        var hasToWait = scheduledFor > now;
 
         if (await WasMadeAsync(id, cancellationToken)
-            || await WasToldRecentlyAsync(rule, trigger, source, now, cancellationToken))
+            || await WasToldRecentlyAsync(rule, trigger, source, hasToWait, now, cancellationToken))
         {
             NotificationTelemetry.Deduplicated.Add(1);
 
@@ -261,7 +263,6 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
         var category = await _categories.FindByKeyAsync(rule.CategoryKey, cancellationToken);
         var priority = rule.Priority;
-        var scheduledFor = ResolveSchedule(rule, trigger, now);
 
         var rendered = _renderer.Render(new TemplateRenderRequest
         {
@@ -293,7 +294,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
         var notification = Build(
             id, rule, trigger, recipient, template, rendered.Value, source, priority,
-            waitsUntil: scheduledFor > now ? scheduledFor : null);
+            waitsUntil: hasToWait ? scheduledFor : null);
 
         if (notification.IsFailure)
         {
@@ -338,11 +339,16 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     /// share one, and so do two official notices for one country, and comparing them would lose the
     /// second.
     /// </para>
+    /// <para>
+    /// <b>A reminder that has still to wait is no repeat of one that has come</b> (25 Dec 2026). For the same
+    /// moment it would be due as well, so the event has moved since, and its new day has no reminder yet.
+    /// </para>
     /// </summary>
     private async Task<bool> WasToldRecentlyAsync(
         NotificationRule rule,
         NotificationTrigger trigger,
         NotificationSource source,
+        bool hasToWait,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -364,6 +370,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             rule.TemplateKey,
             source.DeduplicationKey,
             now - window,
+            onlyWaiting: hasToWait,
             cancellationToken);
     }
 

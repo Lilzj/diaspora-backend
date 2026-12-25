@@ -238,6 +238,7 @@ public sealed class NotificationRepository
         string templateKey,
         string deduplicationKey,
         DateTimeOffset since,
+        bool onlyWaiting,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recipientUserId);
@@ -250,7 +251,8 @@ public sealed class NotificationRepository
                 notification => notification.RecipientUserId == recipientUserId
                     && notification.TemplateKey == key
                     && notification.GroupKey == deduplicationKey
-                    && notification.CreatedAt >= since,
+                    && notification.CreatedAt >= since
+                    && (!onlyWaiting || notification.Status == NotificationStatus.Scheduled),
                 cancellationToken);
     }
 
