@@ -109,8 +109,6 @@ public sealed class DeliveryPolicyResolver
             return ChannelPlan.Unsupported(channel, now);
         }
 
-        var isCritical = !NotificationPriorityPolicy.CanBeSuppressedByPreference(priority);
-
         // ── 2. Silent never leaves the inbox ────────────────────────────────────────────────
         if (priority == NotificationPriority.Silent && channel != NotificationChannelKind.InApp)
         {
@@ -118,46 +116,15 @@ public sealed class DeliveryPolicyResolver
         }
 
         // ── 3. The member's own choices ─────────────────────────────────────────────────────
-        // "Unsubscribe" first, and for account mail and Critical as well: each of those emails carries the link,
-        // so what somebody answers with it has to hold for each of them. Only a mandatory category has none.
-        if (channel == NotificationChannelKind.Email
-            && category?.IsMandatory != true
-            && recipient.Preference?.HasUnsubscribedFrom(rule.CategoryKey) == true)
+        if (ChosenAgainst(
+                recipient.Settings,
+                channel,
+                rule.Key,
+                rule.CategoryKey,
+                priority,
+                category?.IsMandatory == true) is { } choice)
         {
-            return ChannelPlan.Suppress(channel, SuppressionReasons.Unsubscribed, now);
-        }
-
-        // Then the switches. Skipped entirely for Critical, and skipped for the inbox, which cannot be switched off.
-        if (!isCritical
-            && channel != NotificationChannelKind.InApp
-            && recipient.Preference is { } preference)
-        {
-            if (preference.DoNotDisturb)
-            {
-                return ChannelPlan.Suppress(channel, SuppressionReasons.DoNotDisturb, now);
-            }
-
-            // Account mail passes the email switches that start off by default — the channel's
-            // and the category's — but not a mute the member chose. See AccountMail.
-            var isAccountMail = channel == NotificationChannelKind.Email && AccountMail.Covers(rule.Key);
-
-            if (!preference.IsChannelEnabled(channel) && !isAccountMail)
-            {
-                return ChannelPlan.Suppress(channel, SuppressionReasons.ChannelDisabled, now);
-            }
-
-            var categoryPreference = preference.CategoryFor(rule.CategoryKey);
-            var categoryAllows = isAccountMail
-                ? !categoryPreference.IsMuted
-                : categoryPreference.Allows(channel);
-
-            // A mandatory category ignores a mute. The preference screen renders its switch
-            // disabled, and the aggregate refusing it here is what makes that honest rather than
-            // cosmetic.
-            if (category?.IsMandatory != true && !categoryAllows)
-            {
-                return ChannelPlan.Suppress(channel, SuppressionReasons.CategoryMuted, now);
-            }
+            return ChannelPlan.Suppress(channel, choice, now);
         }
 
         // ── 4. The rule's own policy ────────────────────────────────────────────────────────
@@ -200,6 +167,60 @@ public sealed class DeliveryPolicyResolver
         return deliverAfter > now
             ? ChannelPlan.Defer(channel, deliverAfter)
             : ChannelPlan.Send(channel, now);
+    }
+
+    /// <summary>
+    /// What the member's own settings say against a message on this channel, or null when they let it pass.
+    /// <para>
+    /// <b>Asked twice about an email.</b> When it is planned, and when it goes out, which for a reminder is days
+    /// later: whoever has switched their emails off since then has switched that one off too.
+    /// </para>
+    /// </summary>
+    public static string? ChosenAgainst(
+        NotificationPreference settings,
+        NotificationChannelKind channel,
+        string? ruleKey,
+        string categoryKey,
+        NotificationPriority priority,
+        bool isMandatory)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        // "Unsubscribe" first, and for account mail and Critical as well: each of those emails carries the link,
+        // so what somebody answers with it has to hold for each of them. Only a mandatory category has none.
+        if (channel == NotificationChannelKind.Email && !isMandatory && settings.HasUnsubscribedFrom(categoryKey))
+        {
+            return SuppressionReasons.Unsubscribed;
+        }
+
+        // Then the switches. Skipped entirely for Critical, and for the inbox, which cannot be switched off.
+        if (channel == NotificationChannelKind.InApp
+            || !NotificationPriorityPolicy.CanBeSuppressedByPreference(priority))
+        {
+            return null;
+        }
+
+        if (settings.DoNotDisturb)
+        {
+            return SuppressionReasons.DoNotDisturb;
+        }
+
+        // Account mail passes the general email switch, which starts off, but not a mute the member
+        // chose. See AccountMail.
+        var isAccountMail =
+            channel == NotificationChannelKind.Email && ruleKey is not null && AccountMail.Covers(ruleKey);
+
+        if (!settings.IsChannelEnabled(channel) && !isAccountMail)
+        {
+            return SuppressionReasons.ChannelDisabled;
+        }
+
+        // A mandatory category ignores a mute. The preference screen renders its switch
+        // disabled, and the aggregate refusing it here is what makes that honest rather than
+        // cosmetic.
+        return isMandatory || settings.CategoryFor(categoryKey).Allows(channel)
+            ? null
+            : SuppressionReasons.CategoryMuted;
     }
 
     /// <summary>

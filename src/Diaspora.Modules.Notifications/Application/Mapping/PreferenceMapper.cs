@@ -54,11 +54,23 @@ public static class PreferenceMapper
             Enabled = !muted,
             InApp = category.IsMandatory || setting?.InApp != false,
             Push = !muted && (category.IsMandatory || setting?.Push != false),
-            Email = !muted && setting?.Email == true,
+            Email = AllowsEmail(category, preference),
             UseDigest = setting?.UseDigest ?? category.DigestByDefault,
             IsMandatory = category.IsMandatory,
             Position = category.Position
         };
+    }
+
+    /// <summary>
+    /// Whether emails of this kind go out once the member has email on: every kind does, unless they muted it or
+    /// unsubscribed from it. One nobody may switch off always does.
+    /// </summary>
+    public static bool AllowsEmail(NotificationCategory category, NotificationPreference? preference)
+    {
+        ArgumentNullException.ThrowIfNull(category);
+
+        return category.IsMandatory
+            || preference?.CategoryFor(category.Key).Allows(NotificationChannelKind.Email) != false;
     }
 
     private static CommunicationPreferencesResponse ToCommunication(
