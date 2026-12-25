@@ -7,9 +7,9 @@ namespace Diaspora.Modules.Financial.Infrastructure.Eligibility;
 /// <summary>
 /// Refuses a product to a caller below a tier.
 /// <para>
-/// Reads the tier from the caller's own claims rather than asking Identity, because a catalogue
-/// listing that made a cross-module call would put a synchronous dependency on the busiest read path
-/// in the module — and the answer is already in the token.
+/// Takes the tier the kernel read from the caller's token rather than asking Identity, because a
+/// catalogue listing that made a cross-module call would put a synchronous dependency on the busiest
+/// read path in the module — and the answer is already in the token.
 /// </para>
 /// </summary>
 public sealed class MinimumAccessTierRule : IProductEligibilityRule
@@ -28,14 +28,7 @@ public sealed class MinimumAccessTierRule : IProductEligibilityRule
                 "This product's eligibility is misconfigured and it cannot be offered.");
         }
 
-        if (!Enum.TryParse<AccessTier>(context.AccessTier, ignoreCase: true, out var actual))
-        {
-            return EligibilityDecision.Refused(
-                FinancialErrorCodes.ProductNotEligible,
-                $"You need to reach {required} before you can buy this.");
-        }
-
-        return actual >= required
+        return context.AccessTier >= required
             ? EligibilityDecision.Eligible()
             : EligibilityDecision.Refused(
                 FinancialErrorCodes.ProductNotEligible,
