@@ -869,7 +869,7 @@ public sealed class CommunityEvent
             _mediaReferences.RemoveAll(reference => reference.Role == role);
         }
 
-        var order = _mediaReferences.Count(reference => reference.Role == role);
+        var order = _mediaReferences.Where(item => item.Role == role).Max(item => (int?)item.Order) + 1 ?? 0;
 
         _mediaReferences.Add(EventMediaReference.Create(mediaId, role, order, caption));
 

@@ -120,12 +120,7 @@ public sealed class CandidateProjector
 
         if (request.ReplaceAttributes || request.Attributes.Count > 0)
         {
-            candidate.SetAttributes(
-                request.Attributes
-                    .Where(attribute => !string.IsNullOrWhiteSpace(attribute.Key))
-                    .DistinctBy(attribute => (attribute.Kind, attribute.Key.Trim().ToLowerInvariant()))
-                    .Select(attribute => CandidateAttribute.Create(
-                        _guids.NewSequentialGuid(), attribute.Kind, attribute.Key)));
+            candidate.SetAttributes(ToAttributes(request.Attributes));
         }
 
         // A republication brings a withdrawn candidate back. Without this, a job closed and reopened
@@ -167,10 +162,60 @@ public sealed class CandidateProjector
     }
 
     /// <summary>
+    /// Records an edit that also says all that the subject is matched by, such as its languages. What it no longer
+    /// names is taken away.
+    /// </summary>
+    public async Task RewriteAsync(
+        RecommendationTargetType targetType,
+        Guid targetId,
+        CandidateCard card,
+        IReadOnlyList<(InterestKind Kind, string Key)> attributes,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(attributes);
+
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        candidate.Rewrite(card);
+        candidate.SetAttributes(ToAttributes(attributes));
+
+        _candidates.Update(candidate);
+    }
+
+    /// <summary>
+    /// Records that a subject is shown with another picture now, or with none when that is null.
+    /// <para>
+    /// Apart from <see cref="CorrectAsync"/>, on which null leaves a field as it was, and with the same limits.
+    /// </para>
+    /// </summary>
+    public async Task ChangePictureAsync(
+        RecommendationTargetType targetType,
+        Guid targetId,
+        string? mediaReference,
+        CancellationToken cancellationToken = default)
+    {
+        var candidate = await _candidates.FindAsync(targetType, targetId, cancellationToken);
+
+        if (candidate is null)
+        {
+            return;
+        }
+
+        candidate.Illustrate(mediaReference);
+
+        _candidates.Update(candidate);
+    }
+
+    /// <summary>
     /// Records an edit that says only a part of what a card shows. Null leaves the field as it was.
     /// <para>
-    /// For what <see cref="RewriteAsync"/> is not, and with the same limits: it adds nothing, brings nothing
-    /// back and makes nothing look new.
+    /// For what <see cref="RewriteAsync(RecommendationTargetType, Guid, CandidateCard, CancellationToken)"/> is not,
+    /// and with the same limits: it adds nothing, brings nothing back and makes nothing look new.
     /// </para>
     /// </summary>
     public async Task CorrectAsync(
@@ -505,4 +550,12 @@ public sealed class CandidateProjector
         RecommendationTelemetry.CandidatesWithdrawn.Add(
             1, new KeyValuePair<string, object?>("target_type", targetType.ToString()));
     }
+
+    private IEnumerable<CandidateAttribute> ToAttributes(
+        IReadOnlyList<(InterestKind Kind, string Key)> attributes) =>
+        attributes
+            .Where(attribute => !string.IsNullOrWhiteSpace(attribute.Key))
+            .DistinctBy(attribute => (attribute.Kind, attribute.Key.Trim().ToLowerInvariant()))
+            .Select(attribute => CandidateAttribute.Create(
+                _guids.NewSequentialGuid(), attribute.Kind, attribute.Key));
 }
