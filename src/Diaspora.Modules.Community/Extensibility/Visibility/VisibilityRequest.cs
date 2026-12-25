@@ -43,9 +43,6 @@ public sealed record VisibilityRequest
     /// <summary>True when either party has blocked the other. Always decisive.</summary>
     public bool IsBlocked { get; init; }
 
-    /// <summary>The reader's platform access tier, as an ordinal.</summary>
-    public int ViewerTier { get; init; }
-
     public string? ContentCountryCode { get; init; }
 
     public Guid? ContentAreaId { get; init; }

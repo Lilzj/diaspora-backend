@@ -185,15 +185,6 @@ public sealed class CreatorContext
     /// so the kernel grants it exactly when onboarding is complete — asking whether the caller holds
     /// it is asking the platform's own question rather than a second version of it.
     /// </para>
-    /// <para>
-    /// <b>The tier claim would have been the obvious answer and does not exist.</b>
-    /// <c>PlatformClaimTypes.AccessTier</c> is declared in <c>Diaspora.Contracts</c> and
-    /// <c>JwtAccessTokenIssuer</c> never emits it — the token carries <c>acs</c>, Identity's own
-    /// nine-state access state, whose spelling belongs to the Infrastructure layer. Reading a claim
-    /// that is never issued would have made this silently false for everybody, which is the shape of
-    /// defect that survives a suite asserting only the happy path. Recorded as an out-of-scope
-    /// platform finding in the Wave 6 report.
-    /// </para>
     /// </summary>
     public bool IsOnboarded() =>
         _currentUser.Permissions.Contains(CreatorPermissions.Participate, StringComparer.Ordinal);

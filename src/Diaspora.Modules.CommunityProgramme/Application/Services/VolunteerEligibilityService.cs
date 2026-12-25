@@ -1,8 +1,10 @@
-using Diaspora.Contracts.Authorization;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
+using Diaspora.Modules.CommunityProgramme.Domain.Errors;
 using Diaspora.Modules.CommunityProgramme.Domain.Volunteering;
+using Diaspora.Platform.Authorization;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
+using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.CommunityProgramme.Application.Services;
 
@@ -24,12 +26,12 @@ namespace Diaspora.Modules.CommunityProgramme.Application.Services;
 /// </summary>
 public sealed class VolunteerEligibilityService
 {
-    private readonly ICurrentUser _currentUser;
+    private readonly IAuthorizationSubjectAccessor _subjects;
     private readonly IClock _clock;
 
-    public VolunteerEligibilityService(ICurrentUser currentUser, IClock clock)
+    public VolunteerEligibilityService(IAuthorizationSubjectAccessor subjects, IClock clock)
     {
-        _currentUser = currentUser;
+        _subjects = subjects;
         _clock = clock;
     }
 
@@ -42,8 +44,12 @@ public sealed class VolunteerEligibilityService
     /// Ordered so the most actionable reason wins: "you have already applied" is more useful than
     /// "this closed", and both are more useful than "sign in".
     /// </para>
+    /// <para>
+    /// The page shows its description, and the application route refuses with it, so the two cannot
+    /// give somebody different reasons.
+    /// </para>
     /// </summary>
-    public string? CannotApplyReason(
+    public Error? Refusal(
         VolunteerOpportunity opportunity,
         VolunteerApplication? existing,
         UserId? caller)
@@ -52,51 +58,53 @@ public sealed class VolunteerEligibilityService
 
         if (caller is null)
         {
-            return "Sign in to volunteer.";
+            return CommunityProgrammeErrors.NotAuthenticated with
+            {
+                Description = "Sign in to volunteer."
+            };
         }
 
         if (existing is not null && !existing.IsTerminal)
         {
-            return existing.Status switch
+            return CommunityProgrammeErrors.AlreadyApplied with
             {
-                VolunteerApplicationStatus.Waitlisted => "You are on the waiting list.",
-                VolunteerApplicationStatus.Approved => "You are already taking part.",
-                _ => "You have already applied."
+                Description = existing.Status switch
+                {
+                    VolunteerApplicationStatus.Waitlisted => "You are on the waiting list.",
+                    VolunteerApplicationStatus.Approved => "You are already taking part.",
+                    _ => "You have already applied."
+                }
             };
         }
 
         if (!opportunity.AcceptsApplications)
         {
-            return opportunity.Status switch
+            return CommunityProgrammeErrors.OpportunityNotOpen with
             {
-                VolunteerOpportunityStatus.Draft => "This opportunity has not opened yet.",
-                VolunteerOpportunityStatus.Cancelled => "This opportunity was cancelled.",
-                VolunteerOpportunityStatus.Completed => "This opportunity has finished.",
-                _ => "This opportunity has closed to new applications."
+                Description = opportunity.Status switch
+                {
+                    VolunteerOpportunityStatus.Draft => "This opportunity has not opened yet.",
+                    VolunteerOpportunityStatus.Cancelled => "This opportunity was cancelled.",
+                    VolunteerOpportunityStatus.Completed => "This opportunity has finished.",
+                    _ => "This opportunity has closed to new applications."
+                }
             };
         }
 
         if (opportunity.ApplicationDeadline is { } deadline && deadline <= _clock.UtcNow)
         {
-            return "The deadline for applying has passed.";
+            return CommunityProgrammeErrors.ApplicationDeadlinePassed;
         }
 
         // A minimum age is a fact about a member the platform does not hold: nothing on this platform
         // stores or verifies a date of birth. Rather than assume, the organizer is told to check —
         // which is what the requirement was always going to mean in practice, and which is honest
         // about what the server knows.
-        if (opportunity.MinimumAge is { } age && CallerTier < AccessTier.Verified)
+        if (opportunity.MinimumAge is { } age && !_subjects.Current.IsVerified)
         {
-            return $"This opportunity is for volunteers aged {age} and over, and asks for a "
-                + "verified account.";
+            return CommunityProgrammeErrors.VerificationRequired(age);
         }
 
         return null;
     }
-
-    private AccessTier CallerTier =>
-        _currentUser.Claims.TryGetValue(PlatformClaimTypes.AccessTier, out var raw)
-            && Enum.TryParse<AccessTier>(raw, ignoreCase: true, out var tier)
-                ? tier
-                : AccessTier.Anonymous;
 }

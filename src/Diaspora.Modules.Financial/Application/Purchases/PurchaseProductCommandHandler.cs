@@ -241,7 +241,7 @@ public sealed class PurchaseProductCommandHandler
             Product = product,
             BuyerUserId = buyerUserId,
             Subject = subject,
-            AccessTier = _authorization.Claim("access_tier"),
+            AccessTier = _authorization.Tier,
             IsVerified = _authorization.Has(FinancialPermissions.PurchasesCreate),
             CountryCode = command.CountryCode,
             SubscriptionPlanCode = subscription?.PlanCode,

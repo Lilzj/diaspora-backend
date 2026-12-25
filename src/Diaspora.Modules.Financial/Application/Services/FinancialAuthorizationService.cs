@@ -1,3 +1,5 @@
+using Diaspora.Contracts.Authorization;
+using Diaspora.Platform.Authorization;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -15,8 +17,13 @@ namespace Diaspora.Modules.Financial.Application.Services;
 public sealed class FinancialAuthorizationService
 {
     private readonly ICurrentUser _currentUser;
+    private readonly IAuthorizationSubjectAccessor _subjects;
 
-    public FinancialAuthorizationService(ICurrentUser currentUser) => _currentUser = currentUser;
+    public FinancialAuthorizationService(ICurrentUser currentUser, IAuthorizationSubjectAccessor subjects)
+    {
+        _currentUser = currentUser;
+        _subjects = subjects;
+    }
 
     /// <summary>The caller, or a failure that maps to 401.</summary>
     public Result<Guid> RequireUserId()
@@ -37,7 +44,10 @@ public sealed class FinancialAuthorizationService
     public bool Has(string permission) =>
         _currentUser.Permissions.Contains(permission, StringComparer.Ordinal);
 
-    /// <summary>A claim the caller's token carries, or null.</summary>
-    public string? Claim(string name) =>
-        _currentUser.Claims.TryGetValue(name, out var value) ? value : null;
+    /// <summary>
+    /// Where the caller sits on the platform's ladder. Nowhere while their account is restricted, which
+    /// is how the platform's own tier gate treats them.
+    /// </summary>
+    public AccessTier Tier =>
+        _subjects.Current is { IsRestricted: false } subject ? subject.Tier : AccessTier.Anonymous;
 }

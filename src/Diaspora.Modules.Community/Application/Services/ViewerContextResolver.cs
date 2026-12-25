@@ -102,7 +102,6 @@ public sealed class ViewerContextResolver
             UserId = userId,
             IsVerified = trustLevel >= Diaspora.Platform.Services.Models.TrustLevel.Verified,
             TrustLevel = (int)trustLevel,
-            Tier = ResolveTier(),
             VerifiedCountries = residencies
                 .Where(residency => residency.IsVerified)
                 .Select(residency => residency.CountryCode)
@@ -160,14 +159,6 @@ public sealed class ViewerContextResolver
 
         return levels;
     }
-
-    private int ResolveTier() =>
-        _currentUser.Claims.TryGetValue(
-            Diaspora.Contracts.Authorization.PlatformClaimTypes.AccessTier, out var raw)
-        && Enum.TryParse<Diaspora.Contracts.Authorization.AccessTier>(
-            raw, ignoreCase: true, out var tier)
-            ? (int)tier
-            : 0;
 
     private async Task<T> SafeAsync<T>(Func<Task<T>> call, T fallback, string what)
     {
