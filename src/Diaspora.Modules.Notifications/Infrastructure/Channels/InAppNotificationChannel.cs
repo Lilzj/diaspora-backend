@@ -8,7 +8,8 @@ namespace Diaspora.Modules.Notifications.Infrastructure.Channels;
 /// The inbox.
 /// <para>
 /// <b>It writes nothing, and that is correct rather than a shortcut.</b> The message is already in
-/// the member's inbox — writing it there is what creating a notification means — so the in-app
+/// the member's inbox — it is there from the moment it is written, or for a reminder from the moment
+/// <c>NotificationDeliveryRunner</c> lets it arrive, just before this runs — so the in-app
 /// "delivery" is the acknowledgement that it is readable. Modelling it as a channel anyway is what
 /// makes the rest of the module uniform: preferences, quiet hours, digests, analytics and the
 /// delivery record all work the same way for the inbox as for push, and no code anywhere says

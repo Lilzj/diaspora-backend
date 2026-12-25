@@ -39,7 +39,9 @@ public static class NotificationStatusTransitions
 
     public static bool CanTransition(NotificationStatus from, NotificationStatus to)
     {
-        if (from == to)
+        // Nothing happens to a message nobody has yet, its expiry included. It arrives first, and only
+        // Notification.Arrive says when.
+        if (from == to || from == NotificationStatus.Scheduled)
         {
             return false;
         }

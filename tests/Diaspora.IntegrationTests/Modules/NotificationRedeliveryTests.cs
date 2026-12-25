@@ -434,7 +434,7 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         var reminders = (await MessagesForAsync(_person))
             .Where(message => message.RuleKey == "jobs.interview.reminder").ToList();
 
-        reminders.Should().HaveCount(2).And.OnlyContain(message => !message.IsExpired);
+        reminders.Should().HaveCount(2).And.OnlyContain(message => !message.IsExpired && !message.IsDeleted);
         RemindersWaiting(reminders).Should().ContainSingle();
     }
 
@@ -451,7 +451,7 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
     /// <summary>When each reminder is due that was not taken back and has not come yet.</summary>
     private static List<DateTimeOffset> RemindersWaiting(IEnumerable<Notification> messages) =>
         [.. messages
-            .Where(message => message.RuleKey == "jobs.interview.reminder" && !message.IsExpired)
+            .Where(message => message.RuleKey == "jobs.interview.reminder" && !message.IsDeleted)
             .Select(message => message.Deliveries
                 .Single(delivery => delivery.Channel == NotificationChannelKind.InApp).DeliverAfter)
             .Where(due => due > Now.AddHours(1))];

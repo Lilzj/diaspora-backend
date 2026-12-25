@@ -110,6 +110,14 @@ public sealed class NotificationDeliveryRunner
         var now = _clock.UtcNow;
         var attempted = 0;
 
+        // A reminder is in the inbox and on the badge before anything is sent. An app in use reads both again the
+        // moment it is told, and a server that stops in between leaves an ordinary message for the next pass.
+        if (notification.Arrive(now))
+        {
+            _notifications.Update(notification);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
         foreach (var delivery in notification.Deliveries.ToList())
         {
             if (delivery.IsTerminal
