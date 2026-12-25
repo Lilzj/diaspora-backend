@@ -193,7 +193,6 @@ public sealed class VisibilityService : ICommunityVisibilityService
             ViewerHierarchyPath = viewer.HierarchyPath,
             ViewerFollowsAuthor = viewer.FollowedMemberIds.Contains(authorId),
             IsBlocked = viewer.BlockedMemberIds.Contains(authorId),
-            ViewerTier = viewer.Tier,
             ContentCountryCode = contentCountryCode,
             ContentAreaId = contentAreaId,
             ContentHierarchyPath = contentHierarchyPath,
