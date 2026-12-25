@@ -84,9 +84,11 @@ public sealed class NotificationRepository
     {
         ArgumentNullException.ThrowIfNull(filter);
 
+        // Whatever the scope, one that waits for its moment is not in the inbox yet.
         var query = Notifications
             .AsNoTracking()
-            .Where(notification => notification.RecipientUserId == filter.RecipientUserId);
+            .Where(notification => notification.RecipientUserId == filter.RecipientUserId)
+            .Where(notification => notification.Status != NotificationStatus.Scheduled);
 
         query = ApplyScope(query, filter);
         query = ApplyFilters(query, filter);
@@ -315,8 +317,10 @@ public sealed class NotificationRepository
             .ToListAsync(cancellationToken);
 
     /// <summary>
-    /// A moment still to come on the inbox's own delivery is what says "scheduled": quiet hours hold back a push
-    /// and never the inbox. Deferred alone says nothing. Every message is, between being written and being sent.
+    /// What nobody has yet still waits, even when its moment has just gone by and no sweep has been since. One planned
+    /// before 25 Dec 2026 has no status of its own. A moment still to come on the inbox's own delivery is what says so
+    /// there: quiet hours hold back a push and never the inbox. Deferred alone says nothing. Every message is, between
+    /// being written and being sent.
     /// </summary>
     public async Task<IReadOnlyList<Notification>> ListScheduledAsync(
         UserId recipientUserId,
@@ -330,10 +334,11 @@ public sealed class NotificationRepository
             .Include(notification => notification.Deliveries)
             .Where(notification => notification.RecipientUserId == recipientUserId)
             .Where(notification => notification.GroupKey == deduplicationKey)
-            .Where(notification => notification.Deliveries.Any(delivery =>
-                delivery.Channel == NotificationChannelKind.InApp
-                && delivery.Status == DeliveryStatus.Deferred
-                && delivery.DeliverAfter > asOf))
+            .Where(notification => notification.Status == NotificationStatus.Scheduled
+                || notification.Deliveries.Any(delivery =>
+                    delivery.Channel == NotificationChannelKind.InApp
+                    && delivery.Status == DeliveryStatus.Deferred
+                    && delivery.DeliverAfter > asOf))
             .ToListAsync(cancellationToken);
     }
 
@@ -455,7 +460,8 @@ public sealed class NotificationRepository
 
         var mine = Notifications
             .AsNoTracking()
-            .Where(notification => notification.RecipientUserId == recipientUserId);
+            .Where(notification => notification.RecipientUserId == recipientUserId)
+            .Where(notification => notification.Status != NotificationStatus.Scheduled);
 
         var unread = await mine
             .CountAsync(notification => UnreadStatuses.Contains(notification.Status), cancellationToken);

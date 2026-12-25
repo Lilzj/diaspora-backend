@@ -111,6 +111,11 @@ public sealed class AggregateSurfaceArchitectureTests
         // 971 until 22 Dec 2026 (PR 6), when an erasure needed to take the organiser's name, contact details and
         // pictures off a fundraiser people had given to (NamesOrganizer, ForgetOrganizer).
         ("Campaign", 1028),
+        // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
+        // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
+        // waiting had to be taken back because the interview it was about was cancelled (CallOff). 874 until
+        // 25 Dec 2026, when a reminder stopped being in the inbox before its day (IsScheduled, Arrive).
+        ("Notification", 947),
         // Under the ceiling until 23 Dec 2026, when part of an approval became a decision of its own
         // (PartiallyApprove), and an erasure needed to take what the member sent off a check that stays
         // (WasEverGranted, ForgetWhatWasSent, DropAppeal, ForgetReviewer). 840 until later that day, when a reviewer
@@ -118,10 +123,6 @@ public sealed class AggregateSurfaceArchitectureTests
         // question and a withdrawal began to keep the note for the team (Reject, RequestMoreInformation, Revoke).
         ("VerificationRequest", 926),
         ("CandidateProfile", 906),
-        // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
-        // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
-        // waiting had to be taken back because the interview it was about was cancelled (CallOff).
-        ("Notification", 874),
         // 851 until 21 Dec 2026, when an erasure needed a way to turn a mention of an erased member in
         // somebody else's post back into the text that was typed (ForgetMentionOf).
         ("CommunityPost", 873),

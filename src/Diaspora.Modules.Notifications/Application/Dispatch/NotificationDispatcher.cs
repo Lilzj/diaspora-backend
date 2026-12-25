@@ -292,7 +292,8 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         }
 
         var notification = Build(
-            id, rule, trigger, recipient, template, rendered.Value, source, priority, now);
+            id, rule, trigger, recipient, template, rendered.Value, source, priority,
+            waitsUntil: scheduledFor > now ? scheduledFor : null);
 
         if (notification.IsFailure)
         {
@@ -366,7 +367,10 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             cancellationToken);
     }
 
-    /// <summary>Assembles the aggregate from the rendered words.</summary>
+    /// <summary>
+    /// Assembles the aggregate from the rendered words. One that waits for its moment is kept as long after it as
+    /// any other message is kept after it is written.
+    /// </summary>
     private Result<Notification> Build(
         NotificationId id,
         NotificationRule rule,
@@ -376,7 +380,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         RenderedTemplate rendered,
         NotificationSource source,
         NotificationPriority priority,
-        DateTimeOffset now)
+        DateTimeOffset? waitsUntil)
     {
         var content = NotificationContent.Create(
             rendered.Title,
@@ -405,8 +409,9 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             // The fact's own moment, not the delivery's. An outbox row delivered ten minutes late
             // must not sort above messages that genuinely arrived after it.
             trigger.OccurredAt,
-            retention > TimeSpan.Zero ? trigger.OccurredAt.Add(retention) : null,
-            trigger.GroupKey ?? source.DeduplicationKey);
+            retention > TimeSpan.Zero ? (waitsUntil ?? trigger.OccurredAt).Add(retention) : null,
+            trigger.GroupKey ?? source.DeduplicationKey,
+            isScheduled: waitsUntil is not null);
 
         if (notification.IsFailure)
         {

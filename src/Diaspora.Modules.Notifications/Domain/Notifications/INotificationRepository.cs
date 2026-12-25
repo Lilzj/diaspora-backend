@@ -59,7 +59,7 @@ public interface INotificationRepository
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// A member's messages about one subject whose moment had not come by <paramref name="asOf"/>: the reminders a
+    /// A member's messages about one subject that had not reached them by <paramref name="asOf"/>: the reminders a
     /// scheduled rule left waiting, under the key they were created with (22 Dec 2026).
     /// </summary>
     Task<IReadOnlyList<Notification>> ListScheduledAsync(

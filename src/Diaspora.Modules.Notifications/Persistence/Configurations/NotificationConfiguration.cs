@@ -89,6 +89,7 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         builder.Ignore(notification => notification.IsUnread);
         builder.Ignore(notification => notification.IsArchived);
         builder.Ignore(notification => notification.IsExpired);
+        builder.Ignore(notification => notification.IsScheduled);
         builder.Ignore(notification => notification.IsLive);
     }
 
