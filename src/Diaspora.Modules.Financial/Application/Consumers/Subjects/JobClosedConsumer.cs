@@ -1,7 +1,6 @@
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Enums;
-using Diaspora.Modules.Financial.Domain.Placements;
-using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Logging;
 using Diaspora.Contracts.Jobs.V1.Events;
 
@@ -10,13 +9,8 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Subjects;
 /// <summary>Ends placements over a closed job posting.</summary>
 public sealed class JobClosedConsumer : SubjectRetirementConsumer<JobClosedIntegrationEvent>
 {
-    public JobClosedConsumer(
-        IPlacementRepository placements,
-        IPlacementFacts placementFacts,
-        IUnitOfWork unitOfWork,
-        IClock clock,
-        ILogger<JobClosedConsumer> logger)
-        : base(placements, placementFacts, unitOfWork, clock, logger)
+    public JobClosedConsumer(PlacementSettlement settlement, IUnitOfWork unitOfWork, ILogger<JobClosedConsumer> logger)
+        : base(settlement, unitOfWork, logger)
     {
     }
 

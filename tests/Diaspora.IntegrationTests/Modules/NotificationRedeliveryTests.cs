@@ -587,6 +587,7 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         ModerationActionTakenIntegrationEvent action => action with { Outcome = "Remove" },
         OfferAnsweredIntegrationEvent answer => answer with { Status = "Withdrawn" },
         OfferRejectedIntegrationEvent offer => offer with { Status = "Withdrawn" },
+        PlacementActivatedIntegrationEvent placement => placement with { IsRenewal = false },
         ProgrammeMembershipStatusChangedIntegrationEvent membership => membership with { CurrentStatus = "Approved" },
         RefundRequestDecidedIntegrationEvent decision => decision with { Decision = "Approved" },
         SubscriptionActivatedIntegrationEvent subscription => subscription with { IsRenewal = false },

@@ -190,6 +190,30 @@ public sealed class FinancialNotificationTemplateContributor : INotificationTemp
 
         yield return new NotificationTemplateSeed
         {
+            Key = NotificationTemplateKeys.PlacementNotStarted,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/wallet/placements/{placementid}",
+            Description = "A purchased placement ended before its first day.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "kind", Sample = "Boost" },
+                new TemplateVariableSeed { Name = "placementid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your {kind} will not start",
+                    Body = "Your {kind} was cancelled before its first day, so it will not start.",
+                    ShortBody = "Your {kind} was cancelled before its first day."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
             Key = NotificationTemplateKeys.DonationReceipt,
             CategoryKey = NotificationCategoryKeys.Billing,
             Priority = NotificationPriority.Normal,
