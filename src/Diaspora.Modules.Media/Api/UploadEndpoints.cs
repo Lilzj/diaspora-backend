@@ -18,8 +18,9 @@ namespace Diaspora.Modules.Media.Api;
 /// finishing registration; uploading a video opens at verified because half a gigabyte of
 /// storage plus a transcode is a real cost. A single <c>media.upload</c> policy would have to
 /// pick one of those, and either choice is wrong for the other case. So the routes carry the
-/// broadest policy and the handler enforces the kind-specific one — which is also what lets
-/// the error name the tier a member needs to reach.
+/// broadest policy and the handler enforces the kind-specific one, through
+/// <see cref="Application.Services.MediaKindGate"/> — which is also what lets the error name the
+/// tier a member needs to reach.
 /// </para>
 /// </summary>
 internal static class UploadEndpoints

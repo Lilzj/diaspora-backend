@@ -18,7 +18,9 @@ public static class MediaPermissions
     /// <summary>Upload an image. The onboarding capability: avatars, covers, listing photos.</summary>
     public const string UploadImage = "media:upload:image";
 
-    /// <summary>Upload a document. Verification evidence, org paperwork, message attachments.</summary>
+    /// <summary>
+    /// Upload a document, or an archive of them. Verification evidence, org paperwork, message attachments.
+    /// </summary>
     public const string UploadDocument = "media:upload:document";
 
     /// <summary>Upload audio. Voice notes.</summary>
