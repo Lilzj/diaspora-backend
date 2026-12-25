@@ -296,8 +296,11 @@ public interface IAutomationReminderRepository
     Task<IReadOnlyList<AutomationReminder>> ListForSubjectAsync(
         UserId memberId, string subjectKind, Guid subjectId, CancellationToken cancellationToken = default);
 
-    /// <summary>Every pending reminder on a subject, so an event that moved can move them all.</summary>
-    Task<IReadOnlyList<AutomationReminder>> ListPendingBySubjectAsync(
+    /// <summary>
+    /// Every reminder on a subject that can still be sent (<see cref="AutomationReminder.IsOpen"/>), so an event
+    /// that moved can move them all.
+    /// </summary>
+    Task<IReadOnlyList<AutomationReminder>> ListOpenBySubjectAsync(
         Guid subjectId, CancellationToken cancellationToken = default);
 
     /// <summary>Every pending reminder one member has, whatever it is about.</summary>

@@ -1,3 +1,4 @@
+using Diaspora.Modules.Automation.Domain.Catalog;
 using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Identifiers;
 using Diaspora.SharedKernel.Identity;
@@ -235,7 +236,20 @@ public sealed class AutomationReminder : AggregateRoot<AutomationReminderId>
 
     public DateTimeOffset? SentAt { get; private set; }
 
+    /// <summary>
+    /// Why it was not sent: what went wrong, or one of the two reasons below. One that was cancelled without a
+    /// reason stays cancelled.
+    /// </summary>
     public string? FailureReason { get; private set; }
+
+    /// <summary>
+    /// The two reasons for which the platform cancels one, and by which it finds it again. They are in rows that
+    /// were written long ago, so their words stay as they are.
+    /// </summary>
+    internal const string SubjectWentAway = "What this was about is not there any more.";
+
+    /// <inheritdoc cref="SubjectWentAway"/>
+    internal const string DateCameTooNear = "The date came too near for this reminder.";
 
     /// <summary>
     /// The mandatory key on <c>(member, subject, offset, anchor)</c>.
@@ -360,12 +374,86 @@ public sealed class AutomationReminder : AggregateRoot<AutomationReminderId>
 
     private static string Cap(string value) => value.Length <= 300 ? value : value[..300];
 
-    public void Cancel()
+    /// <summary>
+    /// Its member does not want it any more. Nothing that becomes of the subject brings it back: only they do, or
+    /// an automation of theirs.
+    /// </summary>
+    public void Cancel() => CancelBecause(null);
+
+    /// <summary>
+    /// What it was about is not there any more. It is cancelled, and set again when that comes back.
+    /// <para>
+    /// The reminder of an offer is not. A sale ends the offers on a listing, and when the listing is back, nothing
+    /// that is heard here says that one of them is still open.
+    /// </para>
+    /// </summary>
+    /// <returns>Whether this changed anything.</returns>
+    public bool LoseSubject()
+    {
+        if (!IsOpen || HasLostSubject)
+        {
+            return false;
+        }
+
+        CancelBecause(AutomationSubjectKinds.HasDateOfItsOwn(SubjectKind) ? null : SubjectWentAway);
+        return true;
+    }
+
+    /// <summary>
+    /// The date that this one counts back from, when its subject has these.
+    /// <para>
+    /// An offer is found by its listing and runs out on a day of its own, so that one keeps the date it has.
+    /// </para>
+    /// </summary>
+    public DateTimeOffset DateOf(DateTimeOffset start, DateTimeOffset? end) =>
+        AutomationSubjectKinds.HasDateOfItsOwn(SubjectKind) ? SubjectMoment
+        : Anchor == "end" ? end ?? start
+        : start;
+
+    /// <summary>
+    /// Goes by the date that its subject has now, as long before it as its member asked.
+    /// <para>
+    /// One whose time has gone by then is cancelled rather than sent: a "starts in an hour" that arrives after it
+    /// started is worse than silence, and its member can see that it was cancelled. It is set again when the date
+    /// is put off. One that waits for this very date is left alone, though it can be due already: it goes out
+    /// with the next sweep.
+    /// </para>
+    /// </summary>
+    /// <returns>Whether this changed anything.</returns>
+    public bool GoBy(DateTimeOffset moment, DateTimeOffset now)
+    {
+        if (!IsOpen || (IsPending && SubjectMoment == moment))
+        {
+            return false;
+        }
+
+        var dueAt = moment.AddMinutes(-OffsetMinutes);
+
+        if (dueAt > now)
+        {
+            Reschedule(moment, dueAt);
+            return true;
+        }
+
+        if (IsCancelledBecause(DateCameTooNear))
+        {
+            return false;
+        }
+
+        CancelBecause(DateCameTooNear);
+        return true;
+    }
+
+    private void CancelBecause(string? reason)
     {
         State = AutomationReminderState.Cancelled;
         ScheduledFor = null;
+        FailureReason = reason;
         Revision++;
     }
+
+    private bool IsCancelledBecause(string reason) =>
+        State == AutomationReminderState.Cancelled && FailureReason == reason;
 
     /// <summary>
     /// Moves the reminder because the subject moved.
@@ -385,4 +473,13 @@ public sealed class AutomationReminder : AggregateRoot<AutomationReminderId>
 
     public bool IsPending => State is AutomationReminderState.Configured
         or AutomationReminderState.Scheduled;
+
+    /// <summary>Whether it was cancelled because what it is about went away.</summary>
+    public bool HasLostSubject => IsCancelledBecause(SubjectWentAway);
+
+    /// <summary>
+    /// Whether it can still be sent without anybody asking for it again. It waits for its time, for its subject to
+    /// come back, or for a date that leaves time for it.
+    /// </summary>
+    public bool IsOpen => IsPending || HasLostSubject || IsCancelledBecause(DateCameTooNear);
 }

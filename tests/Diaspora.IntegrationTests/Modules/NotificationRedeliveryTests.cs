@@ -242,6 +242,31 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
             Sample<AutomationDeliveryRequestedIntegrationEvent>() with { RunId = run, RecipientUserId = owner };
     }
 
+    /// <summary>
+    /// An event at seven is put off to a quarter to eight after its reminder went out. The same reminder is set
+    /// again and is due within the hour. A message that arrives twice is still one.
+    /// </summary>
+    [Fact]
+    public async Task A_reminder_that_is_set_again_is_a_second_entry_within_the_hour_too()
+    {
+        var reminder = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        var (first, second) = (Due(), Due());
+
+        await DeliverAsync<AutomationNotificationConsumer>(first, first, second);
+
+        (await MessagesForAsync(member)).Should().HaveCount(2);
+
+        AutomationDeliveryRequestedIntegrationEvent Due() =>
+            Sample<AutomationDeliveryRequestedIntegrationEvent>() with
+            {
+                RunId = Guid.Empty,
+                ActionId = reminder,
+                RecipientUserId = member,
+                Audience = AutomationNotificationKeys.ReminderAudience
+            };
+    }
+
     // ── A second change within the hour ─────────────────────────────────────────────────────────
 
     /// <summary>
