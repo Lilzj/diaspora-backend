@@ -221,8 +221,8 @@ public sealed class CommunityLifeStaffBoundaryTests : PooledIdentityTestBase
 
         var (staffId, staff) = await SignInAsRoleAsync("Moderator");
 
-        // The owner publishes it, which inviting needs, and invites the member of staff as an ordinary
-        // moderator of the body. They accept: from here on they belong to it, with a role.
+        // The owner publishes it, which inviting needs, and invites the member of staff as an
+        // administrator of the body. They accept: from here on they belong to it, with a role.
         Api.Authenticate(owner);
 
         await DataAsync(await HttpClient.PostAsJsonAsync(
@@ -230,7 +230,7 @@ public sealed class CommunityLifeStaffBoundaryTests : PooledIdentityTestBase
 
         var invitation = await DataAsync(await HttpClient.PostAsJsonAsync(
             $"{Root}/organizations/{organizationId}/members/invitations",
-            new { memberUserId = staffId, role = "Moderator" },
+            new { memberUserId = staffId, role = "Administrator" },
             JsonOptions));
 
         var membershipId = invitation.GetProperty("membershipId").GetGuid();
@@ -251,7 +251,7 @@ public sealed class CommunityLifeStaffBoundaryTests : PooledIdentityTestBase
                 new { memberUserId = target.User.Id, role = "Owner" },
                 JsonOptions))
             .StatusCode.Should().Be(
-                HttpStatusCode.Forbidden, "a moderator of the body cannot manufacture an owner");
+                HttpStatusCode.Forbidden, "an administrator of the body cannot manufacture an owner");
 
         (await HttpClient.PostAsJsonAsync(
                 $"{Root}/organizations/{organizationId}/members/invitations",
