@@ -233,7 +233,7 @@ public sealed class CommunityLifeWaitingListTests : PooledIdentityTestBase
             return queue.ConvertAll(answer => answer.Id.Value);
         });
 
-    private Task LimitAsync(World world, string route, int? limit) => route switch
+    private static Task LimitAsync(World world, string route, int? limit) => route switch
     {
         "limit" => world.Organiser.SaveEventAsync(HttpMethod.Put, $"{world.Date}/capacity", new { capacity = limit }),
         "event" => world.Organiser.SaveEventAsync(HttpMethod.Patch, $"{world.Date}", new { capacity = limit }),

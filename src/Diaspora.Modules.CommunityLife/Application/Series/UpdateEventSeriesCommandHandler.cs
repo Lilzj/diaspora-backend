@@ -64,6 +64,7 @@ public sealed class UpdateEventSeriesCommandHandler
     private readonly CommunityLifeNeighborhoodResolver _neighborhoods;
     private readonly EventSeriesExpansionService _expansion;
     private readonly EventCancellationService _cancellations;
+    private readonly WaitlistPromotionService _waitlist;
     private readonly EventSeriesReadContext _read;
     private readonly IClock _clock;
 
@@ -76,6 +77,7 @@ public sealed class UpdateEventSeriesCommandHandler
         CommunityLifeNeighborhoodResolver neighborhoods,
         EventSeriesExpansionService expansion,
         EventCancellationService cancellations,
+        WaitlistPromotionService waitlist,
         EventSeriesReadContext read,
         IClock clock)
     {
@@ -87,6 +89,7 @@ public sealed class UpdateEventSeriesCommandHandler
         _neighborhoods = neighborhoods;
         _expansion = expansion;
         _cancellations = cancellations;
+        _waitlist = waitlist;
         _read = read;
         _clock = clock;
     }
@@ -141,26 +144,14 @@ public sealed class UpdateEventSeriesCommandHandler
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await ReleasePlacesAsync(applied.Value, cancellationToken);
+
+        // After the save, as calling off one event does it.
+        foreach (var occurrenceId in applied.Value)
+        {
+            await _cancellations.ReleaseAllAsync(occurrenceId, _unitOfWork, _clock.UtcNow, cancellationToken);
+        }
 
         return Result.Success(await _read.ToResponseAsync(series, cancellationToken));
-    }
-
-    /// <summary>
-    /// Gives back the places on the dates that were called off, as calling off one event does. After the
-    /// save, and a page at a time with each saved before the next is read.
-    /// </summary>
-    private async Task ReleasePlacesAsync(
-        IReadOnlyList<CommunityEventId> calledOff, CancellationToken cancellationToken)
-    {
-        foreach (var occurrenceId in calledOff)
-        {
-            while (await _cancellations.ReleaseNextAsync(
-                occurrenceId, _clock.UtcNow, cancellationToken) > 0)
-            {
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-            }
-        }
     }
 
     /// <summary>
@@ -256,6 +247,7 @@ public sealed class UpdateEventSeriesCommandHandler
             }
 
             changed.Add(nameof(CommunityEvent.Capacity));
+            await _waitlist.PromoteAsync(occurrence, _clock.UtcNow, cancellationToken: cancellationToken);
         }
 
         var relocated = await RelocateAsync(occurrence, request, caller, cancellationToken);
@@ -472,6 +464,11 @@ public sealed class UpdateEventSeriesCommandHandler
             {
                 _events.Update(occurrence);
                 affected++;
+
+                if (NamesCapacity(request))
+                {
+                    await _waitlist.PromoteAsync(occurrence, now, cancellationToken: cancellationToken);
+                }
             }
         }
 

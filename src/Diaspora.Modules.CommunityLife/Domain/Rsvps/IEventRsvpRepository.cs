@@ -27,14 +27,14 @@ public interface IEventRsvpRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The waiting list, in the order people joined it.
+    /// A page of the waiting list, in the order people joined it, behind the first <paramref name="skip"/>.
     /// <para>
     /// Order matters and is the whole point: promoting whoever the database returned first would
     /// make a waiting list a lottery.
     /// </para>
     /// </summary>
     Task<IReadOnlyList<EventRsvp>> FindWaitlistAsync(
-        CommunityEventId eventId, int limit, CancellationToken cancellationToken = default);
+        CommunityEventId eventId, int skip, int limit, CancellationToken cancellationToken = default);
 
     /// <summary>Every live response to an event. The completion sweep's work list, batched.</summary>
     Task<IReadOnlyList<EventRsvp>> FindLiveAsync(
