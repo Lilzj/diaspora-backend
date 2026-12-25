@@ -128,6 +128,21 @@ public sealed class AutomationEngine
     public async Task ObserveAsync(
         AutomationTriggerContext context, CancellationToken cancellationToken = default)
     {
+        foreach (var automation in await ListMatchingAsync(context, cancellationToken))
+        {
+            await RunOneAsync(
+                automation, context, AutomationRunReason.DomainEvent, isSimulated: false,
+                cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Every automation that matches one observed fact, the oldest first. For the sweep, which runs each of
+    /// them with <see cref="RunOneAsync"/> in a scope of its own.
+    /// </summary>
+    public async Task<IReadOnlyList<AutomationDefinition>> ListMatchingAsync(
+        AutomationTriggerContext context, CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(context);
 
         // B24-G20: counted before anything can decide not to run, so "the fact never arrived" and
@@ -141,7 +156,7 @@ public sealed class AutomationEngine
         {
             // A consumer built a context for a trigger the catalogue does not offer. Not an error to
             // shout about — a catalogue can shrink — but nothing runs.
-            return;
+            return [];
         }
 
         if (context.ChainDepth > _options.Value.MaximumChainDepth)
@@ -153,26 +168,19 @@ public sealed class AutomationEngine
                 "AutomationDefinition chain {ChainId} reached depth {Depth} and was refused.",
                 context.ChainId, context.ChainDepth);
 
-            return;
+            return [];
         }
 
         var candidates = await _automations.ListRunnableForTriggerAsync(
             context.TriggerKey, context.ConcernedOwnerIds, cancellationToken);
 
-        if (candidates.Count == 0)
+        if (candidates.Count > 0)
         {
-            return;
+            AutomationTelemetry.Triggered.Add(
+                1, new KeyValuePair<string, object?>("trigger", context.TriggerKey));
         }
 
-        AutomationTelemetry.Triggered.Add(
-            1, new KeyValuePair<string, object?>("trigger", context.TriggerKey));
-
-        foreach (var automation in candidates)
-        {
-            await RunOneAsync(
-                automation, context, AutomationRunReason.DomainEvent, isSimulated: false,
-                cancellationToken);
-        }
+        return candidates;
     }
 
     /// <summary>
@@ -367,8 +375,11 @@ public sealed class AutomationEngine
             // instrumented failure kinds came to look like the only two that ever happened.
             if (!isSimulated)
             {
-                await PersistAsync(rule, run, now, cancellationToken);
+                // One save for all of it. A run that was kept is not run again, so a rule that was still to be
+                // switched off would stay on, and nobody would be told.
+                await StageAsync(rule, run, now, cancellationToken);
                 await FlagAsync(rule, AuthorityLostReason, disable: true, now, cancellationToken);
+                await SaveAsync(cancellationToken);
             }
 
             return run;
@@ -584,10 +595,21 @@ public sealed class AutomationEngine
     private async Task PersistAsync(
         AutomationDefinition automation, AutomationRun run, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        await StageAsync(automation, run, now, cancellationToken);
+        await SaveAsync(cancellationToken);
+    }
+
+    /// <summary>The run and its report. Staged, and saved by the caller.</summary>
+    private async Task StageAsync(
+        AutomationDefinition automation, AutomationRun run, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         _runs.Add(run);
 
         await _reporter.ReportAsync(run, automation, now, cancellationToken);
+    }
 
+    private async Task SaveAsync(CancellationToken cancellationToken)
+    {
         try
         {
             await _runs.SaveChangesAsync(cancellationToken);
@@ -599,6 +621,7 @@ public sealed class AutomationEngine
         }
     }
 
+    /// <summary>Marks a rule for whoever can put it right, and has them told. Staged, and saved by the caller.</summary>
     private async Task FlagAsync(
         AutomationDefinition automation,
         string reason,
@@ -615,8 +638,6 @@ public sealed class AutomationEngine
             AutomationTelemetry.Tags.Change.Flagged, automation.OwnerKind.ToString());
 
         await AnnounceAsync(automation, reason, disable, now, cancellationToken);
-
-        await _automations.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>Asks for the people who can put it right to be told. Staged, and saved by the caller.</summary>

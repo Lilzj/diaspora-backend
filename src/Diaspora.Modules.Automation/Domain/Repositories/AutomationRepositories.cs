@@ -253,6 +253,9 @@ public interface IAutomationOccurrenceRepository
 /// </summary>
 public interface IAutomationSubjectHorizonRepository
 {
+    Task<AutomationSubjectHorizon?> GetAsync(
+        AutomationSubjectHorizonId id, CancellationToken cancellationToken = default);
+
     /// <summary>The uniqueness read on <c>(TriggerKey, SubjectId)</c>.</summary>
     Task<AutomationSubjectHorizon?> FindAsync(
         string triggerKey, Guid subjectId, CancellationToken cancellationToken = default);
