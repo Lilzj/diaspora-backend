@@ -1,10 +1,14 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.Contracts.CommunityLife.V1.Events;
+using Diaspora.Contracts.Events;
 using Diaspora.Contracts.Moderation.V1;
+using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.IntegrationTests.Recommendations;
+using Diaspora.Platform.Messaging;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Diaspora.IntegrationTests.Modules;
@@ -16,6 +20,10 @@ namespace Diaspora.IntegrationTests.Modules;
 /// Nothing said that an organization had been edited. One that was renamed, that moved or that had another logo went on
 /// being suggested as it was on the day it was published. The new picture of an event was suggested after the event's
 /// next edit, and not before.
+/// </para>
+/// <para>
+/// Whom an event is suggested to follows its edits since 25 Dec 2026. One that was not free any more went on being
+/// suggested to people who look for what is free.
 /// </para>
 /// </summary>
 [Collection(DiscoveryCollection.Name)]
@@ -97,6 +105,86 @@ public sealed class CommunityLifeSuggestionsFollowEditsTests
             scene, organization, new { organizationTypeKey = "student-society", languages = new[] { "French" } });
 
         (await MatchedByAsync(organization)).Should().BeEquivalentTo("student-society", "french");
+    }
+
+    // ── Whom an event is suggested to ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// And by what it was before, once that edit is taken back. Neither makes it any newer.
+    /// </summary>
+    [Theory]
+    [InlineData("its category", "student", "volunteer", "inperson", "free")]
+    [InlineData("not free", "cultural", "inperson")]
+    [InlineData("for families", "cultural", "inperson", "free", "family-friendly")]
+    [InlineData("for children", "cultural", "inperson", "free", "family-friendly", "child-friendly")]
+    [InlineData("for students", "cultural", "inperson", "free", "student-focused")]
+    [InlineData("online", "cultural", "online", "free")]
+    [InlineData("several things", "student", "volunteer", "inperson", "student-focused")]
+    public async Task An_event_is_matched_by_what_it_is_now(string what, params string[] now)
+    {
+        var scene = await SceneAsync(Events);
+        var gathering = await PublishedAsync(scene);
+        string[] before = ["cultural", "inperson", "free"];
+        (await MatchedByAsync(gathering)).Should().BeEquivalentTo(before);
+        var published = (await EntryAsync(gathering))!;
+
+        await ChangeAsync(scene, gathering, what);
+        (await MatchedByAsync(gathering)).Should().BeEquivalentTo(now);
+
+        await ChangeAsync(scene, gathering, what, back: true);
+        (await MatchedByAsync(gathering)).Should().BeEquivalentTo(before);
+
+        (await EntryAsync(gathering)).Should().BeEquivalentTo(
+            new { published.PublishedAt, published.SourceUpdatedAt, published.IsActive });
+    }
+
+    [Fact]
+    public async Task Whoever_looks_for_what_is_free_is_matched_with_an_event_only_while_it_is()
+    {
+        var scene = await SceneAsync(Events);
+        var gathering = await PublishedAsync(scene);
+        await LookForAsync(scene.Stranger, "free");
+        (await MatchesInterestsAsync(scene, gathering)).Should().BeTrue();
+
+        await EditAsync(scene, gathering, new { isFree = false });
+        (await MatchesInterestsAsync(scene, gathering)).Should().BeFalse();
+        (await MatchesInterestsAsync(scene, scene.Beside!)).Should().BeTrue("that one is still free");
+
+        await EditAsync(scene, gathering, new { isFree = true });
+        (await MatchesInterestsAsync(scene, gathering)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Such a message can still be waiting when a new version starts. It says what the card shows, and that it does not
+    /// say more is no reason to match the event by nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_message_from_before_an_edit_said_it_leaves_what_an_event_is_matched_by()
+    {
+        var scene = await SceneAsync(Events);
+        var gathering = await PublishedAsync(scene);
+        var before = (await MatchedByAsync(gathering)).ToList();
+        before.Should().NotBeEmpty();
+        var card = (await EntryAsync(gathering))!;
+
+        await SayAsync(new EventUpdatedIntegrationEvent
+        {
+            CommunityEventId = gathering.Id,
+            Title = "Renamed by an older version",
+            Slug = card.Slug!,
+            StartsAt = card.ExpiresAt!.Value.AddHours(-3),
+            EndsAt = card.ExpiresAt.Value,
+            TimeZoneId = "UTC",
+            IsMaterialChange = false,
+            AffectedAttendeeCount = 0,
+            UpdatedAt = DateTimeOffset.UtcNow,
+            IsListedPublicly = true,
+            CategoryKey = card.CategoryKey,
+            CountryCode = Country
+        });
+
+        (await MatchedByAsync(gathering)).Should().BeEquivalentTo(before);
+        (await EntryAsync(gathering))!.Title.Should().Be("Renamed by an older version");
     }
 
     // ── Pictures ────────────────────────────────────────────────────────────────────────────
@@ -234,6 +322,41 @@ public sealed class CommunityLifeSuggestionsFollowEditsTests
         await ShouldBeShownWithAsync(scene, gathering, cover);
     }
 
+    /// <summary>The edit is announced, because it concerns whoever is coming. What the event is now is left out.</summary>
+    [Theory]
+    [InlineData("made unlisted")]
+    [InlineData("hidden by staff")]
+    public async Task What_an_event_that_not_everybody_can_find_is_matched_by_is_said_once_they_can(string how)
+    {
+        var scene = await SceneAsync(Events);
+        var gathering = await PublishedAsync(scene);
+        var before = await MatchedByAsync(gathering);
+
+        await CloseAsync(scene, gathering, how);
+        await Factory.DrainOutboxAsync();
+        await ChangeAsync(scene, gathering, "several things");
+
+        var said = (await Factory.PendingOutboxAsync(limit: 1_000))
+            .Where(message => message.EventType.EndsWith(
+                    nameof(EventUpdatedIntegrationEvent), StringComparison.Ordinal)
+                && message.Payload.Contains(gathering.Id.ToString(), StringComparison.OrdinalIgnoreCase))
+            .Select(message => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(message.Payload)!)
+            .ToList();
+        said.Should().NotBeEmpty();
+        said.SelectMany(message => message)
+            .Where(field => field.Value.ValueKind != JsonValueKind.Null)
+            .Select(field => field.Key)
+            .Should().Contain("Title").And.NotContain(
+                ["Facets", "AttendanceMode", "IsFree", "IsFamilyFriendly", "IsChildFriendly", "IsStudentFocused"]);
+        (await MatchedByAsync(gathering)).Should().BeEquivalentTo(before);
+        (await SuggestedAsync(scene, gathering)).Should().BeNull();
+
+        await OpenAsync(scene, gathering, how);
+
+        (await MatchedByAsync(gathering)).Should().BeEquivalentTo("student", "volunteer", "inperson", "student-focused");
+        (await SuggestedAsync(scene, gathering)).Should().NotBeNull();
+    }
+
     // ── Who hears of it ─────────────────────────────────────────────────────────────────────
 
     /// <summary>Not whoever runs it, not somebody who belongs to it, and not somebody who does not.</summary>
@@ -325,6 +448,59 @@ public sealed class CommunityLifeSuggestionsFollowEditsTests
 
     private static async Task EditAsync(Scene scene, Thing thing, object edit) =>
         await SendAsync(scene.Owner.PatchAsJsonAsync(Page(thing), edit, JsonOptions));
+
+    /// <summary>One change of whom an event is for, or the same taken back.</summary>
+    private Task ChangeAsync(Scene scene, Thing gathering, string what, bool back = false)
+    {
+        var categoryKey = back ? gathering.Category : "workshop";
+
+        return what switch
+        {
+            "its category" => EditAsync(scene, gathering, new { categoryKey }),
+            "not free" => EditAsync(scene, gathering, new { isFree = back }),
+            "for families" => EditAsync(scene, gathering, new { isFamilyFriendly = !back }),
+            "for children" when back => EditAsync(
+                scene, gathering, new { isChildFriendly = false, isFamilyFriendly = false }),
+            "for children" => EditAsync(scene, gathering, new { isChildFriendly = true }),
+            "for students" => EditAsync(scene, gathering, new { isStudentFocused = !back }),
+            "several things" => EditAsync(
+                scene, gathering, new { categoryKey, isFree = back, isStudentFocused = !back }),
+            "online" when back => RelocateAsync(
+                scene, gathering, "InPerson", new { name = "Community Hall", addressLine1 = "1 High Street" }),
+            "online" => RelocateAsync(
+                scene, gathering, "Online", new { onlineUrl = "https://meet.example.org/gathering" }),
+            _ => throw new ArgumentOutOfRangeException(nameof(what), what, "Nobody changes this here.")
+        };
+    }
+
+    private async Task RelocateAsync(Scene scene, Thing gathering, string attendanceMode, object venue) =>
+        await SendAsync(scene.Owner.PostAsJsonAsync(
+            $"{Page(gathering)}/location",
+            new { countryCode = Country, gathering.CityName, attendanceMode, venue },
+            JsonOptions));
+
+    /// <summary>This person has looked for it often enough that their suggestions are their own.</summary>
+    private static async Task LookForAsync(HttpClient person, string tag)
+    {
+        var signals = Enumerable.Repeat(new { kind = "Searched", key = tag, keyKind = "Tag" }, 8);
+
+        await SendAsync(person.PostAsJsonAsync("/api/v1/recommendations/signals", new { signals }, JsonOptions));
+        await SendAsync(person.PostAsync("/api/v1/recommendations/profile/refresh", content: null));
+    }
+
+    /// <summary>Whether what the stranger is interested in is a reason why it is suggested to them.</summary>
+    private async Task<bool> MatchesInterestsAsync(Scene scene, Thing thing) =>
+        (await SuggestedAsync(scene, thing))!.Contributions.Exists(
+            contribution => contribution.StrategyKey == "interest-match" && contribution.WeightedScore > 0);
+
+    /// <summary>Hands a message to the outbox, as a version that is gone would have.</summary>
+    private async Task SayAsync(IIntegrationEvent message)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        await scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>().PublishAsync(message);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+    }
 
     private static async Task AddPictureAsync(Scene scene, Thing thing, Guid mediaId, string role) =>
         await SendAsync(scene.Owner.PostAsJsonAsync($"{Page(thing)}/media", new { mediaId, role }, JsonOptions));
