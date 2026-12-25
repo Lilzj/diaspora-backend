@@ -16,8 +16,9 @@ using Xunit;
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
-/// Taking back a request to join an organization and answering one, leaving, coming back, the attendance a
-/// membership records, and what its member list tells each reader — over HTTP, and down to the stored row.
+/// Taking back a request to join an organization and answering one, inviting and removing, leaving, coming
+/// back, the attendance a membership records, and what its member list tells each reader — over HTTP, and
+/// down to the stored row.
 /// <para>
 /// <b>Until 22 Dec 2026 no member could leave: the route answered 409 every time.</b> The handler
 /// changed a membership it had read without tracking, for a permission check, so the save looked for
@@ -190,6 +191,50 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         (await StoredAsync(requestId)).Status.Should().Be(MembershipStatus.Active);
     }
 
+    // ── Inviting and removing ───────────────────────────────────────────────────────────────
+
+    /// <summary>The people who answer requests look after who belongs in every other way too.</summary>
+    [Fact]
+    public async Task Administrators_and_owners_invite_and_remove_members_and_nobody_else_does()
+    {
+        var owner = await PersonAsync();
+        var helper = await PersonAsync();
+        var member = await PersonAsync();
+        var invited = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner);
+        var helperId = await JoinAsync(helper, organizationId);
+        var memberId = await JoinAsync(member, organizationId);
+
+        foreach (var role in new[] { "Member", "Volunteer", "Moderator", "Organizer" })
+        {
+            await ChangeRoleAsync(owner, organizationId, helperId, role);
+
+            foreach (var refused in new[]
+            {
+                await InviteAsync(helper, organizationId, invited),
+                await RemoveAsync(helper, organizationId, memberId)
+            })
+            {
+                await ShouldRefuseAsync(
+                    refused,
+                    HttpStatusCode.Forbidden,
+                    "community-life.organization.not-administrator",
+                    "Only an administrator of that organization can do that.");
+            }
+        }
+
+        (await StoredAsync(memberId)).Status.Should().Be(MembershipStatus.Active);
+        (await ListAsync(owner, organizationId, "Invited")).Should().BeEmpty();
+
+        await ChangeRoleAsync(owner, organizationId, helperId, "Administrator");
+        await DataAsync(await InviteAsync(helper, organizationId, invited));
+        await DataAsync(await RemoveAsync(helper, organizationId, memberId));
+
+        (await StoredAsync(memberId)).Status.Should().Be(MembershipStatus.Removed);
+        (await ListAsync(owner, organizationId, "Invited")).Should().ContainSingle()
+            .Which.GetProperty("memberUserId").GetGuid().Should().Be(invited.Id);
+    }
+
     // ── Leaving ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -277,8 +322,7 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         var organizationId = await OrganizationAsync(owner);
         var membershipId = await JoinAsync(member, organizationId);
 
-        await DataAsync(await owner.Client.DeleteAsync(
-            $"{Root}/organizations/{organizationId}/members/{membershipId}"));
+        await DataAsync(await RemoveAsync(owner, organizationId, membershipId));
 
         await ShouldFindNoMembershipAsync(await LeaveAsync(member, organizationId));
 
@@ -608,6 +652,15 @@ public sealed class CommunityLifeMembershipTests : PooledIdentityTestBase
         Person person, Guid organizationId, Guid membershipId, bool approve) =>
         person.Client.PostAsJsonAsync(
             $"{Root}/organizations/{organizationId}/members/{membershipId}/decision", new { approve }, JsonOptions);
+
+    private static Task<HttpResponseMessage> InviteAsync(Person person, Guid organizationId, Person invited) =>
+        person.Client.PostAsJsonAsync(
+            $"{Root}/organizations/{organizationId}/members/invitations",
+            new { memberUserId = invited.Id },
+            JsonOptions);
+
+    private static Task<HttpResponseMessage> RemoveAsync(Person person, Guid organizationId, Guid membershipId) =>
+        person.Client.DeleteAsync($"{Root}/organizations/{organizationId}/members/{membershipId}");
 
     private static Task<HttpResponseMessage> TakeBackAsync(Person person, Guid organizationId) =>
         person.Client.DeleteAsync($"{Root}/organizations/{organizationId}/members/me/request");
