@@ -119,7 +119,10 @@ public sealed class UploadsByKindTests : TrustOutcomeTestBase
 
     // ── Asking ───────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>Every kind, in one request and in parts. What is not named as refused is taken.</summary>
+    /// <summary>
+    /// Every kind, in one request and in parts. What is not named as refused is taken, and what is refused is refused
+    /// before a byte of it is sent in parts.
+    /// </summary>
     private static async Task ShouldTakeAllButAsync(Person person, Dictionary<string, Refusal> refused)
     {
         var locks = (await ToldAsync(person)).Features.ToDictionary(feature => feature.Name);
@@ -128,19 +131,15 @@ public sealed class UploadsByKindTests : TrustOutcomeTestBase
         {
             var refusal = refused.GetValueOrDefault(kind);
 
-            foreach (var answer in new[]
-                     {
-                         await SendWholeAsync(person, kind, file), await SendInPartsAsync(person, kind, file)
-                     })
+            if (refusal is null)
             {
-                if (refusal is null)
-                {
-                    await SucceededAsync(answer);
-                }
-                else
-                {
-                    (await Refusal.ReadAsync(answer)).Should().Be(refusal);
-                }
+                await SucceededAsync(await SendWholeAsync(person, kind, file));
+                await SendInPartsAsync(person, kind, file);
+            }
+            else
+            {
+                (await Refusal.ReadAsync(await SendWholeAsync(person, kind, file))).Should().Be(refusal);
+                (await Refusal.ReadAsync(await StartAsync(person, kind, file))).Should().Be(refusal);
             }
 
             if (file.Feature is { } feature)
@@ -172,20 +171,12 @@ public sealed class UploadsByKindTests : TrustOutcomeTestBase
         return await person.Client.PostAsync($"{Uploads}/direct", form);
     }
 
-    /// <summary>The whole way, or as far as it goes: the first answer that is not a success is the answer.</summary>
-    private static async Task<HttpResponseMessage> SendInPartsAsync(Person person, string kind, Sample file)
+    private static async Task SendInPartsAsync(Person person, string kind, Sample file)
     {
-        var started = await StartAsync(person, kind, file);
+        var session = await SessionAsync(await StartAsync(person, kind, file));
 
-        if (!started.IsSuccessStatusCode)
-        {
-            return started;
-        }
-
-        var session = await SessionAsync(started);
-        var part = await SendPartAsync(person, session, file);
-
-        return part.IsSuccessStatusCode ? await CompleteAsync(person, session) : part;
+        await SucceededAsync(await SendPartAsync(person, session, file));
+        await SucceededAsync(await CompleteAsync(person, session));
     }
 
     private static Task<HttpResponseMessage> StartAsync(Person person, string kind, Sample file) =>
