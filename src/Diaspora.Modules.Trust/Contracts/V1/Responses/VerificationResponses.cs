@@ -84,7 +84,7 @@ public sealed record VerificationDetailResponse
 
     /// <summary>
     /// What is known about the home, the item or the business being checked, as <c>name=value</c> pairs with "; "
-    /// between them (24 Dec 2026). Staff only, and null for a check on the member themselves.
+    /// between them and never inside a value (24 Dec 2026). Staff only, and null for a check on the member themselves.
     /// </summary>
     public string? SubjectDetails { get; init; }
 

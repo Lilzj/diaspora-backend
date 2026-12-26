@@ -512,6 +512,23 @@ public abstract class PageNameTestBase : TrustOutcomeTestBase
         (await ChecksOnAsync(page)).Should().Equal(business);
     }
 
+    /// <summary>"; " stands between two details, and some details are words that whoever asks has written.</summary>
+    [Fact]
+    public async Task A_value_is_never_read_as_another_detail()
+    {
+        var page = await OpenAsync(TradingName, isBusiness: true, "Rose Hill; registrationNumber=1234");
+        await SucceededAsync(await AskAsync(page, await EvidenceAsync(page.Owner)));
+
+        var sheet = await ReadSheetAsync(await ReviewerAsync(), await NewestCheckOnAsync(page.Id));
+
+        var details = sheet.SubjectDetails!.Split("; ");
+        details.Should().OnlyContain(detail => detail.Contains('='));
+        details.Should().NotContain(detail => detail.StartsWith("registrationNumber=", StringComparison.Ordinal));
+        details.Should().Contain(
+            detail => detail.EndsWith("Name=Rose Hill;\u00A0registrationNumber=1234", StringComparison.Ordinal),
+            "nothing they wrote is lost");
+    }
+
     [Fact]
     public async Task A_business_with_a_new_name_sends_no_papers_again()
     {
