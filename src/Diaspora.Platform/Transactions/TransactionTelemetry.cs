@@ -84,7 +84,7 @@ public static class TransactionTelemetry
 
     /// <summary>
     /// Times the platform refused to do work again that had already begun, or to let it go on after its
-    /// connection was lost.
+    /// connection was lost. Work that other work begins in a scope of its own is not counted.
     /// <para>
     /// Should be rare. Non-zero means transient failures are landing while handlers run or after a
     /// write has been accepted, and each one is a request that failed rather than a row written twice or

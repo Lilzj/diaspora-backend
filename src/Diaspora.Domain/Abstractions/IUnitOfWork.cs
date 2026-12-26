@@ -32,8 +32,14 @@ public interface IUnitOfWork : IDisposable
     /// <b><paramref name="operation"/> is begun once.</b> A transient failure before that is tried
     /// again, and nobody notices. A connection that is lost while it runs is a
     /// <see cref="TransientTransactionFailureException"/>, whether the operation lets it through or not, and
-    /// so is somebody else's timeout that ends it. A deadlock that it loses is a
-    /// <see cref="ConcurrencyConflictException"/>. Nothing of it is saved in either case.
+    /// so is somebody else's timeout that ends it. A deadlock that ends it is a
+    /// <see cref="ConcurrencyConflictException"/>. Nothing of it is saved in either case. Only a connection
+    /// that is lost at the commit itself leaves that open, and then the exception says so.
+    /// </para>
+    /// <para>
+    /// An operation that catches a failed statement and goes on should know that PostgreSQL has ended the
+    /// transaction by then. Its commit is refused, with the database's own error. After a failed save it can
+    /// go on, because EF puts a savepoint before each one.
     /// </para>
     /// <para>
     /// Re-entrant: when a transaction is already in flight the operation runs inside it,

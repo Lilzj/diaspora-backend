@@ -150,9 +150,9 @@ public sealed class PlatformResiliencePolicyContributor : IOperationalPolicyCont
 
         new RetryPolicy(OperationalPolicyNames.Retry.DatabaseTransient)
         {
-            // Matches what the EF execution strategy already does, expressed here so the number is
+            // The number of tries is the one the database is opened with, expressed here so that it is
             // visible on the dashboard beside every other retry rather than buried in a provider
-            // configuration call.
+            // configuration call. The delays between them are EF's own.
             Description = "Transient database faults: connection reset, failover. Not once a handler has begun.",
             MaxAttempts = 3,
             InitialDelay = TimeSpan.FromMilliseconds(100),

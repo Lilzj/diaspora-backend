@@ -236,14 +236,16 @@ internal sealed class TransactionalExecutor
     /// nothing any more, so doing it again would write nothing and report success. The guard raises
     /// <see cref="TransientTransactionFailureException"/>, and the request fails, loudly, with nothing of
     /// it in the database. Work that catches the failure and goes on gets the same answer from
-    /// <see cref="RunOverItsConnectionAsync"/>. Where the connection was never lost and another transaction
-    /// won, it is a <see cref="ConcurrencyConflictException"/> instead.
+    /// <see cref="RunOverItsConnectionAsync"/>. Where a deadlock ended the work, and no connection was lost,
+    /// it is a <see cref="ConcurrencyConflictException"/> instead.
     /// </item>
     /// <item>
     /// <b>At the commit</b> — the transaction may or may not have reached the server. The receipt
     /// answers it: present means the commit landed, so the strategy returns the result it captured
     /// and no replay happens. This is the window <c>verifySucceeded: null</c> could not survive,
-    /// and the one that wrote everything twice.
+    /// and the one that wrote everything twice. Absent, or nobody there to be asked, means that it is
+    /// not known, because a commit that was on its way can still arrive. The request fails, and its
+    /// answer is to look before it is sent again (<see cref="CommitInDoubt"/>).
     /// </item>
     /// </list>
     /// <para>
@@ -272,15 +274,7 @@ internal sealed class TransactionalExecutor
 
         try
         {
-            // The DbContext the strategy hands each delegate is this executor's own context — it
-            // comes from the same ICurrentDbContext the strategy was created from — so it is
-            // discarded here rather than cast back. The cast was only ever how a method on the
-            // context reached itself.
-            var result = await strategy.ExecuteAsync(
-                state,
-                (_, executionState, token) => RunTransactionAttemptAsync(executionState, token),
-                (_, executionState, token) => VerifyCommittedAsync(executionState, token),
-                cancellationToken);
+            var result = await RunAttemptsAsync(strategy, state, cancellationToken);
 
             activity?.SetTag("transaction.attempts", state.Attempts);
             TransactionTelemetry.Committed.Add(1, RetryingTag(true));
@@ -307,7 +301,7 @@ internal sealed class TransactionalExecutor
                 Logger?.LogError(
                     exception,
                     "Refused to replay a platform transaction, or to go on without it: its work had " +
-                    "already begun. The transaction rolled back and nothing was committed.");
+                    "already begun. The exception says whether it may have been committed all the same.");
             }
 
             throw;
@@ -316,6 +310,31 @@ internal sealed class TransactionalExecutor
         {
             _replayGuard.Reset();
             TransactionTelemetry.Duration.Record(stopwatch.Elapsed.TotalMilliseconds, RetryingTag(true));
+        }
+    }
+
+    /// <summary>
+    /// Lets the strategy make its attempts, and says so when it gives up while it is still asking whether the
+    /// last one was committed.
+    /// </summary>
+    private async Task<TResult> RunAttemptsAsync<TResult>(
+        IExecutionStrategy strategy, TransactionExecutionState<TResult> state, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The DbContext the strategy hands each delegate is this executor's own context — it
+            // comes from the same ICurrentDbContext the strategy was created from — so it is
+            // discarded here rather than cast back. The cast was only ever how a method on the
+            // context reached itself.
+            return await strategy.ExecuteAsync(
+                state,
+                (_, executionState, token) => RunTransactionAttemptAsync(executionState, token),
+                (_, executionState, token) => VerifyCommittedAsync(executionState, token),
+                cancellationToken);
+        }
+        catch (RetryLimitExceededException exception) when (state.CommitAttempted)
+        {
+            throw CommitInDoubt(state.Attempts, exception);
         }
     }
 
@@ -341,11 +360,20 @@ internal sealed class TransactionalExecutor
                     state.LastFailure!);
             }
 
+            var cause = state.LastFailure
+                ?? new InvalidOperationException("The original failure was not captured.");
+
+            // The last attempt's, because this one has not come to a commit yet.
+            if (state.CommitAttempted)
+            {
+                throw CommitInDoubt(state.Attempts - 1, cause);
+            }
+
             throw new TransientTransactionFailureException(
                 $"A transient failure rolled back the transaction after {state.Attempts - 1} " +
                 "attempt(s), and it cannot be replayed: the work had begun, and what it did in " +
                 "memory was not rolled back with it. Nothing was committed. Retry the request.",
-                state.LastFailure ?? new InvalidOperationException("The original failure was not captured."))
+                cause)
             {
                 Attempts = state.Attempts - 1
             };
@@ -428,7 +456,7 @@ internal sealed class TransactionalExecutor
     /// rollback. The driver does not mention that, and whoever sent the statement may have kept the failure
     /// to itself: the request would be answered with a success. A savepoint is refused in such a
     /// transaction, and that is mentioned. The driver sends it along with the commit, so asking costs no
-    /// round trip.
+    /// round trip. A refusal costs the connection, which the driver closes.
     /// </para>
     /// </summary>
     private static async Task CommitAsync(IDbContextTransaction transaction, CancellationToken cancellationToken)
@@ -436,6 +464,21 @@ internal sealed class TransactionalExecutor
         await transaction.GetDbTransaction().SaveAsync("before_commit", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// What the caller is told when the connection was lost at the commit and nobody could say what became of
+    /// it: there was no receipt when the database was asked, or no database to ask. "Nothing was saved, try
+    /// again" would have the work done twice where the commit arrives late.
+    /// </summary>
+    private static TransientTransactionFailureException CommitInDoubt(int attempts, Exception cause) =>
+        new(
+            "The connection was lost at the commit of a transaction, and the database could not confirm it. " +
+            "It may have been committed all the same: look before the request is sent again.",
+            cause)
+        {
+            Attempts = attempts,
+            MayHaveBeenSaved = true
+        };
 
     /// <summary>
     /// Asks the database whether the transaction committed, by looking for its receipt.

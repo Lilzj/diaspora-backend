@@ -207,7 +207,8 @@ public sealed class LostConnectionTests
         var refusal = await Record.ExceptionAsync(PlaceAsync);
 
         Everything().Should().Be((1, 0, 0, 0));
-        refusal.Should().BeOfType<TransientTransactionFailureException>().Which.Attempts.Should().Be(1);
+        refusal.Should().BeOfType<TransientTransactionFailureException>()
+            .Which.Should().Match<TransientTransactionFailureException>(said => said.Attempts == 1 && !said.MayHaveBeenSaved);
 
         await PlaceAsync();
 
@@ -274,6 +275,35 @@ public sealed class LostConnectionTests
 
             return context.Set<SoftDeleteTestOrder>().Single().Reference;
         }
+    }
+
+    /// <summary>
+    /// The commit can have arrived all the same. The database has not got it when it is asked, or is not there to be
+    /// asked, and to be told "nothing was saved, please try again" would have it done twice where it has.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)]
+    public async Task A_command_that_loses_the_connection_at_its_commit_says_that_it_may_be_saved(int questionsLost)
+    {
+        using var host = new TransactionTestHost();
+        using var context = host.NewContext();
+        var runs = 0;
+
+        var refusal = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+        {
+            runs++;
+            context.Add(NewOrder("ORD-30"));
+
+            var written = await context.SaveChangesAsync(token);
+
+            host.Faults.FailCommit().FailNextStatement(questionsLost);
+
+            return written;
+        }));
+
+        (Runs: runs, MayBeSaved: (refusal as TransientTransactionFailureException)?.MayHaveBeenSaved)
+            .Should().Be((1, true));
     }
 
     /// <summary>
