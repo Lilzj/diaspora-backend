@@ -195,18 +195,53 @@ public sealed class LostConnectionPostgresTests : IdentityTestBase<PostgresWebAp
     [PostgresFact]
     public async Task On_postgres_work_that_keeps_a_failed_question_to_itself_is_not_reported_as_saved()
     {
-        using var scope = Factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<DiasporaDbContext>();
+        var said = await Factory.OnTheDatabaseAsync(KeepAFailedQuestionToItselfAsync);
 
-        var said = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+        said.Should().BeOfType<PostgresException>()
+            .Which.SqlState.Should().Be(PostgresErrorCodes.InFailedSqlTransaction);
+    }
+
+    /// <summary>Nor work that other work begins in a scope of its own. That one goes the way without retries.</summary>
+    [PostgresFact]
+    public async Task On_postgres_work_inside_other_work_is_not_reported_as_saved_either()
+    {
+        var said = await Factory.OnTheDatabaseAsync(outer => outer.ExecuteTransactionalAsync(
+            _ => Factory.OnTheDatabaseAsync(KeepAFailedQuestionToItselfAsync)));
+
+        said.Should().BeOfType<PostgresException>()
+            .Which.SqlState.Should().Be(PostgresErrorCodes.InFailedSqlTransaction);
+    }
+
+    private static Task<Exception?> KeepAFailedQuestionToItselfAsync(DiasporaDbContext context) =>
+        Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
         {
             await Record.ExceptionAsync(() => context.Database.ExecuteSqlAsync($"SELECT 1 / 0", token));
 
             return 0;
         }));
 
-        said.Should().BeOfType<PostgresException>()
-            .Which.SqlState.Should().Be(PostgresErrorCodes.InFailedSqlTransaction);
+    /// <summary>
+    /// All three were due when the pass began. While the first one goes out, its author calls the second off and gives
+    /// the third another day.
+    /// </summary>
+    [PostgresFact]
+    public async Task On_postgres_a_guide_that_is_called_off_while_another_goes_out_stays_a_draft()
+    {
+        var author = Factory.Person((await RegisterVerifiedMemberAsync()).Auth);
+        var first = await Factory.DueGuideAsync(author, "Opening a bank account", minutesAgo: 10);
+        var second = await Factory.DueGuideAsync(author, "Registering with a doctor", minutesAgo: 5);
+        var third = await Factory.DueGuideAsync(author, "Finding a school", minutesAgo: 3);
+
+        Factory.Connections.LetHappenBefore("INSERT INTO platform.outbox_messages", async () =>
+        {
+            (await author.Client.DeleteAsync($"/api/v1/guides/{second.Value}/schedule")).EnsureSuccessStatusCode();
+            await author.SendAsync(
+                $"/api/v1/guides/{third.Value}/schedule", new { publishAt = DateTimeOffset.UtcNow.AddDays(1) });
+        });
+        await Factory.PublishDueGuidesAsync();
+
+        (await Factory.GuideStatusAsync(first), await Factory.GuideStatusAsync(second), await Factory.GuideStatusAsync(third))
+            .Should().Be((GuideStatus.Published, GuideStatus.Draft, GuideStatus.Draft));
     }
 
     /// <summary>

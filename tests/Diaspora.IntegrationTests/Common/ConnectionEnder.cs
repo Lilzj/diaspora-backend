@@ -19,6 +19,8 @@ public sealed class ConnectionEnder : DbCommandInterceptor, IDbTransactionInterc
     private string? _words;
     private string? _saved;
     private string? _address;
+    private string? _before;
+    private Func<Task>? _meanwhile;
     private DbContext? _saving;
     private int _ended;
 
@@ -40,10 +42,21 @@ public sealed class ConnectionEnder : DbCommandInterceptor, IDbTransactionInterc
     /// </summary>
     public void EndAtTheTransactionOf(string address) => Ask(ref _address, address);
 
+    /// <summary>
+    /// Ends nothing. The next statement with these words in it waits until somebody else has done something, which is
+    /// how a test gets in between two steps of a sweep.
+    /// </summary>
+    public void LetHappenBefore(string words, Func<Task> meanwhile)
+    {
+        _meanwhile = meanwhile;
+        Ask(ref _before, words);
+    }
+
     /// <summary>Forgets what a test asked for and did not reach, so that the next one does not get it.</summary>
     public void EndNothing()
     {
-        _words = _saved = _address = null;
+        _words = _saved = _address = _before = null;
+        _meanwhile = null;
         _saving = null;
     }
 
@@ -107,6 +120,11 @@ public sealed class ConnectionEnder : DbCommandInterceptor, IDbTransactionInterc
 
     private async Task EndIfAskedAsync(DbCommand command, CancellationToken cancellationToken)
     {
+        if (IsAsked(ref _before, words => command.CommandText.Contains(words, StringComparison.Ordinal)))
+        {
+            await _meanwhile!();
+        }
+
         if (IsAsked(ref _words, words => command.CommandText.Contains(words, StringComparison.Ordinal)))
         {
             await EndAsync(command.Connection!, cancellationToken);
