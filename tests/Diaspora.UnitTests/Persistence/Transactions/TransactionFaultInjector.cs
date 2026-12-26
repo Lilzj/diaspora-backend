@@ -25,6 +25,9 @@ public sealed class TransactionFaultInjector
     /// <summary>How many statements the connection, or a deadlock, was lost at.</summary>
     public int StatementFailures { get; private set; }
 
+    /// <summary>The id of every receipt that was on its way to the database, whether it got there or not.</summary>
+    public List<object?> Receipts { get; } = [];
+
     /// <summary>
     /// Lose the connection at the next statement, whatever it is. That is how one that died while nobody used it is
     /// found: beginning a transaction sends nothing, so the first statement in it is the first to know.
@@ -115,8 +118,12 @@ public sealed class TransactionFaultInjector
         throw new TransientTestException("Injected: the connection was lost at a statement.");
     }
 
+    internal static bool IsReceipt(string statement) =>
+        statement.StartsWith("INSERT", StringComparison.Ordinal)
+        && statement.Contains("transaction_receipts", StringComparison.Ordinal);
+
     private static bool IsWrite(string statement) =>
-        !statement.Contains("transaction_receipts", StringComparison.Ordinal)
+        !IsReceipt(statement)
         && (statement.StartsWith("INSERT", StringComparison.Ordinal)
             || statement.StartsWith("UPDATE", StringComparison.Ordinal)
             || statement.StartsWith("DELETE", StringComparison.Ordinal));

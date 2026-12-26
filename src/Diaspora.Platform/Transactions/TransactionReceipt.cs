@@ -35,9 +35,8 @@ public sealed class TransactionReceipt
     }
 
     /// <summary>
-    /// The identifier the verifying query looks for. Generated per transactional execution and
-    /// reused across every retry of it, so the question stays "did <em>this</em> transaction
-    /// commit" rather than "did any of them".
+    /// The identifier the verifying query looks for. Generated for each attempt at a transaction, so
+    /// the question is "did <em>this</em> one commit" and no attempt waits for another's receipt.
     /// </summary>
     public string Id { get; private set; }
 

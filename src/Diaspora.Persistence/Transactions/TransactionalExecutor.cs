@@ -341,6 +341,10 @@ internal sealed class TransactionalExecutor
 
         state.CommitAttempted = false;
 
+        // Each attempt has its own. When the network goes silent, the server still holds what the last
+        // attempt wrote until it notices, and the same receipt again would wait for that.
+        state.ReceiptId = TransactionReceipt.NewId();
+
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
         try

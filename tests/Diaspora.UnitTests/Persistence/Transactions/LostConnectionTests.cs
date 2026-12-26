@@ -116,6 +116,26 @@ public sealed class LostConnectionTests
     }
 
     /// <summary>
+    /// When the network goes silent, the server holds what the first try wrote until it notices. The second one would
+    /// wait for it at a receipt with the same id.
+    /// </summary>
+    [Fact]
+    public async Task Each_try_of_a_save_has_a_receipt_of_its_own()
+    {
+        using var host = new TransactionTestHost(eventDispatcher: new RecordingDomainEventDispatcher());
+        using var context = host.NewContext();
+
+        context.Add(NewOrder("ORD-14"));
+        host.Faults.Receipts.Clear();
+        host.Faults.FailNextStatement(times: 2);
+
+        await context.SaveChangesAsync();
+
+        host.Faults.Receipts.Should().HaveCount(3).And.OnlyHaveUniqueItems();
+        (Orders: host.CountOrders(), Receipts: host.CountReceipts()).Should().Be((1, 1));
+    }
+
+    /// <summary>
     /// Once it has written, the tracker takes the rows for saved. Another try would write nothing and be called a
     /// success, so there is none.
     /// </summary>

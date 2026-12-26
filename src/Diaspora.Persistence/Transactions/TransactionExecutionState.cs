@@ -10,8 +10,9 @@ namespace Diaspora.Persistence.Transactions;
 /// </para>
 /// <list type="bullet">
 /// <item>
-/// <see cref="ReceiptId"/> is generated once and reused by every attempt, so verification asks
-/// "did <em>this</em> transaction commit" rather than "did any of them".
+/// <see cref="ReceiptId"/> is new for every attempt, and verification asks about the last one: "did
+/// <em>this</em> transaction commit". An attempt that reached its commit is not followed by another
+/// that writes, so there is no earlier one to ask about.
 /// </item>
 /// <item>
 /// <see cref="Result"/> is captured before the commit is attempted. If the commit turns out to
@@ -35,7 +36,7 @@ internal sealed class TransactionExecutionState<TResult>
     {
         Operation = operation;
         StartsOnce = startsOnce;
-        ReceiptId = TransactionReceipt.NewId();
+        ReceiptId = string.Empty;
     }
 
     public Func<CancellationToken, Task<TResult>> Operation { get; }
@@ -46,8 +47,8 @@ internal sealed class TransactionExecutionState<TResult>
     /// </summary>
     public bool StartsOnce { get; }
 
-    /// <summary>Stable for the whole execution, across every retry of it.</summary>
-    public string ReceiptId { get; }
+    /// <summary>The receipt of the attempt that is under way, or was the last.</summary>
+    public string ReceiptId { get; set; }
 
     /// <summary>How many times the strategy has entered the operation.</summary>
     public int Attempts { get; set; }

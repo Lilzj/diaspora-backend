@@ -41,6 +41,11 @@ public sealed class StatementFaultInterceptor : DbCommandInterceptor
     {
         ArgumentNullException.ThrowIfNull(command);
 
+        if (TransactionFaultInjector.IsReceipt(command.CommandText))
+        {
+            _injector.Receipts.Add(command.Parameters[0].Value);
+        }
+
         _injector.ThrowIfFailingAt(command.CommandText);
 
         return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
