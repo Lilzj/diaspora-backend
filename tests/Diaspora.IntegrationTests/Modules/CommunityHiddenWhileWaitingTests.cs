@@ -7,6 +7,7 @@ using Diaspora.Modules.Community.Integration;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using static Diaspora.IntegrationTests.Common.CommentThreadTestDriver;
 
 namespace Diaspora.IntegrationTests.Modules;
 
@@ -103,6 +104,38 @@ public sealed class CommunityHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
             await RefusesAsForNothingAsync(
                 other.Client, HttpMethod.Post, Root + "/comments/{0}/replies", comment, new { body = "Which one?" });
         }
+    }
+
+    /// <summary>
+    /// The same however far down it was said (24 Dec 2026): it keeps its place while somebody else's answer is beneath
+    /// it, and is out of the thread otherwise.
+    /// </summary>
+    [Fact]
+    public async Task What_they_answered_further_down_keeps_its_place_only_for_what_others_said_beneath_it()
+    {
+        var author = await MemberAsync();
+        var leaving = await MemberAsync();
+        var other = await MemberAsync();
+
+        var post = await UpdateAsync(author, "Is the market open on Friday?", Street);
+        var one = await CommentUnderAsync(other.Client, post, "one");
+        var two = await AnswerToAsync(leaving.Client, one, "two");
+        var three = await AnswerToAsync(leaving.Client, two, "three");
+        var four = await AnswerToAsync(other.Client, three, "four");
+        await AnswerToAsync(leaving.Client, four, "five");
+
+        string[] whole =
+        [
+            "one", "one / two", "one / two / three", "one / two / three / four", "one / two / three / four / five"
+        ];
+        (await ThreadUnderAsync(other.Client, post)).Should().Equal(whole);
+
+        await AskToBeDeletedAsync(leaving);
+        (await ThreadUnderAsync(other.Client, post)).Should().Equal(
+            "one", $"one / {Emptied}", $"one / {Emptied} / {Emptied}", $"one / {Emptied} / {Emptied} / four");
+
+        await SignInAgainAsync(leaving);
+        (await ThreadUnderAsync(other.Client, post)).Should().Equal(whole, "signing in takes the deletion back");
     }
 
     /// <summary>What happened somewhere is counted from what members reported and others confirmed.</summary>

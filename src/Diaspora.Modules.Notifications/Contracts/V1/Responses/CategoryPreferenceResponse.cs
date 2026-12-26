@@ -24,6 +24,10 @@ public sealed record CategoryPreferenceResponse
 
     public required bool Push { get; init; }
 
+    /// <summary>
+    /// Whether emails of this kind go out once the general email switch is on. False when the member muted the kind or
+    /// unsubscribed from it.
+    /// </summary>
     public required bool Email { get; init; }
 
     /// <summary>Collect rather than send. Applies to Normal and Low messages only.</summary>

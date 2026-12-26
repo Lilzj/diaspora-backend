@@ -10,7 +10,10 @@ namespace Diaspora.Modules.Marketplace.Contracts.V1.Requests;
 /// </summary>
 public sealed record MarkListingSoldRequest
 {
-    /// <summary>How many units went. Everything left when omitted.</summary>
+    /// <summary>
+    /// How many units went. Everything left when omitted. Says nothing on a buying request, whose owner closes it by
+    /// saying that they have found one.
+    /// </summary>
     public int? Quantity { get; init; }
 
     /// <summary>Who bought, if the seller wants it recorded and the buyer is a member.</summary>

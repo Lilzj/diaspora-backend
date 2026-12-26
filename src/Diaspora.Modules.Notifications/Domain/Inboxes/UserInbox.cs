@@ -91,7 +91,7 @@ public sealed class UserInbox : AggregateRoot<UserInboxId>, IAuditableEntity
     public int UnreadFor(string categoryKey) =>
         FindCounter(categoryKey)?.UnreadCount ?? 0;
 
-    /// <summary>A message arrived. Called inside the transaction that created it.</summary>
+    /// <summary>A message arrived. Called inside the transaction that put it in the inbox.</summary>
     public void RecordArrival(string categoryKey, Guid counterId, DateTimeOffset arrivedAt)
     {
         UnreadCount++;

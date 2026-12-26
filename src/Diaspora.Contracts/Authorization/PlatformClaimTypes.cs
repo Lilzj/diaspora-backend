@@ -7,14 +7,15 @@ namespace Diaspora.Contracts.Authorization;
 /// handlers read them on every request. A module that issues tokens must use these names;
 /// everything else about the token's shape is the issuer's business.
 /// </para>
+/// <para>
+/// A member's access tier is not among them, because no token carries it. Ask the kernel's
+/// <c>IAuthorizationSubjectAccessor</c>, which works it out from what the token does carry.
+/// </para>
 /// </summary>
 public static class PlatformClaimTypes
 {
     /// <summary>One claim per permission held. Short by design — it rides on every request.</summary>
     public const string Permission = "perm";
-
-    /// <summary>The subject's access tier at issuance, as an <see cref="AccessTier"/> name.</summary>
-    public const string AccessTier = "tier";
 
     /// <summary>The subject's role at issuance.</summary>
     public const string Role = "rol";

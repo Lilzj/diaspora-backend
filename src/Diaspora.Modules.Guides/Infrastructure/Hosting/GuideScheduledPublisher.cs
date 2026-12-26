@@ -1,4 +1,5 @@
 using Diaspora.Modules.Guides.Application.Services;
+using Diaspora.Modules.Guides.Domain.Identifiers;
 using Diaspora.Modules.Guides.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -10,17 +11,19 @@ namespace Diaspora.Modules.Guides.Infrastructure.Hosting;
 /// <summary>
 /// Publishes guides whose scheduled instant has passed.
 /// <para>
-/// <b>A timer and a scope, and nothing else.</b> What publication actually writes — the aggregate
+/// <b>A timer and the scopes, and nothing else.</b> What publication actually writes — the aggregate
 /// transition, the version snapshot, the per-guide save — lives in
 /// <c>GuideScheduledPublicationService</c>, so the manual publish command and the scheduler
 /// produce byte-identical results. A second copy of that sequence here is how a scheduled guide
 /// ends up without the version row a manually published one gets.
 /// </para>
 /// <para>
-/// <b>A scope per pass, never a captured one.</b> The service depends on a repository and a unit
+/// <b>A scope per guide, never a captured one.</b> The service depends on a repository and a unit
 /// of work, both scoped; resolving them once into a singleton hosted service is the captive
 /// dependency that gives every pass for the process lifetime the same stale
-/// <c>DbContext</c>.
+/// <c>DbContext</c>. And one author's broken draft must not hold up everyone scheduled behind them:
+/// while a pass had one scope for all of them, whatever a guide that failed had left in it was saved,
+/// or refused, with the next one (26 Dec 2026).
 /// </para>
 /// <para>
 /// One pass at startup, then on the interval: a deployment that has been down for an hour should
@@ -81,13 +84,17 @@ public sealed class GuideScheduledPublisher : BackgroundService
     {
         try
         {
-            using var scope = _scopes.CreateScope();
+            var published = 0;
 
-            var service = scope.ServiceProvider
-                .GetRequiredService<GuideScheduledPublicationService>();
+            foreach (var guideId in await ListDueAsync(cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
 
-            var published = await service.RunOnceAsync(
-                _options.Value.ScheduledPublisherBatchSize, cancellationToken);
+                if (await PublishAsync(guideId, cancellationToken))
+                {
+                    published++;
+                }
+            }
 
             if (published > 0)
             {
@@ -109,6 +116,40 @@ public sealed class GuideScheduledPublisher : BackgroundService
                 exception, "A scheduled guide publication pass failed. The next pass will retry.");
 
             return 0;
+        }
+#pragma warning restore CA1031
+    }
+
+    private async Task<IReadOnlyList<GuideId>> ListDueAsync(CancellationToken cancellationToken)
+    {
+        using var scope = _scopes.CreateScope();
+
+        return await scope.ServiceProvider.GetRequiredService<GuideScheduledPublicationService>()
+            .ListDueAsync(_options.Value.ScheduledPublisherBatchSize, cancellationToken);
+    }
+
+    private async Task<bool> PublishAsync(GuideId guideId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+
+            return await scope.ServiceProvider.GetRequiredService<GuideScheduledPublicationService>()
+                .PublishAsync(guideId, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // One broken draft must not hold up everyone scheduled behind it.
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Scheduled publication of guide {GuideId} failed. It will be retried next pass.",
+                guideId.Value);
+
+            return false;
         }
 #pragma warning restore CA1031
     }

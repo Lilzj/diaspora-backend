@@ -58,15 +58,17 @@ public sealed class AggregateSurfaceArchitectureTests
         // says about them, in states where every edit is refused, and to empty a page listed as a person
         // (HoldsDetailsOf, NamesAPerson, ForgetOwner). 2,125 until 23 Dec 2026, when part of an approval stopped
         // being a badge, and a late answer about a claim stopped undoing a newer one (ApplyVerificationOutcome);
-        // 2,140 until later that day, when what became of its checks had to go with the rest of it.
-        ("Provider", 2146),
+        // 2,140 until later that day, when what became of its checks had to go with the rest of it. 2,146 until
+        // 25 Dec 2026, when a new one began to say what the search looks through (Summary, Tags).
+        ("Provider", 2148),
         // 1,876 until 22 Dec 2026, when a listing could be checked at last: which ones may be is asked before
         // Trust is (EnsureVerifiable), and the rule for asking again says why (SubmitForVerification). 1,888 until
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).
         // 1,940 until 24 Dec 2026, when one that had run out could be published again (Publish); 1,983 until later
         // that day, when one our team had hidden could not; 1,991 until its badge began to last as long as one approved
-        // check on it stands (ApplyStandingVerification).
-        ("MarketplaceListing", 2028),
+        // check on it stands (ApplyStandingVerification); 2,028 until a buying request was closed for good (MarkSold)
+        // and could no longer be given a count (SetQuantity).
+        ("MarketplaceListing", 2040),
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner); 1,792 until PR 5b, when
         // what a reviewer wrote about it had to go as well; 1,798 until 24 Dec 2026, when one past its closing date
@@ -82,8 +84,9 @@ public sealed class AggregateSurfaceArchitectureTests
         ("HousingListing", 1688),
         // 1,538 until 22 Dec 2026 (PR 4b), when an erasure needed to clear the host of an event that is over and
         // take an erased member off its bill (HoldsHost, ForgetHost, ForgetMember); 1,604 until later that day,
-        // when opening one to everybody began to announce it (SetVisibility, Announce).
-        ("CommunityEvent", 1621),
+        // when opening one to everybody began to announce it (SetVisibility, Announce); 1,621 until 24 Dec 2026,
+        // when a date of a series that is changed as an event had to be marked as its own (MarkOwnChange).
+        ("CommunityEvent", 1642),
         // 1,409 until 23 Dec 2026, when an erasure needed to take what a reviewer wrote off one that stays because
         // other members built on it (HoldsAnUngrantedCheck, ForgetUngrantedCheck). 1,438 until 24 Dec 2026, when its
         // badge began to last as long as one approved check on it stands (ApplyStandingVerification).
@@ -118,16 +121,18 @@ public sealed class AggregateSurfaceArchitectureTests
         // until later that day, when a check began to keep the name it was sent under, and one on a name that is gone
         // could be taken back (WithSubject, TakeBack).
         ("VerificationRequest", 970),
-        ("CandidateProfile", 906),
         // 833 until 22 Dec 2026, when a push that waits for the member's daily one got a way to wait, and one
         // of them a way to go out for the rest (HoldForDigest, CarryDigest). Then, in PR 5a, a reminder still
-        // waiting had to be taken back because the interview it was about was cancelled (CallOff).
-        ("Notification", 874),
+        // waiting had to be taken back because the interview it was about was cancelled (CallOff). 874 until
+        // 25 Dec 2026, when a reminder stopped being in the inbox before its day (IsScheduled, Arrive).
+        ("Notification", 947),
+        ("CandidateProfile", 906),
         // 851 until 21 Dec 2026, when an erasure needed a way to turn a mention of an erased member in
         // somebody else's post back into the text that was typed (ForgetMentionOf).
         ("CommunityPost", 873),
-        // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event.
-        ("EventSeries", 867),
+        // 837 until 22 Dec 2026 (PR 4b): HoldsHost and ForgetHost, as on a single event. 867 until 24 Dec 2026,
+        // when a changed pattern stopped going by the numbers of the dates (GeneratesOccurrences, Rebase).
+        ("EventSeries", 864),
         // 794, and so not on this list, until 22 Dec 2026 (PR 6), when an erasure needed to clear the words and the
         // picture of an ad whose cost stays on the books (HoldsAdvertisersWords, ForgetWords).
         ("AdCampaign", 833),

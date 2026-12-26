@@ -45,6 +45,9 @@ public class AttributeEnrichmentTests
         // ── DEBT-005: the provider's category, as a key rather than only an identifier ───────
         (typeof(ProviderPublishedIntegrationEvent), "CategoryKey"),
 
+        // ── 25 Dec 2026: what a saved search looks through, beside the name ─────────────────
+        (typeof(ProviderPublishedIntegrationEvent), "Summary"),
+
         // ── DEBT-006: what the job was about, on the application that was made to it ─────────
         (typeof(ApplicationSubmittedIntegrationEvent), "CategoryKey"),
         (typeof(ApplicationSubmittedIntegrationEvent), "CountryCode")
@@ -149,7 +152,7 @@ public class AttributeEnrichmentTests
 
             declared.Skip(declared.FindIndex(enriched.Contains))
                 .Should().OnlyContain(
-                    name => enriched.Contains(name) || IsRecipientEnrichment(contract, name),
+                    name => enriched.Contains(name) || IsRecordedElsewhere(contract, name),
                     "{0} must declare its enrichments after every property that existed before " +
                     "them; B13.1's recipient enrichments were there first and are allowed among " +
                     "them",
@@ -271,10 +274,13 @@ public class AttributeEnrichmentTests
 
     /// <summary>
     /// B13.1's recipient enrichments are also declared at the end of these records, and were there
-    /// first. The position rule has to allow them without listing them twice.
+    /// first. The position rule has to allow them without listing them twice, and the lists that
+    /// came with the summary above, which are no key or code.
     /// </summary>
-    private static bool IsRecipientEnrichment(Type contract, string property) =>
-        EventContractEnrichmentTests.Enrichments.Contains((contract, property));
+    private static bool IsRecordedElsewhere(Type contract, string property) =>
+        EventContractEnrichmentTests.Enrichments
+            .Concat(EventContractEnrichmentTests.SearchedForEnrichments)
+            .Contains((contract, property));
 
     /// <summary>
     /// A minimally valid instance of <paramref name="contract"/> with one property set to

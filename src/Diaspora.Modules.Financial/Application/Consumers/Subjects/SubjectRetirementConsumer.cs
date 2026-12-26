@@ -1,10 +1,9 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Events;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Enums;
-using Diaspora.Modules.Financial.Domain.Placements;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
-using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Financial.Application.Consumers.Subjects;
@@ -16,6 +15,11 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Subjects;
 /// is sold, a job is closed, a property is let, an event is cancelled, a provider is archived — in
 /// every case the placement over it is still running and still being counted, and nobody is served
 /// by a featured rail advertising something that cannot be bought.
+/// </para>
+/// <para>
+/// <b>Whatever state it is in (24 Dec 2026).</b> One that starts later, or that its buyer or a
+/// decision has paused, used to stay behind over something nobody can find. A placement that has
+/// ended does not start again, so a subject that is only out of sight for a while is not retired.
 /// </para>
 /// <para>
 /// <b>The refund question is deliberately not asked here.</b> A seller whose item sold on day two of
@@ -32,30 +36,16 @@ public abstract class SubjectRetirementConsumer<TIntegrationEvent>
     : IntegrationEventHandler<TIntegrationEvent>
     where TIntegrationEvent : IIntegrationEvent
 {
-    protected SubjectRetirementConsumer(
-        IPlacementRepository placements,
-        IPlacementFacts placementFacts,
-        IUnitOfWork unitOfWork,
-        IClock clock,
-        ILogger logger)
+    private readonly PlacementSettlement _settlement;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ILogger _logger;
+
+    protected SubjectRetirementConsumer(PlacementSettlement settlement, IUnitOfWork unitOfWork, ILogger logger)
     {
-        Placements = placements;
-        PlacementFacts = placementFacts;
-        UnitOfWork = unitOfWork;
-        Clock = clock;
-        Logger = logger;
+        _settlement = settlement;
+        _unitOfWork = unitOfWork;
+        _logger = logger;
     }
-
-    protected IPlacementRepository Placements { get; }
-
-    /// <summary>The active placements for a subject. A question, not a write.</summary>
-    protected IPlacementFacts PlacementFacts { get; }
-
-    protected IUnitOfWork UnitOfWork { get; }
-
-    protected IClock Clock { get; }
-
-    protected ILogger Logger { get; }
 
     /// <summary>What kind of thing this consumer's contract is about.</summary>
     protected abstract MonetizationSubjectType SubjectType { get; }
@@ -82,27 +72,19 @@ public abstract class SubjectRetirementConsumer<TIntegrationEvent>
             return;
         }
 
-        var now = Clock.UtcNow;
+        var closed = await _settlement.RetireAsync(
+            SubjectReference.Create(SubjectType, subjectId), Reason, cancellationToken);
 
-        var placements = await PlacementFacts.ListActiveForSubjectAsync(
-            SubjectReference.Create(SubjectType, subjectId), now, cancellationToken);
-
-        if (placements.Count == 0)
+        if (closed == 0)
         {
             return;
         }
 
-        foreach (var placement in placements)
-        {
-            placement.Cancel(Reason, now);
-            Placements.Update(placement);
-        }
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        await UnitOfWork.SaveChangesAsync(cancellationToken);
-
-        Logger.LogInformation(
-            "Ended {Count} placement(s) over {SubjectType} {SubjectId}: {Reason}",
-            placements.Count,
+        _logger.LogInformation(
+            "Closed {Count} placement(s) and unpaid purchase(s) over {SubjectType} {SubjectId}: {Reason}",
+            closed,
             SubjectType,
             subjectId,
             Reason);

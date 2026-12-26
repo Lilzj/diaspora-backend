@@ -9,6 +9,7 @@ using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
@@ -34,20 +35,26 @@ public sealed class UpdateEventCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly CommunityLifeCatalogResolver _catalog;
+    private readonly WaitlistPromotionService _waitlist;
     private readonly CommunityEventReadContext _read;
+    private readonly IClock _clock;
 
     public UpdateEventCommandHandler(
         ICommunityEventRepository events,
         IUnitOfWork unitOfWork,
         CommunityLifeAuthorizationService authorization,
         CommunityLifeCatalogResolver catalog,
-        CommunityEventReadContext read)
+        WaitlistPromotionService waitlist,
+        CommunityEventReadContext read,
+        IClock clock)
     {
         _events = events;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
         _catalog = catalog;
+        _waitlist = waitlist;
         _read = read;
+        _clock = clock;
     }
 
     public async Task<Result<EventResponse>> Handle(
@@ -71,6 +78,7 @@ public sealed class UpdateEventCommandHandler
             return Result.Failure<EventResponse>(caller.Error);
         }
 
+        var revision = communityEvent.Revision;
         var applied = await ApplyAsync(
             communityEvent, command.Request, caller.Value, cancellationToken);
 
@@ -79,7 +87,14 @@ public sealed class UpdateEventCommandHandler
             return Result.Failure<EventResponse>(applied.Error);
         }
 
+        communityEvent.MarkOwnChange(revision);
         _events.Update(communityEvent);
+
+        if (command.Request.Capacity is not null)
+        {
+            await _waitlist.PromoteAsync(communityEvent, _clock.UtcNow, cancellationToken: cancellationToken);
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(await _read.ToResponseAsync(communityEvent, cancellationToken));

@@ -9,6 +9,9 @@ using Diaspora.SharedKernel.Pagination;
 
 namespace Diaspora.Modules.Automation.Domain.Repositories;
 
+/// <summary>Whose automation it is, and what its trigger was set to look for.</summary>
+public sealed record AutomationWatch(AutomationId Id, Guid OwnerId, string TriggerParameters);
+
 /// <summary>How the registry is read and written.</summary>
 public interface IAutomationRepository
 {
@@ -42,6 +45,17 @@ public interface IAutomationRepository
         string triggerKey,
         IReadOnlyCollection<Guid> candidateOwnerIds,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every active automation on one trigger, with no ceiling and no rule: enough to tell which are worth
+    /// loading.
+    /// </summary>
+    Task<IReadOnlyList<AutomationWatch>> ListWatchesAsync(
+        string triggerKey, CancellationToken cancellationToken = default);
+
+    /// <summary>These automations with their conditions and actions, to be read and not changed.</summary>
+    Task<IReadOnlyList<AutomationDefinition>> ListWithRulesAsync(
+        IReadOnlyCollection<AutomationId> ids, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One page of an owner's automations, newest first.
@@ -253,6 +267,9 @@ public interface IAutomationOccurrenceRepository
 /// </summary>
 public interface IAutomationSubjectHorizonRepository
 {
+    Task<AutomationSubjectHorizon?> GetAsync(
+        AutomationSubjectHorizonId id, CancellationToken cancellationToken = default);
+
     /// <summary>The uniqueness read on <c>(TriggerKey, SubjectId)</c>.</summary>
     Task<AutomationSubjectHorizon?> FindAsync(
         string triggerKey, Guid subjectId, CancellationToken cancellationToken = default);
@@ -296,9 +313,25 @@ public interface IAutomationReminderRepository
     Task<IReadOnlyList<AutomationReminder>> ListForSubjectAsync(
         UserId memberId, string subjectKind, Guid subjectId, CancellationToken cancellationToken = default);
 
-    /// <summary>Every pending reminder on a subject, so an event that moved can move them all.</summary>
-    Task<IReadOnlyList<AutomationReminder>> ListPendingBySubjectAsync(
+    /// <summary>
+    /// Every reminder on a subject that can still be sent (<see cref="AutomationReminder.IsOpen"/>), so an event
+    /// that moved can move them all.
+    /// </summary>
+    Task<IReadOnlyList<AutomationReminder>> ListOpenBySubjectAsync(
         Guid subjectId, CancellationToken cancellationToken = default);
+
+    /// <summary>Every pending reminder one member has, whatever it is about.</summary>
+    Task<IReadOnlyList<AutomationReminder>> ListPendingForMemberAsync(
+        UserId memberId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Each time that the member's own automations asked for one of these reminders.
+    /// <para>
+    /// One that nothing comes back for was set by hand.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<AutomationReminderAsk>> ListAsksAsync(
+        IReadOnlyCollection<AutomationReminder> reminders, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<AutomationReminder>> ListDueAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default);
@@ -336,6 +369,25 @@ public interface ISavedSearchRepository
     /// <summary>Whether this search has already matched this item. The once-ever barrier's read half.</summary>
     Task<bool> HasMatchedAsync(
         SavedSearchId savedSearchId, Guid matchedItemId, CancellationToken cancellationToken = default);
+
+    /// <summary>The same for several searches and automations: what those that have this item keep of it.</summary>
+    Task<IReadOnlyList<SavedSearchMatch>> ListMatchesAsync(
+        IReadOnlyCollection<SavedSearchId> finderIds,
+        Guid matchedItemId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Which of these members this item has been found for: by a search of theirs, or by an automation of
+    /// theirs on <paramref name="findingTrigger"/>, whether or not it is still on.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ListFoundForAsync(
+        Guid matchedItemId,
+        IReadOnlyCollection<Guid> memberIds,
+        string findingTrigger,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Takes out everything one search or automation has found, with the next save.</summary>
+    Task RemoveMatchesAsync(SavedSearchId finderId, CancellationToken cancellationToken = default);
 
     void Add(SavedSearch savedSearch);
 

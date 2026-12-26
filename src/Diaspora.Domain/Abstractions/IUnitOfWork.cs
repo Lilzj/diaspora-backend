@@ -23,10 +23,23 @@ public interface IUnitOfWork : IDisposable
     /// success and rolling back on any exception.
     /// <para>
     /// Deliberately a callback rather than the begin/commit/rollback triple it replaces.
-    /// The provider is configured to retry transient failures, and a retry must replay the
-    /// <em>whole</em> unit of work, not resume a transaction whose connection has gone. Only
-    /// the implementation knows how to do that, so only the implementation owns the loop —
-    /// which also means a handler cannot forget the rollback.
+    /// The provider is configured to retry transient failures, and that takes a new connection
+    /// and a new transaction, not the one whose connection has gone. Only the implementation
+    /// knows how to do that, so only the implementation owns the loop — which also means a
+    /// handler cannot forget the rollback.
+    /// </para>
+    /// <para>
+    /// <b><paramref name="operation"/> is begun once.</b> A transient failure before that is tried
+    /// again, and nobody notices. A connection that is lost while it runs is a
+    /// <see cref="TransientTransactionFailureException"/>, whether the operation lets it through or not, and
+    /// so is somebody else's timeout that ends it. A deadlock that ends it is a
+    /// <see cref="ConcurrencyConflictException"/>. Nothing of it is saved in either case. Only a connection
+    /// that is lost at the commit itself leaves that open, and then the exception says so.
+    /// </para>
+    /// <para>
+    /// An operation that catches a failed statement and goes on should know that PostgreSQL has ended the
+    /// transaction by then. Its commit is refused, with the database's own error. After a failed save it can
+    /// go on, because EF puts a savepoint before each one.
     /// </para>
     /// <para>
     /// Re-entrant: when a transaction is already in flight the operation runs inside it,

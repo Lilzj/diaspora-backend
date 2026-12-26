@@ -1,5 +1,7 @@
+using System.Reflection;
 using Diaspora.Application.Identity.Authorization;
 using Diaspora.Application.Identity.Models;
+using Diaspora.Contracts.Authorization;
 using Diaspora.Domain.Identity.AccessStates;
 using Diaspora.Domain.Identity.Users;
 using Diaspora.Infrastructure.Identity.Options;
@@ -72,6 +74,22 @@ public class JwtAccessTokenIssuerTests
         token.Claims.Should().Contain(c =>
             c.Type == DiasporaClaimTypes.AccessState && c.Value == nameof(AccessState.Verified));
         token.Claims.Should().Contain(c => c.Type == DiasporaClaimTypes.SecurityStamp && c.Value == "7");
+    }
+
+    /// <summary>
+    /// A name in <see cref="PlatformClaimTypes"/> is a promise to whoever reads it. The tier was promised and never issued,
+    /// so everybody who asked for it was told "no" about every member (25 Dec 2026).
+    /// </summary>
+    [Fact]
+    public void The_token_carries_every_claim_the_platform_names()
+    {
+        var names = typeof(PlatformClaimTypes)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Select(field => (string)field.GetValue(null)!);
+
+        Read(CreateIssuer().Issue(CreateRequest()).Token).Claims
+            .Select(claim => claim.Type)
+            .Should().Contain(names);
     }
 
     [Fact]

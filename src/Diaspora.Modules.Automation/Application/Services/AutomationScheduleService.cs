@@ -99,7 +99,12 @@ public sealed class AutomationScheduleService
     {
         ArgumentNullException.ThrowIfNull(automation);
 
-        var pending = await _occurrences.ListPendingForAutomationAsync(automation.Id, cancellationToken);
+        // The list goes by what is stored. One the sweep has just settled, and saves together with this, is
+        // still on it: that one keeps the end it had.
+        var pending = (await _occurrences.ListPendingForAutomationAsync(automation.Id, cancellationToken))
+            .Where(occurrence => occurrence.Status is AutomationOccurrenceStatus.Pending
+                or AutomationOccurrenceStatus.Claimed)
+            .ToList();
         var now = _clock.UtcNow;
 
         foreach (var occurrence in pending)

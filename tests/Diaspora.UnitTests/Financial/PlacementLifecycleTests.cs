@@ -1,6 +1,7 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial;
 using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Placements;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
@@ -37,7 +38,7 @@ public class PlacementLifecycleTests
 
         // A ranking consumer has no vocabulary for "temporarily", so the pause is announced as an
         // ending and the resume as an activation.
-        placement.DomainEvents.OfType<Modules.Financial.Domain.Events.PlacementEndedDomainEvent>()
+        placement.DomainEvents.OfType<PlacementEndedDomainEvent>()
             .Should().ContainSingle(raised => raised.Status == PlacementStatus.Paused);
     }
 
@@ -175,12 +176,94 @@ public class PlacementLifecycleTests
         placement.Status.Should().Be(PlacementStatus.Active);
     }
 
-    private static Placement Purchase(int days = 30) =>
+    // ── Its first day, and its last (24 Dec 2026) ────────────────────────
+
+    /// <summary>A payment can take days, and the sweep only looks once in a while. Neither is the buyer's to pay for.</summary>
+    [Fact]
+    public void A_placement_starts_on_its_day_or_later_and_has_all_its_days()
+    {
+        var placement = Purchase(days: 7, startsIn: TimeSpan.FromDays(3));
+        var early = () => placement.Activate(Start.AddDays(2));
+
+        early.Should().Throw<DomainException>()
+            .Which.Code.Should().Be(FinancialErrorCodes.PlacementNotActive);
+
+        placement.Activate(Start.AddDays(5));
+
+        placement.Window.StartsAt.Should().Be(Start.AddDays(5));
+        placement.Window.EndsAt.Should().Be(Start.AddDays(5 + 7));
+    }
+
+    /// <summary>Whether it may start is a question about its payment, which a placement cannot answer.</summary>
+    [Fact]
+    public void One_that_was_paused_before_its_first_day_goes_back_to_waiting()
+    {
+        var placement = Purchase(days: 7, startsIn: TimeSpan.FromDays(3));
+
+        placement.Pause(Start.AddDays(1));
+        placement.Resume(Start.AddDays(5));
+
+        placement.Status.Should().Be(PlacementStatus.Scheduled);
+        placement.IsDue(Start.AddDays(5)).Should().BeTrue();
+        placement.HasLapsed(Start.AddDays(30)).Should().BeFalse("it has used none of its days");
+        placement.DomainEvents.OfType<PlacementActivatedDomainEvent>().Should().BeEmpty();
+    }
+
+    /// <summary>Its days do not pass while it is paused, whatever its window says.</summary>
+    [Fact]
+    public void More_days_for_a_paused_placement_are_added_to_the_ones_it_has_left()
+    {
+        var placement = Purchase(days: 30);
+
+        placement.Activate(Start);
+        placement.Pause(Start.AddDays(20));
+        placement.Extend(7, Start.AddDays(50));
+        placement.Resume(Start.AddDays(60));
+
+        placement.Window.EndsAt.Should().Be(Start.AddDays(60 + 10 + 7));
+    }
+
+    [Fact]
+    public void More_days_are_announced_as_such_or_as_a_new_start_once_it_is_over()
+    {
+        var placement = Purchase(days: 30);
+
+        placement.Activate(Start);
+        placement.Extend(30, Start.AddDays(20));
+        placement.Expire(Start.AddDays(60));
+        placement.Extend(30, Start.AddDays(70));
+
+        placement.DomainEvents.OfType<PlacementActivatedDomainEvent>()
+            .Select(raised => (raised.IsRenewal, raised.EndsAt))
+            .Should().Equal((false, Start.AddDays(30)), (true, Start.AddDays(60)), (false, Start.AddDays(100)));
+        placement.EndedAt.Should().BeNull();
+        placement.EndReason.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_end_says_whether_a_placement_had_started(bool started)
+    {
+        var placement = Purchase();
+
+        if (started)
+        {
+            placement.Activate(Start);
+        }
+
+        placement.Cancel("Sold.", Start.AddDays(1));
+
+        placement.DomainEvents.OfType<PlacementEndedDomainEvent>()
+            .Should().ContainSingle().Which.HasRun.Should().Be(started);
+    }
+
+    private static Placement Purchase(int days = 30, TimeSpan startsIn = default) =>
         Placement.Purchase(
             PlacementId.New(),
             SubjectReference.Create(MonetizationSubjectType.MarketplaceListing, Guid.NewGuid()),
             PlacementKind.Featured,
-            DateWindow.ForDays(Start, days),
+            DateWindow.ForDays(Start + startsIn, days),
             2.0m,
             Guid.NewGuid(),
             "featured-listing-30",

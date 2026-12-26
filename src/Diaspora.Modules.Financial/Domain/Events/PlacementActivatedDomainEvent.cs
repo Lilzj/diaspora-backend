@@ -41,4 +41,7 @@ public sealed record PlacementActivatedDomainEvent : DomainEvent
     public DateTimeOffset? EndsAt { get; init; }
 
     public required DateTimeOffset ActivatedAt { get; init; }
+
+    /// <summary>It was running already, and runs for longer now.</summary>
+    public required bool IsRenewal { get; init; }
 }

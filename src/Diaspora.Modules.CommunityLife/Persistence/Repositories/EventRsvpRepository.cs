@@ -218,13 +218,17 @@ public sealed class EventRsvpRepository : IEventRsvpRepository, IEventRsvpSearch
     private sealed record StatusPlaces(RsvpStatus Status, int Places);
 
     public async Task<IReadOnlyList<EventRsvp>> FindWaitlistAsync(
-        CommunityEventId eventId, int limit, CancellationToken cancellationToken = default)
+        CommunityEventId eventId, int skip, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(eventId);
 
         return await Rsvps
             .Where(rsvp => rsvp.EventId == eventId && rsvp.Status == RsvpStatus.Waitlisted)
             .OrderBy(rsvp => rsvp.CreatedAt)
+
+            // Two who came in the same instant stay in one order, or a page could leave one of them out.
+            .ThenBy(rsvp => rsvp.Id)
+            .Skip(Math.Max(0, skip))
             .Take(Math.Clamp(limit, 1, CommunityLifeLimits.MaxPageSize))
             .ToListAsync(cancellationToken);
     }

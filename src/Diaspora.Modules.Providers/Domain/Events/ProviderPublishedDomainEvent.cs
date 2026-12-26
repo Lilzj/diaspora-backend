@@ -26,6 +26,11 @@ public sealed record ProviderPublishedDomainEvent : DomainEvent
 
     public required string Name { get; init; }
 
+    /// <summary>The beginning of its description, which the search looks through.</summary>
+    public string? Summary { get; init; }
+
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
     public required ProviderVisibilityLevel Visibility { get; init; }
 
     public string? CountryCode { get; init; }

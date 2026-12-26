@@ -9,6 +9,7 @@ using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Ledgers;
 using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Domain.Rewards;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
@@ -285,7 +286,8 @@ public sealed class ClosedAccountTests
 
         var refunded = await new PaymentProcessor(
                 gateways, ledger, Identities(new FakeErasedMembers()), Substitute.For<IPaymentIntentRepository>(),
-                Guids(), Clock(), NullLogger<PaymentProcessor>.Instance)
+                Substitute.For<IMonetizationPurchaseRepository>(), Guids(), Clock(),
+                NullLogger<PaymentProcessor>.Instance)
             .RefundAsync(payment, payment.Amount, RefundReason.RequestedByPayer, Guid.NewGuid(), "Asked for it back.");
 
         refunded.IsFailure.Should().BeTrue();

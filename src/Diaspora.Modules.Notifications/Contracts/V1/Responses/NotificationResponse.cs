@@ -38,7 +38,7 @@ public sealed record NotificationResponse
 
     public required bool IsRead { get; init; }
 
-    /// <summary>ISO-8601. See the class summary.</summary>
+    /// <summary>ISO-8601. See the class summary. A reminder has the day it came, not the day it was planned.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
 
     /// <summary>The client route to open. The client's existing property name.</summary>

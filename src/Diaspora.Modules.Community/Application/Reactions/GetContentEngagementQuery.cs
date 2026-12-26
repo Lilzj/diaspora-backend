@@ -15,6 +15,10 @@ namespace Diaspora.Modules.Community.Application.Reactions;
 /// nothing could read them on first load for content other than a post, whose response carries
 /// them — so a notice screen could add a reaction and never show one.
 /// </para>
+/// <para>
+/// The numbers under a page are part of it (24 Dec 2026). To somebody who may not open the page they are those of
+/// something that was never there, also when they reacted to it themselves.
+/// </para>
 /// </summary>
 [RequirePolicy(CommunityPolicies.Read)]
 public sealed record GetContentEngagementQuery : IQuery<ContentEngagementResponse>
@@ -51,10 +55,10 @@ public sealed class GetContentEngagementQueryHandler
             return Result.Failure<ContentEngagementResponse>(reference.Error);
         }
 
-        var summaries = await _social.GetSummariesAsync(
-            [reference.Value], _currentUser.UserId, cancellationToken);
-
-        var summary = summaries.GetValueOrDefault(reference.Value.Key);
+        var summary = await _references.CanReadAsync(reference.Value, cancellationToken)
+            ? (await _social.GetSummariesAsync([reference.Value], _currentUser.UserId, cancellationToken))
+                .GetValueOrDefault(reference.Value.Key)
+            : null;
 
         return Result.Success(new ContentEngagementResponse
         {

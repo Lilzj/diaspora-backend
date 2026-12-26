@@ -126,6 +126,13 @@ public sealed record AutomationDeliveryRequestedIntegrationEvent : IntegrationEv
     /// </para>
     /// </summary>
     public bool RequiresSettlementReceipt { get; init; } = true;
+
+    /// <summary>
+    /// Whether it is an item the automation was looking for, such as a new home. One automation can find many in an
+    /// hour, and B13 pushes about one automation's at most once an hour, as it does for a saved search. Appended on
+    /// 24 Dec 2026, and false on a message from before.
+    /// </summary>
+    public bool IsSearchResult { get; init; }
 }
 
 /// <summary>

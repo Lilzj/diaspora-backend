@@ -2,6 +2,7 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Contracts.Moderation.V1.Events;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Placements;
 using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
@@ -16,7 +17,8 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Moderation;
 /// <para>
 /// <b>Pause, never cancel.</b> A hide pending review or a removal pauses the subject's running and
 /// scheduled placements, banking the days they have left; a restore, or a case closed with no
-/// action, resumes the ones a decision paused, with those days. A placement the buyer paused
+/// action, resumes the ones a decision paused, with those days. One that had not started goes back
+/// to waiting, unless it was paid for and its day came in the meantime. A placement the buyer paused
 /// themselves is never resumed by a moderator. Forfeiting a placement once a removal stands is a
 /// later stage's, and nothing here cancels or refunds anything.
 /// </para>
@@ -35,6 +37,7 @@ public sealed class FinancialModerationActionTakenConsumer
 {
     private readonly IPlacementRepository _placements;
     private readonly IPlacementSchedule _placementSchedule;
+    private readonly PlacementSettlement _settlement;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
     private readonly ILogger<FinancialModerationActionTakenConsumer> _logger;
@@ -42,12 +45,14 @@ public sealed class FinancialModerationActionTakenConsumer
     public FinancialModerationActionTakenConsumer(
         IPlacementRepository placements,
         IPlacementSchedule placementSchedule,
+        PlacementSettlement settlement,
         IUnitOfWork unitOfWork,
         IClock clock,
         ILogger<FinancialModerationActionTakenConsumer> logger)
     {
         _placements = placements;
-    _placementSchedule = placementSchedule;
+        _placementSchedule = placementSchedule;
+        _settlement = settlement;
         _unitOfWork = unitOfWork;
         _clock = clock;
         _logger = logger;
@@ -100,6 +105,7 @@ public sealed class FinancialModerationActionTakenConsumer
 
                     if (placement.ResumeAfterModeration(now))
                     {
+                        await _settlement.StartIfDueAsync(placement, cancellationToken);
                         _placements.Update(placement);
                         changed++;
                     }

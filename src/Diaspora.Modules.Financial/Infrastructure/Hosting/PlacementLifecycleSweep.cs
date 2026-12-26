@@ -1,4 +1,5 @@
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Placements;
 using Diaspora.Modules.Financial.Options;
 using Diaspora.Platform.Services.Abstractions;
@@ -9,7 +10,11 @@ using Microsoft.Extensions.Options;
 namespace Diaspora.Modules.Financial.Infrastructure.Hosting;
 
 /// <summary>
-/// Starts placements whose window has opened and ends those whose window has closed.
+/// Starts placements that are paid for and whose window has opened, and ends those whose window has closed.
+/// <para>
+/// <b>A placement starts with its payment or with its day, whichever comes last,</b> and this is the
+/// day. It also closes what waited for a payment that will never arrive.
+/// </para>
 /// <para>
 /// <b>A placement expires by sweep, not by read, and that is a deliberate design decision rather
 /// than an implementation convenience.</b> A consumer maintaining a featured rail cannot poll every
@@ -43,10 +48,11 @@ public sealed class PlacementLifecycleSweep : FinancialSweep
 
         var placements = scope.ServiceProvider.GetRequiredService<IPlacementRepository>();
         var schedule = scope.ServiceProvider.GetRequiredService<IPlacementSchedule>();
+        var settlement = scope.ServiceProvider.GetRequiredService<PlacementSettlement>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
         var now = clock.UtcNow;
-        var handled = 0;
+        var handled = await settlement.CloseAbandonedAsync(Options.SweepBatchSize, cancellationToken);
 
         foreach (var placement in await schedule.ListDueAsync(
             now, Options.SweepBatchSize, cancellationToken))

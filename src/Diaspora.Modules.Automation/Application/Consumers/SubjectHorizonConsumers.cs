@@ -70,11 +70,36 @@ public abstract class SubjectHorizonConsumer<TIntegrationEvent>
             .Distinct()];
 }
 
+/// <summary>
+/// The shape of those that hear of something that is not there any more.
+/// <para>
+/// <b>Two stores speak of a subject, and both fall silent (24 Dec 2026).</b> The horizon is what everybody who
+/// watches is told, and a reminder is what one member asked for. While each consumer had to think of both, most
+/// thought of the horizon alone, and members were reminded of viewings that had been called off.
+/// </para>
+/// </summary>
+public abstract class SubjectGoneConsumer<TIntegrationEvent> : SubjectHorizonConsumer<TIntegrationEvent>
+    where TIntegrationEvent : IIntegrationEvent
+{
+    private readonly IAutomationReminderRepository _reminders;
+
+    protected SubjectGoneConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons) => _reminders = reminders;
+
+    protected async Task ForgetAsync(Guid subjectId, string reason, CancellationToken cancellationToken)
+    {
+        await Horizons.CancelForSubjectAsync(subjectId, reason, cancellationToken);
+        await _reminders.CancelPendingAsync(subjectId, cancellationToken);
+    }
+}
+
 // ── Jobs ────────────────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
 /// The <c>job.closingSoon</c> horizon, which a publication arms and an edit moves. Written once, so that a
-/// posting is remembered in the same words by both.
+/// posting is remembered in the same words by both. Both say that people can find it and apply, so it is
+/// remembered again after it was hidden, closed or removed.
 /// </summary>
 internal static class JobClosingHorizon
 {
@@ -107,31 +132,25 @@ internal static class JobClosingHorizon
             [],
             values,
             $"{title} is about to stop taking applications.",
+            bringBack: true,
             cancellationToken);
     }
 }
 
-/// <summary>
-/// A posting closed. Whatever the horizon said, there is nothing left to warn about, nor to remind members of.
-/// </summary>
+/// <summary>A posting closed. Whatever the horizon said, there is nothing left to warn about.</summary>
 public sealed class JobClosedHorizonConsumer
-    : SubjectHorizonConsumer<JobClosedIntegrationEvent>
+    : SubjectGoneConsumer<JobClosedIntegrationEvent>
 {
-    private readonly IAutomationReminderRepository _reminders;
-
     public JobClosedHorizonConsumer(
         AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
-        : base(horizons) => _reminders = reminders;
+        : base(horizons, reminders) { }
 
-    protected override async Task HandleAsync(
+    protected override Task HandleAsync(
         JobClosedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        await Horizons.CancelForSubjectAsync(
-            integrationEvent.JobId, "The posting closed.", cancellationToken);
-
-        await _reminders.CancelPendingAsync(integrationEvent.JobId, cancellationToken);
+        return ForgetAsync(integrationEvent.JobId, "The posting closed.", cancellationToken);
     }
 }
 
@@ -140,23 +159,18 @@ public sealed class JobClosedHorizonConsumer
 /// says it is gone.
 /// </summary>
 public sealed class JobArchivedHorizonConsumer
-    : SubjectHorizonConsumer<JobArchivedIntegrationEvent>
+    : SubjectGoneConsumer<JobArchivedIntegrationEvent>
 {
-    private readonly IAutomationReminderRepository _reminders;
-
     public JobArchivedHorizonConsumer(
         AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
-        : base(horizons) => _reminders = reminders;
+        : base(horizons, reminders) { }
 
-    protected override async Task HandleAsync(
+    protected override Task HandleAsync(
         JobArchivedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        await Horizons.CancelForSubjectAsync(
-            integrationEvent.JobId, "The posting was removed.", cancellationToken);
-
-        await _reminders.CancelPendingAsync(integrationEvent.JobId, cancellationToken);
+        return ForgetAsync(integrationEvent.JobId, "The posting was removed.", cancellationToken);
     }
 }
 
@@ -165,8 +179,8 @@ public sealed class JobArchivedHorizonConsumer
 /// <para>
 /// <b>One that people can no longer find is forgotten — 23 Dec 2026.</b> Staff hid it, or its employer keeps it
 /// for people with the link. The <c>job.closingSoon</c> horizon speaks to anybody watching, as the one for an
-/// event does, so it goes for the reason <see cref="EventArchivedHorizonConsumer"/> gives. A posting that comes
-/// back does not get it back: <see cref="AutomationSubjectHorizonService.ArmAsync"/> leaves a cancelled one alone.
+/// event does, so it goes for the reason <see cref="EventArchivedHorizonConsumer"/> gives, until they can find the
+/// posting again.
 /// </para>
 /// <para>
 /// <b>One that they can is remembered as it is now — 24 Dec 2026.</b> Moving the work of a simple job moves its
@@ -226,8 +240,8 @@ public sealed class JobUpdatedHorizonConsumer
             integrationEvent.CategoryKey,
             cancellationToken);
 
-        await _reminders.MovePendingAsync(
-            integrationEvent.JobId, closingAt, _clock.UtcNow, cancellationToken);
+        await _reminders.BringBackAsync(
+            integrationEvent.JobId, closingAt, null, [], _clock.UtcNow, cancellationToken);
     }
 }
 
@@ -241,19 +255,29 @@ public sealed class JobUpdatedHorizonConsumer
 /// and a move into the past were handled; an event hidden by a moderator, or unpublished by its
 /// organiser, kept a horizon armed for anybody watching and would have announced it on the day.
 /// </para>
+/// <para>
+/// <b>A member's own reminder goes when its host took the event away (24 Dec 2026).</b> While staff look at one,
+/// it is still going to happen as far as anybody knows, so the reminders of those who mean to go stay.
+/// </para>
 /// </summary>
 public sealed class EventArchivedHorizonConsumer
-    : SubjectHorizonConsumer<EventArchivedIntegrationEvent>
+    : SubjectGoneConsumer<EventArchivedIntegrationEvent>
 {
-    public EventArchivedHorizonConsumer(AutomationSubjectHorizonService horizons) : base(horizons) { }
+    private const string Reason = "The event is no longer shown.";
+
+    public EventArchivedHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons, reminders) { }
 
     protected override Task HandleAsync(
         EventArchivedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        return Horizons.CancelForSubjectAsync(
-            integrationEvent.CommunityEventId, "The event is no longer shown.", cancellationToken);
+        // The others are "Hidden" and "Suspended", which staff do and can undo.
+        return integrationEvent.CurrentState is "Archived" or "Deleted" or "Draft"
+            ? ForgetAsync(integrationEvent.CommunityEventId, Reason, cancellationToken)
+            : Horizons.CancelForSubjectAsync(integrationEvent.CommunityEventId, Reason, cancellationToken);
     }
 }
 
@@ -261,17 +285,39 @@ public sealed class EventArchivedHorizonConsumer
 
 /// <summary>A listing was archived or expired. Same cancellation.</summary>
 public sealed class ListingArchivedHorizonConsumer
-    : SubjectHorizonConsumer<ListingArchivedIntegrationEvent>
+    : SubjectGoneConsumer<ListingArchivedIntegrationEvent>
 {
-    public ListingArchivedHorizonConsumer(AutomationSubjectHorizonService horizons) : base(horizons) { }
+    public ListingArchivedHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons, reminders) { }
 
     protected override Task HandleAsync(
         ListingArchivedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        return Horizons.CancelForSubjectAsync(
+        return ForgetAsync(
             integrationEvent.ListingId, "The listing is no longer shown.", cancellationToken);
+    }
+}
+
+/// <summary>
+/// A listing was removed by its seller — 24 Dec 2026. No other message says so, and they were told that a listing
+/// they had removed was about to expire.
+/// </summary>
+public sealed class ListingDeletedHorizonConsumer
+    : SubjectGoneConsumer<ListingDeletedIntegrationEvent>
+{
+    public ListingDeletedHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons, reminders) { }
+
+    protected override Task HandleAsync(
+        ListingDeletedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        return ForgetAsync(integrationEvent.ListingId, "The listing was removed.", cancellationToken);
     }
 }
 
@@ -316,16 +362,18 @@ public sealed class ReservationEndingHorizonConsumer
             Owners(integrationEvent.SellerId, integrationEvent.SellerUserId),
             values,
             "A reservation on one of your listings is about to run out.",
+            bringBack: false,
             cancellationToken);
     }
 }
 
-/// <summary>A reservation ended early. Cancels its horizon.</summary>
+/// <summary>A reservation ended early.</summary>
 public sealed class ReservationCancelledHorizonConsumer
-    : SubjectHorizonConsumer<global::Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent>
+    : SubjectGoneConsumer<global::Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent>
 {
-    public ReservationCancelledHorizonConsumer(AutomationSubjectHorizonService horizons)
-        : base(horizons) { }
+    public ReservationCancelledHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons, reminders) { }
 
     protected override Task HandleAsync(
         global::Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent integrationEvent,
@@ -333,8 +381,7 @@ public sealed class ReservationCancelledHorizonConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        return Horizons.CancelForSubjectAsync(
-            integrationEvent.ReservationId, "The reservation ended.", cancellationToken);
+        return ForgetAsync(integrationEvent.ReservationId, "The reservation ended.", cancellationToken);
     }
 }
 
@@ -380,22 +427,24 @@ public sealed class ViewingReminderHorizonConsumer
             Owners(integrationEvent.SeekerUserId),
             values,
             "You have a viewing coming up.",
+            bringBack: false,
             cancellationToken);
     }
 }
 
-/// <summary>A viewing happened. Nothing left to remind about.</summary>
+/// <summary>A viewing happened, or was called off. Nothing left to remind about.</summary>
 public sealed class ViewingCompletedHorizonConsumer
-    : SubjectHorizonConsumer<ViewingCompletedIntegrationEvent>
+    : SubjectGoneConsumer<ViewingCompletedIntegrationEvent>
 {
-    public ViewingCompletedHorizonConsumer(AutomationSubjectHorizonService horizons) : base(horizons) { }
+    public ViewingCompletedHorizonConsumer(
+        AutomationSubjectHorizonService horizons, IAutomationReminderRepository reminders)
+        : base(horizons, reminders) { }
 
     protected override Task HandleAsync(
         ViewingCompletedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        return Horizons.CancelForSubjectAsync(
-            integrationEvent.ViewingId, "The viewing is over.", cancellationToken);
+        return ForgetAsync(integrationEvent.ViewingId, "The viewing is over.", cancellationToken);
     }
 }

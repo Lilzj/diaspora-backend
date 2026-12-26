@@ -94,7 +94,7 @@ public sealed class GetMonetizationCatalogQueryHandler
                 Product = product,
                 BuyerUserId = caller.Value,
                 Subject = subject,
-                AccessTier = _authorization.Claim("access_tier"),
+                AccessTier = _authorization.Tier,
                 IsVerified = _authorization.Has(FinancialPermissions.PurchasesCreate),
                 CountryCode = query.CountryCode,
                 SubscriptionPlanCode = subscription?.PlanCode,

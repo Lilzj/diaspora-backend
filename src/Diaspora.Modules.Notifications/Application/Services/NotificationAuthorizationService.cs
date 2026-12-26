@@ -69,12 +69,13 @@ public sealed class NotificationAuthorizationService
     /// after loading — the only way to get past this method is to have already been given the thing
     /// it is guarding.
     /// </para>
+    /// <para>One that waits for its moment is not found either, because nobody has it yet (25 Dec 2026).</para>
     /// </summary>
     public static Result<Notification> RequireOwnership(Notification? notification, UserId caller)
     {
         ArgumentNullException.ThrowIfNull(caller);
 
-        if (notification is null)
+        if (notification is null or { IsScheduled: true })
         {
             return Result.Failure<Notification>(NotificationErrors.NotificationNotFound);
         }

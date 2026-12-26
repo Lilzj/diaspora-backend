@@ -110,6 +110,7 @@ public sealed class RecommendationsModule : IPlatformModule
         services.AddScoped<IPersonalizationProfileRepository, PersonalizationProfileRepository>();
         services.AddScoped<IPersonalizationPreferenceRepository, PersonalizationPreferenceRepository>();
         services.AddScoped<IRecommendationCandidateRepository, RecommendationCandidateRepository>();
+        services.AddScoped<IPublisherBadgeRepository, PublisherBadgeRepository>();
         services.AddScoped<IRecommendationSetRepository, RecommendationSetRepository>();
         services.AddScoped<IRecommendationFeedbackRepository, RecommendationFeedbackRepository>();
         services.AddScoped<IRecommendationPolicyRepository, RecommendationPolicyRepository>();

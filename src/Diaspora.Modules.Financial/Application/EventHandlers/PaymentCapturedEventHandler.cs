@@ -2,8 +2,6 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
-using Diaspora.Modules.Financial.Domain.Placements;
-using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Domain.Transactions;
 using Diaspora.Platform.Services.Abstractions;
 
@@ -32,8 +30,7 @@ namespace Diaspora.Modules.Financial.Application.EventHandlers;
 /// </summary>
 public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapturedDomainEvent>
 {
-    private readonly IMonetizationPurchaseRepository _purchases;
-    private readonly IPlacementRepository _placements;
+    private readonly Services.PlacementSettlement _settlement;
     private readonly IDonationRepository _donations;
     private readonly IDonationCauseRepository _causes;
     private readonly ICampaignRepository _campaigns;
@@ -45,8 +42,7 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
     private readonly IClock _clock;
 
     public PaymentCapturedEventHandler(
-        IMonetizationPurchaseRepository purchases,
-        IPlacementRepository placements,
+        Services.PlacementSettlement settlement,
         IDonationRepository donations,
         IDonationCauseRepository causes,
         ICampaignRepository campaigns,
@@ -57,8 +53,7 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         Services.FinancialIdentityService identities,
         IClock clock)
     {
-        _purchases = purchases;
-        _placements = placements;
+        _settlement = settlement;
         _donations = donations;
         _causes = causes;
         _campaigns = campaigns;
@@ -81,7 +76,9 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         // Resolved once and handed down, rather than looked up three times for the same fact.
         var transactionId = await CaptureTransactionAsync(intentId, cancellationToken);
 
-        await SettlePurchaseAsync(intentId, transactionId, now, cancellationToken);
+        // The placement was created scheduled at purchase time precisely so that its payment puts it in force. One
+        // activated at purchase is one somebody keeps when the payment later fails.
+        await _settlement.PaidAsync(intentId, transactionId, cancellationToken);
         await SettleDonationAsync(intentId, transactionId, now, cancellationToken);
         await SettleContributionAsync(intentId, now, cancellationToken);
 
@@ -146,57 +143,6 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
 
         await _relay.PublishDepositAsync(
             domainEvent, wallet.Id.Value, domainEvent.MethodKind.ToString(), cancellationToken);
-    }
-
-    /// <summary>
-    /// Completes a purchase and activates whatever it granted.
-    /// <para>
-    /// The placement was created scheduled at purchase time precisely so that this — and only this —
-    /// puts it in force. A placement activated at purchase is one somebody keeps when the payment
-    /// later fails.
-    /// </para>
-    /// </summary>
-    private async Task SettlePurchaseAsync(
-        PaymentIntentId intentId,
-        TransactionId? transactionId,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        var purchase = await _purchases.FindByPaymentIntentAsync(intentId, cancellationToken);
-
-        if (purchase is null || purchase.Status == Domain.Enums.PurchaseStatus.Completed)
-        {
-            return;
-        }
-
-        purchase.Complete(now, transactionId);
-        _purchases.Update(purchase);
-
-        if (purchase.PlacementId is not { } placementId)
-        {
-            return;
-        }
-
-        var placement = await _placements.FindAsync(placementId, cancellationToken);
-
-        if (placement is null)
-        {
-            return;
-        }
-
-        // A renewal extends the window that exists; a first purchase activates a new one. The two
-        // are told apart by a field on the purchase rather than by inspecting the placement's state,
-        // because a placement that has already lapsed is a perfectly ordinary thing to renew.
-        if (purchase.RenewalDays is { } days)
-        {
-            placement.Extend(days, now);
-        }
-        else
-        {
-            placement.Activate(now);
-        }
-
-        _placements.Update(placement);
     }
 
     private async Task SettleDonationAsync(

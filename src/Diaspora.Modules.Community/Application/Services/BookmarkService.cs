@@ -63,11 +63,11 @@ public sealed class BookmarkService : ICommunityBookmarkService
             return Result.Success();
         }
 
-        var descriptor = await _references.DescribeAsync(content, cancellationToken);
+        var open = await _references.RequireOpenAsync(content, cancellationToken);
 
-        if (descriptor is null || !descriptor.Exists)
+        if (open.IsFailure)
         {
-            return Result.Failure(CommunityErrors.ContentNotFound);
+            return Result.Failure(open.Error);
         }
 
         if (folderId is not null)
@@ -83,7 +83,7 @@ public sealed class BookmarkService : ICommunityBookmarkService
         }
 
         var bookmark = CommunityBookmark.Create(
-            userId, content, _clock.UtcNow, folderId, note, descriptor.AuthorId);
+            userId, content, _clock.UtcNow, folderId, note, open.Value.AuthorId);
 
         await _bookmarks.AddAsync(bookmark, cancellationToken);
 
@@ -98,6 +98,10 @@ public sealed class BookmarkService : ICommunityBookmarkService
         return Result.Success();
     }
 
+    /// <summary>
+    /// Takes something off somebody's list. The list is theirs, so nothing is asked about the page: it may have
+    /// closed since.
+    /// </summary>
     public async Task<Result> UnsaveAsync(
         ContentReference content, UserId userId, CancellationToken cancellationToken = default)
     {

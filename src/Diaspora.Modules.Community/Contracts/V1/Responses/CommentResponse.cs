@@ -55,6 +55,10 @@ public sealed record CommentResponse
     /// <summary>The depth to draw at, which past the ceiling is less than <c>depth</c>.</summary>
     public required int RenderedDepth { get; init; }
 
+    /// <summary>
+    /// The answers to it, each with the answers to that one. A very long conversation comes without its far end:
+    /// <see cref="ReplyCount"/> is then more than there are here.
+    /// </summary>
     public required IReadOnlyList<CommentResponse> Replies { get; init; }
 
     public required int ReplyCount { get; init; }

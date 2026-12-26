@@ -62,6 +62,9 @@ public sealed class DateWindow : ValueObject
     public DateWindow EndingAt(DateTimeOffset endsAt) =>
         new(StartsAt, endsAt < StartsAt ? StartsAt : endsAt);
 
+    /// <summary>The same length of time from another moment.</summary>
+    public DateWindow StartingAt(DateTimeOffset startsAt) => new(startsAt, startsAt + (EndsAt - StartsAt));
+
     protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return StartsAt;

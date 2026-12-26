@@ -28,4 +28,7 @@ public sealed record PlacementEndedDomainEvent : DomainEvent
     public required Guid PurchasedByUserId { get; init; }
 
     public required DateTimeOffset EndedAt { get; init; }
+
+    /// <summary>Whether it had ever started. One that starts later, or waits for its payment, can end too.</summary>
+    public required bool HasRun { get; init; }
 }

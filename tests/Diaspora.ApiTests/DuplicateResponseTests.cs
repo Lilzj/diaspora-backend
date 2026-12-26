@@ -68,6 +68,28 @@ public sealed class DuplicateResponseTests
     }
 
     /// <summary>
+    /// A write that lost its connection is a 503 either way, and the next move is opposite here too: send it
+    /// again, or look first, because it may be there and would be there twice (26 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(false, "nothing was saved. Please try again.")]
+    [InlineData(true, "Please check before you try again.")]
+    public async Task An_interrupted_write_says_whether_it_can_be_sent_again(bool mayHaveBeenSaved, string advice)
+    {
+        using var host = await HostRefusing(
+            new TransientTransactionFailureException("Lost.") { MayHaveBeenSaved = mayHaveBeenSaved });
+
+        var response = await host.GetTestClient().GetAsync(new Uri("/anything", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        var problem = await ProblemAsync(response);
+
+        problem.GetProperty("code").GetString().Should().Be(PlatformErrorCodes.ServiceUnavailable);
+        problem.GetProperty("detail").GetString().Should().EndWith(advice);
+    }
+
+    /// <summary>
     /// The arm is narrow. Anything the platform did not recognise is still a server fault, which is
     /// what makes a 409 here mean something.
     /// </summary>

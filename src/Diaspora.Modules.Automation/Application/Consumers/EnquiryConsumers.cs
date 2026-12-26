@@ -320,6 +320,13 @@ public sealed class ListingPriceChangedAutomationConsumer
             return;
         }
 
+        if (string.Equals(integrationEvent.ListingType, "Wanted", StringComparison.Ordinal))
+        {
+            // A buying request. Its amount is what somebody would pay, and a smaller budget is not a
+            // lower price.
+            return;
+        }
+
         // The same fields `ListingPublished` offers a new-match comparison, so a search matches a
         // price change exactly when it would have matched the listing.
         var fields = PriceChangeFields.New();

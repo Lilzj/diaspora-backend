@@ -163,7 +163,8 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
     /// </para>
     /// <para>
     /// <b>One that was skipped is (24 Dec 2026).</b> Its date had come too near to say anything, so nobody
-    /// has heard, and the subject is still there.
+    /// has heard, and the subject is still there. One that was cancelled is not, until <see cref="Reopen"/> says
+    /// that its subject is back.
     /// </para>
     /// <para>
     /// <b>The audience is given anew with the date (24 Dec 2026).</b> Who may find the subject can change
@@ -284,6 +285,26 @@ public sealed class AutomationSubjectHorizon : AggregateRoot<AutomationSubjectHo
         CompletedAt = now;
         ClaimedBy = null;
         ClaimExpiresAt = null;
+        Revision++;
+    }
+
+    /// <summary>
+    /// The subject is there again — 24 Dec 2026. Nobody had been told when it went, so this waits for a date, as one
+    /// that was skipped does.
+    /// <para>
+    /// One that fired stays completed. It was said, and a thing that comes back is not said twice.
+    /// </para>
+    /// </summary>
+    public void Reopen(DateTimeOffset now)
+    {
+        if (Status != AutomationOccurrenceStatus.Cancelled)
+        {
+            return;
+        }
+
+        Status = AutomationOccurrenceStatus.Skipped;
+        Resolution = "The subject came back.";
+        CompletedAt = now;
         Revision++;
     }
 

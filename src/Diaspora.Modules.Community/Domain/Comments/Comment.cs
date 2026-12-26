@@ -29,16 +29,19 @@ namespace Diaspora.Modules.Community.Domain.Comments;
 /// threads slow in every system that has tried it.
 /// </para>
 /// <para>
-/// The brief asks for <b>unlimited nesting</b>, and that is what the model provides: nothing
-/// caps the stored chain except a cycle guard. What is capped is <em>rendered</em> depth, and
-/// the flattening happens in <see cref="CommentThread"/> at read time, so the decision stays
-/// reversible.
+/// The brief asks for <b>unlimited nesting</b>, and the model provides it as far as a chain can be
+/// kept and shown (<see cref="CommunityLimits.MaxCommentDepth"/>). What is capped well before that
+/// is <em>rendered</em> depth, and the flattening happens in <see cref="CommentThread"/> at read
+/// time, so the decision stays reversible.
 /// </para>
 /// </summary>
 public sealed class Comment : AggregateRoot<CommentId>, IAuditableEntity
 {
     /// <summary>Separator in the materialised path. Never appears in a GUID N-format.</summary>
     public const char PathSeparator = '/';
+
+    /// <summary>One identifier in the path, in N-format. The first is the top-level comment's.</summary>
+    public const int PathSegmentLength = 32;
 
     private readonly List<CommentMention> _mentions = [];
 

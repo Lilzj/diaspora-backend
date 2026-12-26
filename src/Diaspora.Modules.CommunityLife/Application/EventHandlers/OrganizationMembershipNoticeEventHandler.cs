@@ -25,6 +25,13 @@ public sealed class OrganizationMembershipNoticeEventHandler
     /// </summary>
     private const int MaxAdministratorsTold = 20;
 
+    /// <summary>
+    /// How long somebody who took a request back is not news when they ask again (owner, 24 Dec 2026). The rule
+    /// for a request that is not the first counts the same day, so one person who asks over and over comes to
+    /// one notice a day.
+    /// </summary>
+    private static readonly TimeSpan AskingAgain = TimeSpan.FromDays(1);
+
     private readonly CommunityLifeIntegrationEventRelay _relay;
     private readonly IOrganizationRepository _organizations;
     private readonly IOrganizationMembershipRepository _memberships;
@@ -62,10 +69,7 @@ public sealed class OrganizationMembershipNoticeEventHandler
             _ => Task.CompletedTask
         };
 
-    /// <summary>
-    /// Administrators and owners. A moderator may answer a request too, but cannot read who is waiting,
-    /// so the notice would lead them to a list they are refused.
-    /// </summary>
+    /// <summary>Administrators and owners: they read who is waiting, and the answer is theirs.</summary>
     private async Task TellWhoCanAnswerAsync(
         OrganizationMembershipStatusChangedDomainEvent domainEvent, CancellationToken cancellationToken)
     {
@@ -88,8 +92,7 @@ public sealed class OrganizationMembershipNoticeEventHandler
                 MaxAdministratorsTold);
         }
 
-        // This runs after the request is saved, so it counts itself. Nobody can take a request back, so
-        // when one is the first again, somebody here has answered those before it.
+        // This runs after the request is saved, so it counts itself.
         var counts = await _memberships.CountByStatusAsync(organization.Id, cancellationToken);
         var waiting = counts.GetValueOrDefault(MembershipStatus.Requested);
 
@@ -97,10 +100,20 @@ public sealed class OrganizationMembershipNoticeEventHandler
             organization,
             [.. administrators.Take(MaxAdministratorsTold)],
             waiting,
-            isFirst: waiting <= 1,
+            isFirst: waiting <= 1 && !await IsAskingAgainAsync(domainEvent, cancellationToken),
             domainEvent.ChangedAt,
             cancellationToken);
     }
+
+    /// <summary>
+    /// Whether they took a request back here less than a day ago. The first to wait is told about every time,
+    /// because whoever waited before has been answered. Nobody has answered this one.
+    /// </summary>
+    private async Task<bool> IsAskingAgainAsync(
+        OrganizationMembershipStatusChangedDomainEvent domainEvent, CancellationToken cancellationToken) =>
+        domainEvent.PreviousStatus == MembershipStatus.Left
+        && await _memberships.GetAsync(domainEvent.MembershipId, cancellationToken) is { } membership
+        && membership.AsksAgainWithin(AskingAgain);
 
     private async Task TellWhoAskedAsync(
         OrganizationMembershipStatusChangedDomainEvent domainEvent, CancellationToken cancellationToken)
@@ -137,8 +150,7 @@ public sealed class OrganizationMembershipNoticeEventHandler
             return;
         }
 
-        // Not the role on the event. Somebody who is invited back has the role they left with until just
-        // after the move that raised it, and is offered another.
+        // The role on offer is the one the membership has now.
         var membership = await _memberships.GetAsync(domainEvent.MembershipId, cancellationToken);
 
         await _relay.PublishInvitationSentAsync(

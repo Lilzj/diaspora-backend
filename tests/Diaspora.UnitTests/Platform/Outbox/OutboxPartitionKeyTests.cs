@@ -100,11 +100,11 @@ public sealed class OutboxPartitionKeyTests
     }
 
     /// <summary>
-    /// A handover and a publication both say whose an organization is, so the earlier of the two
-    /// must not arrive last.
+    /// A handover and a publication both say whose an organization is, and an edit and a publication both say
+    /// how it is, so the earlier of the two must not arrive last.
     /// </summary>
     [Fact]
-    public void An_organizations_handover_is_ordered_against_its_publications()
+    public void An_organizations_handover_and_edits_are_ordered_against_its_publications()
     {
         var resolver = Resolver();
         var organizationId = Guid.NewGuid();
@@ -129,7 +129,18 @@ public sealed class OutboxPartitionKeyTests
             ChangedAt = DateTimeOffset.UtcNow
         });
 
+        var edited = resolver.Resolve(new OrganizationUpdatedIntegrationEvent
+        {
+            OrganizationId = organizationId,
+            Name = "Another association",
+            Slug = "an-association",
+            OrganizationTypeKey = "charity",
+            CountryCode = "GB",
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+
         handedOn.Should().Be(published);
+        edited.Should().Be(published);
     }
 
     /// <summary>
@@ -137,7 +148,7 @@ public sealed class OutboxPartitionKeyTests
     /// whoever keeps a copy opens it again.
     /// </summary>
     [Fact]
-    public void What_closes_an_event_is_ordered_against_its_publications()
+    public void What_changes_or_closes_an_event_is_ordered_against_its_publications()
     {
         var resolver = Resolver();
         var communityEventId = Guid.NewGuid();
@@ -177,6 +188,12 @@ public sealed class OutboxPartitionKeyTests
                 IsMaterialChange = false,
                 AffectedAttendeeCount = 0,
                 UpdatedAt = DateTimeOffset.UtcNow
+            }),
+            resolver.Resolve(new EventCoverChangedIntegrationEvent
+            {
+                CommunityEventId = communityEventId,
+                CoverMediaId = Guid.NewGuid(),
+                ChangedAt = DateTimeOffset.UtcNow
             }),
             resolver.Resolve(new EventArchivedIntegrationEvent
             {

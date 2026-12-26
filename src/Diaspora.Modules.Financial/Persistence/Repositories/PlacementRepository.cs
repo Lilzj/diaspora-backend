@@ -1,6 +1,7 @@
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Placements;
+using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,9 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
     public PlacementRepository(DiasporaDbContext dbContext) => _dbContext = dbContext;
 
     private DbSet<Placement> Placements => _dbContext.Set<Placement>();
+
+    private IQueryable<MonetizationPurchase> Paid =>
+        _dbContext.Set<MonetizationPurchase>().Where(purchase => purchase.Status == PurchaseStatus.Completed);
 
     public void Add(Placement placement)
     {
@@ -77,6 +81,22 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
                 && placement.Subject.SubjectId == subjectId
                 && (placement.Status == PlacementStatus.Active
                     || placement.Status == PlacementStatus.Scheduled))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Placement>> ListRenewableForSubjectAsync(
+        SubjectReference subject, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+
+        var subjectType = subject.SubjectType;
+        var subjectId = subject.SubjectId;
+
+        return await Placements
+            .Where(placement => placement.Subject.SubjectType == subjectType
+                && placement.Subject.SubjectId == subjectId
+                && placement.Status != PlacementStatus.Cancelled
+                && placement.Status != PlacementStatus.Refunded)
             .ToListAsync(cancellationToken);
     }
 
@@ -164,6 +184,25 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<bool> IsPaidForAsync(
+        PlacementId placementId,
+        MonetizationPurchaseId? besides = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(placementId);
+
+        var paid = Paid.Where(purchase => purchase.PlacementId == placementId);
+
+        if (besides is not null)
+        {
+            paid = paid.Where(purchase => purchase.Id != besides);
+        }
+
+        return await paid.AnyAsync(cancellationToken)
+            || await Placements.AnyAsync(
+                placement => placement.Id == placementId && placement.PurchaseId == null, cancellationToken);
+    }
+
     public Task<int> CountActiveAsync(
         DateTimeOffset asOf, CancellationToken cancellationToken = default) =>
         Placements.CountAsync(
@@ -175,9 +214,7 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
     public async Task<IReadOnlyList<Placement>> ListLapsedAsync(
         DateTimeOffset asOf, int take, CancellationToken cancellationToken = default) =>
         await Placements
-            .Where(placement =>
-                (placement.Status == PlacementStatus.Active
-                    || placement.Status == PlacementStatus.Scheduled)
+            .Where(placement => placement.Status == PlacementStatus.Active
                 && placement.Window.EndsAt != null
                 && placement.Window.EndsAt <= asOf)
             .OrderBy(placement => placement.Window.EndsAt)
@@ -188,7 +225,10 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
         DateTimeOffset asOf, int take, CancellationToken cancellationToken = default) =>
         await Placements
             .Where(placement => placement.Status == PlacementStatus.Scheduled
-                && placement.Window.StartsAt <= asOf)
+                && placement.Window.StartsAt <= asOf
+                && (placement.PurchaseId == null
+                    || Paid.Any(purchase => purchase.Id == placement.PurchaseId)
+                    || Paid.Any(purchase => purchase.PlacementId == placement.Id)))
             .OrderBy(placement => placement.Window.StartsAt)
             .Take(Math.Max(1, take))
             .ToListAsync(cancellationToken);
@@ -199,9 +239,7 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
         int take,
         CancellationToken cancellationToken = default) =>
         await Placements
-            .Where(placement =>
-                (placement.Status == PlacementStatus.Active
-                    || placement.Status == PlacementStatus.Scheduled)
+            .Where(placement => placement.Status == PlacementStatus.Active
                 && placement.Window.EndsAt != null
                 && placement.Window.EndsAt > asOf
                 && placement.Window.EndsAt <= until

@@ -67,6 +67,9 @@ public static class CommunityProgrammeErrorCodes
         Prefix + ".volunteer-opportunity.deadline-passed";
     public const string BelowMinimumAge = Prefix + ".volunteer-opportunity.below-minimum-age";
 
+    /// <summary>The opportunity asks for a verified account, and the caller has none.</summary>
+    public const string VerificationRequired = Prefix + ".volunteer-opportunity.verification-required";
+
     // ── Polls ───────────────────────────────────────────────────────────────────────────────
 
     public const string PollTransitionInvalid = Prefix + ".poll.transition-invalid";

@@ -67,7 +67,7 @@ public sealed class SubjectHorizonServiceTests
             UserId.New(), AutomationSubjectKinds.Job, jobId, "Kitchen help", closesAt, 60, "start", "UTC", Now);
         reminder.MarkScheduled(closesAt.AddHours(-1));
         var reminders = Substitute.For<IAutomationReminderRepository>();
-        reminders.ListPendingBySubjectAsync(jobId, Arg.Any<CancellationToken>()).Returns([reminder]);
+        reminders.ListOpenBySubjectAsync(jobId, Arg.Any<CancellationToken>()).Returns([reminder]);
 
         await new JobUpdatedHorizonConsumer(Service(), reminders, _clock).Handle(
             new IntegrationEventNotification<JobUpdatedIntegrationEvent>(new JobUpdatedIntegrationEvent
@@ -126,6 +126,57 @@ public sealed class SubjectHorizonServiceTests
         horizon.Status.Should().Be(AutomationOccurrenceStatus.Cancelled);
     }
 
+    /// <summary>
+    /// An event that was called off can still be edited, and nobody is to hear that it starts soon. When it is
+    /// published again, they are.
+    /// </summary>
+    [Fact]
+    public async Task What_went_away_is_told_again_when_it_is_there_again_and_not_when_it_is_edited()
+    {
+        var horizon = Remembered();
+        horizon.Cancel("The event was cancelled.", Now);
+
+        (await ArmAsync(horizon, Now.AddDays(5))).Should().BeFalse();
+        horizon.Status.Should().Be(AutomationOccurrenceStatus.Cancelled);
+
+        (await ArmAsync(horizon, Now.AddDays(5), bringBack: true)).Should().BeTrue();
+        horizon.Should().BeEquivalentTo(new
+        {
+            Status = AutomationOccurrenceStatus.Pending,
+            SubjectMoment = Now.AddDays(5),
+            Resolution = (string?)null,
+            CompletedAt = (DateTimeOffset?)null
+        });
+    }
+
+    /// <summary>It is there again, though its date leaves no time to tell people. An edit can put that off.</summary>
+    [Fact]
+    public async Task What_comes_back_too_near_waits_for_another_date()
+    {
+        var horizon = Remembered();
+        horizon.Cancel("The event is no longer shown.", Now);
+
+        (await ArmAsync(horizon, Now.AddHours(2), bringBack: true)).Should().BeFalse();
+        horizon.Status.Should().Be(AutomationOccurrenceStatus.Skipped);
+        await _horizons.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+
+        (await ArmAsync(horizon, Now.AddDays(5))).Should().BeTrue();
+        horizon.Status.Should().Be(AutomationOccurrenceStatus.Pending);
+    }
+
+    /// <summary>People have heard of it once, and that is enough.</summary>
+    [Fact]
+    public async Task What_was_told_is_not_told_again_when_the_thing_comes_back()
+    {
+        var horizon = Remembered();
+        horizon.Complete(Now);
+        horizon.Cancel("The event is no longer shown.", Now);
+
+        (await ArmAsync(horizon, Now.AddDays(5), bringBack: true)).Should().BeFalse();
+
+        horizon.Status.Should().Be(AutomationOccurrenceStatus.Completed);
+    }
+
     /// <summary>An event in three days that everybody can find.</summary>
     private AutomationSubjectHorizon Remembered()
     {
@@ -146,7 +197,8 @@ public sealed class SubjectHorizonServiceTests
         AutomationSubjectHorizon horizon,
         DateTimeOffset startsAt,
         string title = "Harvest supper",
-        IReadOnlyList<Guid>? owners = null) =>
+        IReadOnlyList<Guid>? owners = null,
+        bool bringBack = false) =>
         Service().ArmAsync(
             horizon.TriggerKey,
             horizon.SubjectKind,
@@ -156,7 +208,8 @@ public sealed class SubjectHorizonServiceTests
             null,
             owners ?? [],
             new Dictionary<string, string?>(),
-            "It is starting soon.");
+            "It is starting soon.",
+            bringBack);
 
     private AutomationSubjectHorizonService Service() => new(
         _horizons,

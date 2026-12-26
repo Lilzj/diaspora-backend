@@ -18,6 +18,7 @@ public sealed class UploadChunkCommandHandler
 {
     private readonly IUploadSessionRepository _sessions;
     private readonly UploadCoordinator _uploads;
+    private readonly MediaKindGate _kinds;
     private readonly UploadMapper _mapper;
     private readonly ICurrentUser _currentUser;
     private readonly IUnitOfWork _unitOfWork;
@@ -25,12 +26,14 @@ public sealed class UploadChunkCommandHandler
     public UploadChunkCommandHandler(
         IUploadSessionRepository sessions,
         UploadCoordinator uploads,
+        MediaKindGate kinds,
         UploadMapper mapper,
         ICurrentUser currentUser,
         IUnitOfWork unitOfWork)
     {
         _sessions = sessions;
         _uploads = uploads;
+        _kinds = kinds;
         _mapper = mapper;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
@@ -57,6 +60,14 @@ public sealed class UploadChunkCommandHandler
         if (session is null || session.StartedBy != userId)
         {
             return Result.Failure<UploadSessionResponse>(MediaErrors.UploadSessionNotFound);
+        }
+
+        // Asked when the upload began as well, but that may be a day ago, and an account can lose in a day what it had.
+        var permitted = await _kinds.ConfirmAsync(session.Kind, cancellationToken);
+
+        if (permitted.IsFailure)
+        {
+            return Result.Failure<UploadSessionResponse>(permitted.Error);
         }
 
         var received = await _uploads.ReceiveChunkAsync(

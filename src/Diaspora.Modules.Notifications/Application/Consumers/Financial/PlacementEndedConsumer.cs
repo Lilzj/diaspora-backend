@@ -12,6 +12,11 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Financial;
 /// values so a client that wants to distinguish them can, without the template asserting a
 /// distinction the member did not ask about.
 /// </para>
+/// <para>
+/// <b>One that had not started did not finish (24 Dec 2026).</b> Whoever paid for it hears that it will not start. One
+/// that is paused can go on, so nothing is said about it: its buyer paused it, or hears from the moderation decision
+/// that did.
+/// </para>
 /// </summary>
 public sealed class PlacementEndedConsumer : ModuleEventConsumer<PlacementEndedIntegrationEvent>
 {
@@ -22,6 +27,11 @@ public sealed class PlacementEndedConsumer : ModuleEventConsumer<PlacementEndedI
     protected override IEnumerable<NotificationTrigger> Translate(
         PlacementEndedIntegrationEvent integrationEvent)
     {
+        if (integrationEvent.Status == "Paused")
+        {
+            yield break;
+        }
+
         var values = Values();
         values["kind"] = integrationEvent.Kind;
         values["status"] = integrationEvent.Status;
@@ -31,7 +41,7 @@ public sealed class PlacementEndedConsumer : ModuleEventConsumer<PlacementEndedI
 
         yield return Trigger(
             UserId.From(integrationEvent.PurchasedByUserId),
-            "purchaser",
+            integrationEvent.HasRun == false ? "purchaser-before-start" : "purchaser",
             integrationEvent.EndedAt,
             values,
             subjectType: "placement",

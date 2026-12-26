@@ -67,6 +67,13 @@ public sealed class CategoryPreference : ValueObject
 
     public bool Push { get; private set; }
 
+    /// <summary>
+    /// Whether they asked for the emails of this kind by name, which also ends an unsubscribe.
+    /// <para>
+    /// <b>False is not a "no".</b> Every kind starts like that, and then the general switch decides. Whether an
+    /// email may go out is <see cref="Allows"/>.
+    /// </para>
+    /// </summary>
     public bool Email { get; private set; }
 
     /// <summary>Collect rather than send. Applies to Normal and Low only; higher priorities ignore it.</summary>
@@ -84,12 +91,11 @@ public sealed class CategoryPreference : ValueObject
     public bool IsMuted { get; private set; }
 
     /// <summary>
-    /// When email for this category was last switched off, and null while it is on — B13.3.
+    /// When the member stopped the emails of this kind, and null while they have not — B13.3.
     /// <para>
-    /// <b>Kept because an unsubscribe is a legal record, not only a setting.</b> Switching
-    /// <see cref="Email"/> to false says what the platform will do; this says when the member asked
-    /// and, with <see cref="UnsubscribeSource"/>, how — which is the question a complaint about
-    /// unwanted mail actually asks, and the one a boolean cannot answer.
+    /// <b>Kept because an unsubscribe is a legal record, not only a setting.</b> It says when the member
+    /// asked and, with <see cref="UnsubscribeSource"/>, how — which is the question a complaint about
+    /// unwanted mail actually asks, and the one a boolean cannot answer. It is also all that stops them.
     /// </para>
     /// <para>
     /// Set on the way out only. Re-subscribing clears both, because a member who has turned email
@@ -183,7 +189,10 @@ public sealed class CategoryPreference : ValueObject
         {
             NotificationChannelKind.InApp => InApp,
             NotificationChannelKind.Push => Push,
-            NotificationChannelKind.Email => Email,
+
+            // Every kind, once the general switch is on, unless they stopped this one (owner, 24 Dec 2026).
+            // Until then this read Email, which starts as false, so the general switch sent nothing by itself.
+            NotificationChannelKind.Email => UnsubscribedAt is null,
 
             // A channel the member has never been asked about is off. Opting somebody into SMS
             // because a column did not exist yet is not a default anybody would choose.

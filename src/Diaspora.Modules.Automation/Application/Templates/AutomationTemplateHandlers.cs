@@ -119,8 +119,8 @@ internal static class AutomationTemplateCatalog
 
         Template(
             "event-reminder",
-            "Remind me before an event",
-            "Get a reminder before an event you are going to starts, in the event's own time zone.",
+            "Remind me about events I am going to",
+            "When you say you are going to an event, you get a reminder before it starts. Events you have already answered are not included.",
             "reminders",
             "events",
             "event.rsvpConfirmed",

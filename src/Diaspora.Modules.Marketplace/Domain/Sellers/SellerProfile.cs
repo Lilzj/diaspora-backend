@@ -269,7 +269,8 @@ public sealed class SellerProfile
             // Changing kind changes what Trust would be verifying, so an existing verification
             // stops applying. Keeping it would let an individual verify as a person and then
             // trade as a "Verified Business". The case goes too, even one approved only in part:
-            // Trust may still approve the rest of it.
+            // Trust may still approve the rest of it. Reported like a decision, or every copy of the
+            // badge would stay as it is.
             if (Identity.Kind != identity.Kind && TrustMark.VerificationId is not null)
             {
                 Show(

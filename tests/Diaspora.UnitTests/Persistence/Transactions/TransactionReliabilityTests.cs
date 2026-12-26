@@ -7,8 +7,9 @@ using Xunit;
 namespace Diaspora.UnitTests.Persistence.Transactions;
 
 /// <summary>
-/// B1.0.2's central claim, under a retrying execution strategy with faults injected at each of the
-/// three windows a transaction can fail in.
+/// B1.0.2's central claim, under a retrying execution strategy with faults injected before the work
+/// begins, after it has written, and at the commit. A connection that is lost in the middle of a write
+/// is in <see cref="LostConnectionTests"/>.
 /// <para>
 /// <b>Every test here fails against <c>verifySucceeded: null</c>,</b> which is what the platform
 /// passed until this phase. The most important one —
@@ -85,38 +86,31 @@ public sealed class TransactionReliabilityTests
     // ── The window a replay handles correctly ────────────────────────────
 
     /// <summary>
-    /// A transient failure before anything is written leaves the change tracker holding every
-    /// pending change, so the replay is the original operation and nobody notices.
+    /// A transient failure before the work has begun leaves nothing to undo, so everything is tried
+    /// again and nobody notices.
     /// </summary>
     [Fact]
-    public async Task A_failure_before_any_write_is_retried_transparently()
+    public async Task A_failure_before_the_work_begins_is_retried_transparently()
     {
         using var host = new TransactionTestHost();
 
-        host.Faults.FailBeforeSave(times: 2);
+        host.Faults.FailNextStatement(times: 2);
 
         using var context = host.NewContext();
 
-        var order = SoftDeleteTestOrder.Create("ORD-3");
-        var attempts = 0;
+        var runs = 0;
 
         var written = await context.ExecuteTransactionalAsync(async token =>
         {
-            attempts++;
-
-            host.Faults.ThrowIfFailingBeforeSave();
-
-            if (context.Entry(order).State == EntityState.Detached)
-            {
-                context.Add(order);
-            }
-
+            runs++;
+            context.Add(SoftDeleteTestOrder.Create("ORD-3"));
             return await context.SaveChangesAsync(token);
         });
 
         written.Should().Be(1);
-        attempts.Should().Be(3, "two injected failures, then success");
-        host.CountOrders().Should().Be(1, "the retries must not each leave a row behind");
+        host.Faults.StatementFailures.Should().Be(2, "the failures really were injected");
+        runs.Should().Be(1, "the connection was tried three times, and the work was not");
+        host.CountOrders().Should().Be(1);
     }
 
     // ── The window that used to lose data silently ───────────────────────
@@ -315,26 +309,21 @@ public sealed class TransactionReliabilityTests
     }
 
     /// <summary>
-    /// The retry budget is finite. A failure that keeps recurring before any write surfaces to the
-    /// caller rather than looping.
+    /// The retry budget is finite. A failure that keeps recurring before the work begins surfaces to
+    /// the caller rather than looping.
     /// </summary>
     [Fact]
     public async Task A_failure_that_never_clears_surfaces_rather_than_looping()
     {
         using var host = new TransactionTestHost(maxRetryCount: 2);
 
-        host.Faults.FailBeforeSave(times: 10);
+        host.Faults.FailNextStatement(times: 10);
 
         using var context = host.NewContext();
 
-        var attempts = 0;
+        var runs = 0;
 
-        var act = async () => await context.ExecuteTransactionalAsync<int>(token =>
-        {
-            attempts++;
-            host.Faults.ThrowIfFailingBeforeSave();
-            return Task.FromResult(0);
-        });
+        var act = async () => await context.ExecuteTransactionalAsync(_ => Task.FromResult(++runs));
 
         // EF's own budget, enforced by EF. The platform adds no retry logic of its own and this is
         // the assertion that says so: the failure that surfaces is the strategy's, carrying the
@@ -343,6 +332,7 @@ public sealed class TransactionReliabilityTests
 
         failure.Which.InnerException.Should().BeOfType<TransientTestException>();
 
-        attempts.Should().Be(3, "the first attempt plus two retries, then it gives up");
+        host.Faults.StatementFailures.Should().Be(3, "the first attempt plus two retries, then it gives up");
+        runs.Should().Be(0);
     }
 }

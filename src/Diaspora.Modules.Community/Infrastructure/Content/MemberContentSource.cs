@@ -1,6 +1,8 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Domain.Members;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Platform.Operations.Privacy;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Community.Infrastructure.Content;
@@ -73,13 +75,38 @@ namespace Diaspora.Modules.Community.Infrastructure.Content;
 /// the most consequential action on the platform.
 /// </para>
 /// </summary>
-public sealed class MemberContentSource : ICommunityContentSource
+public sealed class MemberContentSource : IReadableContentSource
 {
     private readonly ICommunityMemberDirectory _members;
+    private readonly ILeavingMembers _leaving;
+    private readonly ICurrentUser _currentUser;
 
-    public MemberContentSource(ICommunityMemberDirectory members) => _members = members;
+    public MemberContentSource(
+        ICommunityMemberDirectory members, ILeavingMembers leaving, ICurrentUser currentUser)
+    {
+        _members = members;
+        _leaving = leaving;
+        _currentUser = currentUser;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Member;
+
+    /// <summary>
+    /// A profile is open until its member asks for their account to be deleted, and to staff after that.
+    /// <para>
+    /// The page is Trust's, which nothing here may ask (see above). It asks the platform who is leaving, and so does
+    /// this. It is made for a member the first time they do something that counts for their standing; somebody who
+    /// has no page yet is not hidden from anybody, so that is not asked here.
+    /// </para>
+    /// </summary>
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default)
+    {
+        var userId = UserId.From(contentId);
+
+        return await _members.FindAsync(userId, cancellationToken) is not null
+            && (_currentUser.Permissions.Contains(CommunityPermissions.ModerationRead, StringComparer.Ordinal)
+                || !await _leaving.IncludesAsync(userId, cancellationToken));
+    }
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

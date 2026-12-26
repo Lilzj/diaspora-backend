@@ -15,17 +15,20 @@ public sealed class CancelPlacementCommandHandler
     : ICommandHandler<CancelPlacementCommand, PlacementResponse>
 {
     private readonly IPlacementRepository _placements;
+    private readonly PlacementSettlement _settlement;
     private readonly FinancialAuthorizationService _authorization;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
 
     public CancelPlacementCommandHandler(
         IPlacementRepository placements,
+        PlacementSettlement settlement,
         FinancialAuthorizationService authorization,
         IClock clock,
         IUnitOfWork unitOfWork)
     {
         _placements = placements;
+        _settlement = settlement;
         _authorization = authorization;
         _clock = clock;
         _unitOfWork = unitOfWork;
@@ -54,11 +57,10 @@ public sealed class CancelPlacementCommandHandler
                 FinancialErrorCodes.PlacementNotFound, "That placement does not exist."));
         }
 
-        var now = _clock.UtcNow;
-
         try
         {
-            placement.Cancel(command.Reason ?? "Cancelled by the purchaser.", now);
+            await _settlement.CancelAsync(
+                placement, command.Reason ?? "Cancelled by the purchaser.", cancellationToken);
         }
         catch (DomainException exception)
         {
@@ -66,10 +68,8 @@ public sealed class CancelPlacementCommandHandler
                 Error.Conflict(exception.Code, exception.Message));
         }
 
-        _placements.Update(placement);
-
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(FinancialMapper.ToResponse(placement, now));
+        return Result.Success(FinancialMapper.ToResponse(placement, _clock.UtcNow));
     }
 }

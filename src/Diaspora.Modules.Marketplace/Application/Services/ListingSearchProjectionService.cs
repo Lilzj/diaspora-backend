@@ -65,7 +65,7 @@ internal static class ListingSearchProjectionService
             CurrencyCode = listing.Price.CurrencyCode,
             IsNegotiable = listing.Price.IsNegotiable,
             IsFree = listing.Price.IsFree,
-            AvailableQuantity = listing.Inventory.Available,
+            AvailableQuantity = listing.Inventory.IsTracked ? listing.Inventory.Available : null,
             CountryCode = listing.Location.CountryCode,
             RegionName = listing.Location.RegionName,
             CityName = listing.Location.CityName,

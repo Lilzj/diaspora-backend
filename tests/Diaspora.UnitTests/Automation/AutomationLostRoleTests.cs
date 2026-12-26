@@ -53,6 +53,7 @@ public sealed class AutomationLostRoleTests
 
     private readonly UserId _person = UserId.New();
     private readonly List<IIntegrationEvent> _published = [];
+    private readonly IAutomationRunRepository _runs = Substitute.For<IAutomationRunRepository>();
 
     /// <summary>
     /// "Tell me" as well as "tell everyone": every trigger an organisation can use asks for the role, so
@@ -105,6 +106,23 @@ public sealed class AutomationLostRoleTests
         var (automation, run) = await RunAsync(RunBy(community, membership), "notify.community");
 
         ShouldHaveStopped(automation, run);
+    }
+
+    /// <summary>
+    /// A run that was kept is not run again, so whatever it stops is kept with it (24 Dec 2026). Otherwise the
+    /// automation could stay on without anybody being told.
+    /// </summary>
+    [Fact]
+    public async Task The_run_and_what_it_stops_are_kept_in_one_save()
+    {
+        var toldBySave = new List<int>();
+        _runs.WhenForAnyArgs(runs => runs.SaveChangesAsync(default))
+            .Do(_ => toldBySave.Add(Published<AutomationNeedsAttentionIntegrationEvent>().Count()));
+
+        var (automation, run) = await RunAsync(Organisation(MembershipRole.Organizer), "notify.organization");
+
+        ShouldHaveStopped(automation, run);
+        toldBySave.Should().Equal(1);
     }
 
     /// <summary>
@@ -273,7 +291,7 @@ public sealed class AutomationLostRoleTests
         return (automation, run!);
     }
 
-    private static AutomationEngine Engine(IAutomationScopeAuthority authority, IIntegrationEventPublisher publisher)
+    private AutomationEngine Engine(IAutomationScopeAuthority authority, IIntegrationEventPublisher publisher)
     {
         var automations = Substitute.For<IAutomationRepository>();
         var options = Options.Create(new AutomationOptions());
@@ -281,7 +299,7 @@ public sealed class AutomationLostRoleTests
 
         return new AutomationEngine(
             automations,
-            Substitute.For<IAutomationRunRepository>(),
+            _runs,
             new AutomationActionDispatcher(
                 publisher,
                 Substitute.For<IAutomationReminderRepository>(),

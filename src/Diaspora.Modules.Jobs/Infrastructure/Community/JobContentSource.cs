@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.Jobs.Application.Services;
 using Diaspora.Modules.Jobs.Domain.Employers;
 using Diaspora.Modules.Jobs.Domain.Enums;
 using Diaspora.Modules.Jobs.Domain.Identifiers;
@@ -33,18 +34,38 @@ namespace Diaspora.Modules.Jobs.Infrastructure.Community;
 /// so a report about it cannot surface the posting anywhere a reader could not already see it.
 /// </para>
 /// </summary>
-public sealed class JobContentSource : ICommunityContentSource
+public sealed class JobContentSource : IReadableContentSource
 {
     private readonly IJobPostingRepository _postings;
+    private readonly IJobPostingReader _reader;
     private readonly IEmployerProfileRepository _employers;
+    private readonly JobAuthorizationService _authorization;
 
-    public JobContentSource(IJobPostingRepository postings, IEmployerProfileRepository employers)
+    public JobContentSource(
+        IJobPostingRepository postings,
+        IJobPostingReader reader,
+        IEmployerProfileRepository employers,
+        JobAuthorizationService authorization)
     {
         _postings = postings;
+        _reader = reader;
         _employers = employers;
+        _authorization = authorization;
     }
 
     public CommunityContentType ContentType => CommunityContentType.Job;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _reader.GetForReadAsync(JobPostingId.From(contentId), cancellationToken) is { } posting
+        && await _authorization.CanOpenAsync(posting, cancellationToken);
+
+    /// <summary>
+    /// Whoever finds the job, as for applying. Somebody who applied for one that is gone still opens its page, as the
+    /// record of what they applied for, and reads it.
+    /// </summary>
+    public async Task<bool> CanActOnAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _reader.GetForReadAsync(JobPostingId.From(contentId), cancellationToken) is { } posting
+        && await _authorization.CanSeeAsync(posting, cancellationToken);
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

@@ -248,6 +248,45 @@ public sealed class AutomationPrivacyTests : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// What an automation looked for and found is kept under the automation's own id, with no foreign key either
+    /// (24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task What_an_automation_found_is_exported_and_erased_with_it()
+    {
+        var (client, memberId) = await MemberClientAsync();
+        var category = $"kind-{Guid.NewGuid():N}";
+
+        var alert = await ReadDataAsync<IdDto>(await client.PostAsJsonAsync(Automations, new
+        {
+            name = "A job for me",
+            trigger = new { key = "savedSearch.newMatch", parameters = """{"subject":"jobs"}""" },
+            conditions = new[] { new { key = "category", @operator = "equals", value = category } },
+            actions = new[] { new { key = "notify.self" } },
+            status = "ACTIVE",
+            idempotencyKey = Guid.NewGuid().ToString("N")
+        }, JsonOptions));
+
+        await Factory.PublishFactsAsync(JobPublished("NG", category));
+        await DrainAsync();
+
+        var automation = (await Factory.ExportModuleAsync(Module, memberId)).Records(AutomationsDataSet)
+            .Should().ContainSingle().Subject;
+        automation["matches"].Should().BeAssignableTo<IEnumerable<Dictionary<string, object?>>>()
+            .Which.Should().ContainSingle().Which["notified"].Should().Be(true);
+
+        (await Factory.PreviewModuleAsync(Module, memberId)).Outcome(MatchesDataSet)
+            .Should().Be((ErasureOutcome.Deleted, 1));
+        (await Factory.EraseModuleAsync(Module, memberId)).Outcome(MatchesDataSet)
+            .Should().Be((ErasureOutcome.Deleted, 1));
+
+        var finder = SavedSearchMatch.FinderId(AutomationId.From(Guid.Parse(alert.Id)));
+
+        (await Factory.ReadAsync(db => db.Set<SavedSearchMatch>().CountAsync(row => row.SavedSearchId == finder)))
+            .Should().Be(0);
+    }
+
+    /// <summary>
     /// After the erasure, facts about the member arrive as they would: a job application moving, a
     /// viewing being booked. For a member who is still here they run an automation and arm a reminder;
     /// for the erased member they write nothing — no run, and no reminder naming them.

@@ -15,6 +15,10 @@ namespace Diaspora.UnitTests.Persistence.Transactions;
 /// EF invokes <c>TransactionCommitted</c> after the underlying commit has returned, so throwing
 /// from it reproduces the real shape exactly: committed on the server, failed on the client.
 /// </para>
+/// <para>
+/// The commit that never gets there is here as well, for the difference between the two, and the end of a
+/// save, which nobody is told about.
+/// </para>
 /// </summary>
 public sealed class CommitAcknowledgementFaultInterceptor : DbTransactionInterceptor
 {
@@ -23,6 +27,26 @@ public sealed class CommitAcknowledgementFaultInterceptor : DbTransactionInterce
     public CommitAcknowledgementFaultInterceptor(TransactionFaultInjector injector)
     {
         _injector = injector;
+    }
+
+    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default)
+    {
+        _injector.ThrowIfFailingCommit(transaction);
+        return base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<InterceptionResult> ReleasingSavepointAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default)
+    {
+        _injector.ThrowIfFailingRelease(transaction);
+        return base.ReleasingSavepointAsync(transaction, eventData, result, cancellationToken);
     }
 
     public override void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData)

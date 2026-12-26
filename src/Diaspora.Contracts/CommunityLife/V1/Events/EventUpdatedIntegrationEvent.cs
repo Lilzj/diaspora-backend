@@ -14,8 +14,8 @@ namespace Diaspora.Contracts.CommunityLife.V1.Events;
 /// <para>
 /// <b><see cref="ChangedFields"/> names what moved and not what it moved to.</b> A consumer that only
 /// needs to decide whether to act — most of them — decides from this alone. What a suggestion shows is
-/// carried beside it since 24 Dec 2026, and only for an event that anybody can find, so the payload cannot
-/// leak a field the reader is not allowed to see.
+/// carried beside it since 24 Dec 2026, and whom it is suggested to a day later. Both are there only for an event
+/// that anybody can find, so the payload cannot leak a field the reader is not allowed to see.
 /// </para>
 /// <para>
 /// <b><see cref="IsMaterialChange"/> is the field to switch on.</b> It is true when the event moved
@@ -85,4 +85,23 @@ public sealed record EventUpdatedIntegrationEvent : IntegrationEvent
     public string? CityName { get; init; }
 
     public string? NeighborhoodName { get; init; }
+
+    // ── 25 Dec 2026: what it is matched by, so that whom it is suggested to follows an edit. Appended, never inserted.
+
+    /// <summary>
+    /// In person, online or both. <b>Null says nothing about this field and those below</b>: people cannot find the
+    /// event, or the message is from before them. With it, they say how the event is now.
+    /// </summary>
+    public string? AttendanceMode { get; init; }
+
+    /// <summary>The search facets of the category it is filed under now.</summary>
+    public IReadOnlyList<string>? Facets { get; init; }
+
+    public bool? IsFree { get; init; }
+
+    public bool? IsFamilyFriendly { get; init; }
+
+    public bool? IsChildFriendly { get; init; }
+
+    public bool? IsStudentFocused { get; init; }
 }

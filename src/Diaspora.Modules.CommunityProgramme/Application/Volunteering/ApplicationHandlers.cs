@@ -133,20 +133,9 @@ public sealed class SubmitVolunteerApplicationCommandHandler
         var existing = await _applications.FindForVolunteerAsync(
             opportunity.Id, caller.Value, cancellationToken);
 
-        if (existing is not null && !existing.IsTerminal)
+        if (_eligibility.Refusal(opportunity, existing, caller.Value) is { } refusal)
         {
-            return Result.Failure<VolunteerApplicationResponse>(
-                CommunityProgrammeErrors.AlreadyApplied);
-        }
-
-        var reason = _eligibility.CannotApplyReason(opportunity, existing, caller.Value);
-
-        if (reason is not null)
-        {
-            return Result.Failure<VolunteerApplicationResponse>(
-                opportunity.ApplicationDeadline is { } deadline && deadline <= _clock.UtcNow
-                    ? CommunityProgrammeErrors.ApplicationDeadlinePassed
-                    : CommunityProgrammeErrors.OpportunityNotOpen);
+            return Result.Failure<VolunteerApplicationResponse>(refusal);
         }
 
         VolunteerShiftId? shiftId = null;

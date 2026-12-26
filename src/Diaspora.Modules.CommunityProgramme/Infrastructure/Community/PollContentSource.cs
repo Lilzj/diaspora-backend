@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Extensibility.Content;
+using Diaspora.Modules.CommunityProgramme.Application.Services;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
 
 // Both modules declare a `PollStatus`. The ambiguity no longer arises here — B6's content-type
@@ -35,13 +36,22 @@ namespace Diaspora.Modules.CommunityProgramme.Infrastructure.Community;
 /// report from the same descriptor.
 /// </para>
 /// </summary>
-public sealed class PollContentSource : ICommunityContentSource
+public sealed class PollContentSource : IReadableContentSource
 {
     private readonly ICommunityPollRepository _polls;
+    private readonly PollAudienceResolver _audience;
 
-    public PollContentSource(ICommunityPollRepository polls) => _polls = polls;
+    public PollContentSource(ICommunityPollRepository polls, PollAudienceResolver audience)
+    {
+        _polls = polls;
+        _audience = audience;
+    }
 
     public CommunityContentType ContentType => CommunityContentType.Poll;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default) =>
+        await _polls.GetAsync(CommunityPollId.From(contentId), cancellationToken) is { } poll
+        && (await _audience.RequireReadAsync(poll, cancellationToken)).IsSuccess;
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

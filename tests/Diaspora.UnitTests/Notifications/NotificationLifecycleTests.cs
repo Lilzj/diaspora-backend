@@ -135,7 +135,8 @@ public class NotificationLifecycleTests
 
     internal static Notification Build(
         NotificationPriority priority = NotificationPriority.Normal,
-        DateTimeOffset? expiresAt = null)
+        DateTimeOffset? expiresAt = null,
+        bool isScheduled = false)
     {
         var result = Notification.Create(
             NotificationId.New(),
@@ -148,7 +149,8 @@ public class NotificationLifecycleTests
             NotificationContent.Create("Interview confirmed", "Your interview is on Thursday."),
             DeepLink.TryCreate("/jobs/42", "job", "42"),
             Now,
-            expiresAt);
+            expiresAt,
+            isScheduled: isScheduled);
 
         result.IsSuccess.Should().BeTrue();
 

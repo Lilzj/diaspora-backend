@@ -23,9 +23,6 @@ public sealed record ViewerContext
     /// <summary>The platform trust level as an ordinal, for ranking.</summary>
     public int TrustLevel { get; init; }
 
-    /// <summary>The platform access tier as an ordinal.</summary>
-    public int Tier { get; init; }
-
     /// <summary>From Location. Countries Trust has verified this member as a resident of.</summary>
     public IReadOnlyCollection<string> VerifiedCountries { get; init; } = [];
 

@@ -1,3 +1,4 @@
+using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Domain.ValueObjects;
 using Diaspora.SharedKernel.Results;
 
@@ -107,6 +108,19 @@ public static class MediaErrors
         MediaErrorCodes.TooManyWaitingForAppeal,
         "You have added too many photos without sending an appeal. Send it with the ones you have, or try again in two days.");
 
+    /// <summary>
+    /// What an account needs before it may send this kind of file. Worded so that it is true as well for somebody who
+    /// has asked to be verified and is waiting for the answer.
+    /// </summary>
+    public static Error KindNotPermitted(MediaKind kind) => Error.Forbidden(
+        MediaErrorCodes.KindNotPermitted,
+        kind switch
+        {
+            MediaKind.Video => "You can upload a video once your account is verified.",
+            MediaKind.Audio => "You can upload a voice note once you have confirmed your phone number.",
+            _ => "Your account cannot upload this kind of file."
+        });
+
     public static Error ChunkTooSmall(ByteSize minimum) => Error.Validation(
         MediaErrorCodes.UploadChunkSizeInvalid,
         $"Every part except the last must be at least {minimum}.");
@@ -116,6 +130,10 @@ public static class MediaErrors
         $"That file is {actual}; the limit for this kind of file is {limit}.");
 
     // ── Validation ───────────────────────────────────────────────────────
+
+    /// <summary>A kind that nobody may upload: one reserved for later, or none at all.</summary>
+    public static readonly Error KindNotAccepted = Error.Validation(
+        MediaErrorCodes.ContentTypeNotAllowed, "Files of that kind are not accepted here.");
 
     public static Error ContentTypeNotAllowed(MediaContentType contentType)
     {

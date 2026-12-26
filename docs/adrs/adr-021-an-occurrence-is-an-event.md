@@ -92,6 +92,33 @@ usefully here — what keeps every stored reference to a later occurrence pointi
 
 ---
 
+## Amended 24 Dec 2026 — the day is what matches, not the number
+
+A changed pattern was matched to the dates that existed by `SeriesSequence`, with the pattern counted from
+the series' first date. A weekly series that became fortnightly moved its tenth date from 29 December to
+2 March, and the people going moved with it.
+
+- **An occurrence and a changed pattern are matched by the day.** A day both have keeps its occurrence and
+  its guest list, a day the pattern no longer has is called off and the people going are told, and a day it
+  adds is a new occurrence. Nothing moves anybody from one day to another. A new time of day moves each date
+  within its own day.
+- **A changed pattern counts from now**, or from the named date for "this and future". "Every two weeks"
+  is in step with the next date people are coming to, and "ten times" means ten from there.
+  `FirstLocalDate` moves with it.
+- **`SeriesSequence` is only a number that was given once.** A new occurrence gets the next one and keeps
+  it, and it says nothing about the order. Pages are in the order of the calendar, with the number as the
+  tie-break.
+- **`MaterialisedThrough` is where the writing of further dates goes on.** The numbers no longer say it. A
+  changed pattern clears it, and the days that are taken already or over are passed over.
+- **"This and future" first writes the days before the named one** that the series still lacks. A series
+  keeps one pattern, one time and one set of words, so afterwards nothing says what those days were to be.
+- **A save writes only what it names.** The occurrences before a named one differ from the series, and a
+  later save of the entire series reaches them too.
+- **A series is finished when its last date has begun**, and not once that date is written, which can be
+  months earlier. A finished series can be neither changed nor called off.
+
+---
+
 ## Related
 
 - [ADR-009 — Guarded atomic updates](adr-009-guarded-atomic-updates.md) — why the capacity
@@ -99,6 +126,6 @@ usefully here — what keeps every stored reference to a later occurrence pointi
 - [ADR-014 — A published event carries enough context to act alone](adr-014-event-contract-enrichment.md)
   — why `SeriesId` was appended to three contracts rather than left for consumers to resolve
 - [ADR-017 — Cursor paging excludes by identity](adr-017-cursor-paging-excludes-by-identity.md) —
-  the problem the occurrence page sidesteps by paging on a sequence number
+  the problem the occurrence page sidesteps with a sequence number as its tie-break
 - [B12.1 Events Extension report](../community-life/b12.1-events-extension-report.md)
 - [B12 architecture guide](../community-life/architecture.md)

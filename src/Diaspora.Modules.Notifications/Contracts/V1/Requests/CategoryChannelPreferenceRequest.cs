@@ -9,6 +9,10 @@ public sealed record CategoryChannelPreferenceRequest
 
     public bool? Push { get; init; }
 
+    /// <summary>
+    /// False unsubscribes them from every email of this kind, with the date, and is refused for a mandatory category.
+    /// True asks for those emails again.
+    /// </summary>
     public bool? Email { get; init; }
 
     public bool? UseDigest { get; init; }

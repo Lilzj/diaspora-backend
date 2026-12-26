@@ -9,8 +9,8 @@ using Xunit;
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>
-/// Asking to join an organization, being declined, being invited and being given a bigger role: what each
-/// person finds in their inbox — over HTTP, through the outbox and the seeded rules.
+/// Asking to join an organization, being let in, being declined, being invited and being given a bigger role:
+/// what each person finds in their inbox — over HTTP, through the outbox and the seeded rules.
 /// <para>
 /// <b>Until 22 Dec 2026 nobody was told of any of these.</b> A request waited until an administrator
 /// happened to open the list, and the person invited until they happened to open the page.
@@ -22,6 +22,7 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
     private const string Root = "/api/v1/community-life";
 
     private const string SomebodyAsked = "Somebody wants to join";
+    private const string RequestApproved = "Your request was approved";
     private const string RequestDeclined = "Your request was declined";
     private const string Invitation = "You are invited to join";
     private const string NewRole = "You have a new role";
@@ -66,9 +67,77 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
         (await NoticesAsync(owner, organization, SomebodyAsked)).Should().HaveCount(3);
         (await NoticesAsync(administrator, organization, SomebodyAsked)).Should().HaveCount(2);
 
-        // They can answer a request, and are refused the list this would open.
+        // A moderator looks after what people post. Who is let in is not theirs to decide.
         (await NoticesAsync(moderator, organization, SomebodyAsked)).Should().BeEmpty();
         (await NoticesAsync(waiting, organization, SomebodyAsked)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The first person to wait is always told about, so somebody who took a request back and asked again could
+    /// otherwise have everybody who runs the place told over and over (owner, 24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task Somebody_who_takes_a_request_back_and_asks_again_is_told_about_once()
+    {
+        var owner = await PersonAsync();
+        var person = await PersonAsync();
+        var organization = await OrganizationAsync(owner, "RequestToJoin");
+
+        await AskAsync(person, organization);
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            await TakeBackAsync(person, organization);
+            await AskAsync(person, organization);
+        }
+
+        (await NoticesAsync(owner, organization, SomebodyAsked)).Should().ContainSingle();
+
+        // Gone from the list again, and somebody else asks.
+        await TakeBackAsync(person, organization);
+        await AskAsync(await PersonAsync(), organization);
+
+        (await NoticesAsync(owner, organization, SomebodyAsked)).Should().HaveCount(2, "somebody else is news");
+        (await TitlesAsync(person, organization)).Should().BeEmpty("they know what they did");
+    }
+
+    /// <summary>
+    /// The others each did something themselves, and saw it happen on the screen they did it on (owner,
+    /// 24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task Only_somebody_whose_request_was_approved_is_told_that_it_was()
+    {
+        var owner = await PersonAsync();
+        var asked = await PersonAsync();
+        var sentALink = await PersonAsync();
+        var invited = await PersonAsync();
+        var walkedIn = await PersonAsync();
+        var organization = await OrganizationAsync(owner, "RequestToJoin");
+        var open = await OrganizationAsync(owner, "Open");
+
+        await AnswerAsync(owner, organization, await AskAsync(asked, organization), new { approve = true });
+
+        // Still waiting when an administrator's private link reaches them. That is a yes as well.
+        await AskAsync(sentALink, organization);
+        await UseLinkAsync(sentALink, owner, organization);
+
+        await AnswerAsync(
+            invited, organization, await InviteAsync(owner, organization, invited, "Member"), new { approve = true });
+
+        await DataAsync(await walkedIn.Client.PostAsJsonAsync(
+            $"{Root}/organizations/{open.Id}/members", new { }, JsonOptions));
+
+        foreach (var person in new[] { asked, sentALink })
+        {
+            (await NoticesAsync(person, organization, RequestApproved)).Should().Equal(new Notice(
+                $"{organization.Name} approved your request to join. You are now a member.",
+                $"/community-life/org/{organization.Id}"));
+        }
+
+        (await TitlesAsync(invited, organization)).Should().Equal(Invitation);
+        (await TitlesAsync(walkedIn, open)).Should().BeEmpty();
+        (await TitlesAsync(owner, open)).Should().BeEmpty("they founded it");
     }
 
     [Fact]
@@ -230,6 +299,22 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
         return asked.GetProperty("membershipId").GetGuid();
     }
 
+    private static async Task TakeBackAsync(Person person, Organization organization) =>
+        await DataAsync(await person.Client.DeleteAsync(
+            $"{Root}/organizations/{organization.Id}/members/me/request"));
+
+    /// <summary>Lets somebody who waits in with a private link that an administrator makes for them.</summary>
+    private static async Task UseLinkAsync(Person person, Person administrator, Organization organization)
+    {
+        var link = await DataAsync(await administrator.Client.PostAsJsonAsync(
+            $"{Root}/organizations/{organization.Id}/invitation-links", new { }, JsonOptions));
+
+        var opened = await DataAsync(await person.Client.PostAsJsonAsync(
+            $"{Root}/invitation-links/open", new { code = Text(link, "code") }, JsonOptions));
+
+        Text(opened, "status").Should().Be("Active");
+    }
+
     private static async Task<Guid> InviteAsync(
         Person administrator, Organization organization, Person invited, string role)
     {
@@ -263,7 +348,21 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
     }
 
     /// <summary>The person's notices about this organization under one title, newest first.</summary>
-    private async Task<IReadOnlyList<Notice>> NoticesAsync(Person person, Organization organization, string title)
+    private async Task<IReadOnlyList<Notice>> NoticesAsync(Person person, Organization organization, string title) =>
+    [
+        .. (await InboxAsync(person, organization))
+            .Where(item => Text(item, "title") == title)
+            .Select(item => new Notice(Text(item, "body")!, Text(item, "targetRoute")))
+    ];
+
+    /// <summary>
+    /// The titles of all they have been told about this organization. Where nobody is to be told, looking for
+    /// one title would pass as soon as somebody changed its words.
+    /// </summary>
+    private async Task<IReadOnlyList<string?>> TitlesAsync(Person person, Organization organization) =>
+        [.. (await InboxAsync(person, organization)).Select(item => Text(item, "title"))];
+
+    private async Task<IReadOnlyList<JsonElement>> InboxAsync(Person person, Organization organization)
     {
         await Factory.DrainOutboxAsync();
 
@@ -273,9 +372,7 @@ public sealed class OrganizationNoticeTests : PooledIdentityTestBase
         [
             .. inbox.GetProperty("items").EnumerateArray()
                 .Where(item => Text(item, "entityType") == "organization"
-                    && Text(item, "entityId") == organization.Id.ToString()
-                    && Text(item, "title") == title)
-                .Select(item => new Notice(Text(item, "body")!, Text(item, "targetRoute")))
+                    && Text(item, "entityId") == organization.Id.ToString())
         ];
     }
 

@@ -16,7 +16,10 @@ public sealed record EventOccurrenceResponse
 
     public required Guid SeriesId { get; init; }
 
-    /// <summary>Its ordinal in the series. Stable: cancelling one does not renumber the rest.</summary>
+    /// <summary>
+    /// The number it was given when it was written, which it keeps. Not its place in the calendar: a
+    /// changed pattern adds dates between the ones it keeps.
+    /// </summary>
     public required int Sequence { get; init; }
 
     public required string Title { get; init; }

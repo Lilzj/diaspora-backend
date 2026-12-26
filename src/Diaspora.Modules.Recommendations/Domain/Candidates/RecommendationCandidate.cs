@@ -113,7 +113,17 @@ public sealed class RecommendationCandidate
     /// </summary>
     public UserId? OwnerUserId { get; private set; }
 
-    /// <summary>Whether the owning module said this carries a Trust mark. Never decided here.</summary>
+    /// <summary>
+    /// Whose check <see cref="IsVerified"/> is about: a landlord profile, seller profile, employer profile or
+    /// organization, whose <see cref="PublisherBadge"/> this copies. Null when it is about nobody's: a guide, or an
+    /// event that a member holds without an organization.
+    /// <para>
+    /// Not <see cref="OwnerUserId"/>, who may have two companies and only one of them checked.
+    /// </para>
+    /// </summary>
+    public Guid? PublisherId { get; private set; }
+
+    /// <summary>Whether the owning module said that whoever published this carries a Trust mark. Never decided here.</summary>
     public bool IsVerified { get; private set; }
 
     /// <summary>Whether the owning module said this is featured. A ranking input, not a guarantee.</summary>
@@ -224,6 +234,10 @@ public sealed class RecommendationCandidate
         ExpiresAt = card.ExpiresAt;
     }
 
+    /// <summary>Takes over the picture alone. Null when the subject is shown with none now.</summary>
+    public void Illustrate(string? mediaReference) =>
+        MediaReference = string.IsNullOrWhiteSpace(mediaReference) ? null : mediaReference.Trim();
+
     /// <summary>
     /// Re-projects what a later event carried.
     /// <para>
@@ -262,11 +276,37 @@ public sealed class RecommendationCandidate
         if (!string.IsNullOrWhiteSpace(neighborhoodName)) NeighborhoodName = Truncate(neighborhoodName, 128);
     }
 
-    public void Attribute(UserId? ownerUserId, bool? isVerified = null, bool? isFeatured = null)
+    public void Attribute(UserId? ownerUserId, Guid? publisherId = null, bool? isFeatured = null)
     {
         if (ownerUserId is not null) OwnerUserId = ownerUserId;
-        if (isVerified is not null) IsVerified = isVerified.Value;
+        if (publisherId is not null) PublisherId = publisherId;
         if (isFeatured is not null) IsFeatured = isFeatured.Value;
+    }
+
+    /// <summary>
+    /// Says whether the check on its publisher stands, and rates it by the same answer.
+    /// <para>
+    /// <b>Never one without the other.</b> Ranking calls a subject without a badge "highly rated" when its score is
+    /// high, so a score that outlived its badge would put that on the card instead, and nobody had rated it.
+    /// </para>
+    /// <para>
+    /// <b>A home leans on it harder than anything else.</b> A member is about to send a
+    /// deposit to a stranger in a country they have just arrived in, and an unverified landlord is not a
+    /// slightly worse listing — it is a different kind of risk.
+    /// </para>
+    /// </summary>
+    public void Vouch(bool isVerified)
+    {
+        IsVerified = isVerified;
+
+        QualityScore = Target.TargetType switch
+        {
+            RecommendationTargetType.HousingListing => isVerified ? 0.8m : 0.3m,
+            RecommendationTargetType.MarketplaceListing => isVerified ? 0.7m : 0.35m,
+            RecommendationTargetType.Organization => isVerified ? 0.75m : 0.4m,
+            RecommendationTargetType.Job or RecommendationTargetType.Event => isVerified ? 0.7m : 0.4m,
+            _ => throw new InvalidOperationException($"No check says how good a {Target.TargetType} is.")
+        };
     }
 
     public void Rate(decimal? popularityScore = null, decimal? qualityScore = null, long? engagementCount = null)

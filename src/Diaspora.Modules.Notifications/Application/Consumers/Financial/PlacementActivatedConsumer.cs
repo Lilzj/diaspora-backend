@@ -16,6 +16,7 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Financial;
 /// reads; a member told their boost is worth 1.4 would reasonably ask 1.4 of what, and there is no
 /// honest answer that does not describe the ranking engine.
 /// </para>
+/// <para>Nothing is said about more days for one that is already live.</para>
 /// </summary>
 public sealed class PlacementActivatedConsumer
     : ModuleEventConsumer<PlacementActivatedIntegrationEvent>
@@ -27,6 +28,11 @@ public sealed class PlacementActivatedConsumer
     protected override IEnumerable<NotificationTrigger> Translate(
         PlacementActivatedIntegrationEvent integrationEvent)
     {
+        if (integrationEvent.IsRenewal == true)
+        {
+            yield break;
+        }
+
         var values = Values();
         values["kind"] = integrationEvent.Kind;
         values["subjectType"] = integrationEvent.SubjectType;

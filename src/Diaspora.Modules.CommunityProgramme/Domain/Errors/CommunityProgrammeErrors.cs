@@ -97,9 +97,10 @@ public static class CommunityProgrammeErrors
     public static readonly Error TierFull = Error.Conflict(
         CommunityProgrammeErrorCodes.TierFull, "That tier is full.");
 
-    public static readonly Error RequirementsNotMet = Error.Conflict(
+    /// <summary>Names what is still needed in the organization's own words, as its page does.</summary>
+    public static Error RequirementsNotMet(IEnumerable<string> stillNeeded) => Error.Conflict(
         CommunityProgrammeErrorCodes.RequirementsNotMet,
-        "You do not meet this tier's requirements yet.");
+        $"You do not meet this tier's requirements yet. Still needed: {string.Join("; ", stillNeeded)}.");
 
     public static readonly Error MembershipNotRenewable = Error.Conflict(
         CommunityProgrammeErrorCodes.MembershipNotRenewable,
@@ -147,7 +148,15 @@ public static class CommunityProgrammeErrors
 
     public static readonly Error ApplicationDeadlinePassed = Error.Conflict(
         CommunityProgrammeErrorCodes.ApplicationDeadlinePassed,
-        "The deadline for applying to this opportunity has passed.");
+        "The deadline for applying has passed.");
+
+    /// <summary>
+    /// What a minimum age asks of somebody who is not verified. Not <see cref="BelowMinimumAge"/>, which
+    /// claims to know how old they are: the platform holds nobody's date of birth.
+    /// </summary>
+    public static Error VerificationRequired(int minimumAge) => Error.Forbidden(
+        CommunityProgrammeErrorCodes.VerificationRequired,
+        $"This opportunity is for volunteers aged {minimumAge} and over, and asks for a verified account.");
 
     public static readonly Error BelowMinimumAge = Error.Conflict(
         CommunityProgrammeErrorCodes.BelowMinimumAge,

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using FluentAssertions;
@@ -188,6 +189,30 @@ public class RecurrenceRuleTests
             Monday.ToDateTime(new TimeOnly(22, 30)).Date, "22:30 UTC is still the same day");
 
         schedule.ToLocalDate(start).Should().Be(Monday);
+    }
+
+    /// <summary>
+    /// The time of an occurrence, read and written back, moves nothing: not late in the evening, not in the
+    /// hour that happens twice, and not in the one that is skipped.
+    /// </summary>
+    [Theory]
+    [InlineData("Africa/Lagos", "2026-07-06", "23:30")]
+    [InlineData("Europe/London", "2026-10-25", "01:30")]
+    [InlineData("Europe/London", "2026-03-29", "01:30")]
+    public void The_time_of_an_occurrence_read_and_written_back_is_the_same(
+        string zone, string date, string time)
+    {
+        var day = DateOnly.Parse(date, CultureInfo.InvariantCulture);
+        var series = SeriesSchedule.Create(
+            day, TimeOnly.Parse(time, CultureInfo.InvariantCulture), 120, zone).Value;
+        var occurrence = EventSchedule.Create(series.ToStart(day), series.ToEnd(day), zone).Value;
+
+        var read = SeriesSchedule.Of(occurrence);
+
+        read.FirstLocalDate.Should().Be(day);
+        read.TimeZoneId.Should().Be(zone);
+        read.ToStart(day).Should().Be(occurrence.StartsAt);
+        read.ToEnd(day).Should().Be(occurrence.EndsAt);
     }
 
     private static Diaspora.SharedKernel.Results.Result<RecurrenceRule> Create(

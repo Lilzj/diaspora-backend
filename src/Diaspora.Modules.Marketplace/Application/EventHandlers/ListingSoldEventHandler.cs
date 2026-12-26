@@ -2,6 +2,7 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Marketplace.Application.Services;
 using Diaspora.Modules.Marketplace.Domain.Analytics;
 using Diaspora.Modules.Marketplace.Domain.Conversations;
+using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Events;
 using Diaspora.Modules.Marketplace.Domain.Offers;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
@@ -21,6 +22,10 @@ namespace Diaspora.Modules.Marketplace.Application.EventHandlers;
 /// <para>
 /// Only a full sell-out settles the open offers. A listing of six chairs that sold two still has
 /// four for the people negotiating over them.
+/// </para>
+/// <para>
+/// A buying request closes the same way when its owner has found one. It is not counted, because they have not sold
+/// anything.
 /// </para>
 /// </summary>
 public sealed class ListingSoldEventHandler : DomainEventHandler<ListingSoldDomainEvent>
@@ -58,6 +63,23 @@ public sealed class ListingSoldEventHandler : DomainEventHandler<ListingSoldDoma
 
         await _relay.PublishAsync(domainEvent, cancellationToken);
 
+        if (domainEvent.ListingType != ListingType.Wanted)
+        {
+            await CountSaleAsync(domainEvent, cancellationToken);
+        }
+
+        if (!domainEvent.IsSoldOut)
+        {
+            return;
+        }
+
+        await SettleOpenNegotiationsAsync(domainEvent, cancellationToken);
+        await CloseConversationsAsync(domainEvent, cancellationToken);
+    }
+
+    private async Task CountSaleAsync(
+        ListingSoldDomainEvent domainEvent, CancellationToken cancellationToken)
+    {
         MarketplaceTelemetry.ItemsSold.Add(domainEvent.Quantity);
 
         if (domainEvent.TimeToSale is { } elapsed)
@@ -77,14 +99,6 @@ public sealed class ListingSoldEventHandler : DomainEventHandler<ListingSoldDoma
         {
             analytics?.RecordSale(domainEvent.SoldAt, domainEvent.Quantity);
         }
-
-        if (!domainEvent.IsSoldOut)
-        {
-            return;
-        }
-
-        await SettleOpenNegotiationsAsync(domainEvent, cancellationToken);
-        await CloseConversationsAsync(domainEvent, cancellationToken);
     }
 
     /// <summary>

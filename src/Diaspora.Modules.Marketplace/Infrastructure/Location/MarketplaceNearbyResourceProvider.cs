@@ -102,9 +102,15 @@ public sealed class MarketplaceNearbyResourceProvider : INearbyResourceProvider
             ["isFeatured"] = listing.IsFeatured ? bool.TrueString : bool.FalseString,
             ["isFree"] = listing.Price.IsFree ? bool.TrueString : bool.FalseString,
             ["offersDelivery"] =
-                listing.Fulfillment.OffersDelivery ? bool.TrueString : bool.FalseString,
-            ["available"] = listing.Inventory.Available.ToString(CultureInfo.InvariantCulture)
+                listing.Fulfillment.OffersDelivery ? bool.TrueString : bool.FalseString
         };
+
+        // How many are left, only where they are counted. A buying request has none, and "0" beside it says that it is
+        // gone.
+        if (listing.Inventory.IsTracked)
+        {
+            payload["available"] = listing.Inventory.Available.ToString(CultureInfo.InvariantCulture);
+        }
 
         // The price only where there is one, and always with its currency. A bare number on a
         // multi-country surface is a number a member will read in their own currency.

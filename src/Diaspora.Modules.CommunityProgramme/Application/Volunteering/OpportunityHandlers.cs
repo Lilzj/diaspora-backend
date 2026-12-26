@@ -131,14 +131,14 @@ public sealed class ListOpportunitiesQueryHandler
         {
             mine.TryGetValue(opportunity.Id, out var application);
 
-            var reason = _eligibility.CannotApplyReason(opportunity, application, caller);
+            var refusal = _eligibility.Refusal(opportunity, application, caller);
 
             rows.Add(CommunityProgrammeMapper.ToResponse(
                 opportunity,
                 organizations.GetValueOrDefault(opportunity.OrganizationId),
                 application,
-                canApply: reason is null,
-                cannotApplyReason: reason,
+                canApply: refusal is null,
+                cannotApplyReason: refusal?.Description,
                 canManage: managed.Contains(opportunity.OrganizationId)));
         }
 
@@ -219,10 +219,10 @@ public sealed class GetOpportunityQueryHandler
             ? null
             : await _applications.FindForVolunteerAsync(opportunity.Id, caller, cancellationToken);
 
-        var reason = _eligibility.CannotApplyReason(opportunity, application, caller);
+        var refusal = _eligibility.Refusal(opportunity, application, caller);
 
         return Result.Success(CommunityProgrammeMapper.ToResponse(
-            opportunity, organization, application, reason is null, reason, canManage));
+            opportunity, organization, application, refusal is null, refusal?.Description, canManage));
     }
 }
 

@@ -297,7 +297,12 @@ public sealed class MarketplaceIntegrationEventRelay
                 CountryCode = listing?.Location.CountryCode ?? string.Empty,
                 IsSoldOut = domainEvent.IsSoldOut,
                 TimeToSale = domainEvent.TimeToSale,
-                SoldAt = domainEvent.SoldAt
+                SoldAt = domainEvent.SoldAt,
+                IsBuyingRequest = domainEvent.ListingType == ListingType.Wanted,
+                Title = listing?.Title.Value,
+                RegionName = listing?.Location.RegionName,
+                CityName = listing?.Location.CityName,
+                IsListedPublicly = listing?.IsDiscoverable ?? false
             },
             cancellationToken);
     }

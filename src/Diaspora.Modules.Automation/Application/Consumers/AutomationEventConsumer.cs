@@ -109,23 +109,22 @@ public abstract class AutomationEventConsumer<TIntegrationEvent>
 }
 
 /// <summary>
-/// The base for a consumer that matches saved searches rather than automations.
+/// The base for a consumer of something people can find by searching, or no longer can.
 /// <para>
-/// Separate because the two do different things with one publication: the engine runs a member's
-/// rule, and the matcher answers "does this match a query somebody stored". Sharing a base would have
-/// meant every publication consumer resolving both.
+/// Separate because it says what the item is, and leaves it to <see cref="SavedSearchTriggers"/> which
+/// searches and which automations that concerns. Any other fact names its own trigger.
 /// </para>
 /// </summary>
 public abstract class SavedSearchConsumer<TIntegrationEvent>
     : IntegrationEventHandler<TIntegrationEvent>
     where TIntegrationEvent : IIntegrationEvent
 {
-    private readonly SavedSearchMatcher _matcher;
+    private readonly SavedSearchTriggers _triggers;
     private readonly AutomationEngine _engine;
 
-    protected SavedSearchConsumer(SavedSearchMatcher matcher, AutomationEngine engine)
+    protected SavedSearchConsumer(SavedSearchTriggers triggers, AutomationEngine engine)
     {
-        _matcher = matcher;
+        _triggers = triggers;
         _engine = engine;
     }
 
@@ -148,7 +147,7 @@ public abstract class SavedSearchConsumer<TIntegrationEvent>
 
         if (ToCandidate(integrationEvent) is { } candidate)
         {
-            await _matcher.MatchAsync(Subject, candidate, Change, cancellationToken);
+            await _triggers.ObserveAsync(Subject, candidate, Change, integrationEvent, cancellationToken);
         }
 
         foreach (var context in Translate(integrationEvent))
@@ -159,6 +158,9 @@ public abstract class SavedSearchConsumer<TIntegrationEvent>
 
     protected static Dictionary<string, string?> Fields() =>
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What an item that is gone has to say. By its name, because they may be watching several.</summary>
+    protected static string NoLongerAvailable(string title) => $"{title} is no longer available.";
 
     /// <summary>
     /// The same two helpers the automation base has, for the consumers that do both jobs.

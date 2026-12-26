@@ -142,7 +142,7 @@ public sealed class UpdateNotificationPreferencesCommandHandler
     /// per-channel form on top, so a client sending both gets the finer one where they overlap.
     /// </para>
     /// </summary>
-    private static Result ApplyCategories(
+    private Result ApplyCategories(
         NotificationPreference preference,
         UpdateNotificationPreferencesRequest request,
         IReadOnlyList<NotificationCategory> categories)
@@ -174,7 +174,8 @@ public sealed class UpdateNotificationPreferencesCommandHandler
 
         foreach (var entry in request.CategoryChannels)
         {
-            var refusal = RefuseIfMandatory(entry.CategoryKey, entry.IsMuted == true, categories);
+            var refusal = RefuseIfMandatory(
+                entry.CategoryKey, entry.IsMuted == true || entry.Email == false, categories);
 
             if (refusal.IsFailure)
             {
@@ -190,6 +191,14 @@ public sealed class UpdateNotificationPreferencesCommandHandler
                 entry.Email ?? current.Email,
                 entry.UseDigest ?? current.UseDigest,
                 entry.IsMuted ?? current.IsMuted));
+
+            // "No emails of this kind" is an unsubscribe wherever it is said, and is kept as one: with its date,
+            // and until they ask for them again.
+            if (result.IsSuccess && entry.Email == false)
+            {
+                result = preference.Unsubscribe(
+                    entry.CategoryKey, CategoryPreference.Sources.App, _clock.UtcNow, isMandatory: false);
+            }
 
             if (result.IsFailure)
             {

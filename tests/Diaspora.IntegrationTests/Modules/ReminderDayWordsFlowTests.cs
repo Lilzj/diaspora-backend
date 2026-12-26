@@ -8,6 +8,7 @@ using Diaspora.Modules.Notifications.Domain.Preferences;
 using Diaspora.Platform.Messaging;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -94,14 +95,8 @@ public sealed class ReminderDayWordsFlowTests : IntegrationTestBase
         await Factory.DrainOutboxAsync();
     }
 
-    /// <summary>The member's notice from one template, read from a fresh scope.</summary>
-    private async Task<Notification> NoticeAsync(Guid member, string templateKey)
-    {
-        using var scope = Factory.Services.CreateScope();
-
-        var unread = await scope.ServiceProvider.GetRequiredService<INotificationInbox>()
-            .ListUnreadAsync(UserId.From(member), 10);
-
-        return unread.Should().ContainSingle(notification => notification.TemplateKey == templateKey).Subject;
-    }
+    /// <summary>The member's notice from one template, as it is stored. A reminder is in no list before its day.</summary>
+    private Task<Notification> NoticeAsync(Guid member, string templateKey) =>
+        Factory.ReadAsync(db => db.Set<Notification>().AsNoTracking().SingleAsync(notification =>
+            notification.RecipientUserId == UserId.From(member) && notification.TemplateKey == templateKey));
 }

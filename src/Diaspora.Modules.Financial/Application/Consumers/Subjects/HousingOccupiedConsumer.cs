@@ -1,7 +1,6 @@
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Enums;
-using Diaspora.Modules.Financial.Domain.Placements;
-using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Logging;
 using Diaspora.Contracts.Housing.V1.Events;
 
@@ -13,13 +12,8 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Subjects;
 /// </para></summary>
 public sealed class HousingOccupiedConsumer : SubjectRetirementConsumer<HousingOccupiedIntegrationEvent>
 {
-    public HousingOccupiedConsumer(
-        IPlacementRepository placements,
-        IPlacementFacts placementFacts,
-        IUnitOfWork unitOfWork,
-        IClock clock,
-        ILogger<HousingOccupiedConsumer> logger)
-        : base(placements, placementFacts, unitOfWork, clock, logger)
+    public HousingOccupiedConsumer(PlacementSettlement settlement, IUnitOfWork unitOfWork, ILogger<HousingOccupiedConsumer> logger)
+        : base(settlement, unitOfWork, logger)
     {
     }
 

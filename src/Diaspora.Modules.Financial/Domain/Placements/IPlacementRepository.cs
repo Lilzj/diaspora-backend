@@ -18,7 +18,7 @@ public interface IPlacementRepository
 
 /// <summary>
 /// The batches the placement sweeps walk: due to start, lapsed, expiring, paused by moderation,
-/// and whatever is running or scheduled for one subject.
+/// and what there is over one subject.
 /// <para>
 /// Tracked aggregates whose callers move them through their states, so they belong beside the
 /// writes rather than on a role that reports. The sweeps take this role and the repository, which
@@ -27,16 +27,25 @@ public interface IPlacementRepository
 /// </summary>
 public interface IPlacementSchedule
 {
-    /// <summary>Scheduled placements whose window has opened.</summary>
+    /// <summary>
+    /// Scheduled placements that are paid for and whose window has opened.
+    /// <para>
+    /// The payment is asked for in the query: a batch filled with those that still wait for theirs
+    /// would keep everybody else's from starting.
+    /// </para>
+    /// </summary>
     Task<IReadOnlyList<Placement>> ListDueAsync(
         DateTimeOffset asOf, int take, CancellationToken cancellationToken = default);
 
-    /// <summary>Placements whose window has closed and which nothing has ended yet.</summary>
+    /// <summary>
+    /// Running placements whose window has closed and which nothing has ended yet. One that never
+    /// started has used none of its days, so it does not lapse.
+    /// </summary>
     Task<IReadOnlyList<Placement>> ListLapsedAsync(
         DateTimeOffset asOf, int take, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Placements whose window closes within a lead time and which have not been announced.
+    /// Running placements whose window closes within a lead time and which have not been announced.
     /// <para>
     /// The filter on <c>ExpiryAnnouncedFor</c> is in the query rather than in the sweep so a
     /// deployment with a hundred thousand placements does not load the ones it has already warned
@@ -59,6 +68,13 @@ public interface IPlacementSchedule
     /// </summary>
     Task<IReadOnlyList<Placement>> ListRunningOrScheduledForSubjectAsync(
         SubjectReference subject, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every placement over a subject that is running, paused or waiting to run, and those that ran
+    /// out, because their buyer can still pay for more days.
+    /// </summary>
+    Task<IReadOnlyList<Placement>> ListRenewableForSubjectAsync(
+        SubjectReference subject, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -77,6 +93,18 @@ public interface IPlacementFacts
     /// </summary>
     Task<IReadOnlyList<Placement>> ListActiveForSubjectAsync(
         SubjectReference subject, DateTimeOffset asOf, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether somebody has paid for a placement, or it was given away. Its state cannot say: one that
+    /// waits for its payment and one that waits for its day are both scheduled.
+    /// </summary>
+    /// <param name="placementId">The placement.</param>
+    /// <param name="besides">A purchase that no longer counts, whatever its row still says.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<bool> IsPaidForAsync(
+        PlacementId placementId,
+        MonetizationPurchaseId? besides = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Active placements over many subjects at once, so a list page needs one query.</summary>
     Task<IReadOnlyList<Placement>> ListActiveForSubjectsAsync(

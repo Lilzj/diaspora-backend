@@ -16,11 +16,11 @@ namespace Diaspora.Modules.Housing.Application.Services;
 /// listings that could not have been published without one.
 /// </para>
 /// <para>
-/// <b>The rule is the listing's own.</b> It asks
-/// <see cref="HousingAuthorizationService.CanSeeAsync"/> — the same method the detail screen uses
-/// — rather than restating when a property is visible. Drafts and archived listings stay dark,
-/// an unlisted one is reachable by whoever holds the link, and a listing withdrawn by moderation
-/// takes its photographs with it in the same instant.
+/// <b>The rule is the listing's own.</b> It asks <c>HousingAuthorizationService.CanOpenAsync</c> —
+/// the same method the detail screen uses — rather than restating when a property's page opens.
+/// Drafts stay dark, an unlisted one is reachable by whoever holds the link, an archived one still
+/// opens for whoever has it on their record, and a listing withdrawn by moderation takes its
+/// photographs with it in the same instant.
 /// </para>
 /// <para>
 /// <b>It never denies</b>, only grants or abstains, so it can widen access but never remove
@@ -92,8 +92,8 @@ public sealed class HousingListingMediaPolicy : IMediaAccessPolicy
             return MediaAccessDecision.Abstain();
         }
 
-        return await _authorization.CanSeeAsync(listing, cancellationToken)
-            ? MediaAccessDecision.Allow("The listing carrying this image is visible to the caller.")
+        return await _authorization.CanOpenAsync(listing, cancellationToken)
+            ? MediaAccessDecision.Allow("The page of the listing carrying this image opens for the caller.")
             : MediaAccessDecision.Abstain();
     }
 

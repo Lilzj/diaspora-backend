@@ -98,9 +98,9 @@ public sealed class JobPublishedConsumer : RecommendationEventConsumer<JobPublis
                 OwnerUserId = integrationEvent.EmployerUserId is { } employerUserId
                     ? UserId.From(employerUserId)
                     : null,
-                IsVerified = integrationEvent.IsEmployerVerified,
+                Publisher = new PublisherStatement(
+                    integrationEvent.EmployerId, integrationEvent.IsEmployerVerified, integrationEvent.OccurredAt),
                 PopularityScore = InitialPopularity,
-                QualityScore = integrationEvent.IsEmployerVerified ? 0.7m : 0.4m,
                 Visibility = CandidateVisibility.Members,
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,

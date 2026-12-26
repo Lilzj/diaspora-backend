@@ -242,9 +242,11 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             trigger.SourceModule, trigger.EventName, trigger.SubjectType, trigger.SubjectId);
 
         var id = NotificationIdentity.For(trigger.EventId, rule.Key, trigger.RecipientUserId, source);
+        var scheduledFor = ResolveSchedule(rule, trigger, now);
+        var hasToWait = scheduledFor > now;
 
         if (await WasMadeAsync(id, cancellationToken)
-            || await WasToldRecentlyAsync(rule, trigger, source, now, cancellationToken))
+            || await WasToldRecentlyAsync(rule, trigger, source, hasToWait, now, cancellationToken))
         {
             NotificationTelemetry.Deduplicated.Add(1);
 
@@ -261,7 +263,6 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
         var category = await _categories.FindByKeyAsync(rule.CategoryKey, cancellationToken);
         var priority = rule.Priority;
-        var scheduledFor = ResolveSchedule(rule, trigger, now);
 
         var rendered = _renderer.Render(new TemplateRenderRequest
         {
@@ -292,7 +293,8 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         }
 
         var notification = Build(
-            id, rule, trigger, recipient, template, rendered.Value, source, priority, now);
+            id, rule, trigger, recipient, template, rendered.Value, source, priority,
+            waitsUntil: hasToWait ? scheduledFor : null);
 
         if (notification.IsFailure)
         {
@@ -337,11 +339,16 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     /// share one, and so do two official notices for one country, and comparing them would lose the
     /// second.
     /// </para>
+    /// <para>
+    /// <b>A reminder that has still to wait is no repeat of one that has come</b> (25 Dec 2026). For the same
+    /// moment it would be due as well, so the event has moved since, and its new day has no reminder yet.
+    /// </para>
     /// </summary>
     private async Task<bool> WasToldRecentlyAsync(
         NotificationRule rule,
         NotificationTrigger trigger,
         NotificationSource source,
+        bool hasToWait,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -363,10 +370,14 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             rule.TemplateKey,
             source.DeduplicationKey,
             now - window,
+            onlyWaiting: hasToWait,
             cancellationToken);
     }
 
-    /// <summary>Assembles the aggregate from the rendered words.</summary>
+    /// <summary>
+    /// Assembles the aggregate from the rendered words. One that waits for its moment is kept as long after it as
+    /// any other message is kept after it is written.
+    /// </summary>
     private Result<Notification> Build(
         NotificationId id,
         NotificationRule rule,
@@ -376,7 +387,7 @@ public sealed class NotificationDispatcher : INotificationDispatcher
         RenderedTemplate rendered,
         NotificationSource source,
         NotificationPriority priority,
-        DateTimeOffset now)
+        DateTimeOffset? waitsUntil)
     {
         var content = NotificationContent.Create(
             rendered.Title,
@@ -405,8 +416,9 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             // The fact's own moment, not the delivery's. An outbox row delivered ten minutes late
             // must not sort above messages that genuinely arrived after it.
             trigger.OccurredAt,
-            retention > TimeSpan.Zero ? trigger.OccurredAt.Add(retention) : null,
-            trigger.GroupKey ?? source.DeduplicationKey);
+            retention > TimeSpan.Zero ? (waitsUntil ?? trigger.OccurredAt).Add(retention) : null,
+            trigger.GroupKey ?? source.DeduplicationKey,
+            isScheduled: waitsUntil is not null);
 
         if (notification.IsFailure)
         {

@@ -257,7 +257,8 @@ public sealed class FinancialIntegrationEventRelay
                 CountryCode = domainEvent.CountryCode,
                 StartsAt = domainEvent.StartsAt,
                 EndsAt = domainEvent.EndsAt,
-                ActivatedAt = domainEvent.ActivatedAt
+                ActivatedAt = domainEvent.ActivatedAt,
+                IsRenewal = domainEvent.IsRenewal
             },
             cancellationToken);
     }
@@ -276,7 +277,8 @@ public sealed class FinancialIntegrationEventRelay
                 Kind = domainEvent.Kind.ToString(),
                 Status = domainEvent.Status.ToString(),
                 PurchasedByUserId = domainEvent.PurchasedByUserId,
-                EndedAt = domainEvent.EndedAt
+                EndedAt = domainEvent.EndedAt,
+                HasRun = domainEvent.HasRun
             },
             cancellationToken);
     }

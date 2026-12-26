@@ -105,7 +105,8 @@ public sealed class ProviderAuthorizationService
     }
 
     /// <summary>
-    /// Whether the caller may open a provider's page. The page, its photographs and the comments under it ask this.
+    /// Whether the caller may open a provider's page. The page, its photographs, the comments under it and what people
+    /// do about it ask this.
     /// <para>
     /// <b>An unlisted provider is readable by direct link</b> — that is the whole point of unlisted, and it is how a
     /// provider shares a profile while it fixes its photographs. A private one, a draft, an archived and a suspended

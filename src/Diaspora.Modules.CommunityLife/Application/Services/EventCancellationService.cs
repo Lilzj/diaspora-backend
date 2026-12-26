@@ -1,3 +1,4 @@
+using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
@@ -18,9 +19,9 @@ namespace Diaspora.Modules.CommunityLife.Application.Services;
 /// ordinary status handler, so the event's figures fall to zero by the path every other release uses.
 /// </para>
 /// <para>
-/// <b>It stages, and never saves.</b> The cancellation is saved before the responses are released, and
-/// each page of them before the next is read. A handler saves inside its request's transaction and an
-/// erasure phase by phase, so when to save is the caller's to decide.
+/// <b>The cancellation is saved before the responses are released, and each page of them before the next is
+/// read.</b> A handler does both inside its request's transaction, with <see cref="ReleaseAllAsync"/>. An
+/// erasure saves phase by phase, so it asks for one page at a time and decides when to save.
 /// </para>
 /// </summary>
 public sealed class EventCancellationService
@@ -70,6 +71,24 @@ public sealed class EventCancellationService
         series?.RecordOccurrenceCancelled(now);
 
         return cancelled;
+    }
+
+    /// <summary>
+    /// Gives back every place at an event whose cancellation is saved, a page at a time, each saved before the
+    /// next is read.
+    /// </summary>
+    public async Task ReleaseAllAsync(
+        CommunityEventId eventId,
+        IUnitOfWork unitOfWork,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(unitOfWork);
+
+        while (await ReleaseNextAsync(eventId, now, cancellationToken) > 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
     }
 
     /// <summary>

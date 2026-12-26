@@ -255,7 +255,7 @@ public sealed class AutomationExtensionTests
             "an instance that died holding a claim must not strand the row");
     }
 
-    /// <summary>A cancelled subject is never resurrected by a later publication.</summary>
+    /// <summary>A new date alone does not bring back what is gone. <c>Reopen</c> is for when it is back.</summary>
     [Fact]
     public void A_cancelled_horizon_stays_cancelled()
     {
@@ -394,6 +394,10 @@ public sealed class AutomationExtensionTests
         AutomationSubjectKinds.DeepLink(AutomationSubjectKinds.Event, subject)
             .Should().StartWith("/community-life/event/");
 
+        // An offer has no screen of its own. It is filed under its listing, and opens there.
+        AutomationSubjectKinds.DeepLink(AutomationSubjectKinds.Offer, subject)
+            .Should().Be($"/marketplace/{subject}");
+
         AutomationSubjectKinds.DeepLink(AutomationSubjectKinds.Generic, subject)
             .Should().BeNull("an unknown subject has nowhere honest to send a member");
     }
@@ -416,6 +420,9 @@ public sealed class AutomationExtensionTests
 
         AutomationSubjectKinds.LateReason(AutomationSubjectKinds.Event)
             .Should().Contain("event");
+
+        AutomationSubjectKinds.LateReason(AutomationSubjectKinds.Offer)
+            .Should().Contain("offer").And.NotContain("listing");
     }
 
     /// <summary>

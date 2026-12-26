@@ -557,9 +557,10 @@ public sealed class CommunityEventConfiguration : IEntityTypeConfiguration<Commu
         builder.HasIndex(communityEvent => communityEvent.ReportCount)
             .HasDatabaseName("ix_community_life_events_report_count");
 
-        // B12.1. Every occurrence read — the page, the rewrite list, the sequences already written
-        // — narrows on the series first and orders on the sequence, so the composite serves all
-        // three and the ordering never needs a sort. It is also the index that keeps the sweep's
+        // B12.1. Every occurrence read — the page, the rewrite list, the days already written —
+        // narrows on the series first, and that is the half that matters: a series has five hundred
+        // rows at most. They are ordered on the start since a changed pattern keeps its dates
+        // (24 Dec 2026), which sorts those rows. It is also the index that keeps the sweep's
         // idempotency check off the events table's other paths entirely.
         builder.HasIndex(communityEvent =>
                 new { communityEvent.SeriesId, communityEvent.SeriesSequence })

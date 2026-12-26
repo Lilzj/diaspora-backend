@@ -564,9 +564,9 @@ public sealed class CommunityLifeSeriesTests : PooledIdentityTestBase
     // ── Paging ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// <b>The occurrence page is complete, ordered and never repeats a row.</b> Paged on the
-    /// sequence number, which is unique within a series even when two dates have been moved onto the
-    /// same evening — the case a timestamp cursor gets wrong.
+    /// <b>The occurrence page is complete, ordered and never repeats a row.</b> Paged on the start
+    /// and then on the sequence number, which is unique within a series even when two dates have been
+    /// moved onto the same evening — the case a timestamp cursor gets wrong.
     /// </summary>
     [Fact]
     public async Task The_occurrence_page_is_complete_and_never_repeats()

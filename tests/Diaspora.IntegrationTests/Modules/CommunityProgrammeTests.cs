@@ -287,6 +287,88 @@ public sealed class CommunityProgrammeTests : PooledIdentityTestBase
     }
 
     /// <summary>
+    /// <b>Applying follows the rule the programme's page follows.</b> One kept for the organization's own
+    /// people answers everybody else as if there were none, and takes the same application from the same
+    /// person once they belong to it.
+    /// </summary>
+    [Theory]
+    [InlineData("Private")]
+    [InlineData("InviteOnly")]
+    public async Task A_programme_kept_for_its_own_people_takes_applications_from_them_alone(string visibility)
+    {
+        await AuthenticateAsync();
+        var organizationId = await CreateOrganizationAsync();
+        var programme = await SaveProgrammeAsync(organizationId, visibility, requiresApproval: false);
+        var freeTier = programme.Tiers.Single(tier => tier.Name == "Supporter").TierId;
+
+        await AuthenticateAsync();
+
+        await ShouldFindNoProgrammeAsync(await HttpClient.GetAsync($"{Root}/{organizationId}/membership"));
+        await ShouldFindNoProgrammeAsync(await HttpClient.GetAsync($"{Root}/{organizationId}/membership/tiers"));
+        await ShouldFindNoProgrammeAsync(await HttpClient.PostAsJsonAsync(
+            $"{Root}/{organizationId}/memberships/applications", new { tierId = freeTier }));
+
+        await JoinAsync(organizationId);
+
+        (await ApplyAsync(organizationId, freeTier)).Status.Should().Be("Active");
+    }
+
+    /// <summary>One that no list shows takes applications from anybody who has its link.</summary>
+    [Fact]
+    public async Task An_unlisted_programme_takes_applications_from_outside_the_organization()
+    {
+        await AuthenticateAsync();
+        var organizationId = await CreateOrganizationAsync();
+        var programme = await SaveProgrammeAsync(organizationId, "Unlisted", requiresApproval: false);
+        var freeTier = programme.Tiers.Single(tier => tier.Name == "Supporter").TierId;
+
+        await AuthenticateAsync();
+
+        (await ApplyAsync(organizationId, freeTier)).Status.Should().Be("Active");
+    }
+
+    /// <summary>
+    /// <b>Closing a programme to outsiders ends nobody's membership.</b> Whoever was let in before keeps
+    /// theirs and renews it, and a retry of their application still answers with it.
+    /// </summary>
+    [Fact]
+    public async Task A_membership_outlives_its_programme_closing_to_outsiders()
+    {
+        var owner = await AuthenticateAsync();
+        var organizationId = await CreateOrganizationAsync();
+        var programme = await SaveProgrammeAsync(organizationId, requiresApproval: false);
+        var freeTier = programme.Tiers.Single(tier => tier.Name == "Supporter").TierId;
+
+        var supporter = await AuthenticateAsync();
+        var key = Guid.NewGuid().ToString("N");
+        var held = await ApplyAsync(organizationId, freeTier, key);
+
+        Api.Authenticate(owner);
+        await ReadDataAsync<ProgrammeDto>(await HttpClient.PutAsJsonAsync(
+            $"{Root}/{organizationId}/membership",
+            new
+            {
+                summary = "For our own people from now on.",
+                visibility = "Private",
+                isOpen = true,
+                requiresApproval = false,
+                tiers = new[]
+                {
+                    new { tierId = freeTier, name = "Supporter", billingPeriod = "Yearly", sortOrder = 0 }
+                }
+            }));
+
+        Api.Authenticate(supporter);
+
+        (await ApplyAsync(organizationId, freeTier, key)).MembershipId.Should().Be(held.MembershipId);
+
+        var renewed = await ReadDataAsync<MembershipDto>(await HttpClient.PostAsJsonAsync(
+            $"{Root}/memberships/{held.MembershipId}/renew", new { }));
+
+        renewed.Status.Should().Be("Active");
+    }
+
+    /// <summary>
     /// <b>COMMUNITY-LIFE-GAP-022: a retried application returns the same membership.</b> Not a second
     /// one, and not a 409 — the register: "a retried submission must return the *same* membership".
     /// </summary>
@@ -1502,6 +1584,23 @@ public sealed class CommunityProgrammeTests : PooledIdentityTestBase
         return await ReadDataAsync<MembershipDto>(await HttpClient.SendAsync(request));
     }
 
+    /// <summary>The caller joins the organization itself, which is not the same as its paid programme.</summary>
+    private async Task JoinAsync(Guid organizationId)
+    {
+        var joined = await ReadDataAsync<JoinedDto>(await HttpClient.PostAsJsonAsync(
+            $"{CommunityLife}/organizations/{organizationId}/members", new { }));
+
+        joined.Status.Should().Be("Active", "an open organization admits at once");
+    }
+
+    private static async Task ShouldFindNoProgrammeAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, body);
+        body.Should().Contain("communities.membership-programme.not-found");
+    }
+
     private async Task<OpportunityDto> CreateOpportunityAsync(
         Guid organizationId,
         bool publish = true,
@@ -1581,6 +1680,8 @@ public sealed class CommunityProgrammeTests : PooledIdentityTestBase
     // ── Wire shapes, re-declared by hand ────────────────────────────────────────────────────
 
     private sealed record OrganizationDto(Guid OrganizationId);
+
+    private sealed record JoinedDto(Guid MembershipId, string Status);
 
     private sealed record PageDto<T>(
         List<T> Items, string? NextCursor, bool HasMore, int? TotalCount);

@@ -18,9 +18,8 @@ namespace Diaspora.Modules.CommunityLife.Application.Invitations;
 /// <summary>
 /// Makes a private link that invites one person into an organization.
 /// <para>
-/// <b>An administrator, and not a moderator, who may invite by name.</b> A link lets in whoever opens it
-/// first, so it is a decision about the organization and not about a person the moderator has in front of
-/// them. The list of links says who they are for, and that is for administrators too, as the list of people
+/// <b>An administrator makes one</b>, as an administrator invites by name. A link lets in whoever opens it
+/// first. The list of links says who they are for, and that is for administrators too, as the list of people
 /// waiting is.
 /// </para>
 /// </summary>

@@ -1,9 +1,15 @@
+using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Financial.V1.Events;
+using Diaspora.Contracts.Financial.V1.Placements;
 using Diaspora.Modules.Recommendations.Application.Consumers.Financial;
+using Diaspora.Modules.Recommendations.Application.Projection;
 using Diaspora.Modules.Recommendations.Domain.Candidates;
 using Diaspora.Modules.Recommendations.Domain.Enums;
+using Diaspora.Modules.Recommendations.Extensibility.Signals;
 using Diaspora.Modules.Recommendations.Infrastructure.Ranking;
 using Diaspora.UnitTests.Recommendations.TestData;
 using FluentAssertions;
+using NSubstitute;
 using Xunit;
 
 namespace Diaspora.UnitTests.Recommendations;
@@ -110,6 +116,26 @@ public class PlacementPromotionTests
         var candidate = RecommendationTestData.Candidate(promotionWeight: 0.5m);
 
         candidate.IsPromotedAt(RecommendationTestData.Now.AddYears(5)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A candidate has one promotion, and a subject can have several placements. The end of one leaves the candidate
+    /// with what still runs (24 Dec 2026).
+    /// </summary>
+    [Fact]
+    public async Task The_end_of_one_placement_leaves_the_one_that_follows_it()
+    {
+        var until = RecommendationTestData.Now.AddDays(7);
+        var followed = RecommendationTestData.Candidate(promotionWeight: 1m, promotedUntil: RecommendationTestData.Now);
+        var alone = RecommendationTestData.Candidate(promotionWeight: 1m, promotedUntil: RecommendationTestData.Now);
+
+        await EndAsync(followed, stillRunning: new RunningPlacement(0.5m, until));
+        await EndAsync(alone, stillRunning: null);
+
+        followed.PromotionWeight.Should().Be(0.5m);
+        followed.PromotedUntil.Should().Be(until);
+        alone.PromotionWeight.Should().Be(0m);
+        alone.PromotedUntil.Should().BeNull();
     }
 
     // ── Ranking ──────────────────────────────────────────────────────────
@@ -285,4 +311,47 @@ public class PlacementPromotionTests
     public void The_subject_vocabulary_survives_the_wire() =>
         PlacementSubjectMap.Translate("  marketplacelisting  ")
             .Should().Be(RecommendationTargetType.MarketplaceListing);
+
+    private static async Task EndAsync(RecommendationCandidate candidate, RunningPlacement? stillRunning)
+    {
+        var candidates = Substitute.For<IRecommendationCandidateRepository>();
+        candidates
+            .FindAsync(candidate.Target.TargetType, candidate.Target.TargetId, Arg.Any<CancellationToken>())
+            .Returns(candidate);
+
+        var placements = Substitute.For<IRunningPlacementReader>();
+        placements
+            .FindStrongestAsync(
+                candidate.Target.TargetType.ToString(), candidate.Target.TargetId, Arg.Any<CancellationToken>())
+            .Returns(stillRunning);
+
+        var consumer = new PlacementEndedConsumer(
+            ProjectorOver(candidates), Substitute.For<ISignalStore>(), placements);
+
+        await consumer.Handle(
+            new IntegrationEventNotification<PlacementEndedIntegrationEvent>(new PlacementEndedIntegrationEvent
+            {
+                PlacementId = Guid.NewGuid(),
+                SubjectType = candidate.Target.TargetType.ToString(),
+                SubjectId = candidate.Target.TargetId,
+                Kind = "Boost",
+                Status = "Expired",
+                PurchasedByUserId = Guid.NewGuid(),
+                EndedAt = RecommendationTestData.Now,
+                HasRun = true
+            }),
+            CancellationToken.None);
+    }
+
+    /// <summary>Only the candidates matter here, so whatever else the projector asks for is a stand-in.</summary>
+    private static CandidateProjector ProjectorOver(IRecommendationCandidateRepository candidates)
+    {
+        var constructor = typeof(CandidateProjector).GetConstructors().Single();
+
+        return (CandidateProjector)constructor.Invoke(
+            [.. constructor.GetParameters().Select(parameter =>
+                parameter.ParameterType == typeof(IRecommendationCandidateRepository)
+                    ? candidates
+                    : Substitute.For([parameter.ParameterType], []))]);
+    }
 }

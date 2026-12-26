@@ -1,72 +1,87 @@
 using Diaspora.Modules.Automation.Domain.Repositories;
+using Diaspora.Modules.Automation.Domain.Scheduling;
 
 namespace Diaspora.Modules.Automation.Application.Consumers;
 
 /// <summary>
-/// The reminders that members wait for on one subject, when its date moves or there is nothing left to be
-/// reminded of.
+/// The reminders that members wait for on one subject, when its date moves, when there is nothing left to be
+/// reminded of, and when that comes back.
 /// </summary>
 internal static class SubjectReminders
 {
     /// <summary>
-    /// Each goes as long before the new date as it went before the old one.
+    /// The subject was changed, and has these dates now. Each goes as long before the new date as it went before the
+    /// old one, or is cancelled when that has gone by: see <see cref="AutomationReminder.GoBy"/>.
     /// <para>
-    /// One whose time has gone by then is cancelled rather than sent: a "starts in an hour" that arrives after it
-    /// started is worse than silence, and the member can see that it was cancelled. One that goes by this date
-    /// already is left alone, so an edit that changes something else does not take it back while it waits for the
-    /// next sweep.
+    /// This does not bring back what is gone. An event that was called off can still be edited.
     /// </para>
     /// </summary>
-    public static async Task MovePendingAsync(
+    public static Task MovePendingAsync(
         this IAutomationReminderRepository reminders,
         Guid subjectId,
-        DateTimeOffset moment,
+        DateTimeOffset start,
+        DateTimeOffset? end,
         DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        reminders.ChangeAsync(
+            subjectId,
+            reminder => !reminder.HasLostSubject && reminder.GoBy(reminder.DateOf(start, end), now),
+            cancellationToken);
+
+    /// <summary>
+    /// The subject is there for people to open, and has these dates. It may have been gone — 24 Dec 2026: what was
+    /// cancelled for that is set again.
+    /// <para>
+    /// <b><paramref name="audience"/> is who may hear of it, as for a horizon</b>: empty is everybody, and null is
+    /// nobody. Members can have asked while everybody could find it. A date that they do not know yet is not for
+    /// them when that is over, so for them it stays gone.
+    /// </para>
+    /// </summary>
+    public static Task BringBackAsync(
+        this IAutomationReminderRepository reminders,
+        Guid subjectId,
+        DateTimeOffset start,
+        DateTimeOffset? end,
+        IReadOnlyList<Guid>? audience,
+        DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        reminders.ChangeAsync(
+            subjectId,
+            reminder =>
+            {
+                var date = reminder.DateOf(start, end);
+
+                var mayHear = audience is { Count: 0 }
+                    || audience?.Contains(reminder.MemberId.Value) == true
+                    || reminder.SubjectMoment == date;
+
+                return mayHear ? reminder.GoBy(date, now) : reminder.LoseSubject();
+            },
+            cancellationToken);
+
+    /// <summary>There is nothing left to be reminded of.</summary>
+    public static Task CancelPendingAsync(
+        this IAutomationReminderRepository reminders, Guid subjectId, CancellationToken cancellationToken) =>
+        reminders.ChangeAsync(subjectId, reminder => reminder.LoseSubject(), cancellationToken);
+
+    private static async Task ChangeAsync(
+        this IAutomationReminderRepository reminders,
+        Guid subjectId,
+        Func<AutomationReminder, bool> change,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reminders);
 
-        var pending = await reminders.ListPendingBySubjectAsync(subjectId, cancellationToken);
-        var moved = pending.Where(reminder => reminder.SubjectMoment != moment).ToList();
+        var isChanged = false;
 
-        if (moved.Count == 0)
+        foreach (var reminder in await reminders.ListOpenBySubjectAsync(subjectId, cancellationToken))
         {
-            return;
+            isChanged |= change(reminder);
         }
 
-        foreach (var reminder in moved)
+        if (isChanged)
         {
-            var dueAt = moment.AddMinutes(-reminder.OffsetMinutes);
-
-            if (dueAt <= now)
-            {
-                reminder.Cancel();
-                continue;
-            }
-
-            reminder.Reschedule(moment, dueAt);
+            await reminders.SaveChangesAsync(cancellationToken);
         }
-
-        await reminders.SaveChangesAsync(cancellationToken);
-    }
-
-    public static async Task CancelPendingAsync(
-        this IAutomationReminderRepository reminders, Guid subjectId, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(reminders);
-
-        var pending = await reminders.ListPendingBySubjectAsync(subjectId, cancellationToken);
-
-        if (pending.Count == 0)
-        {
-            return;
-        }
-
-        foreach (var reminder in pending)
-        {
-            reminder.Cancel();
-        }
-
-        await reminders.SaveChangesAsync(cancellationToken);
     }
 }

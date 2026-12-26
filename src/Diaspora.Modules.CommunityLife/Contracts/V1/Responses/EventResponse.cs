@@ -114,7 +114,10 @@ public sealed record EventResponse
     /// <summary>The repeating event this is one date of, when it is one.</summary>
     public Guid? SeriesId { get; init; }
 
-    /// <summary>Its ordinal in that series. Stable: cancelling one date does not renumber the rest.</summary>
+    /// <summary>
+    /// The number that series gave it, which it keeps. Not its place in the calendar: a changed pattern
+    /// adds dates between the ones it keeps.
+    /// </summary>
     public int? SeriesSequence { get; init; }
 
     /// <summary>

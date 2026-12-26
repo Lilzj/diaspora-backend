@@ -327,6 +327,21 @@ public sealed class AutomationConditionEvaluatorTests
         Evaluate("neighbourhood", @operator, expected, null, ("neighbourhood", Peckham))
             .Matched.Should().Be(matched);
 
+    /// <summary>
+    /// A home that came up carries every name of its place, and people answer "Which areas?" with one as they
+    /// write it (24 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData("Flic en Flac", true)]
+    [InlineData("flic-en-flac", true)]
+    [InlineData("Curepipe, la residence", true)]
+    [InlineData(Peckham, true)]
+    [InlineData("Flic", false)]
+    [InlineData("Curepipe", false)]
+    public void An_area_condition_accepts_any_name_of_a_place(string expected, bool matched) =>
+        Evaluate("neighbourhood", "includes", expected, null, ("neighbourhood", Peckham + ",La Résidence,Flic en Flac"))
+            .Matched.Should().Be(matched);
+
     // ── The two absences — Phase 5 ──────────────────────────────────────────────────────────
 
     /// <summary>

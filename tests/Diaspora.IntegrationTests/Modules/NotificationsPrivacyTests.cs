@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Diaspora.Contracts.Financial.V1.Events;
+using Diaspora.Contracts.Housing.V1.Events;
 using Diaspora.Contracts.Identity.V1.Events;
 using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Domain.Abstractions;
@@ -127,6 +128,12 @@ public sealed class NotificationsPrivacyTests : PooledIdentityTestBase
             .BeAssignableTo<IEnumerable<Dictionary<string, object?>>>().Subject.ToList();
         deliveries.Should().NotBeEmpty();
         deliveries.Should().OnlyContain(delivery => delivery.ContainsKey("channel") && delivery.ContainsKey("status"));
+
+        // The reminder of their viewing waits for its day. Nobody has sent it to them yet, and the file says so.
+        var waiting = notifications.Should().ContainSingle(record => record["sentAt"] == null).Subject;
+        waiting["plannedFor"].Should().BeOfType<DateTimeOffset>()
+            .Which.Should().BeCloseTo(member.ViewingAt.AddHours(-3), TimeSpan.FromSeconds(1));
+        notifications.Should().OnlyContain(record => (record["sentAt"] == null) != (record["plannedFor"] == null));
 
         var digest = sections.Records(DigestsDataSet).Should().ContainSingle().Subject;
         digest["frequency"].Should().Be("Daily");
@@ -254,12 +261,13 @@ public sealed class NotificationsPrivacyTests : PooledIdentityTestBase
 
     // ── Seeding ─────────────────────────────────────────────────────────────────────────────
 
-    private sealed record Seeded(Guid UserId, string PushToken, string DeviceIdentifier);
+    private sealed record Seeded(Guid UserId, string PushToken, string DeviceIdentifier, DateTimeOffset ViewingAt);
 
     /// <summary>
     /// A member with two subscription notices on top of whatever registration sent them, one of which
-    /// they deleted; a digest, a device, settings, and the inbox the messages made. Each through the route
-    /// that writes it, except the digest: assembling one waits for a schedule's window to come round.
+    /// they deleted; a viewing whose reminder waits for its day; a digest, a device, settings, and the inbox the
+    /// messages made. Each through the route that writes it, except the digest: assembling one waits for a
+    /// schedule's window to come round.
     /// </summary>
     private async Task<Seeded> SeedAsync()
     {
@@ -270,6 +278,8 @@ public sealed class NotificationsPrivacyTests : PooledIdentityTestBase
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", auth.Tokens.AccessToken);
 
+        var viewingAt = DateTimeOffset.UtcNow.AddDays(3);
+        await Factory.PublishFactsAsync(ViewingAgreed(userId, viewingAt));
         await Factory.DrainOutboxAsync();
 
         var before = await NotificationIdsAsync(userId);
@@ -307,7 +317,7 @@ public sealed class NotificationsPrivacyTests : PooledIdentityTestBase
         await AddDigestAsync(userId, notices[1]);
         await Factory.DrainOutboxAsync();
 
-        return new Seeded(userId, pushToken, deviceIdentifier);
+        return new Seeded(userId, pushToken, deviceIdentifier, viewingAt);
     }
 
     private Task<List<NotificationId>> NotificationIdsAsync(Guid userId) =>
@@ -355,6 +365,18 @@ public sealed class NotificationsPrivacyTests : PooledIdentityTestBase
         Nationality = "NG",
         CountryOfResidence = "CA",
         PreferredLanguage = "fr"
+    };
+
+    private static ViewingScheduledIntegrationEvent ViewingAgreed(Guid member, DateTimeOffset at) => new()
+    {
+        ViewingId = Guid.NewGuid(),
+        ListingId = Guid.NewGuid(),
+        LandlordId = Guid.NewGuid(),
+        SeekerUserId = member,
+        ScheduledFor = at,
+        DurationMinutes = 30,
+        IsVirtual = false,
+        ScheduledAt = DateTimeOffset.UtcNow
     };
 
     private static SubscriptionEndedIntegrationEvent SubscriptionEnded(Guid member) => new()

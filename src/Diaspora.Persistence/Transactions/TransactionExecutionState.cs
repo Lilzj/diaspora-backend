@@ -10,8 +10,9 @@ namespace Diaspora.Persistence.Transactions;
 /// </para>
 /// <list type="bullet">
 /// <item>
-/// <see cref="ReceiptId"/> is generated once and reused by every attempt, so verification asks
-/// "did <em>this</em> transaction commit" rather than "did any of them".
+/// <see cref="ReceiptId"/> is new for every attempt, and verification asks about the last one: "did
+/// <em>this</em> transaction commit". An earlier one was asked about when it failed, before the next
+/// began.
 /// </item>
 /// <item>
 /// <see cref="Result"/> is captured before the commit is attempted. If the commit turns out to
@@ -19,9 +20,9 @@ namespace Diaspora.Persistence.Transactions;
 /// result of work that really did happen.
 /// </item>
 /// <item>
-/// <see cref="CommitAttempted"/> distinguishes a failure during the operation, where the receipt
-/// was never written and verification would be a wasted round trip, from a failure at the commit,
-/// where it is the only thing that can answer the question.
+/// <see cref="CommitAttempted"/> distinguishes a failure during the operation, where nothing can have
+/// been committed and verification would be a wasted round trip, from a failure at the commit, where it
+/// is the only thing that can answer the question.
 /// </item>
 /// </list>
 /// <para>
@@ -31,16 +32,23 @@ namespace Diaspora.Persistence.Transactions;
 /// </summary>
 internal sealed class TransactionExecutionState<TResult>
 {
-    public TransactionExecutionState(Func<CancellationToken, Task<TResult>> operation)
+    public TransactionExecutionState(Func<CancellationToken, Task<TResult>> operation, bool startsOnce)
     {
         Operation = operation;
-        ReceiptId = TransactionReceipt.NewId();
+        StartsOnce = startsOnce;
+        ReceiptId = string.Empty;
     }
 
     public Func<CancellationToken, Task<TResult>> Operation { get; }
 
-    /// <summary>Stable for the whole execution, across every retry of it.</summary>
-    public string ReceiptId { get; }
+    /// <summary>
+    /// Whether the operation is somebody's work, which is not begun a second time, or only the save of what
+    /// the change tracker holds.
+    /// </summary>
+    public bool StartsOnce { get; }
+
+    /// <summary>The receipt of the attempt that is under way, or was the last.</summary>
+    public string ReceiptId { get; set; }
 
     /// <summary>How many times the strategy has entered the operation.</summary>
     public int Attempts { get; set; }

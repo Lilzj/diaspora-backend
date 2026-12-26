@@ -328,6 +328,12 @@ public sealed class ListingSoldAnalyticsConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
+        // Whoever was looking for something has found it, and has not sold anything.
+        if (integrationEvent.IsBuyingRequest)
+        {
+            return;
+        }
+
         await _ingestion.IngestAsync(
             new AnalyticsFact(
                 AnalyticsEventTypes.ContentConverted,

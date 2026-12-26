@@ -1,6 +1,8 @@
 using Diaspora.Modules.CommunityLife.Integration;
 using Diaspora.Modules.CommunityProgramme.Domain.Capabilities;
+using Diaspora.Modules.CommunityProgramme.Domain.Enums;
 using Diaspora.Modules.CommunityProgramme.Domain.Errors;
+using Diaspora.Modules.CommunityProgramme.Domain.Memberships;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -244,6 +246,23 @@ public sealed class CommunityProgrammeAccessService
 
         return !organization.IsPrivate
             || await IsMemberOfAsync(organization.OrganizationId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the caller may see a membership programme, having its organization's identifier.
+    /// <para>
+    /// An organization that everybody can open may still keep its programme for its own people. This asks
+    /// about the programme alone, so whoever asks it asks <see cref="CanOpenAsync"/> as well: the page, the
+    /// tiers and an application all do.
+    /// </para>
+    /// </summary>
+    public async Task<bool> CanSeeAsync(
+        MembershipProgramme programme, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(programme);
+
+        return programme.Visibility is ProgrammeVisibility.Public or ProgrammeVisibility.Unlisted
+            || await IsMemberOfAsync(programme.OrganizationId, cancellationToken);
     }
 
     private async Task<bool> IsMemberOfAsync(

@@ -222,7 +222,7 @@ public class GuideSlugAllocatorTests
             string areaPathPrefix, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<IReadOnlyList<Guide>> GetScheduledDueAsync(
+        public Task<IReadOnlyList<GuideId>> ListScheduledDueAsync(
             DateTimeOffset now, int batchSize, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

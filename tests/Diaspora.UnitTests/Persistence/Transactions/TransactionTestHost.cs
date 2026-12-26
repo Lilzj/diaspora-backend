@@ -24,7 +24,7 @@ public sealed class TransactionTestHost : IDisposable
     private static readonly IReadOnlyList<IDatabaseContributor> Contributors =
         [new SoftDeleteTestDatabaseContributor()];
 
-    private readonly SqliteConnection _connection;
+    private readonly SqliteConnection _keepsTheDatabase;
     private readonly DbContextOptions<DiasporaDbContext> _options;
 
     public TransactionTestHost(int maxRetryCount = 3, IDomainEventDispatcher? eventDispatcher = null)
@@ -34,15 +34,21 @@ public sealed class TransactionTestHost : IDisposable
         Faults = new TransactionFaultInjector();
         EventDispatcher = eventDispatcher;
 
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        // Each context opens a connection of its own, as in a deployment, so a test can really lose one. The
+        // database is in memory and is there as long as any connection to it is open, which this one is.
+        var database = $"Data Source=transactions-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+
+        _keepsTheDatabase = new SqliteConnection(database);
+        _keepsTheDatabase.Open();
 
         _options = new DbContextOptionsBuilder<DiasporaDbContext>()
             .UseSqlite(
-                _connection,
+                database,
                 sqlite => sqlite.ExecutionStrategy(
                     dependencies => new FaultInjectingExecutionStrategy(dependencies, maxRetryCount)))
-            .AddInterceptors(new CommitAcknowledgementFaultInterceptor(Faults))
+            .AddInterceptors(
+                new CommitAcknowledgementFaultInterceptor(Faults),
+                new StatementFaultInterceptor(Faults))
             .Options;
 
         using var context = NewContext();
@@ -112,5 +118,5 @@ public sealed class TransactionTestHost : IDisposable
         return new Diaspora.Persistence.Outbox.EfOutboxWriter(context, factory);
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _keepsTheDatabase.Dispose();
 }

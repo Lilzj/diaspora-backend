@@ -47,4 +47,19 @@ public sealed record HousingOccupiedIntegrationEvent : IntegrationEvent
     public double? TimeToLetDays { get; init; }
 
     public required DateTimeOffset OccupiedAt { get; init; }
+
+    /// <summary>
+    /// What the home is called. It and the four below are appended on 24 Dec 2026, for whoever tells a member
+    /// that a home they had heard of is gone, and are missing on a message from before.
+    /// </summary>
+    public string? Title { get; init; }
+
+    public string? RegionName { get; init; }
+
+    public string? CityName { get; init; }
+
+    public string? NeighborhoodName { get; init; }
+
+    /// <summary>Whether anybody can find it by searching. One that staff have hidden is nobody's news.</summary>
+    public bool IsListedPublicly { get; init; }
 }

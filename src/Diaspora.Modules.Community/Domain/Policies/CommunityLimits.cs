@@ -13,11 +13,11 @@ public static class CommunityLimits
     /// <summary>
     /// How deep a reply chain may go.
     /// <para>
-    /// The brief asks for unlimited nesting, and the aggregate supports it: a comment stores its
-    /// parent, and nothing in the model caps the chain. This is a <em>rendering</em> depth, and
-    /// the distinction is the whole point. Past about six levels a mobile thread is a column of
-    /// single words, so beyond this depth a reply is stored at its true parent but rendered
-    /// flattened into the deepest visible ancestor.
+    /// The brief asks for unlimited nesting, and the aggregate supports it as far as
+    /// <see cref="MaxCommentDepth"/>: a comment stores its parent. This is a <em>rendering</em>
+    /// depth, and the distinction is the whole point. Past about six levels a mobile thread is a
+    /// column of single words, so beyond this depth a reply is stored at its true parent but
+    /// rendered flattened into the deepest visible ancestor.
     /// </para>
     /// <para>
     /// Storing the true parent rather than the flattened one is what keeps the decision
@@ -28,8 +28,22 @@ public static class CommunityLimits
     /// </summary>
     public const int MaxRenderedCommentDepth = 6;
 
-    /// <summary>Hard ceiling on the stored chain. A guard against a cycle, not a product rule.</summary>
-    public const int MaxCommentDepth = 100;
+    /// <summary>
+    /// How deep answers to answers go: no deeper than they can be both kept and shown (24 Dec 2026).
+    /// <para>
+    /// The column for a path is full at thirty. A thread is one JSON document, and its writer stops at sixty-four
+    /// levels, two for each comment: with an answer past twenty-eight the whole thread fails, for everybody who opens
+    /// it. The few that are left are room for a comment to say more about itself.
+    /// </para>
+    /// </summary>
+    public const int MaxCommentDepth = 25;
+
+    /// <summary>
+    /// How many replies come with one top-level comment, all levels together (24 Dec 2026). A longer conversation is
+    /// shown without its far end, which <c>replyCount</c> and <c>totalCount</c> still count. There is no way to ask for
+    /// the rest, so few conversations should ever get here.
+    /// </summary>
+    public const int MaxRepliesPerRootComment = 200;
 
     /// <summary>Attachments on one post. Matches the four-slot picker the client renders.</summary>
     public const int MaxPostAttachments = 4;

@@ -25,7 +25,7 @@ namespace Diaspora.Modules.Guides.Domain.Guides;
 /// <para>
 /// Twenty-three of this interface's sixty-nine consumer classes call <see cref="GetAsync"/> and
 /// nothing else, which is the measurement that made this split worth doing rather than a size
-/// complaint. <see cref="GetScheduledDueAsync"/> is a write: its caller publishes what it loaded.
+/// complaint. <see cref="ListScheduledDueAsync"/> is here because its caller publishes what it lists.
 /// </para>
 /// </summary>
 public interface IGuideRepository
@@ -60,10 +60,11 @@ public interface IGuideRepository
         Guid verificationId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Drafts whose scheduled publication instant has passed. The scheduled publisher's query —
-    /// batch-bounded so a backlog after downtime is worked through rather than swallowed whole.
+    /// Drafts whose scheduled publication instant has passed, the longest overdue first. The scheduled
+    /// publisher's query — batch-bounded so a backlog after downtime is worked through rather than
+    /// swallowed whole.
     /// </summary>
-    Task<IReadOnlyList<Guide>> GetScheduledDueAsync(
+    Task<IReadOnlyList<GuideId>> ListScheduledDueAsync(
         DateTimeOffset now, int batchSize, CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -47,7 +47,10 @@ public sealed record ListingCardResponse
 
     public required ListingPriceResponse Price { get; init; }
 
-    /// <summary>Units a buyer could commit to. The card renders "1 left" from this.</summary>
+    /// <summary>
+    /// Units a buyer could commit to. The card renders "1 left" from this. Says nothing where they are not counted, as
+    /// on a buying request: <see cref="Status"/> says whether that is still there.
+    /// </summary>
     public required int Available { get; init; }
 
     public required ListingLocationResponse Location { get; init; }

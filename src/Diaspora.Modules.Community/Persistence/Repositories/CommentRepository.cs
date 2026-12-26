@@ -2,6 +2,7 @@ using Diaspora.Contracts.Community.V1;
 using Diaspora.Modules.Community.Domain.Comments;
 using Diaspora.Modules.Community.Domain.Enums;
 using Diaspora.Modules.Community.Domain.Identifiers;
+using Diaspora.Modules.Community.Domain.Policies;
 using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Diaspora.Persistence.Paging;
@@ -155,11 +156,13 @@ public sealed class CommentRepository : ICommentRepository
     }
 
     public async Task<IReadOnlyList<Comment>> ListRepliesAsync(
+        ContentReference content,
         IReadOnlyCollection<CommentId> rootIds,
         int maxPerRoot,
         bool includeHidden,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(rootIds);
 
         if (rootIds.Count == 0)
@@ -167,27 +170,48 @@ public sealed class CommentRepository : ICommentRepository
             return [];
         }
 
-        // One query for every root's replies, rather than one per root. The per-root cap is
-        // applied after materialising, because a per-group limit is not translatable on every
-        // provider and correctness here matters more than shaving a round trip.
-        var written = Comments
-            .Include(comment => comment.Mentions)
-            .Where(comment =>
-                comment.ParentCommentId != null && rootIds.Contains(comment.ParentCommentId));
+        var rootPaths = rootIds.Select(id => id.Value.ToString("N")).ToList();
+
+        // By the content, which has an index. PostgreSQL has none for the start of a path: ix_comments_path does not
+        // serve a prefix under a database's usual collation, and the whole table is read (EXPLAIN, 24 Dec 2026).
+        var written = Comments.Where(comment =>
+            comment.Content.Type == content.Type
+            && comment.Content.Id == content.Id
+            && comment.ParentCommentId != null
+            && comment.Depth <= CommunityLimits.MaxCommentDepth
+            && rootPaths.Contains(comment.Path.Substring(0, Comment.PathSegmentLength)));
 
         if (!includeHidden)
         {
-            written = written.Where(comment => comment.Status != CommentStatus.Hidden);
+            written = NotTakenDown(written);
         }
 
+        // Which of them are shown is settled on their keys, and only those are read in full: a limit for each root
+        // does not translate on every provider, and a conversation may have thousands. The nearest level comes first,
+        // so that a limit never leaves out a comment and keeps an answer to it.
         var replies = await InSight(written, await _leaving.ListAsync(cancellationToken))
-            .OrderBy(comment => comment.CreatedAt)
+            .OrderBy(comment => comment.Depth)
+            .ThenByDescending(comment => comment.IsPinned)
+            .ThenBy(comment => comment.CreatedAt)
+            .ThenBy(comment => comment.Id)
+            .Select(comment => new { comment.Id, Root = comment.Path.Substring(0, Comment.PathSegmentLength) })
             .ToListAsync(cancellationToken);
 
-        return replies
-            .GroupBy(comment => comment.ParentCommentId!)
-            .SelectMany(group => group.Take(maxPerRoot))
+        var shown = replies
+            .GroupBy(reply => reply.Root)
+            .SelectMany(conversation => conversation.Take(maxPerRoot))
+            .Select(reply => reply.Id)
             .ToList();
+
+        if (shown.Count == 0)
+        {
+            return [];
+        }
+
+        return await Comments
+            .Include(comment => comment.Mentions)
+            .Where(comment => shown.Contains(comment.Id))
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountRepliesLeftOutAsync(

@@ -82,11 +82,11 @@ public sealed class CreateShareCommandHandler : ICommandHandler<CreateShareComma
             return Result.Failure<ShareResponse>(CommunityErrors.ShareInvalidTarget);
         }
 
-        var descriptor = await _references.DescribeAsync(reference.Value, cancellationToken);
+        var open = await _references.RequireOpenAsync(reference.Value, cancellationToken);
 
-        if (descriptor is null || !descriptor.Exists)
+        if (open.IsFailure)
         {
-            return Result.Failure<ShareResponse>(CommunityErrors.ContentNotFound);
+            return Result.Failure<ShareResponse>(open.Error);
         }
 
         var share = Share.Record(
@@ -96,7 +96,7 @@ public sealed class CreateShareCommandHandler : ICommandHandler<CreateShareComma
             _clock.UtcNow,
             request.Request.Message,
             null,
-            descriptor.AuthorId);
+            open.Value.AuthorId);
 
         await _shares.AddAsync(share, cancellationToken);
 

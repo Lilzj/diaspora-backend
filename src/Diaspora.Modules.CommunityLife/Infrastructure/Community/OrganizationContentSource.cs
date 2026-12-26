@@ -39,7 +39,7 @@ namespace Diaspora.Modules.CommunityLife.Infrastructure.Community;
 /// was counted for its creator.
 /// </para>
 /// </summary>
-public sealed class OrganizationContentSource : ICommunityContentSource
+public sealed class OrganizationContentSource : IReadableContentSource
 {
     private readonly IOrganizationRepository _organizations;
     private readonly CommunityLifeContentOwners _owners;
@@ -56,6 +56,13 @@ public sealed class OrganizationContentSource : ICommunityContentSource
     }
 
     public CommunityContentType ContentType => CommunityContentType.Organization;
+
+    public async Task<bool> CanReadAsync(Guid contentId, CancellationToken cancellationToken = default)
+    {
+        var found = await _organizations.FindManyAsync([OrganizationId.From(contentId)], cancellationToken);
+
+        return found.Count == 1 && await _authorization.CanReadOrganizationAsync(found[0], cancellationToken);
+    }
 
     public async Task<ContentDescriptor?> DescribeAsync(
         Guid contentId, CancellationToken cancellationToken = default)

@@ -43,6 +43,7 @@ public sealed class WithdrawnCheckSignalTests
 
         var projector = new CandidateProjector(
             Substitute.For<IRecommendationCandidateRepository>(),
+            Substitute.For<IPublisherBadgeRepository>(),
             Substitute.For<IGuidGenerator>(),
             Substitute.For<IErasedMemberCheck>());
 

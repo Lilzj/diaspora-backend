@@ -62,6 +62,11 @@ public sealed class AutomationSubjectHorizonService
     /// fired. Neither is logged as a problem — a listing republished the day it expires and a
     /// redelivered publication are both normal traffic.
     /// </para>
+    /// <para>
+    /// <paramref name="bringBack"/> is for a message that says the subject is there for people to open. One that
+    /// was cancelled because it went away waits for the date again. A mere edit does not say that: an event that
+    /// was called off can still be edited, and nobody is to hear that it starts soon.
+    /// </para>
     /// </summary>
     public async Task<bool> ArmAsync(
         string triggerKey,
@@ -73,6 +78,7 @@ public sealed class AutomationSubjectHorizonService
         IReadOnlyList<Guid> concernedOwnerIds,
         IReadOnlyDictionary<string, string?> values,
         string summary,
+        bool bringBack,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -95,6 +101,11 @@ public sealed class AutomationSubjectHorizonService
         var dueAt = subjectMoment.AddHours(-_options.Value.SubjectHorizonLeadHours);
 
         var existing = await _horizons.FindAsync(triggerKey, subjectId, cancellationToken);
+
+        if (bringBack)
+        {
+            existing?.Reopen(now);
+        }
 
         // One that fell due in time and waits for the next sweep is not too late: an edit that leaves the date
         // alone must not take it back.
@@ -144,7 +155,7 @@ public sealed class AutomationSubjectHorizonService
                 await _horizons.SaveChangesAsync(cancellationToken);
             }
 
-            // False when it had already fired or been cancelled: a redelivered publication must not
+            // False when it had already fired, or is still cancelled: a redelivered publication must not
             // re-arm a horizon the member has already heard about.
             return rebased;
         }

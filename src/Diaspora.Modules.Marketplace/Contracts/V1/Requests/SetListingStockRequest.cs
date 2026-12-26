@@ -8,14 +8,17 @@ namespace Diaspora.Modules.Marketplace.Contracts.V1.Requests;
 /// twenty-thousand-character description to do it, and a stock edit that failed the revision check
 /// because somebody fixed a typo would be infuriating.
 /// </para>
+/// <para>
+/// Refused on a buying request, which has nothing to count.
+/// </para>
 /// </summary>
 public sealed record SetListingStockRequest
 {
     public required int Quantity { get; init; }
 
     /// <summary>
-    /// Whether the platform counts stock down. False on a service or a wanted advert, where "one
-    /// of" is not a meaningful statement.
+    /// Whether the platform counts stock down. False on a service, where "one of" is not a
+    /// meaningful statement.
     /// </summary>
     public bool IsTracked { get; init; } = true;
 

@@ -229,7 +229,7 @@ public sealed class JobsEndingNotificationTests
 
     /// <summary>
     /// A reminder is written when its event happens and waits for its moment. Taken back, it is sent on no channel
-    /// and leaves the inbox; what had already been delivered is the member's, and nothing brings it back out.
+    /// and nobody sees it; what had already been delivered is the member's, and nothing brings it back out.
     /// </summary>
     [Fact]
     public void A_message_taken_back_before_its_moment_is_sent_on_no_channel()
@@ -246,7 +246,8 @@ public sealed class JobsEndingNotificationTests
             primaryLink: null,
             Now,
             expiresAt: null,
-            groupKey: null).Value;
+            groupKey: null,
+            isScheduled: true).Value;
 
         reminder.Queue(Guid.NewGuid(), NotificationChannelKind.InApp, Appointment.AddHours(-24), Now);
         reminder.Queue(Guid.NewGuid(), NotificationChannelKind.Push, Appointment.AddHours(-24), Now);
@@ -256,7 +257,7 @@ public sealed class JobsEndingNotificationTests
         reminder.Deliveries.Should().OnlyContain(delivery =>
             delivery.Status == DeliveryStatus.Suppressed && delivery.ReasonCode == "CalledOff" && delivery.NextAttemptAt == null);
         reminder.IsLive.Should().BeFalse();
-        reminder.IsExpired.Should().BeTrue();
+        reminder.IsDeleted.Should().BeTrue();
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────

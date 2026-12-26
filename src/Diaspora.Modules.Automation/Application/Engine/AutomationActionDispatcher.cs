@@ -233,6 +233,9 @@ public sealed class AutomationActionDispatcher
     /// a member's preferences, quiet hours and digest window apply without this module knowing they
     /// exist.
     /// </para>
+    /// <para>
+    /// <b>Not when they know it already</b>, by every way this action has of telling them. The run says so.
+    /// </para>
     /// </summary>
     private async Task NotifyOwnerAsync(
         AutomationDefinition automation,
@@ -261,6 +264,14 @@ public sealed class AutomationActionDispatcher
             return;
         }
 
+        if ((ChannelsOf(action.Key) & ~context.AlreadyTold) == AutomationChannels.None)
+        {
+            Record(run, action, action.Key, AutomationActionOutcomeStatus.Suppressed,
+                "Another of your alerts has told you about this already.",
+                AutomationFailureKind.None, null, now);
+            return;
+        }
+
         await PublishNotificationAsync(
             automation, action, run, context, audience, recipient, null, cancellationToken);
 
@@ -270,6 +281,18 @@ public sealed class AutomationActionDispatcher
         Record(run, action, action.Key, AutomationActionOutcomeStatus.Pending,
             null, AutomationFailureKind.None, "Sent to the notification platform.", null);
     }
+
+    /// <summary>
+    /// How an action tells the owner, as <c>AutomationNotificationRuleContributor</c> has it. Nothing for one
+    /// that does not tell them.
+    /// </summary>
+    public static AutomationChannels ChannelsOf(string actionKey) => actionKey switch
+    {
+        "notify.self" => AutomationChannels.Inbox,
+        "notify.push" => AutomationChannels.Inbox | AutomationChannels.Push,
+        "notify.email" => AutomationChannels.Inbox | AutomationChannels.Email,
+        _ => AutomationChannels.None
+    };
 
     /// <summary>
     /// Asks the Communication Platform to tell a scope's members.
@@ -397,7 +420,8 @@ public sealed class AutomationActionDispatcher
                 SubjectId = context.SubjectId?.ToString("D"),
                 SubjectTitle = context.SubjectTitle,
                 SubjectMoment = context.SubjectMoment,
-                OccurredAt = context.OccurredAt
+                OccurredAt = context.OccurredAt,
+                IsSearchResult = context.IsSearchResult
             },
             cancellationToken);
 
@@ -470,8 +494,12 @@ public sealed class AutomationActionDispatcher
             // The mandatory idempotency on (member, subject, offset, anchor). A second identical
             // reminder is two identical pushes a minute apart, which is the most common way an
             // automation feature loses a member's trust.
+            //
+            // It is named all the same, so that this automation still counts as one that asked for it when
+            // the other that did is switched off (`AutomationReminderRecall`).
             Record(run, action, action.Key, AutomationActionOutcomeStatus.Suppressed,
-                "You already have this reminder set.", AutomationFailureKind.None, null, now);
+                "You already have this reminder set.", AutomationFailureKind.None, null, now,
+                AutomationReminder.KindInHistory, existing.NameInHistory());
             return;
         }
 
@@ -497,7 +525,7 @@ public sealed class AutomationActionDispatcher
         Record(run, action, action.Key, AutomationActionOutcomeStatus.Succeeded,
             null, AutomationFailureKind.None,
             $"Reminder set for {AutomationScheduleCalculator.Describe(dueAt, zone)}.", now,
-            "reminder", reminder.Id.Value.ToString("D"),
+            AutomationReminder.KindInHistory, reminder.NameInHistory(),
             AutomationSubjectKinds.DeepLink(subjectKind, subjectId));
     }
 

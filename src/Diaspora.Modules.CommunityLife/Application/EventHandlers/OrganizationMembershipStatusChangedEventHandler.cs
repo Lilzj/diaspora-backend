@@ -68,6 +68,7 @@ public sealed class OrganizationMembershipStatusChangedEventHandler
 
         await _relay.PublishAsync(
             domainEvent,
+            organization?.Name.Value,
             organization?.MembershipPolicy.IsMembershipPublic ?? false,
             organization?.Statistics.MemberCount ?? 0,
             cancellationToken);

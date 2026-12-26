@@ -621,7 +621,7 @@ public sealed class MarketplaceListing
     }
 
     /// <summary>
-    /// Restates how many units there are.
+    /// Restates how many units there are. A buying request has none to count, and refuses.
     /// <para>
     /// Refuses a total below what is already reserved or sold, because the seller is correcting
     /// the wrong number: units a buyer is holding cannot be un-held by editing a form.
@@ -634,6 +634,11 @@ public sealed class MarketplaceListing
         if (guard.IsFailure)
         {
             return guard;
+        }
+
+        if (ListingType == ListingType.Wanted)
+        {
+            return Result.Failure(MarketplaceErrors.InventoryNotTracked);
         }
 
         if (quantity < 0 || quantity > MarketplaceLimits.MaxQuantity)
@@ -1119,10 +1124,13 @@ public sealed class MarketplaceListing
         }
 
         // Restored from the archive a sold one is a draft, and it has still sold. A shop with none in stock has
-        // not sold anything.
-        if (Status == ListingStatus.Sold || Inventory is { IsSoldOut: true, Sold: > 0 })
+        // not sold anything. A buying request is over once one was found, whether or not the row counts it: those
+        // closed before 24 Dec 2026 do not.
+        if (Status == ListingStatus.Sold
+            || Inventory is { IsSoldOut: true, Sold: > 0 }
+            || (ListingType == ListingType.Wanted && Inventory.Sold > 0))
         {
-            return Result.Failure(MarketplaceErrors.ListingSold);
+            return Result.Failure(MarketplaceErrors.ClosedByItsOwner(ListingType));
         }
 
         if (Status == ListingStatus.Archived)
@@ -1399,7 +1407,8 @@ public sealed class MarketplaceListing
     /// <para>
     /// The "mark as sold" path, and the one most peer-to-peer sales actually take: two people meet,
     /// money changes hands, and the seller tells the platform afterwards. <paramref name="units"/>
-    /// null sells whatever is left, which is what "mark sold" means on a single item.
+    /// null sells whatever is left, which is what "mark sold" means on a single item. On a buying
+    /// request it means that its owner has found one, and closes it whatever the number.
     /// </para>
     /// </summary>
     public Result MarkSold(
@@ -1421,10 +1430,12 @@ public sealed class MarketplaceListing
 
         if (Status == ListingStatus.Sold)
         {
-            return Result.Failure(MarketplaceErrors.ListingSold);
+            return Result.Failure(MarketplaceErrors.ClosedByItsOwner(ListingType));
         }
 
-        var sold = units is { } count ? Inventory.SellDirectly(count) : Inventory.SellOut();
+        var sold = units is { } count && ListingType != ListingType.Wanted
+            ? Inventory.SellDirectly(count)
+            : Inventory.SellOut();
 
         if (sold is null)
         {
@@ -1439,7 +1450,7 @@ public sealed class MarketplaceListing
 
         RaiseSold(quantity, now, buyerUserId, reservationId: null, amount, currencyCode);
 
-        return Inventory.IsSoldOut || units is null
+        return Inventory.IsSoldOut
             ? MoveTo(ListingStatus.Sold, now, changedBy: null, reason: null)
             : Result.Success();
     }
@@ -1933,6 +1944,7 @@ public sealed class MarketplaceListing
         {
             ListingId = Id,
             SellerId = SellerId,
+            ListingType = ListingType,
             BuyerUserId = buyerUserId,
             ReservationId = reservationId,
             Quantity = units,
@@ -2001,7 +2013,7 @@ public sealed class MarketplaceListing
 
     private Error ErrorForRefusedTransition() => Status switch
     {
-        ListingStatus.Sold => MarketplaceErrors.ListingSold,
+        ListingStatus.Sold => MarketplaceErrors.ClosedByItsOwner(ListingType),
         ListingStatus.Archived => MarketplaceErrors.ListingArchivedImmutable,
         ListingStatus.Expired => MarketplaceErrors.ListingExpired,
         ListingStatus.Draft => MarketplaceErrors.ListingNotPublished,

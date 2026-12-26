@@ -1,6 +1,6 @@
 using Diaspora.Contracts.Financial.V1.Events;
+using Diaspora.Contracts.Financial.V1.Placements;
 using Diaspora.Modules.Recommendations.Application.Projection;
-using Diaspora.Modules.Recommendations.Domain.Enums;
 using Diaspora.Modules.Recommendations.Extensibility.Signals;
 
 namespace Diaspora.Modules.Recommendations.Application.Consumers.Financial;
@@ -10,7 +10,8 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Financial;
 /// <para>
 /// <b>Lapsed, cancelled and refunded all end it, and this consumer treats them identically.</b> B15
 /// keeps the three apart because they mean different things to a ledger; to a ranking they mean the
-/// one thing that matters — nobody is paying for this position any more.
+/// one thing that matters — nobody is paying for this position any more, unless another placement
+/// runs over the same subject.
 /// </para>
 /// <para>
 /// <b>Ending is belt and braces rather than the only defence.</b> The candidate carries the window
@@ -20,25 +21,17 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Financial;
 /// after the member stopped paying for it.
 /// </para>
 /// </summary>
-public sealed class PlacementEndedConsumer
-    : RecommendationEventConsumer<PlacementEndedIntegrationEvent>
+public sealed class PlacementEndedConsumer : PlacementConsumer<PlacementEndedIntegrationEvent>
 {
-    public PlacementEndedConsumer(CandidateProjector projector, ISignalStore signals)
-        : base(projector, signals) { }
+    public PlacementEndedConsumer(
+        CandidateProjector projector, ISignalStore signals, IRunningPlacementReader placements)
+        : base(projector, signals, placements) { }
 
-    protected override SignalSource Source => SignalSource.Financial;
-
-    protected override async Task HandleAsync(
+    protected override Task HandleAsync(
         PlacementEndedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        if (PlacementSubjectMap.Translate(integrationEvent.SubjectType) is not { } targetType)
-        {
-            return;
-        }
-
-        await Projector.EndPromotionAsync(
-            targetType, integrationEvent.SubjectId, cancellationToken);
+        return FollowAsync(integrationEvent.SubjectType, integrationEvent.SubjectId, cancellationToken);
     }
 }

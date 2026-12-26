@@ -29,12 +29,6 @@ public static class DiasporaClaimTypes
     /// <summary>The member's position on the progressive access ladder at issuance.</summary>
     public const string AccessState = "acs";
 
-    /// <summary>
-    /// The member's platform access tier at issuance. Read by the kernel's tier
-    /// authorisation handler, which knows nothing about <see cref="AccessState"/>.
-    /// </summary>
-    public const string AccessTier = PlatformClaimTypes.AccessTier;
-
     /// <summary>The member's role at issuance.</summary>
     public const string Role = PlatformClaimTypes.Role;
 

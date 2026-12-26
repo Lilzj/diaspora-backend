@@ -6,7 +6,6 @@ using Diaspora.Modules.Community.Domain.Posts;
 using Diaspora.Modules.Community.Domain.ValueObjects;
 using Diaspora.Modules.Community.Extensibility.Feeds;
 using Diaspora.Modules.Community.Extensibility.Ranking;
-using Diaspora.Platform.Operations.Privacy;
 
 namespace Diaspora.Modules.Community.Infrastructure.Feeds;
 
@@ -32,14 +31,14 @@ public sealed class SavedFeedProvider : IFeedProvider
 {
     private readonly IBookmarkRepository _bookmarks;
     private readonly ICommunityPostReader _posts;
-    private readonly ILeavingMembers _leaving;
+    private readonly VisibilityService _visibility;
 
     public SavedFeedProvider(
-        IBookmarkRepository bookmarks, ICommunityPostReader posts, ILeavingMembers leaving)
+        IBookmarkRepository bookmarks, ICommunityPostReader posts, VisibilityService visibility)
     {
         _bookmarks = bookmarks;
         _posts = posts;
-        _leaving = leaving;
+        _visibility = visibility;
     }
 
     public string FeedKey => FeedKeys.Saved;
@@ -81,14 +80,17 @@ public sealed class SavedFeedProvider : IFeedProvider
             .Select(bookmark => CommunityPostId.From(bookmark.Content.Id))
             .ToList();
 
-        // A saved post whose author waits for their account to be deleted reads like one that was deleted.
-        var leaving = await _leaving.ListAsync(cancellationToken);
+        // A post that closed since it was saved reads like one that was deleted. It keeps its place, so that it can
+        // still be taken off the list.
+        var posts = new Dictionary<Guid, CommunityPost>();
 
-        var posts = postIds.Count == 0
-            ? []
-            : (await _posts.GetManyAsync(postIds, cancellationToken))
-                .Where(post => !leaving.Hide(post))
-                .ToDictionary(post => post.Id.Value);
+        foreach (var post in await _posts.GetManyAsync(postIds, cancellationToken))
+        {
+            if ((await _visibility.RequirePostReadAsync(post, cancellationToken)).IsSuccess)
+            {
+                posts[post.Id.Value] = post;
+            }
+        }
 
         var items = page.Items
             .Select(bookmark => new FeedItem

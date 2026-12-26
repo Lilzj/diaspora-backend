@@ -43,10 +43,6 @@ public sealed class OrganizationPublishedConsumer
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        // Several at once, so attributes rather than the language field. See the class summary.
-        var attributes = Attributes(InterestKind.Language, integrationEvent.Languages).ToList();
-        attributes.Add((InterestKind.Tag, integrationEvent.OrganizationTypeKey));
-
         await Projector.ProjectAsync(
             new CandidateProjectionRequest
             {
@@ -62,7 +58,8 @@ public sealed class OrganizationPublishedConsumer
                 RegionName = integrationEvent.RegionName,
                 CityName = integrationEvent.CityName,
                 NeighborhoodName = integrationEvent.NeighborhoodName,
-                IsVerified = integrationEvent.IsVerified,
+                Publisher = new PublisherStatement(
+                    integrationEvent.OrganizationId, integrationEvent.IsVerified, integrationEvent.OccurredAt),
 
                 // Null on an organization published before B13.1. The projection is still built;
                 // it simply cannot be excluded from its administrator's own recommendations until
@@ -74,11 +71,13 @@ public sealed class OrganizationPublishedConsumer
                 // A real figure at publication time — see the class summary.
                 PopularityScore = ToScore(integrationEvent.MemberCount),
                 EngagementCount = integrationEvent.MemberCount,
-                QualityScore = integrationEvent.IsVerified ? 0.75m : 0.4m,
                 Visibility = CandidateVisibility.Members,
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,
-                Attributes = attributes,
+
+                // Several languages at once, so attributes rather than the language field. See the class summary.
+                Attributes = OrganizationCandidateMap.Attributes(
+                    integrationEvent.OrganizationTypeKey, integrationEvent.Languages),
                 ReplaceAttributes = true
             },
             cancellationToken);

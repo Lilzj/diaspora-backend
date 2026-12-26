@@ -36,7 +36,8 @@ namespace Diaspora.Modules.Notifications.Domain.Notifications;
 /// <b>Soft-deletable, and the delete is genuinely rare.</b> Members archive; the retention sweep
 /// expires. Deletion exists for the one case that matters — a member exercising their right to have
 /// a message removed — and it is soft so that the delivery record survives for the abuse
-/// investigation that may need it. Note that <see cref="ISoftDeletable.Restore"/> is the
+/// investigation that may need it. A reminder called off before anybody had it goes the same way
+/// (<see cref="CallOff"/>). Note that <see cref="ISoftDeletable.Restore"/> is the
 /// undelete; bringing a message back from the archive is <see cref="Unarchive"/>, and the two are
 /// deliberately different names because conflating them is how a restore path ends up unable to
 /// find its own row behind the global query filter.
@@ -135,6 +136,10 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
 
     // ── Auditing and soft deletion ──────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// When it came into the inbox, which is the order the inbox is in. For a scheduled message that is the moment
+    /// it arrives, and until then the moment it was written, which its deliveries keep.
+    /// </summary>
     public DateTimeOffset CreatedAt { get; private set; }
 
     public string? CreatedBy { get; private set; }
@@ -159,6 +164,9 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
 
     public bool IsExpired => Status == NotificationStatus.Expired;
 
+    /// <summary>Whether it waits for its moment, and nobody has it yet.</summary>
+    public bool IsScheduled => Status == NotificationStatus.Scheduled;
+
     /// <summary>Whether the member can still act on it.</summary>
     public bool IsLive => NotificationStatusTransitions.IsLive(Status);
 
@@ -179,6 +187,9 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
     /// would put a database round trip inside a constructor.
     /// </para>
     /// </summary>
+    /// <param name="isScheduled">
+    /// Whether its moment is still to come. It is in the inbox from <see cref="Arrive"/> then, and not from now.
+    /// </param>
     public static Result<Notification> Create(
         NotificationId id,
         UserId recipientUserId,
@@ -191,7 +202,8 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
         DeepLink? primaryLink,
         DateTimeOffset createdAt,
         DateTimeOffset? expiresAt = null,
-        string? groupKey = null)
+        string? groupKey = null,
+        bool isScheduled = false)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(recipientUserId);
@@ -225,6 +237,7 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
             primaryLink,
             createdAt)
         {
+            Status = isScheduled ? NotificationStatus.Scheduled : NotificationStatus.Created,
             ExpiresAt = expiresAt,
             GroupKey = string.IsNullOrWhiteSpace(groupKey) ? null : groupKey.Trim()
         };
@@ -242,6 +255,11 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
             SubjectId = source.SubjectId,
             CreatedAt = createdAt
         });
+
+        if (!isScheduled)
+        {
+            notification.RaiseArrived(createdAt);
+        }
 
         return Result.Success(notification);
     }
@@ -309,6 +327,36 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
 
         return delivery;
     }
+
+    /// <summary>
+    /// The moment a scheduled message was written for has come (25 Dec 2026). From here on it is in the inbox, as
+    /// new as one written this minute. False when it was not waiting, or its moment is still to come.
+    /// </summary>
+    public bool Arrive(DateTimeOffset now)
+    {
+        if (!IsScheduled
+            || DeliveryFor(NotificationChannelKind.InApp) is not { } inbox
+            || inbox.DeliverAfter > now)
+        {
+            return false;
+        }
+
+        Status = NotificationStatus.Queued;
+        CreatedAt = now;
+
+        Touch();
+        RaiseArrived(now);
+
+        return true;
+    }
+
+    private void RaiseArrived(DateTimeOffset arrivedAt) => RaiseDomainEvent(new NotificationArrivedDomainEvent
+    {
+        NotificationId = Id,
+        RecipientUserId = RecipientUserId,
+        CategoryKey = CategoryKey,
+        ArrivedAt = arrivedAt
+    });
 
     /// <summary>Records that a channel is being attempted now.</summary>
     public bool BeginDelivery(NotificationChannelKind channel, DateTimeOffset now)
@@ -519,7 +567,8 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
 
     /// <summary>
     /// Takes the message back before its moment, because what it was about is not happening (22 Dec 2026):
-    /// nothing still waiting is sent, and it leaves the inbox as one whose time has passed.
+    /// nothing still waiting is sent. One nobody has yet is deleted, and nobody is ever shown it. One that was in
+    /// the inbox while it waited, as they all were until 25 Dec 2026, leaves it as one whose time has passed.
     /// </summary>
     public Result CallOff(string reasonCode, DateTimeOffset now)
     {
@@ -528,7 +577,15 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
             delivery.Suppress(reasonCode, now);
         }
 
-        return Archive(ArchiveReason.Expired, byRecipient: false, now);
+        if (!IsScheduled)
+        {
+            return Archive(ArchiveReason.Expired, byRecipient: false, now);
+        }
+
+        MarkDeleted(now, userId: null);
+        Touch();
+
+        return Result.Success();
     }
 
     private NotificationDelivery AddSilently(NotificationDelivery delivery)
@@ -554,6 +611,11 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
         if (IsExpired)
         {
             return Result.Failure(NotificationErrors.NotificationExpired);
+        }
+
+        if (IsScheduled)
+        {
+            return Result.Failure(NotificationErrors.NotificationTransitionInvalid);
         }
 
         if (Engagement.IsOpened)
@@ -620,6 +682,11 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
         if (IsExpired)
         {
             return Result.Failure(NotificationErrors.NotificationExpired);
+        }
+
+        if (IsScheduled)
+        {
+            return Result.Failure(NotificationErrors.NotificationTransitionInvalid);
         }
 
         if (Engagement.IsClicked)
@@ -836,6 +903,12 @@ public sealed class Notification : AggregateRoot<NotificationId>, IAuditableEnti
         IsDeleted = true;
         DeletedAt = timestamp;
         DeletedBy = userId;
+
+        // The event is what counts it down, and one nobody has yet was never counted.
+        if (IsScheduled)
+        {
+            return;
+        }
 
         RaiseDomainEvent(new NotificationDeletedDomainEvent
         {

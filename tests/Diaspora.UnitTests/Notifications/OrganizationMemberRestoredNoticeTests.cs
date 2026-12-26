@@ -17,7 +17,7 @@ namespace Diaspora.UnitTests.Notifications;
 /// What somebody is told when an administrator brings them back into an organization — 22 Dec 2026.
 /// <para>
 /// They made no request, and nobody told them they had been removed. The notice for somebody let in,
-/// "Your membership has been approved", would have been about nothing they did.
+/// "Your request was approved", would be about nothing they did.
 /// </para>
 /// </summary>
 public sealed class OrganizationMemberRestoredNoticeTests
@@ -28,9 +28,17 @@ public sealed class OrganizationMemberRestoredNoticeTests
         RuleFor(Joined(wasRestored: true)).TemplateKey
             .Should().Be(NotificationTemplateKeys.OrganizationMembershipRestored);
 
-        RuleFor(Joined(wasRestored: false)).TemplateKey
+        RuleFor(Joined(wasApproved: true)).TemplateKey
             .Should().Be(NotificationTemplateKeys.OrganizationMembershipApproved);
     }
+
+    /// <summary>
+    /// They created it, joined an open one or accepted an invitation (owner, 24 Dec 2026). They did it
+    /// themselves, a moment ago, and nothing was approved.
+    /// </summary>
+    [Fact]
+    public void Somebody_who_let_themselves_in_is_told_nothing() =>
+        Triggers(Joined()).Should().BeEmpty();
 
     /// <summary>
     /// Nobody tells them about the removal, so this may be how they find out. A push would show it on
@@ -58,7 +66,7 @@ public sealed class OrganizationMemberRestoredNoticeTests
             .ContainSingle(localization => localization.Language == "en").Subject;
 
         english.Title.Should().Be("You are a member again");
-        english.Body.Should().Contain("An administrator brought you back").And.Contain("{role}");
+        english.Body.Should().Be("An administrator of {organization} brought you back as {role}.");
         english.Body.Should().NotContain("approved");
     }
 
@@ -73,7 +81,8 @@ public sealed class OrganizationMemberRestoredNoticeTests
             .Subject;
     }
 
-    private static OrganizationMemberJoinedIntegrationEvent Joined(bool wasRestored) => new()
+    private static OrganizationMemberJoinedIntegrationEvent Joined(
+        bool wasRestored = false, bool wasApproved = false) => new()
     {
         MembershipId = Guid.NewGuid(),
         OrganizationId = Guid.NewGuid(),
@@ -82,10 +91,16 @@ public sealed class OrganizationMemberRestoredNoticeTests
         IsMembershipPublic = false,
         MemberCount = 12,
         JoinedAt = new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero),
-        WasRestored = wasRestored
+        WasRestored = wasRestored,
+        WasApproved = wasApproved,
+        OrganizationName = "Lagos Supper Club"
     };
 
-    private static NotificationTrigger Translate(OrganizationMemberJoinedIntegrationEvent integrationEvent)
+    private static NotificationTrigger Translate(OrganizationMemberJoinedIntegrationEvent integrationEvent) =>
+        Triggers(integrationEvent).Should().ContainSingle().Subject;
+
+    private static IReadOnlyList<NotificationTrigger> Triggers(
+        OrganizationMemberJoinedIntegrationEvent integrationEvent)
     {
         var dispatcher = new RecordingDispatcher();
 
@@ -96,7 +111,7 @@ public sealed class OrganizationMemberRestoredNoticeTests
             .GetAwaiter()
             .GetResult();
 
-        return dispatcher.Triggers.Should().ContainSingle().Subject;
+        return dispatcher.Triggers;
     }
 
     private sealed class RecordingDispatcher : INotificationDispatcher

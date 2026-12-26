@@ -18,7 +18,8 @@ public sealed record NotificationSubscriptionResponse
     public required string DisplayName { get; init; }
 
     /// <summary>
-    /// Whether the platform may send email for this category at all.
+    /// Whether the platform may send email for this category at all: once the general switch is on, unless the member
+    /// muted the kind or unsubscribed from it.
     /// <para>
     /// A mandatory category always reports true, whatever is stored against it — the platform will
     /// send it, and reporting false beside a switch that does nothing is how a member concludes the

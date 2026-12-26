@@ -108,10 +108,7 @@ public sealed class CommunityLifeRemovedMembersTests : PooledIdentityTestBase
             "the record keeps the removal, and who undid it");
     }
 
-    /// <summary>
-    /// A moderator may remove somebody. If they could also bring somebody back, they could overrule
-    /// the administrator who removed them.
-    /// </summary>
+    /// <summary>The people who remove somebody are the ones who can undo it.</summary>
     [Fact]
     public async Task Only_an_administrator_brings_anybody_back()
     {
@@ -193,30 +190,28 @@ public sealed class CommunityLifeRemovedMembersTests : PooledIdentityTestBase
     {
         var owner = await PersonAsync();
         var administrator = await PersonAsync();
-        var moderator = await PersonAsync();
         var organizationId = await OrganizationAsync(owner);
-        var administratorsId = await JoinAsync(administrator, organizationId);
+        var secondOwnersId = await SecondOwnerAsync(owner, organizationId);
 
-        await ChangeRoleAsync(owner, organizationId, administratorsId, "Administrator");
         await ChangeRoleAsync(
-            owner, organizationId, await JoinAsync(moderator, organizationId), "Moderator");
+            owner, organizationId, await JoinAsync(administrator, organizationId), "Administrator");
 
         await ShouldRefuseAsync(
-            await SendRemovalAsync(moderator, organizationId, administratorsId),
+            await SendRemovalAsync(administrator, organizationId, secondOwnersId),
             HttpStatusCode.Forbidden,
             "community-life.membership.outranks-caller",
             "You cannot remove somebody whose role is above your own.");
 
         await ShouldRefuseAsync(
-            await SendRemovalAsync(owner, organizationId, await SecondOwnerAsync(owner, organizationId)),
+            await SendRemovalAsync(owner, organizationId, secondOwnersId),
             HttpStatusCode.Conflict,
             "community-life.membership.owner-cannot-be-removed",
             "An owner cannot be removed. Their role has to change first.");
     }
 
     /// <summary>
-    /// They made no request, and nobody told them they had been removed, so "Your membership has been
-    /// approved" would be about nothing they did.
+    /// They made no request, and nobody told them they had been removed, so "Your request was approved"
+    /// would be about nothing they did.
     /// </summary>
     [Fact]
     public async Task Whoever_is_brought_back_is_told_so_and_is_told_nothing_of_the_removal()
@@ -224,13 +219,12 @@ public sealed class CommunityLifeRemovedMembersTests : PooledIdentityTestBase
         var (owner, member, organizationId, membershipId) = await RemovedAsync();
 
         await Factory.DrainOutboxAsync();
-        (await NoticesAsync(member)).Should().Equal("You are now a member");
+        (await NoticesAsync(member)).Should().BeEmpty("they walked into an open organization by themselves");
 
         await DataAsync(await RestoreAsync(owner, organizationId, membershipId));
 
         await Factory.DrainOutboxAsync();
-        (await NoticesAsync(member)).Should().BeEquivalentTo(
-            "You are now a member", "You are a member again");
+        (await NoticesAsync(member)).Should().Equal("You are a member again");
     }
 
     /// <summary>An organization that greets whoever joins would greet somebody it already knows.</summary>

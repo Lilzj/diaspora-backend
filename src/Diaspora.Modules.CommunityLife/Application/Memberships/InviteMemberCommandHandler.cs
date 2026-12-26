@@ -17,7 +17,11 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// <summary>
 /// Invites somebody into an organization.
 /// <para>
-/// <b>Nobody can invite somebody to a role above their own.</b> A moderator who could invite an
+/// <b>An administrator invites</b>, by name as with a link. Who belongs is looked after by the people who
+/// answer requests to join (owner, 25 Dec 2026).
+/// </para>
+/// <para>
+/// <b>Nobody can invite somebody to a role above their own.</b> An administrator who could invite an
 /// owner would be able to hand the body to anybody, including themselves through a second account —
 /// which is the failure mode of every role system that checks only "can this person invite".
 /// </para>
@@ -75,7 +79,7 @@ public sealed class InviteMemberCommandHandler
         }
 
         var caller = await _authorization.RequireRoleAsync(
-            organizationId, MembershipRole.Moderator, cancellationToken);
+            organizationId, MembershipRole.Administrator, cancellationToken);
 
         if (caller.IsFailure)
         {
@@ -148,7 +152,7 @@ public sealed class InviteMemberCommandHandler
     /// <summary>
     /// Whether the caller may grant this role.
     /// <para>
-    /// Everybody is capped at their own role, which is what stops a moderator manufacturing an
+    /// Everybody is capped at their own role, which is what stops an administrator manufacturing an
     /// owner — staff included: being staff grants no role in somebody's organization. See the class
     /// summary.
     /// </para>

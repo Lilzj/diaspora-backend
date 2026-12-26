@@ -58,6 +58,7 @@ public sealed class AccountErasureSignalTests
         var consumer = new UserAccessStateChangedConsumer(
             new CandidateProjector(
                 Substitute.For<IRecommendationCandidateRepository>(),
+                Substitute.For<IPublisherBadgeRepository>(),
                 Substitute.For<IGuidGenerator>(),
                 Substitute.For<IErasedMemberCheck>()),
             signals,

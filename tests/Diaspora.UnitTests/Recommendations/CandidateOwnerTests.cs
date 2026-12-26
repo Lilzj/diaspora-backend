@@ -54,6 +54,9 @@ public sealed class CandidateOwnerTests
 
     private Task HandOnAsync(Guid targetId) =>
         new CandidateProjector(
-                _candidates, Substitute.For<IGuidGenerator>(), Substitute.For<IErasedMemberCheck>())
+                _candidates,
+                Substitute.For<IPublisherBadgeRepository>(),
+                Substitute.For<IGuidGenerator>(),
+                Substitute.For<IErasedMemberCheck>())
             .ChangeOwnerAsync(RecommendationTargetType.Organization, targetId, After);
 }

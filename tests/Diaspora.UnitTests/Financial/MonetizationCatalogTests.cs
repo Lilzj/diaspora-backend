@@ -1,9 +1,16 @@
+using Diaspora.Contracts.Authorization;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Catalog;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Extensibility.Eligibility;
+using Diaspora.Modules.Financial.Infrastructure.Eligibility;
+using Diaspora.Platform.Authorization;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.UnitTests.Financial.TestData;
 using FluentAssertions;
+using NSubstitute;
 using Xunit;
 
 namespace Diaspora.UnitTests.Financial;
@@ -109,6 +116,33 @@ public class MonetizationCatalogTests
 
         product.Eligibility.Should().ContainSingle();
         product.Rule(EligibilityRuleKind.CountryAllowList)!.ListContains("NG").Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Nobody reached any tier while this was looked for in a claim that no token carries (25 Dec 2026).
+    /// </summary>
+    [Theory]
+    [InlineData(AccessTier.PendingVerification, false, false)]
+    [InlineData(AccessTier.Verified, false, true)]
+    [InlineData(AccessTier.Verified, true, false)]
+    public void A_product_for_a_tier_is_for_whoever_reached_it_and_is_not_restricted(
+        AccessTier tier, bool isRestricted, bool isEligible)
+    {
+        var subjects = Substitute.For<IAuthorizationSubjectAccessor>();
+        subjects.Current.Returns(new AuthorizationSubject(tier, "CommunityUser", IsStaff: false, isRestricted));
+        var caller = new FinancialAuthorizationService(Substitute.For<ICurrentUser>(), subjects);
+
+        new MinimumAccessTierRule()
+            .Evaluate(
+                new EligibilityContext
+                {
+                    Product = Priced(),
+                    BuyerUserId = Guid.NewGuid(),
+                    AccessTier = caller.Tier,
+                    AsOf = FinancialTestData.Now
+                },
+                nameof(AccessTier.Verified))
+            .IsEligible.Should().Be(isEligible);
     }
 
     private static MonetizationProduct Product() =>

@@ -1,4 +1,5 @@
 using Diaspora.Contracts.Community.V1;
+using Diaspora.Modules.Community;
 using Diaspora.Modules.Community.Domain.Comments;
 using Diaspora.Modules.Community.Domain.Enums;
 using Diaspora.Modules.Community.Domain.Policies;
@@ -61,6 +62,20 @@ public class CommentThreadTests
         current.Depth.Should().BeGreaterThan(
             CommunityLimits.MaxRenderedCommentDepth,
             "the brief asks for unlimited nesting; only the rendering flattens");
+    }
+
+    [Fact]
+    public void A_reply_past_the_deepest_level_is_refused()
+    {
+        var deepest = Create();
+
+        for (var depth = 1; depth <= CommunityLimits.MaxCommentDepth; depth++)
+        {
+            deepest = Create(deepest);
+        }
+
+        Comment.Create(Content, UserId.New(), Body(), deepest, Now)
+            .Error.Code.Should().Be(CommunityErrorCodes.CommentDepthExceeded);
     }
 
     [Fact]

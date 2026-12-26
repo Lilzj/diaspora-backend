@@ -134,6 +134,18 @@ public class AccessTierSemanticsTests
         AccessTierMap.ToTier(AccessState.Verified).Should().Be(AccessTier.Verified);
     }
 
+    /// <summary>What a module asks where somebody else requires a check, as for volunteering where an age is set.</summary>
+    [Fact]
+    public void Only_an_approved_check_makes_an_account_verified()
+    {
+        AccessState.All
+            .Where(state => AccessTierMap.ToSubject(state, UserRole.CommunityUser).IsVerified)
+            .Should().Equal(AccessState.Verified);
+
+        new AuthorizationSubject(AccessTier.Verified, "CommunityUser", IsStaff: false, IsRestricted: true)
+            .IsVerified.Should().BeFalse("a restriction outweighs whatever was proven before it");
+    }
+
     // ── Progression vs privilege ─────────────────────────────────────────
 
     [Theory]

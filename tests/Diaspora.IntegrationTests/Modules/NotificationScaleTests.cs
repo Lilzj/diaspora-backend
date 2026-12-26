@@ -228,7 +228,7 @@ public sealed class NotificationScaleTests : IntegrationTestBase
     /// </para>
     /// <para>
     /// <b>The counters are not settled here, deliberately.</b> Creating a notification raises
-    /// <c>NotificationCreatedDomainEvent</c>, whose handler moves the badge inside the same unit of
+    /// <c>NotificationArrivedDomainEvent</c>, whose handler moves the badge inside the same unit of
     /// work — that is the mechanism under test. An explicit settle would double every count, which is
     /// what the first version of this helper did and what the assertion below caught.
     /// </para>

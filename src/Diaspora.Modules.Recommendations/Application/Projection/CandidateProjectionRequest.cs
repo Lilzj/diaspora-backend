@@ -54,7 +54,11 @@ public sealed record CandidateProjectionRequest
 
     public UserId? OwnerUserId { get; init; }
 
-    public bool? IsVerified { get; init; }
+    /// <summary>
+    /// Whose check says how far this can be relied on, and how that check stood when the message was written. It sets
+    /// <see cref="QualityScore"/> as well. Null for what nobody's check is about, such as a guide.
+    /// </summary>
+    public PublisherStatement? Publisher { get; init; }
 
     public bool? IsFeatured { get; init; }
 

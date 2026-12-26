@@ -158,9 +158,10 @@ internal static class PagePicturesTestDriver
 
     private static async Task<PicturedPage> DraftGuideAsync(this ListingPerson author, Guid picture)
     {
+        // A title of its own: its web address is made from it, and only so many guides share one.
         var id = (await DataAsync(await author.PostAsync(Guides, new
         {
-            title = "Renewing a passport",
+            title = $"Renewing a passport {Guid.NewGuid():N}",
             categoryKey = "immigration",
             language = "en",
             countryCode = "NG"

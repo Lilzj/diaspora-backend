@@ -21,9 +21,8 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// approve, so one mistaken removal was final.
 /// </para>
 /// <para>
-/// <b>An administrator decides, though a moderator may remove.</b> A moderator who could do both
-/// would be able to overrule the administrator who removed somebody. Only administrators can read
-/// who was removed, as well.
+/// <b>An administrator decides</b>, as an administrator removes. Only administrators can read who was
+/// removed, as well.
 /// </para>
 /// <para>
 /// <b>There is no rank to compare.</b> An owner cannot be removed, so nobody who was removed holds a

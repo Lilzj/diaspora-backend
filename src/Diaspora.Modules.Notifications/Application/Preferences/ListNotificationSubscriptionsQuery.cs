@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Modules.Notifications.Application.Mapping;
 using Diaspora.Modules.Notifications.Application.Services;
 using Diaspora.Modules.Notifications.Contracts.V1.Responses;
 using Diaspora.Modules.Notifications.Domain.Catalog;
@@ -77,7 +78,7 @@ public sealed class ListNotificationSubscriptionsQueryHandler
                     // A mandatory category is reported as subscribed whatever is stored. It is: the
                     // platform will send it, and showing "off" beside a switch that does nothing is
                     // how a member concludes the switch is broken.
-                    EmailEnabled = category.IsMandatory || (stored?.Email ?? false),
+                    EmailEnabled = PreferenceMapper.AllowsEmail(category, preference),
                     UnsubscribedAt = category.IsMandatory ? null : stored?.UnsubscribedAt,
                     UnsubscribeSource = category.IsMandatory ? null : stored?.UnsubscribeSource
                 };

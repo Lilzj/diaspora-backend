@@ -20,6 +20,10 @@ namespace Diaspora.Modules.Recommendations.Application.Consumers.Marketplace;
 /// the platform's own reservation flow has no buyer identifier; the withdrawal still applies, and
 /// only the signal is skipped.
 /// </para>
+/// <para>
+/// <b>Nobody bought anything on a buying request.</b> Its owner has found one, so it is withdrawn, and whoever they name
+/// is somebody who had one to give.
+/// </para>
 /// </summary>
 public sealed class ListingSoldConsumer : RecommendationEventConsumer<ListingSoldIntegrationEvent>
 {
@@ -33,7 +37,7 @@ public sealed class ListingSoldConsumer : RecommendationEventConsumer<ListingSol
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
-        if (integrationEvent.BuyerUserId is { } buyerId)
+        if (integrationEvent is { IsBuyingRequest: false, BuyerUserId: { } buyerId })
         {
             await RecordAsync(
                 Signal(

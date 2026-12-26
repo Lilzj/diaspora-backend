@@ -160,8 +160,12 @@ public sealed class EfOutboxStore : IOutboxStore
     /// existed in both tables would be delivered again after being given up on; a message in
     /// neither would be the silent loss this entire phase was written to eliminate.
     /// </para>
+    /// <para>
+    /// <b>A letter that could not be written is let go (26 Dec 2026).</b> The pass goes on over the same
+    /// context, and its next save would write the letter while the message waits for another delivery.
+    /// </para>
     /// </summary>
-    public Task DeadLetterAsync(
+    public async Task DeadLetterAsync(
         long sequence,
         OutboxDeadLetterReason reason,
         string error,
@@ -170,28 +174,39 @@ public sealed class EfOutboxStore : IOutboxStore
     {
         ArgumentNullException.ThrowIfNull(error);
 
-        return _context.ExecuteTransactionalAsync(
-            async token =>
-            {
-                var message = await _context.Set<OutboxMessage>()
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(candidate => candidate.Sequence == sequence, token);
+        OutboxDeadLetter? letter = null;
 
-                if (message is null)
+        try
+        {
+            await _context.ExecuteTransactionalAsync(
+                async token =>
                 {
-                    return 0;
-                }
+                    var message = await _context.Set<OutboxMessage>()
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(candidate => candidate.Sequence == sequence, token);
 
-                _context.Set<OutboxDeadLetter>()
-                    .Add(message.ToDeadLetter(reason, error, deadLetteredAt));
+                    if (message is null)
+                    {
+                        return 0;
+                    }
 
-                await _context.SaveChangesAsync(token);
+                    letter = message.ToDeadLetter(reason, error, deadLetteredAt);
 
-                return await _context.Set<OutboxMessage>()
-                    .Where(candidate => candidate.Sequence == sequence)
-                    .ExecuteDeleteAsync(token);
-            },
-            cancellationToken);
+                    _context.Set<OutboxDeadLetter>().Add(letter);
+
+                    await _context.SaveChangesAsync(token);
+
+                    return await _context.Set<OutboxMessage>()
+                        .Where(candidate => candidate.Sequence == sequence)
+                        .ExecuteDeleteAsync(token);
+                },
+                cancellationToken);
+        }
+        catch when (letter is not null)
+        {
+            _context.Entry(letter).State = EntityState.Detached;
+            throw;
+        }
     }
 
     public async Task RecordAttemptAsync(

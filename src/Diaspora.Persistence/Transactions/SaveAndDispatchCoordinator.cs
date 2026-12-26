@@ -152,6 +152,11 @@ internal sealed class SaveAndDispatchCoordinator
             return written;
         }
 
+        // From here it is no longer only a save: whoever listens to these events does their own work, and
+        // that is not done twice. Said here as well as by the accepted write, because an aggregate can have
+        // something to tell and nothing to write.
+        _replayGuard.MarkHandlerStarted();
+
         var pending = new Queue<IDomainEvent>(domainEvents);
 
         _isDispatching = true;
@@ -214,22 +219,28 @@ internal sealed class SaveAndDispatchCoordinator
     }
 
     /// <summary>
-    /// One audit-stamp, collect and write. Returns the events the tracker was holding, which
+    /// One audit-stamp, write and collect. Returns the events the tracker was holding, which
     /// the caller owns from that point — they have already been cleared off their entities.
+    /// <para>
+    /// <b>A write that fails leaves the events where they were (26 Dec 2026).</b> The next save that writes
+    /// the row tells what happened to it, whether the strategy tries again or the caller does. Taken off
+    /// before the write, they were gone by then: the row was there, and nobody ever heard of it.
+    /// </para>
     /// </summary>
     private async Task<(int Written, List<IDomainEvent> Events)> PersistAsync(
         bool acceptAllChangesOnSuccess, CancellationToken cancellationToken)
     {
         ApplyAuditFields();
 
-        var domainEvents = CollectDomainEvents();
+        // Noted before the write, because an accepted one lets go of what it deleted.
+        var withEvents = FindEntitiesWithEvents();
 
         // A dispatch round whose handlers only read leaves nothing to write. Skipping the round
         // trip matters here because the loop runs at least twice for every command that
         // publishes an integration event.
         if (!_context.ChangeTracker.HasChanges())
         {
-            return (0, domainEvents);
+            return (0, CollectDomainEvents(withEvents));
         }
 
         try
@@ -252,7 +263,7 @@ internal sealed class SaveAndDispatchCoordinator
                 _purged.Clear();
             }
 
-            return (written, domainEvents);
+            return (written, CollectDomainEvents(withEvents));
         }
         catch (DbUpdateConcurrencyException exception)
         {
@@ -359,19 +370,21 @@ internal sealed class SaveAndDispatchCoordinator
         SoftDeleteConverter.Apply(_context.ChangeTracker, now, userId, _purged);
     }
 
-    private List<IDomainEvent> CollectDomainEvents()
-    {
+    private List<IHasDomainEvents> FindEntitiesWithEvents() =>
         // Matched through IHasDomainEvents rather than a concrete Entity<TId> closure:
         // aggregates use strongly typed identifiers, so Entity<Guid> matches nothing.
-        var tracked = _context.ChangeTracker.Entries<IHasDomainEvents>()
-            .Where(e => e.Entity.DomainEvents.Count > 0)
+        _context.ChangeTracker.Entries<IHasDomainEvents>()
+            .Select(entry => entry.Entity)
+            .Where(entity => entity.DomainEvents.Count > 0)
             .ToList();
 
-        var domainEvents = tracked
-            .SelectMany(e => e.Entity.DomainEvents)
+    private static List<IDomainEvent> CollectDomainEvents(List<IHasDomainEvents> withEvents)
+    {
+        var domainEvents = withEvents
+            .SelectMany(entity => entity.DomainEvents)
             .ToList();
 
-        tracked.ForEach(e => e.Entity.ClearDomainEvents());
+        withEvents.ForEach(entity => entity.ClearDomainEvents());
 
         return domainEvents;
     }

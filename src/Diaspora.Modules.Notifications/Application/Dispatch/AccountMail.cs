@@ -21,6 +21,9 @@ public static class AccountMail
 {
     private static readonly HashSet<string> RuleKeys = new(StringComparer.OrdinalIgnoreCase)
     {
+        // The welcome, for somebody who signs up and does not come back. Until 24 Dec 2026 it passed the switch
+        // only because nobody's settings are saved yet when it is written.
+        "platform.welcome",
         "trust.verification.approved",
         // The same answer, in the words for a check on the member (23 Dec 2026).
         "trust.verification.member-verified",

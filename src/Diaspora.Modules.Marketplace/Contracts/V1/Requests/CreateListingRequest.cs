@@ -56,7 +56,10 @@ public sealed record CreateListingRequest
 
     // ── Stock ───────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>Units for sale. One when omitted, which is what a second-hand listing is.</summary>
+    /// <summary>
+    /// Units for sale. One when omitted, which is what a second-hand listing is. Leave it out on a buying request: it
+    /// has none to count, and any other number than one is refused.
+    /// </summary>
     public int? Quantity { get; init; }
 
     // ── Place ───────────────────────────────────────────────────────────────────────────────

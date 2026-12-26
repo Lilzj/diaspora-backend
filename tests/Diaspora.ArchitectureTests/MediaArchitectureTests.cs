@@ -1,9 +1,13 @@
 using Diaspora.Contracts.Media.V1;
 using System.Reflection;
+using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Authorization;
 using Diaspora.Modules.Media;
 using Diaspora.Modules.Media.Api;
+using Diaspora.Modules.Media.Application.Services;
+using Diaspora.Modules.Media.Application.Uploads;
 using Diaspora.Modules.Media.Authorization;
+using Diaspora.Modules.Media.Domain.Enums;
 using Diaspora.Modules.Media.Extensibility.Access;
 using Diaspora.Modules.Media.Extensibility.Processing;
 using Diaspora.Modules.Media.Extensibility.Storage;
@@ -17,6 +21,7 @@ using Diaspora.Platform.Modules;
 using Diaspora.Platform.Modules.Contributors;
 using Diaspora.Platform.Services.Abstractions;
 using FluentAssertions;
+using MediatR;
 using NetArchTest.Rules;
 using Xunit;
 
@@ -308,6 +313,66 @@ public sealed class MediaArchitectureTests
             .GetPermissions()
             .Single(p => p.Key == MediaPermissions.UploadVideo)
             .MinimumTier.Should().Be(AccessTier.Verified);
+    }
+
+    /// <summary>A permission to upload is asked for by a request of its own, or for a kind of file.</summary>
+    [Fact]
+    public void Every_permission_to_upload_is_asked_for()
+    {
+        var toUpload = new MediaPermissionContributor()
+            .GetPermissions()
+            .Select(permission => permission.Key)
+            .Where(key => key.StartsWith("media:upload:", StringComparison.Ordinal))
+            .ToList();
+
+        var policies = MediaAssembly.GetTypes()
+            .Select(type => type.GetCustomAttribute<RequirePolicyAttribute>()?.Policy)
+            .Concat(Enum.GetValues<MediaKind>().Select(MediaKindGate.PolicyFor))
+            .ToHashSet();
+
+        toUpload.Should().HaveCountGreaterThanOrEqualTo(5, "a list that found nothing would prove nothing");
+
+        new MediaPolicyContributor()
+            .GetPolicies()
+            .Where(policy => policies.Contains(policy.Name))
+            .Select(policy => policy.Permission!)
+            .Should().Contain(toUpload);
+    }
+
+    /// <summary>
+    /// The upload routes cannot know the kind, so whoever takes a file in behind them asks about it. Pausing and giving
+    /// up take nothing in.
+    /// </summary>
+    [Fact]
+    public void Every_request_that_takes_a_file_in_asks_about_its_kind()
+    {
+        var requests = MediaAssembly.GetTypes()
+            .Where(type => type.GetCustomAttribute<RequirePolicyAttribute>()?.Policy == MediaPolicies.UploadImage)
+            .Where(type => type != typeof(SetUploadStateCommand))
+            .ToList();
+
+        requests.Should().Contain([typeof(DirectUploadCommand), typeof(StartUploadCommand)]);
+
+        foreach (var request in requests)
+        {
+            var handler = MediaAssembly.GetTypes().Single(type => type.GetInterfaces().Any(contract =>
+                contract.IsGenericType
+                && contract.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)
+                && contract.GetGenericArguments()[0] == request));
+
+            handler.GetConstructors().Single().GetParameters()
+                .Select(parameter => parameter.ParameterType)
+                .Should().Contain(typeof(MediaKindGate), $"{request.Name} takes in a file of any kind");
+        }
+    }
+
+    /// <summary>A new kind is closed until somebody has decided who may send it, and then it is not in this list.</summary>
+    [Fact]
+    public void Only_a_reserved_kind_has_no_permission()
+    {
+        Enum.GetValues<MediaKind>()
+            .Where(kind => MediaKindGate.PolicyFor(kind) is null)
+            .Should().BeEquivalentTo([MediaKind.Unknown, MediaKind.AiAsset, MediaKind.Model3D]);
     }
 
     /// <summary>

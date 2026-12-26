@@ -28,6 +28,10 @@ public static class AutomationSubjectKinds
     public const string Event = "event";
     public const string Job = "job";
     public const string Listing = "listing";
+
+    /// <summary>An offer on a listing. Its identifier is the listing's, which is where the client opens it.</summary>
+    public const string Offer = "offer";
+
     public const string Housing = "housing";
     public const string Reservation = "reservation";
     public const string Viewing = "viewing";
@@ -64,6 +68,7 @@ public static class AutomationSubjectKinds
             [Event] = "/community-life/event/",
             [Job] = "/job/",
             [Listing] = "/marketplace/",
+            [Offer] = "/marketplace/",
             [Housing] = "/housing/",
             [Reservation] = "/marketplace/reservation/",
             [Viewing] = "/housing/viewing/",
@@ -92,6 +97,7 @@ public static class AutomationSubjectKinds
             [Event] = "An event",
             [Job] = "A job",
             [Listing] = "A listing",
+            [Offer] = "An offer",
             [Housing] = "A property",
             [Reservation] = "A reservation",
             [Viewing] = "A viewing",
@@ -130,6 +136,12 @@ public static class AutomationSubjectKinds
         Titles.TryGetValue(subjectKind, out var title) ? title : Titles[Generic];
 
     /// <summary>
+    /// Whether what is reminded of has another date than the subject it is filed under. The subject can be moved,
+    /// and this stays where it is.
+    /// </summary>
+    public static bool HasDateOfItsOwn(string subjectKind) => subjectKind is Offer or Generic;
+
+    /// <summary>
     /// How a due reminder describes the moment it was too late for.
     /// <para>
     /// Wave 11's sweeper said "the event had already started" for every subject. A member reminded
@@ -142,6 +154,7 @@ public static class AutomationSubjectKinds
         Event => "The event had already started, so this reminder was not sent.",
         Job => "The job had already closed, so this reminder was not sent.",
         Listing or Housing => "The listing had already expired, so this reminder was not sent.",
+        Offer => "The offer had already run out, so this reminder was not sent.",
         Reservation => "The reservation had already ended, so this reminder was not sent.",
         Viewing => "The viewing time had already passed, so this reminder was not sent.",
         Membership => "The renewal date had already passed, so this reminder was not sent.",

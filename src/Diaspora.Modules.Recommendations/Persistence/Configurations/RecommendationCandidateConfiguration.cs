@@ -170,6 +170,10 @@ public sealed class RecommendationCandidateConfiguration
         builder.HasIndex(candidate => candidate.OwnerUserId)
             .HasDatabaseName("ix_recommendation_candidates_owner");
 
+        // What somebody published that says the opposite about their check.
+        builder.HasIndex(candidate => new { candidate.PublisherId, candidate.IsVerified })
+            .HasDatabaseName("ix_recommendation_candidates_publisher");
+
         // The pruning sweep.
         builder.HasIndex(candidate => new { candidate.IsActive, candidate.ModifiedAt })
             .HasDatabaseName("ix_recommendation_candidates_withdrawn");

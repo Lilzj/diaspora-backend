@@ -42,8 +42,17 @@ public interface ICommentRepository
     Task<IReadOnlyList<Comment>> ListSubtreeAsync(
         Comment root, int maxDepth, CancellationToken cancellationToken = default);
 
-    /// <summary>Replies to many roots at once, so a thread page is two queries and not twenty.</summary>
+    /// <summary>
+    /// Everything beneath these top-level comments of one piece of content, at every level (24 Dec 2026), for all of
+    /// them at once.
+    /// <para>
+    /// No more than <paramref name="maxPerRoot"/> for each. The nearest level comes first, and in a level what is pinned
+    /// and then the oldest, so what a limit leaves out is the far end of a conversation. It never keeps an answer to a
+    /// comment it leaves out: <see cref="CommentThread"/> would show that one at the top.
+    /// </para>
+    /// </summary>
     Task<IReadOnlyList<Comment>> ListRepliesAsync(
+        ContentReference content,
         IReadOnlyCollection<CommentId> rootIds,
         int maxPerRoot,
         bool includeHidden,
