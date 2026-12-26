@@ -14,6 +14,7 @@ namespace Diaspora.IntegrationTests.Common;
 public static class PublishedThingsTestDriver
 {
     private const string Phone = "+447700900123";
+    private const string Guides = "/api/v1/guides";
 
     /// <summary>Words that no other row has, so that a test can ask whether they are left anywhere.</summary>
     public static string UniqueWords() => $"kept{Guid.NewGuid():N}";
@@ -34,11 +35,20 @@ public static class PublishedThingsTestDriver
 
     public static async Task<Guid> PublishGuideAsync(this ListingPerson owner, string words)
     {
+        var id = await owner.DraftGuideAsync(words);
+
+        await owner.SendAsync($"{Guides}/{id}/publish", new { revisionNotes = "First edition." });
+
+        return id;
+    }
+
+    /// <summary>One that is written, and only has to be published.</summary>
+    public static async Task<Guid> DraftGuideAsync(this ListingPerson owner, string words)
+    {
         ArgumentNullException.ThrowIfNull(owner);
 
-        const string guides = "/api/v1/guides";
         var id = await owner.MakeAsync(
-            guides, new { title = words, categoryKey = "immigration", language = "en", countryCode = "NG" }, "guideId");
+            Guides, new { title = words, categoryKey = "immigration", language = "en", countryCode = "NG" }, "guideId");
         var section = new
         {
             sectionId = Guid.NewGuid(),
@@ -51,10 +61,9 @@ public static class PublishedThingsTestDriver
         };
 
         await ListingsTestDriver.DataAsync(await owner.Client.PutAsJsonAsync(
-            $"{guides}/{id}",
+            $"{Guides}/{id}",
             new { title = words, countryCode = "NG", sections = new[] { section } },
             ListingsTestDriver.JsonOptions));
-        await owner.SendAsync($"{guides}/{id}/publish", new { revisionNotes = "First edition." });
 
         return id;
     }

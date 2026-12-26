@@ -217,17 +217,17 @@ public sealed class GuideRepository : IGuideRepository, IGuideReader, IGuideSear
                 cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Guide>> GetScheduledDueAsync(
+    public async Task<IReadOnlyList<GuideId>> ListScheduledDueAsync(
         DateTimeOffset now, int batchSize, CancellationToken cancellationToken = default) =>
-        // Tracked and full, because the scheduled publisher is about to call Publish on each.
         // Batch-bounded so a backlog after downtime is worked through rather than swallowed.
-        await FullGraph(Guides)
+        await Guides
             .Where(guide =>
                 guide.Status == GuideStatus.Draft
                 && guide.ScheduledPublishAt != null
                 && guide.ScheduledPublishAt <= now)
             .OrderBy(guide => guide.ScheduledPublishAt)
             .Take(Math.Clamp(batchSize, 1, 500))
+            .Select(guide => guide.Id)
             .ToListAsync(cancellationToken);
 
     public async Task AddAsync(Guide guide, CancellationToken cancellationToken = default) =>
