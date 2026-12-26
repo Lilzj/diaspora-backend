@@ -17,11 +17,12 @@ public sealed class TransactionFaultInjector
     private bool _failCommit;
     private int _failStatements;
     private int _failAtWrite;
+    private string? _loseDeadlock;
 
     /// <summary>How many times the commit interceptor let a commit through and then threw.</summary>
     public int AcknowledgementFailures { get; private set; }
 
-    /// <summary>How many statements the connection was lost at.</summary>
+    /// <summary>How many statements the connection, or a deadlock, was lost at.</summary>
     public int StatementFailures { get; private set; }
 
     /// <summary>
@@ -41,6 +42,17 @@ public sealed class TransactionFaultInjector
     public TransactionFaultInjector FailWrite(int nth = 1)
     {
         _failAtWrite = nth;
+        return this;
+    }
+
+    /// <summary>
+    /// Lose a deadlock while a row is being written: another transaction waits for this one and this one for it, and the
+    /// database ends this one. The connection is as good as before.
+    /// </summary>
+    public TransactionFaultInjector LoseDeadlockAtWrite(int nth = 1, string sqlState = DeadlockTestException.Deadlock)
+    {
+        _failAtWrite = nth;
+        _loseDeadlock = sqlState;
         return this;
     }
 
@@ -93,6 +105,13 @@ public sealed class TransactionFaultInjector
         }
 
         StatementFailures++;
+
+        if (_loseDeadlock is { } sqlState)
+        {
+            _loseDeadlock = null;
+            throw new DeadlockTestException(sqlState);
+        }
+
         throw new TransientTestException("Injected: the connection was lost at a statement.");
     }
 

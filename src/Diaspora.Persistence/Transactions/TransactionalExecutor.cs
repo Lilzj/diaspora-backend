@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Platform.Services.Abstractions;
@@ -225,7 +226,8 @@ internal sealed class TransactionalExecutor
     /// would come on top of the first time. An accepted save is the other way round: the tracker holds
     /// nothing any more, so doing it again would write nothing and report success. The guard raises
     /// <see cref="TransientTransactionFailureException"/>, and the request fails, loudly, having changed
-    /// nothing.
+    /// nothing. Where the connection was never lost and another transaction won, it is a
+    /// <see cref="ConcurrencyConflictException"/> instead.
     /// </item>
     /// <item>
     /// <b>At the commit</b> — the transaction may or may not have reached the server. The receipt
@@ -305,6 +307,16 @@ internal sealed class TransactionalExecutor
         // are worse than the failure that caused them.
         if (_replayGuard.BlocksReplay)
         {
+            // Two that waited for each other, and the database ended this one. Somebody was faster, as
+            // when a row turns out to be changed or a key taken, so it is answered like those and not as
+            // an outage.
+            if (LostToAnotherTransaction(state.LastFailure))
+            {
+                throw new ConcurrencyConflictException(
+                    "Another request needed the same records at the same moment, and this one gave way.",
+                    state.LastFailure!);
+            }
+
             TransactionTelemetry.RefusedReplays.Add(1);
 
             var refusal = new TransientTransactionFailureException(
@@ -463,6 +475,24 @@ internal sealed class TransactionalExecutor
 
         return $"INSERT INTO {sql.DelimitIdentifier(tableName, schema)} " +
                $"({sql.DelimitIdentifier(id)}, {sql.DelimitIdentifier(ticks)}) VALUES ({{0}}, {{1}})";
+    }
+
+    /// <summary>
+    /// Whether the database ended the transaction in favour of another one: a serialization failure, or a
+    /// deadlock. Both are class 40 of SQLSTATE, "transaction rollback", which a driver hands over whatever
+    /// database it is for.
+    /// </summary>
+    private static bool LostToAnotherTransaction(Exception? failure)
+    {
+        for (var current = failure; current is not null; current = current.InnerException)
+        {
+            if (current is DbException { SqlState: "40001" or "40P01" })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void RecordRollback(Exception exception, bool retrying)

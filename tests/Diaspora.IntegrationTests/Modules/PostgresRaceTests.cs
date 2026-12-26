@@ -43,6 +43,7 @@ namespace Diaspora.IntegrationTests.Modules;
 ///   <item>One member sending one idempotency key twice at once (step 1, CS-4): one conversion, and
 ///   never a 500 from a transaction the unique violation aborted.</item>
 ///   <item>Two deliveries of one removal (D-9): the award is reversed once.</item>
+///   <item>Two that wait for each other: one of them is a lost race, and neither is run again.</item>
 /// </list>
 /// </summary>
 [Collection(PostgresCollection.Name)]
@@ -197,6 +198,47 @@ public sealed class PostgresRaceTests : IdentityTestBase<PostgresWebApplicationF
 
             (await ProfileAsync(userId)).ContributionScore
                 .Should().Be(before.ContributionScore, "the score is back where it was (round {0})", round);
+        }
+    }
+
+    /// <summary>
+    /// Two conversions over the same wallets can write their ledger lines in opposite order. Each then waits for the
+    /// other, until PostgreSQL ends one of them. In the tests above that is chance, about one run in two. Here it is
+    /// made to happen.
+    /// </summary>
+    [PostgresFact]
+    public async Task Of_two_that_wait_for_each_other_one_is_a_lost_race_and_neither_is_run_again()
+    {
+        const long FirstLock = 2026_12_26_00;
+
+        var holding = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
+        var runs = 0;
+
+        var outcomes = await Task.WhenAll(TakeBothAsync(0), TakeBothAsync(1));
+
+        runs.Should().Be(2);
+        outcomes.Should().ContainSingle(outcome => outcome == null, "one of them goes on");
+        outcomes.Should().ContainSingle(outcome => outcome is ConcurrencyConflictException);
+
+        async Task<Exception?> TakeBothAsync(int one)
+        {
+            using var scope = Factory.Services.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<DiasporaDbContext>();
+            var other = 1 - one;
+
+            return await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+            {
+                Interlocked.Increment(ref runs);
+
+                await LockAsync(one);
+                holding[one].TrySetResult();
+                await holding[other].Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+
+                return await LockAsync(other);
+
+                Task<int> LockAsync(int which) => context.Database.ExecuteSqlAsync(
+                    $"SELECT pg_advisory_xact_lock({FirstLock + which})", token);
+            }));
         }
     }
 

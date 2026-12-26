@@ -23,8 +23,12 @@ public sealed class FaultInjectingExecutionStrategy : ExecutionStrategy
     {
     }
 
-    /// <summary>Only the injected marker is transient. Everything else fails the test loudly.</summary>
-    protected override bool ShouldRetryOn(Exception exception) => exception is TransientTestException;
+    /// <summary>
+    /// Only what a test injected is transient. Everything else fails the test loudly. PostgreSQL's strategy tries again
+    /// after a deadlock too, so this one does.
+    /// </summary>
+    protected override bool ShouldRetryOn(Exception exception) =>
+        exception is TransientTestException or DeadlockTestException;
 
     protected override TimeSpan? GetNextDelay(Exception lastException) =>
         base.GetNextDelay(lastException) is null ? null : TimeSpan.Zero;
