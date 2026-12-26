@@ -31,6 +31,9 @@ namespace Diaspora.Modules.Trust.Application.Services;
 /// </summary>
 public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmission
 {
+    private const string BetweenDetails = "; ";
+    private const string WithinADetail = ";\u00A0";
+
     private readonly VerificationSubmissionCoordinator _submissions;
     private readonly ICurrentUser _currentUser;
 
@@ -126,6 +129,7 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
             // same queue, same everything. The alternative would be two spellings of one fact.
             SubjectType = IsMemberSubject(subject) ? null : subject.SubjectType,
             SubjectId = IsMemberSubject(subject) ? null : subject.SubjectId,
+            SubjectName = IsMemberSubject(subject) ? null : subject.Name?.Trim(),
             CorrelationId = request.CorrelationId,
             RequestedBy = request.RequestedBy,
             Metadata = FormatMetadata(request.Metadata)
@@ -220,6 +224,11 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
     /// the moment a key here is branched on, Trust has learned about a vertical and the next
     /// vertical needs a Trust change before it can be verified.
     /// </para>
+    /// <para>
+    /// <b>"; " stands only between two details (26 Dec 2026).</b> Members write some of the values, such as the title
+    /// of a home, and one that contained it would read as two. Inside a value the space after a semicolon is one that
+    /// does not break, which looks the same.
+    /// </para>
     /// </summary>
     private static string? FormatMetadata(IReadOnlyDictionary<string, string>? metadata)
     {
@@ -229,10 +238,11 @@ public sealed class TrustVerificationSubmissionService : ITrustVerificationSubmi
         }
 
         return string.Join(
-            "; ",
+            BetweenDetails,
             metadata
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)
                 .Select(entry => string.Create(
-                    CultureInfo.InvariantCulture, $"{entry.Key}={entry.Value}")));
+                    CultureInfo.InvariantCulture,
+                    $"{entry.Key}={entry.Value.Replace(BetweenDetails, WithinADetail, StringComparison.Ordinal)}")));
     }
 }

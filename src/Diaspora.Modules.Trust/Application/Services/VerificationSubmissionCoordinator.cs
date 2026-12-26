@@ -43,6 +43,7 @@ public sealed class VerificationSubmissionCoordinator
     private readonly BadgeEvaluator _badges;
     private readonly ReviewFiles _files;
     private readonly IErasedMemberCheck _erased;
+    private readonly IMemberProfileService _members;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
@@ -55,6 +56,7 @@ public sealed class VerificationSubmissionCoordinator
         BadgeEvaluator badges,
         ReviewFiles files,
         IErasedMemberCheck erased,
+        IMemberProfileService members,
         IUnitOfWork unitOfWork,
         IClock clock)
     {
@@ -66,6 +68,7 @@ public sealed class VerificationSubmissionCoordinator
         _badges = badges;
         _files = files;
         _erased = erased;
+        _members = members;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -100,8 +103,11 @@ public sealed class VerificationSubmissionCoordinator
         // for two businesses is making two. Keying on the member would get both backwards.
         if (!string.IsNullOrWhiteSpace(input.SubjectType))
         {
+            // Two names on one page are two questions (24 Dec 2026).
+            var name = input.Type == VerificationType.PageName ? input.SubjectName : null;
+
             return await _verifications.GetOpenBySubjectAsync(
-                input.Type, input.SubjectType, input.SubjectId, cancellationToken);
+                input.Type, input.SubjectType, input.SubjectId, name, cancellationToken);
         }
 
         return await _verifications.GetOpenByTypeAsync(
@@ -227,7 +233,8 @@ public sealed class VerificationSubmissionCoordinator
                     input.SubjectId,
                     input.CorrelationId,
                     input.RequestedBy,
-                    input.Metadata);
+                    input.Metadata,
+                    await NameAsync(input, token));
 
                 Fill(verification, input, now);
 
@@ -286,9 +293,7 @@ public sealed class VerificationSubmissionCoordinator
                         entry,
                         $"{Humanize(input.Type)} verification {(isRefused ? "declined" : "submitted")}",
                         now,
-                        isRefused
-                            ? verification.RejectionDetails
-                            : "Your documents were sent for compliance review.",
+                        isRefused ? verification.RejectionDetails : WhatWasSent(verification),
                         TrustEventTypes.IconFor(entry),
                         input.TargetCountry),
                     token);
@@ -308,6 +313,27 @@ public sealed class VerificationSubmissionCoordinator
             cancellationToken);
     }
 
+    /// <summary>
+    /// The name a check is about (24 Dec 2026): the one on the page it was sent for, and on a check of who somebody is,
+    /// what they are called on their account. A reviewer holds that one beside the passport.
+    /// </summary>
+    private async Task<string?> NameAsync(VerificationSubmissionInput input, CancellationToken cancellationToken)
+    {
+        if (input.Type != VerificationType.Identity || input.SubjectType is not null)
+        {
+            return input.SubjectName;
+        }
+
+        var members = await _members.ResolveAsync([input.UserId], cancellationToken);
+
+        return members.TryGetValue(input.UserId.Value, out var member) ? member.DisplayName : null;
+    }
+
+    /// <summary>What the journey says of a check that is with the reviewers. Nobody sends a document for a name.</summary>
+    private static string WhatWasSent(VerificationRequest check) => check.Documents.Count == 0
+        ? "It was sent for compliance review."
+        : "Your documents were sent for compliance review.";
+
     private async Task<Result<VerificationRequest>> TakeAnswerAsync(
         VerificationSubmissionInput input,
         VerificationRequest waiting,
@@ -316,11 +342,12 @@ public sealed class VerificationSubmissionCoordinator
         CancellationToken cancellationToken)
     {
         var form = Complete(input, waiting);
+        var name = await NameAsync(input, cancellationToken);
 
         // Tried on a copy, because whatever is written on the check itself is saved with the next thing that is. What
         // the person sent before counts towards what the kind needs, and not against it: a first document that has run
         // out since is what the new one is for.
-        var copy = VerificationRequest.Open(input.UserId, input.Type, now);
+        var copy = Describe(VerificationRequest.Open(input.UserId, input.Type, now));
         Fill(copy, form with { Documents = [.. StillStanding(waiting), .. form.Documents] }, now);
 
         var problems = handler.Validate(copy);
@@ -341,7 +368,7 @@ public sealed class VerificationSubmissionCoordinator
         }
 
         Fill(waiting, form, now);
-        waiting.Answer(input.SupportingNotes, now, handler.ReviewSla);
+        Describe(waiting).Answer(input.SupportingNotes, now, handler.ReviewSla);
 
         await _timeline.AddAsync(
             TrustEvent.Record(
@@ -363,6 +390,15 @@ public sealed class VerificationSubmissionCoordinator
                 "source", input.RequestedBy ?? TrustSubmissionDefaults.SelfServiceSource));
 
         return Result.Success(waiting);
+
+        // A name, or a registered one, may be what the reviewer asked about. They go by it as it is now (24 Dec 2026).
+        VerificationRequest Describe(VerificationRequest check) => check.WithSubject(
+            waiting.SubjectType,
+            waiting.SubjectId,
+            waiting.CorrelationId,
+            waiting.RequestedBy,
+            input.Metadata ?? waiting.SubmissionMetadata,
+            name ?? waiting.SubjectName);
     }
 
     /// <summary>Writes what a form says on a check.</summary>
@@ -530,6 +566,9 @@ public sealed record VerificationSubmissionInput
     public string? SubjectType { get; init; }
 
     public Guid? SubjectId { get; init; }
+
+    /// <summary>The name the page shows. Nobody sends their own: that is read from their account.</summary>
+    public string? SubjectName { get; init; }
 
     public Guid? CorrelationId { get; init; }
 

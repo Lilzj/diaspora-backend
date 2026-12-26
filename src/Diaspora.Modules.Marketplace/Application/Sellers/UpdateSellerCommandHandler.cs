@@ -19,6 +19,9 @@ namespace Diaspora.Modules.Marketplace.Application.Sellers;
 /// than through the trading guard: somebody who has been barred needs to be able to correct their
 /// details and, above all, to close the profile.
 /// </para>
+/// <para>
+/// A new name takes the badge off until a person has read it (24 Dec 2026). See <see cref="SellerNames"/>.
+/// </para>
 /// </summary>
 public sealed class UpdateSellerCommandHandler
     : ICommandHandler<UpdateSellerCommand, SellerProfileResponse>
@@ -27,6 +30,7 @@ public sealed class UpdateSellerCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly MarketplaceAuthorizationService _authorization;
     private readonly MarketplaceMediaClaimer _media;
+    private readonly SellerNames _names;
     private readonly IClock _clock;
 
     public UpdateSellerCommandHandler(
@@ -34,12 +38,14 @@ public sealed class UpdateSellerCommandHandler
         IUnitOfWork unitOfWork,
         MarketplaceAuthorizationService authorization,
         MarketplaceMediaClaimer media,
+        SellerNames names,
         IClock clock)
     {
         _sellers = sellers;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
         _media = media;
+        _names = names;
         _clock = clock;
     }
 
@@ -81,13 +87,16 @@ public sealed class UpdateSellerCommandHandler
             return Result.Failure<SellerProfileResponse>(contact.Error);
         }
 
+        var rename = await _names.FindRenameAsync(profile, identity.Value, cancellationToken);
+
         var updated = profile.UpdateProfile(
             identity.Value,
             contact.Value,
             request.CountryCode,
             _clock.UtcNow,
             request.BaseRevision,
-            _authorization.CallerId);
+            _authorization.CallerId,
+            isNameRead: rename is { IsRead: true });
 
         if (updated.IsFailure)
         {
@@ -115,6 +124,13 @@ public sealed class UpdateSellerCommandHandler
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (rename is not null)
+        {
+            // After the change itself, so that an edit by somebody else in the meantime is refused as one.
+            await _names.FollowAsync(profile, rename, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return Result.Success(SellerMapper.ToResponse(
             profile, canManage: true, _authorization.IsStaff));

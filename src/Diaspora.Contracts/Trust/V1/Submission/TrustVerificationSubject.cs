@@ -36,13 +36,19 @@ public sealed record TrustVerificationSubject
     /// </summary>
     public Guid? SubjectId { get; init; }
 
+    /// <summary>
+    /// The name the page shows, on a check that an approval of the name goes with (24 Dec 2026). The approval speaks for
+    /// this name and for no other, so send what a reader sees.
+    /// </summary>
+    public string? Name { get; init; }
+
     /// <summary>The member as the subject. What every pre-B3.0.2 submission was, implicitly.</summary>
     public static TrustVerificationSubject Member { get; } =
         new() { SubjectType = TrustVerificationSubjectTypes.Member };
 
     /// <summary>A named aggregate belonging to another module.</summary>
-    public static TrustVerificationSubject For(string subjectType, Guid subjectId) =>
-        new() { SubjectType = subjectType, SubjectId = subjectId };
+    public static TrustVerificationSubject For(string subjectType, Guid subjectId, string? name = null) =>
+        new() { SubjectType = subjectType, SubjectId = subjectId, Name = name };
 }
 
 /// <summary>
@@ -79,4 +85,10 @@ public static class TrustVerificationSubjectTypes
 
     /// <summary>One item on the Marketplace, and not its seller (24 Dec 2026).</summary>
     public const string MarketplaceListing = "MarketplaceListing";
+
+    /// <summary>A landlord's page, on a check of the name it shows (24 Dec 2026).</summary>
+    public const string LandlordProfile = "LandlordProfile";
+
+    /// <summary>A seller's page, on a check of the name it shows (24 Dec 2026).</summary>
+    public const string SellerProfile = "SellerProfile";
 }

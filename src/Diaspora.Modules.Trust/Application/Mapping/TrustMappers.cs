@@ -40,7 +40,18 @@ public static class TrustMappers
             DocumentCount = request.Documents.Count,
             CanAppeal = VerificationWorkflow.IsAppealable(request.Status),
             SubjectType = request.SubjectType,
-            SubjectId = request.SubjectId
+            SubjectId = request.SubjectId,
+            SubjectName = request.SubjectName
+        };
+
+    /// <summary>An approved check, as the reviewer of the name on a page is told of it.</summary>
+    public static PageProofResponse ToProof(this VerificationRequest check) =>
+        new()
+        {
+            VerificationId = check.Id.Value,
+            Type = check.Type.ToString(),
+            Name = check.SubjectName,
+            ApprovedAt = check.ReviewedAt ?? check.SubmittedAt
         };
 
     /// <summary>

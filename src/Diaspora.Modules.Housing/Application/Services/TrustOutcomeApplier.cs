@@ -30,6 +30,7 @@ public sealed class TrustOutcomeApplier
     private readonly ILandlordProfileRepository _landlords;
     private readonly IHousingListingRepository _listings;
     private readonly HousingTrustVerificationProvider _trust;
+    private readonly LandlordNames _names;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<TrustOutcomeApplier> _logger;
 
@@ -37,12 +38,14 @@ public sealed class TrustOutcomeApplier
         ILandlordProfileRepository landlords,
         IHousingListingRepository listings,
         HousingTrustVerificationProvider trust,
+        LandlordNames names,
         IUnitOfWork unitOfWork,
         ILogger<TrustOutcomeApplier> logger)
     {
         _landlords = landlords;
         _listings = listings;
         _trust = trust;
+        _names = names;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
@@ -53,7 +56,7 @@ public sealed class TrustOutcomeApplier
 
         if (await FindLandlordAsync(outcome, cancellationToken) is { TrustMark.VerificationId: not null } landlord)
         {
-            Apply(landlord, await _trust.FindStandingAsync(landlord, cancellationToken), outcome);
+            await ApplyToAsync(landlord, outcome, cancellationToken);
         }
         else if (await FindListingAsync(outcome, cancellationToken) is { TrustMark.VerificationId: not null } listing)
         {
@@ -70,6 +73,35 @@ public sealed class TrustOutcomeApplier
             "Trust decision {State} applied in Housing for case {VerificationId}.",
             outcome.State,
             outcome.VerificationId);
+    }
+
+    /// <summary>
+    /// A landlord's page needs a person to have read its name as well (24 Dec 2026). Once whoever lets has been checked,
+    /// it shows what became of the name until that has happened.
+    /// </summary>
+    private async Task ApplyToAsync(
+        LandlordProfile landlord, TrustOutcome outcome, CancellationToken cancellationToken)
+    {
+        var standing = await _trust.FindStandingAsync(landlord, cancellationToken);
+        var name = await _trust.FindNameAsync(landlord, landlord.Identity, cancellationToken);
+        var isOnItsMark = landlord.TrustMark.Names(name?.VerificationId);
+
+        if (standing is not null
+            && name is not { State: PageNameState.Read }
+            && (outcome.IsApproval || landlord.IsVerified || isOnItsMark))
+        {
+            await _names.ShowAsync(landlord, name, cancellationToken);
+        }
+        else if (standing is not null || !outcome.IsAboutAName)
+        {
+            // A page that waits for its name stops waiting once nobody stands behind it, so the news counts for that case.
+            var stopsWaiting = standing is null && landlord.TrustMark.IsPending && isOnItsMark;
+
+            Apply(
+                landlord,
+                standing,
+                stopsWaiting ? outcome with { VerificationId = name!.VerificationId } : outcome);
+        }
     }
 
     /// <summary>
@@ -91,8 +123,8 @@ public sealed class TrustOutcomeApplier
     }
 
     /// <summary>
-    /// A business by its profile, and somebody who lets as themselves by who they are: any check on their identity is
-    /// one on the landlord too.
+    /// A business and the name on any page by the profile, and somebody who lets as themselves by who they are: any
+    /// check on their identity is one on the landlord too.
     /// </summary>
     private async Task<LandlordProfile?> FindLandlordAsync(TrustOutcome outcome, CancellationToken cancellationToken)
     {

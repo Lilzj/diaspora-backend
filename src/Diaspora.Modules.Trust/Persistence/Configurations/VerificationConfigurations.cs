@@ -71,6 +71,10 @@ public sealed class VerificationRequestConfiguration : IEntityTypeConfiguration<
 
         builder.Property(request => request.SubjectId);
 
+        // 24 Dec 2026.
+        builder.Property(request => request.SubjectName)
+            .HasMaxLength(VerificationRequest.MaxSubjectNameLength);
+
         builder.Property(request => request.CorrelationId);
 
         builder.Property(request => request.RequestedBy)

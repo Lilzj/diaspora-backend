@@ -19,6 +19,9 @@ namespace Diaspora.Modules.Housing.Domain.ValueObjects;
 /// of them stands, and goes with the last. Trust is asked which that is.
 /// </para>
 /// <para>
+/// <b>A landlord writes here in one way: a new name takes the badge off</b> until a person has read it (24 Dec 2026).
+/// </para>
+/// <para>
 /// <b>It is a cache and it is allowed to be stale, but only in the safe direction.</b> A
 /// revocation arrives as an event and clears the mark; between Trust's decision and the event's
 /// delivery the platform may still show a badge for a second or two. What it will never do is show
@@ -62,6 +65,9 @@ public sealed class HousingTrustMark : ValueObject
 
     /// <summary>Whether a case is open, as far as Housing has heard.</summary>
     public bool IsPending => State == HousingVerificationState.Pending;
+
+    /// <summary>Whether this is the case it names. A page without one names none (24 Dec 2026).</summary>
+    public bool Names(Guid? verificationId) => verificationId is not null && VerificationId == verificationId;
 
     /// <summary>
     /// Whether this is later news than a decision on that case. A pending mark holds the moment of asking and not

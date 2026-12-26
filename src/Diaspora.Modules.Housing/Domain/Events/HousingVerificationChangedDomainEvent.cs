@@ -7,9 +7,9 @@ namespace Diaspora.Modules.Housing.Domain.Events;
 /// <summary>
 /// Raised when Trust's decision has been applied to a landlord or a property.
 /// <para>
-/// Raised by the outcome handler after the mark is written, never by a command. The distinction
-/// matters: this event reports that Housing has caught up with Trust, not that Housing decided
-/// anything.
+/// The distinction matters: this event reports that Housing has caught up with Trust, not that
+/// Housing decided anything. The one change that is not Trust's is a landlord's own: a new name takes
+/// the badge off until somebody has read it (24 Dec 2026).
 /// </para>
 /// </summary>
 public sealed record HousingVerificationChangedDomainEvent : DomainEvent

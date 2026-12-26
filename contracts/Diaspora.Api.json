@@ -109195,6 +109195,33 @@
           }
         }
       },
+      "PageProofResponse": {
+        "required": [
+          "verificationId",
+          "type",
+          "approvedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "verificationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "PaymentIntentResponse": {
         "required": [
           "paymentIntentId",
@@ -129234,6 +129261,22 @@
               "string"
             ]
           },
+          "memberNameNow": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provenBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PageProofResponse"
+              }
+            ]
+          },
           "selfieUrl": {
             "type": [
               "null",
@@ -129518,6 +129561,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "subjectName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

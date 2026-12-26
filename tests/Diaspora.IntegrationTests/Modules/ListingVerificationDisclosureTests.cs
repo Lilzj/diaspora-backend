@@ -137,10 +137,11 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
     }
 
     /// <summary>Registers the member as a seller, with one listing for sale.</summary>
-    internal static async Task<ListingResponse> PublishAsync(HttpClient seller, string kind = "Individual")
+    internal static async Task<ListingResponse> PublishAsync(
+        HttpClient seller, string kind = "Individual", string displayName = "Port Louis Cycles")
     {
         await BodyAsync(await seller.PostAsJsonAsync(
-            $"{Root}/sellers", new { displayName = "Port Louis Cycles", countryCode = "MU", kind }, JsonOptions));
+            $"{Root}/sellers", new { displayName, countryCode = "MU", kind }, JsonOptions));
 
         var created = await seller.PostAsJsonAsync($"{Root}/listings", new
         {

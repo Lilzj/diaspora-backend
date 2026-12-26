@@ -725,6 +725,7 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         var checks = sections.Records("verifications");
         var identity = checks.Single(record => Equals(record["verificationId"], world.Identity));
         identity["status"].Should().Be("Approved");
+        identity["name"].Should().Be(OwnName, "it was sent under that one");
         identity["selfie"].Should().BeEquivalentTo(new Dictionary<string, object?> { ["mediaId"] = world.Selfie });
         Children(identity, "documents").Should().ContainSingle().Which.Should().Contain(
             KeyValuePair.Create("mediaId", (object?)world.Passport),
@@ -845,9 +846,10 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
         gone.Select(word => word.Key.Field).Should().Contain(
             [
                 "VerificationRequest.SupportingNotes", "VerificationRequest.SubmissionMetadata",
-                "VerificationRequest.Nationality", "VerificationRequest.ResidenceCountry",
-                "VerificationRequest.TargetCountry", "VerificationRequest.ArrivalDate",
-                "VerificationRequest._expertiseAreas", "VerificationRequest.SelfieStorageKey",
+                "VerificationRequest.SubjectName", "VerificationRequest.Nationality",
+                "VerificationRequest.ResidenceCountry", "VerificationRequest.TargetCountry",
+                "VerificationRequest.ArrivalDate", "VerificationRequest._expertiseAreas",
+                "VerificationRequest.SelfieStorageKey",
                 "VerificationRequest.RejectionDetails", "VerificationDocument.DocumentNumber",
                 "Appeal._evidenceKeys", "CommunityContribution.Note"
             ],

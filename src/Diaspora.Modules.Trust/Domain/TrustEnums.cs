@@ -64,7 +64,13 @@ public enum VerificationType
     HousingListing = 13,
 
     /// <summary>Whether one item on the Marketplace is its seller's. About the page as well (24 Dec 2026).</summary>
-    MarketplaceListing = 14
+    MarketplaceListing = 14,
+
+    /// <summary>
+    /// Whether the name on a landlord's or a seller's page may stand beside a badge (24 Dec 2026). Another check says who
+    /// is behind the page, and this one needs none of its papers again.
+    /// </summary>
+    PageName = 15
 }
 
 /// <summary>
@@ -229,7 +235,10 @@ public enum VerificationRejectionReason
     RESIDENCE_NOT_ESTABLISHED = 6,
     NOT_DIASPORA_ELIGIBLE = 7,
     SUSPECTED_FRAUD = 8,
-    DUPLICATE_SUBMISSION = 9
+    DUPLICATE_SUBMISSION = 9,
+
+    /// <summary>The name on a page is not one that whoever runs it may use there (24 Dec 2026).</summary>
+    NAME_NOT_ACCEPTED = 10
 }
 
 /// <summary>

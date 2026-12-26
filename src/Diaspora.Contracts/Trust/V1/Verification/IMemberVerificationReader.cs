@@ -34,7 +34,8 @@ public interface IMemberVerificationReader
 
     /// <summary>
     /// The approved check on this page, whoever asked for it, or null when none stands. Of several, the one that will
-    /// stand longest, and of two that last as long, the one decided last.
+    /// stand longest, and of two that last as long, the one decided last. Never one on its name alone, which says nothing
+    /// about who is behind the page: <see cref="IPageNameChecks"/> answers for that.
     /// </summary>
     /// <param name="subjectId">What the page was submitted as: the <c>SubjectId</c> of its checks.</param>
     /// <param name="cancellationToken">Stops the read.</param>

@@ -986,6 +986,7 @@ public sealed class TrustDataExportProvider : IDataExportProvider
             ("type", check.Type.ToString()),
             ("about", check.SubjectType),
             ("aboutId", check.SubjectId),
+            ("name", check.SubjectName),
             ("status", check.Status.ToString()),
             ("nationality", check.Nationality),
             ("residenceCountry", check.ResidenceCountry),

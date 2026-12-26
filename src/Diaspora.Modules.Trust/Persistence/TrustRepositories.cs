@@ -61,6 +61,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
         VerificationType type,
         string subjectType,
         Guid? subjectId,
+        string? name = null,
         CancellationToken cancellationToken = default)
     {
         var open = OpenStatuses();
@@ -72,6 +73,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
                 request => request.Type == type
                     && request.SubjectType == subjectType
                     && request.SubjectId == subjectId
+                    && (name == null || request.SubjectName == name)
                     && open.Contains(request.Status),
                 cancellationToken);
     }
@@ -105,6 +107,27 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
                 && request.Status == VerificationStatus.Approved
                 && (request.ExpiresAt == null || request.ExpiresAt > asOf))
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<VerificationRequest>> ListOnAsync(
+        Guid subjectId, CancellationToken cancellationToken = default) =>
+        await Requests
+            .AsNoTracking()
+            .Where(request => request.SubjectId == subjectId)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<VerificationRequest>> ListUnreadNamesOnAsync(
+        Guid subjectId, CancellationToken cancellationToken = default)
+    {
+        VerificationStatus[] unread =
+            [VerificationStatus.Pending, VerificationStatus.UnderReview, VerificationStatus.NeedMoreInfo];
+
+        return await Requests
+            .Include(request => request.Reviews)
+            .Where(request => request.SubjectId == subjectId
+                && request.Type == VerificationType.PageName
+                && unread.Contains(request.Status))
+            .ToListAsync(cancellationToken);
+    }
 
     public async Task<PagedResult<VerificationRequest>> ListForUserAsync(
         UserId userId,
@@ -171,6 +194,7 @@ public sealed class VerificationRequestRepository : IVerificationRequestReposito
                 && Requests.Any(approved => approved.Type == request.Type
                     && approved.SubjectType == request.SubjectType
                     && approved.SubjectId == request.SubjectId
+                    && approved.SubjectName == request.SubjectName
                     && approved.Status == VerificationStatus.Approved
                     && approved.ReviewedAt >= request.ReviewedAt
                     && (approved.ExpiresAt == null || approved.ExpiresAt > asOf)))

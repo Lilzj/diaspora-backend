@@ -32,6 +32,9 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
     public const int MaxRequestedByLength = 64;
     public const int MaxSubmissionMetadataLength = 2000;
 
+    /// <summary>A page shows two names of up to 200 characters at most.</summary>
+    public const int MaxSubjectNameLength = 500;
+
     private readonly List<VerificationDocument> _documents = [];
     private readonly List<VerificationReview> _reviews = [];
     private readonly List<string> _expertiseAreas = [];
@@ -75,6 +78,16 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
 
     /// <summary>The subject aggregate's identifier in the owning module. Null for a member.</summary>
     public Guid? SubjectId { get; private set; }
+
+    /// <summary>
+    /// The name that was checked: the one on the page, and on an identity check what the person was called on their
+    /// account (24 Dec 2026).
+    /// <para>
+    /// An approval speaks for this name and for no other, so it is kept as the reviewer had it. Null on a check that no
+    /// name belongs to, and on every one from before that day.
+    /// </para>
+    /// </summary>
+    public string? SubjectName { get; private set; }
 
     /// <summary>
     /// The submitting module's own identifier for the claim, and the idempotency key.
@@ -181,10 +194,12 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         Guid? subjectId,
         Guid? correlationId = null,
         string? requestedBy = null,
-        string? metadata = null)
+        string? metadata = null,
+        string? name = null)
     {
         SubjectType = Truncate(subjectType, MaxSubjectTypeLength);
         SubjectId = subjectId;
+        SubjectName = Truncate(name, MaxSubjectNameLength);
         CorrelationId = correlationId;
         RequestedBy = Truncate(requestedBy, MaxRequestedByLength);
         SubmissionMetadata = Truncate(metadata, MaxSubmissionMetadataLength);
@@ -661,6 +676,33 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             Id, UserId, Type, TargetCountry, SubjectId, occurredAt));
     }
 
+    /// <summary>
+    /// Takes the question back before anybody has answered it, because there is nothing left to ask: the page has
+    /// changed (24 Dec 2026).
+    /// <para>
+    /// Neither a refusal nor a lapse. Nobody is told, no module acts on it, and whoever has it open finds that it is not
+    /// awaiting review any more.
+    /// </para>
+    /// </summary>
+    /// <param name="because">What the member reads on it.</param>
+    public void TakeBack(string because, DateTimeOffset occurredAt)
+    {
+        if (Status == VerificationStatus.UnderReview)
+        {
+            Release(occurredAt);
+        }
+
+        var from = Status;
+        Transition(VerificationStatus.Expired, occurredAt);
+
+        RejectionReason = null;
+        RejectionDetails = Truncate(because, MaxRejectionDetailsLength);
+
+        _reviews.Add(VerificationReview.ByRule(
+            Id, "question-taken-back", from, VerificationStatus.Expired,
+            VerificationDecisionMode.AutomaticRejection, null, RejectionDetails, occurredAt));
+    }
+
     /// <summary>Withdraws an approval for cause, whether it was for the whole claim or for part of it.</summary>
     /// <param name="reason">What the member is told.</param>
     /// <param name="notes">Internal notes. Kept in the review, where the member does not see them.</param>
@@ -780,6 +822,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         || SelfieStorageKey is not null
         || SupportingNotes is not null
         || SubmissionMetadata is not null
+        || SubjectName is not null
         || Nationality is not null
         || ResidenceCountry is not null
         || TargetCountry is not null
@@ -807,6 +850,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
         SelfieStorageKey = null;
         SupportingNotes = null;
         SubmissionMetadata = null;
+        SubjectName = null;
         Nationality = null;
         ResidenceCountry = null;
         TargetCountry = null;

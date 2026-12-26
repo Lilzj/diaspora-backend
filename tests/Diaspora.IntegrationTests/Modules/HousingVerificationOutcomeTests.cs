@@ -7,9 +7,7 @@ using Diaspora.Modules.Housing.Domain.Enums;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Housing.Domain.ValueObjects;
-using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
-using Diaspora.Modules.Trust.Persistence;
 using Diaspora.Persistence;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
@@ -371,7 +369,8 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
 
         var landlord = await ReadSheetAsync(home.Owner, asked);
 
-        landlord.Should().Be(reviewer with { SubjectDetails = null }, "the rest is about their own home");
+        landlord.Should().Be(
+            reviewer with { SubjectDetails = null, MemberName = null }, "the rest is about their own home");
     }
 
     // ── What it says about the landlord ──────────────────────────────────────────────────────
@@ -428,6 +427,8 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
     }
 
     // ── Somebody who lets as themselves ──────────────────────────────────────────────────────
+
+    // Their page shows the name on their passport here. LandlordPageNameTests has the pages with another one.
 
     /// <summary>They are checked as a person, and Trust may have done that already.</summary>
     [Fact]
@@ -662,26 +663,14 @@ public sealed class HousingVerificationOutcomeTests : TrustOutcomeTestBase
     private static async Task<Mark> ReadAsync(Person reader, Subject subject) =>
         (await IdentityApiClient.ReadDataAsync<Page>(await reader.Client.GetAsync(subject.Page))).Trust;
 
-    /// <summary>What counts against somebody, worked out the way the hourly sweep does it.</summary>
-    private async Task<IReadOnlyCollection<RiskFactor>> RiskAsync(Person person)
-    {
-        using var scope = Factory.Services.CreateScope();
-        var services = scope.ServiceProvider;
-        var member = UserId.From(person.Id);
-
-        (await services.GetRequiredService<MemberRiskAssessor>().ReassessAsync(member, CancellationToken.None))
-            .Should().BeTrue();
-
-        return (await services.GetRequiredService<ITrustProfileRepository>().GetByUserAsync(member))!.Risk.Factors;
-    }
-
     // ── Seeding ──────────────────────────────────────────────────────────────────────────────
 
     private async Task<Subject> SubjectAsync(string kind, string landlordKind = nameof(LandlordKind.EstateAgent))
     {
         var owner = await MemberAsync();
+        var displayName = landlordKind == nameof(LandlordKind.Individual) ? OwnName : "Harbour Lettings";
         var landlord = await IdentityApiClient.ReadDataAsync<Identified>(await owner.Client.PostAsJsonAsync(
-            $"{Root}/landlords", new { displayName = "Harbour Lettings", kind = landlordKind, countryCode = "MU" }));
+            $"{Root}/landlords", new { displayName, kind = landlordKind, countryCode = "MU" }));
         var page = $"{Root}/landlords/{landlord.Id}";
 
         if (kind == Landlord)

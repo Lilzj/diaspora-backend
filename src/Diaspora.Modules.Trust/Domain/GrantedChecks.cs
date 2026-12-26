@@ -17,6 +17,15 @@ public static class GrantedChecks
             && string.Equals(
                 check.TargetCountry ?? check.ResidenceCountry, countryCode, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Those of this kind on the member themselves. One with a subject is on something they run.</summary>
+    public static IEnumerable<VerificationRequest> OnTheMember(
+        this IEnumerable<VerificationRequest> granted, VerificationType type) =>
+        granted.Where(check => check.Type == type && check.SubjectType is null);
+
+    /// <summary>Those that say who or what is behind a page. A check on its name says nothing about that.</summary>
+    public static IEnumerable<VerificationRequest> BehindThePage(this IEnumerable<VerificationRequest> granted) =>
+        granted.Where(check => check.Type != VerificationType.PageName);
+
     /// <summary>When they arrived, by the longest standing of these that says so. Null when none of them does.</summary>
     public static DateOnly? DateOfArrival(this IEnumerable<VerificationRequest> granted) =>
         granted.Where(check => check.ArrivalDate is not null).LongestStanding()?.ArrivalDate;

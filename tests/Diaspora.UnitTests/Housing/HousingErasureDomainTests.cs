@@ -258,6 +258,7 @@ public sealed class HousingErasureDomainTests
         var landlord = HousingFixtures.Landlord(kind);
         landlord.Update(
                 baseRevision: null,
+                HousingFixtures.Now,
                 LandlordIdentity.Create("Rose Hill Lettings", kind, "Ama Mensah", "GB-123456").Value,
                 LandlordContact.Create("+447700900123", "ama@example.com", "https://example.com", showPublicly: true).Value,
                 bio: "I live next door.")

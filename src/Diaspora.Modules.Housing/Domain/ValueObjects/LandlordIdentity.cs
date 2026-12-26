@@ -17,7 +17,8 @@ namespace Diaspora.Modules.Housing.Domain.ValueObjects;
 /// </para>
 /// <para>
 /// <b><see cref="VerifiableName"/> is what goes to Trust</b>, and it is the legal name where there
-/// is one. That choice is the whole reason the two are separate.
+/// is one. That choice is the whole reason the two are separate. <see cref="ShownName"/> goes with it, because that is
+/// the one a badge stands beside.
 /// </para>
 /// </summary>
 public sealed class LandlordIdentity : ValueObject
@@ -56,6 +57,14 @@ public sealed class LandlordIdentity : ValueObject
 
     /// <summary>The name submitted for verification. See the class summary.</summary>
     public string VerifiableName => LegalName ?? DisplayName;
+
+    /// <summary>
+    /// What a reader of the page sees, and so what a person reads before there is a badge beside it (24 Dec 2026). The
+    /// page of a business gives its registered name as well. One that somebody letting as themselves has filled in is
+    /// shown to nobody.
+    /// </summary>
+    public string ShownName =>
+        IsBusiness && LegalName is { } registered ? $"{DisplayName} ({registered})" : DisplayName;
 
     public static Result<LandlordIdentity> Create(
         string? displayName,

@@ -6,6 +6,7 @@ using Diaspora.Modules.Housing.Contracts.V1.Responses;
 using Diaspora.Modules.Housing.Domain.Enums;
 using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.ValueObjects;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Housing.Application.Landlords;
@@ -16,6 +17,9 @@ namespace Diaspora.Modules.Housing.Application.Landlords;
 /// Every field is optional and null means leave it alone, so the aggregate is asked to change only
 /// what actually moved and the update event names exactly those fields.
 /// </para>
+/// <para>
+/// A new name takes the badge off until a person has read it (24 Dec 2026). See <see cref="LandlordNames"/>.
+/// </para>
 /// </summary>
 public sealed class UpdateLandlordCommandHandler
     : ICommandHandler<UpdateLandlordCommand, LandlordProfileResponse>
@@ -25,19 +29,25 @@ public sealed class UpdateLandlordCommandHandler
     private readonly HousingNeighborhoodResolver _geography;
     private readonly HousingProviderResolver _providers;
     private readonly HousingMediaClaimer _media;
+    private readonly LandlordNames _names;
+    private readonly IClock _clock;
 
     public UpdateLandlordCommandHandler(
         IUnitOfWork unitOfWork,
         HousingAuthorizationService authorization,
         HousingNeighborhoodResolver geography,
         HousingProviderResolver providers,
-        HousingMediaClaimer media)
+        HousingMediaClaimer media,
+        LandlordNames names,
+        IClock clock)
     {
         _unitOfWork = unitOfWork;
         _authorization = authorization;
         _geography = geography;
         _providers = providers;
         _media = media;
+        _names = names;
+        _clock = clock;
     }
 
     public async Task<Result<LandlordProfileResponse>> Handle(
@@ -80,12 +90,16 @@ public sealed class UpdateLandlordCommandHandler
             return Result.Failure<LandlordProfileResponse>(HousingErrors.CountryInvalid);
         }
 
+        var rename = await _names.FindRenameAsync(profile, identity.Value, cancellationToken);
+
         var updated = profile.Update(
             request.BaseRevision,
+            _clock.UtcNow,
             identity.Value,
             contact.Value,
             request.Bio,
-            request.CountryCode);
+            request.CountryCode,
+            isNameRead: rename is { IsRead: true });
 
         if (updated.IsFailure)
         {
@@ -124,6 +138,13 @@ public sealed class UpdateLandlordCommandHandler
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (rename is not null)
+        {
+            // After the name itself, so that an edit by somebody else in the meantime is refused as one.
+            await _names.FollowAsync(profile, rename, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
 
         return Result.Success(HousingLandlordMapper.ToResponse(
             profile, isOwner: true, isStaff: false, hasConfirmedViewing: true));

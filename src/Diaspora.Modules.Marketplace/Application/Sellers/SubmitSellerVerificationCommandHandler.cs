@@ -17,7 +17,7 @@ namespace Diaspora.Modules.Marketplace.Application.Sellers;
 /// </para>
 /// <para>
 /// <b>Somebody who sells as themselves may have been checked already (24 Dec 2026).</b> They are verified at once, by
-/// that check, and nothing is asked of them or of a reviewer.
+/// that check, when a reviewer has read the name on their page as well. When nobody has, that is all that is asked.
 /// </para>
 /// </summary>
 public sealed class SubmitSellerVerificationCommandHandler

@@ -80,6 +80,7 @@ public sealed class GetVerificationQueryHandler
     private readonly ReviewFiles _files;
     private readonly IMemberProfileService _members;
     private readonly VerificationTypeHandlerRegistry _handlers;
+    private readonly PageNameChecks _names;
 
     public GetVerificationQueryHandler(
         IVerificationRequestRepository verifications,
@@ -87,7 +88,8 @@ public sealed class GetVerificationQueryHandler
         DocumentLinkFactory links,
         ReviewFiles files,
         IMemberProfileService members,
-        VerificationTypeHandlerRegistry handlers)
+        VerificationTypeHandlerRegistry handlers,
+        PageNameChecks names)
     {
         _verifications = verifications;
         _currentUser = currentUser;
@@ -95,6 +97,7 @@ public sealed class GetVerificationQueryHandler
         _files = files;
         _members = members;
         _handlers = handlers;
+        _names = names;
     }
 
     public async Task<Result<VerificationDetailResponse>> Handle(
@@ -156,12 +159,18 @@ public sealed class GetVerificationQueryHandler
         // The document links above were always minted; the name and the selfie were not, so the
         // console showed an identifier and a document with nothing to compare it against.
         var members = await _members.ResolveAsync([verification.UserId], cancellationToken);
+        var called = members.TryGetValue(verification.UserId.Value, out var member) ? member.DisplayName : null;
+
+        // The name they sent it under, which they can have changed since (24 Dec 2026).
+        var sentAs = verification is { Type: VerificationType.Identity, SubjectType: null }
+            ? verification.SubjectName
+            : null;
 
         return Result.Success(detail with
         {
-            MemberName = members.TryGetValue(verification.UserId.Value, out var member)
-                ? member.DisplayName
-                : null,
+            MemberName = sentAs ?? called,
+            MemberNameNow = sentAs is null || sentAs == called ? null : called,
+            ProvenBy = (await _names.FindProofAsync(verification, cancellationToken))?.ToProof(),
             SelfieUrl = kept && verification.SelfieStorageKey is { } selfie
                 ? await _links.TryCreateLinkAsync(selfie, cancellationToken)
                 : null
