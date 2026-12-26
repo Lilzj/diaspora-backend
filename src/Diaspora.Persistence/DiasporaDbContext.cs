@@ -31,6 +31,9 @@ namespace Diaspora.Persistence;
 /// <see cref="TransactionReplayGuard"/> — the one piece of state the two share: whether the work has
 /// come too far to be done again after a transient failure.
 /// </item>
+/// <item>
+/// <see cref="TransactionConnectionGuard"/> — keeps that work from going on without its transaction.
+/// </item>
 /// </list>
 /// <para>
 /// <b>Split on 21 November 2026 for BSOLID-002</b>, which found eight responsibilities in 833
@@ -60,6 +63,7 @@ public class DiasporaDbContext : DbContext, IUnitOfWork
     private readonly IReadOnlyList<IDatabaseContributor> _databaseContributors = [];
     private readonly SaveAndDispatchCoordinator _saves;
     private readonly TransactionalExecutor _transactions;
+    private readonly TransactionConnectionGuard _connectionGuard = new();
 
     public DiasporaDbContext(DbContextOptions<DiasporaDbContext> options)
         : this(options, null, null, null)
@@ -86,7 +90,7 @@ public class DiasporaDbContext : DbContext, IUnitOfWork
         // reference and wait to be asked.
         var replayGuard = new TransactionReplayGuard();
 
-        _transactions = new TransactionalExecutor(this, clock, replayGuard);
+        _transactions = new TransactionalExecutor(this, clock, replayGuard, _connectionGuard);
         _saves = new SaveAndDispatchCoordinator(
             this, SaveCoreAsync, eventDispatcher, currentUser, clock, replayGuard, erasure);
     }
@@ -108,6 +112,10 @@ public class DiasporaDbContext : DbContext, IUnitOfWork
     /// <see cref="OnModelCreating"/> for why a sequence and not a hash.
     /// </summary>
     public const string AnonymizedPhoneSequence = "anonymized_phone_seq";
+
+    /// <summary>One guard for each context, because each has a connection of its own.</summary>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        optionsBuilder.AddInterceptors(_connectionGuard);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

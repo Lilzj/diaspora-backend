@@ -31,8 +31,9 @@ public interface IUnitOfWork : IDisposable
     /// <para>
     /// <b><paramref name="operation"/> is begun once.</b> A transient failure before that is tried
     /// again, and nobody notices. A connection that is lost while it runs is a
-    /// <see cref="TransientTransactionFailureException"/>, and a deadlock that it loses is a
-    /// <see cref="ConcurrencyConflictException"/>, with nothing changed.
+    /// <see cref="TransientTransactionFailureException"/>, whether the operation lets it through or not, and
+    /// so is somebody else's timeout that ends it. A deadlock that it loses is a
+    /// <see cref="ConcurrencyConflictException"/>. Nothing of it is saved in either case.
     /// </para>
     /// <para>
     /// Re-entrant: when a transaction is already in flight the operation runs inside it,

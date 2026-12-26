@@ -240,16 +240,17 @@ public sealed class GlobalExceptionHandlingMiddleware
                  "Service unavailable",
                  "A dependent service is currently unavailable."),
 
-            // B1.0.2. A transient database failure the platform declined to replay, because the
-            // work had begun and would not have been the same a second time. Nothing was
-            // committed, so 503 rather than 500: the honest instruction to the caller
-            // is "this did not happen, try again", and a 500 would invite them to assume otherwise.
+            // B1.0.2. A transient failure the platform declined to replay, because the work had
+            // begun and would not have been the same a second time. Nothing was committed, so 503
+            // rather than 500: the honest instruction to the caller is "this did not happen, try
+            // again", and a 500 would invite them to assume otherwise. "Saved", and not "changed":
+            // what the work had asked of a payment provider by then may have been done.
             TransientTransactionFailureException =>
                 ((int)HttpStatusCode.ServiceUnavailable,
                  PlatformErrorCodes.ServiceUnavailable,
                  "Service unavailable",
-                 "The write could not be completed because of a transient database failure. " +
-                 "Nothing was changed; please try again."),
+                 "The write could not be completed because of a temporary failure, and nothing " +
+                 "was saved. Please try again."),
 
             // BBL-001. Thrown in 108 places across Financial, Trust and Recommendations, and
             // mapped nowhere until now, so a domain invariant its handler did not catch came back

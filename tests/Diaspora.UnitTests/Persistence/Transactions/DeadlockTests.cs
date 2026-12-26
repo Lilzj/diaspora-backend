@@ -92,6 +92,32 @@ public sealed class DeadlockTests
         (Orders: host.CountOrders(), Told: told.Dispatched.Count).Should().Be((1, 1));
     }
 
+    /// <summary>A handler of an event is somebody too. By the time its row is on the way, it has begun.</summary>
+    [Fact]
+    public async Task A_save_whose_handler_loses_a_deadlock_is_a_lost_race()
+    {
+        var handler = new ActingDomainEventDispatcher();
+        using var host = new TransactionTestHost(eventDispatcher: handler);
+        using var context = host.NewContext();
+        var order = NewOrder("ORD-5");
+        var heard = 0;
+
+        handler.Handles = _ =>
+        {
+            heard++;
+            context.Add(NewOrder("ORD-6"));
+            host.Faults.LoseDeadlockAtWrite();
+        };
+
+        order.AddDomainEvent(new OrderPlaced(Guid.NewGuid(), host.Clock.UtcNow));
+        context.Add(order);
+
+        var refusal = await Record.ExceptionAsync(() => context.SaveChangesAsync());
+
+        (Heard: heard, Orders: host.CountOrders()).Should().Be((1, 0));
+        refusal.Should().BeOfType<ConcurrencyConflictException>();
+    }
+
     private static SoftDeleteTestOrder NewOrder(string reference) =>
         SoftDeleteTestOrder.Create(reference).WithLines(("SKU-1", 1));
 

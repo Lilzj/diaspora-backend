@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
@@ -16,7 +17,9 @@ namespace Diaspora.IntegrationTests.Common;
 public sealed class ConnectionEnder : DbCommandInterceptor, IDbTransactionInterceptor
 {
     private string? _words;
+    private string? _saved;
     private string? _address;
+    private DbContext? _saving;
     private int _ended;
 
     /// <summary>How many connections were ended since a test last asked for it.</summary>
@@ -26,10 +29,23 @@ public sealed class ConnectionEnder : DbCommandInterceptor, IDbTransactionInterc
     public void EndBefore(string words) => Ask(ref _words, words);
 
     /// <summary>
+    /// The next save with these words in it is carried out, and then its connection is gone. What comes next is EF's own
+    /// statement: it lets go of the savepoint it had made for the save, and a failure there is only written to the log.
+    /// </summary>
+    public void EndAfterSaving(string words) => Ask(ref _saved, words);
+
+    /// <summary>
     /// The next transaction of a request to such an address begins over a connection that is gone, as one that died
     /// while nobody used it is. By its address, because the workers of the host open transactions of their own.
     /// </summary>
     public void EndAtTheTransactionOf(string address) => Ask(ref _address, address);
+
+    /// <summary>Forgets what a test asked for and did not reach, so that the next one does not get it.</summary>
+    public void EndNothing()
+    {
+        _words = _saved = _address = null;
+        _saving = null;
+    }
 
     public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command,
@@ -38,6 +54,26 @@ public sealed class ConnectionEnder : DbCommandInterceptor, IDbTransactionInterc
         CancellationToken cancellationToken = default)
     {
         await EndIfAskedAsync(command, cancellationToken);
+
+        if (IsAsked(ref _saved, words => command.CommandText.Contains(words, StringComparison.Ordinal)))
+        {
+            _saving = eventData.Context;
+        }
+
+        return result;
+    }
+
+    public async ValueTask<InterceptionResult> ReleasingSavepointAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default)
+    {
+        if (_saving is not null && ReferenceEquals(_saving, eventData.Context))
+        {
+            _saving = null;
+            await EndAsync(transaction.Connection!, cancellationToken);
+        }
 
         return result;
     }

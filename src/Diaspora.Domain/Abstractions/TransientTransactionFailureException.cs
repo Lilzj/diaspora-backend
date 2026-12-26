@@ -2,7 +2,8 @@ namespace Diaspora.Domain.Abstractions;
 
 /// <summary>
 /// A write failed for a transient reason that the platform could not absorb, and the transaction
-/// was rolled back. The operation did not happen; retrying the whole request is safe.
+/// was rolled back. Nothing of it is in the database, and the whole request can be sent again. What it had
+/// asked of somebody else by then, a payment provider for example, may have been done.
 /// <para>
 /// <b>Why the platform declines to retry once the work has begun.</b> A rollback gives the database back
 /// as it was, and not the program. What a handler added is still tracked and what it changed is still
@@ -24,6 +25,10 @@ namespace Diaspora.Domain.Abstractions;
 /// to <c>503 Service Unavailable</c>, because the honest instruction to the caller is "this did not
 /// happen; try again".
 /// </para>
+/// <para>
+/// <b>It is also what a handler gets that goes on after it lost its connection.</b> The transaction went with
+/// the connection, so anything written afterwards would be committed without the rest.
+/// </para>
 /// </summary>
 public sealed class TransientTransactionFailureException : Exception
 {
@@ -35,6 +40,9 @@ public sealed class TransientTransactionFailureException : Exception
     public TransientTransactionFailureException(string message, Exception innerException)
         : base(message, innerException) { }
 
-    /// <summary>How many attempts the execution strategy made before the platform stopped it.</summary>
+    /// <summary>
+    /// How many attempts the execution strategy made before the platform stopped it. None where it was the
+    /// handler that was stopped, and not the strategy.
+    /// </summary>
     public int Attempts { get; init; }
 }

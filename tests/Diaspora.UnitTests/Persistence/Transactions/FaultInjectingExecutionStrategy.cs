@@ -25,10 +25,10 @@ public sealed class FaultInjectingExecutionStrategy : ExecutionStrategy
 
     /// <summary>
     /// Only what a test injected is transient. Everything else fails the test loudly. PostgreSQL's strategy tries again
-    /// after a deadlock too, so this one does.
+    /// after a deadlock and after any timeout too, so this one does.
     /// </summary>
     protected override bool ShouldRetryOn(Exception exception) =>
-        exception is TransientTestException or DeadlockTestException;
+        exception is TransientTestException or DeadlockTestException or TimeoutException;
 
     protected override TimeSpan? GetNextDelay(Exception lastException) =>
         base.GetNextDelay(lastException) is null ? null : TimeSpan.Zero;

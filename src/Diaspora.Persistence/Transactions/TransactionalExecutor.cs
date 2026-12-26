@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using Diaspora.Domain.Abstractions;
@@ -33,6 +34,7 @@ internal sealed class TransactionalExecutor
     private readonly DbContext _context;
     private readonly IClock? _clock;
     private readonly TransactionReplayGuard _replayGuard;
+    private readonly TransactionConnectionGuard _connectionGuard;
 
     /// <summary>
     /// The receipt insert, built once per context from the model's own metadata. Constant for the
@@ -44,11 +46,16 @@ internal sealed class TransactionalExecutor
     private ILogger? _logger;
     private bool _loggerResolved;
 
-    internal TransactionalExecutor(DbContext context, IClock? clock, TransactionReplayGuard replayGuard)
+    internal TransactionalExecutor(
+        DbContext context,
+        IClock? clock,
+        TransactionReplayGuard replayGuard,
+        TransactionConnectionGuard connectionGuard)
     {
         _context = context;
         _clock = clock;
         _replayGuard = replayGuard;
+        _connectionGuard = connectionGuard;
     }
 
     /// <summary>
@@ -88,6 +95,8 @@ internal sealed class TransactionalExecutor
     }
 
     private bool HasActiveTransaction => _context.Database.CurrentTransaction is not null;
+
+    private bool HasLostItsConnection => _context.Database.GetDbConnection().State != ConnectionState.Open;
 
     /// <summary>
     /// Runs somebody's work inside a transaction, through the provider's execution strategy. The work is
@@ -179,9 +188,9 @@ internal sealed class TransactionalExecutor
                     // replaces the first one on the way out.
                     await using var transaction = await _context.Database.BeginTransactionAsync(token);
 
-                    var value = await work(token);
+                    var value = await RunOverItsConnectionAsync(work, token);
 
-                    await transaction.CommitAsync(token);
+                    await CommitAsync(transaction, token);
 
                     return value;
                 },
@@ -225,9 +234,10 @@ internal sealed class TransactionalExecutor
     /// are still tracked, amounts it raised are still raised, what it called was called; done again, it
     /// would come on top of the first time. An accepted save is the other way round: the tracker holds
     /// nothing any more, so doing it again would write nothing and report success. The guard raises
-    /// <see cref="TransientTransactionFailureException"/>, and the request fails, loudly, having changed
-    /// nothing. Where the connection was never lost and another transaction won, it is a
-    /// <see cref="ConcurrencyConflictException"/> instead.
+    /// <see cref="TransientTransactionFailureException"/>, and the request fails, loudly, with nothing of
+    /// it in the database. Work that catches the failure and goes on gets the same answer from
+    /// <see cref="RunOverItsConnectionAsync"/>. Where the connection was never lost and another transaction
+    /// won, it is a <see cref="ConcurrencyConflictException"/> instead.
     /// </item>
     /// <item>
     /// <b>At the commit</b> — the transaction may or may not have reached the server. The receipt
@@ -286,6 +296,20 @@ internal sealed class TransactionalExecutor
         {
             activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
             RecordRollback(exception, retrying: true);
+
+            if (exception is TransientTransactionFailureException)
+            {
+                TransactionTelemetry.RefusedReplays.Add(1);
+
+                // Error rather than warning. Each one is a request that failed for an infrastructure
+                // reason a user cannot act on, and a rising count means database connectivity is
+                // degrading in a way that is otherwise invisible because every other request succeeds.
+                Logger?.LogError(
+                    exception,
+                    "Refused to replay a platform transaction, or to go on without it: its work had " +
+                    "already begun. The transaction rolled back and nothing was committed.");
+            }
+
             throw;
         }
         finally
@@ -317,9 +341,7 @@ internal sealed class TransactionalExecutor
                     state.LastFailure!);
             }
 
-            TransactionTelemetry.RefusedReplays.Add(1);
-
-            var refusal = new TransientTransactionFailureException(
+            throw new TransientTransactionFailureException(
                 $"A transient failure rolled back the transaction after {state.Attempts - 1} " +
                 "attempt(s), and it cannot be replayed: the work had begun, and what it did in " +
                 "memory was not rolled back with it. Nothing was committed. Retry the request.",
@@ -327,16 +349,6 @@ internal sealed class TransactionalExecutor
             {
                 Attempts = state.Attempts - 1
             };
-
-            // Error rather than warning. Each one is a request that failed for an infrastructure
-            // reason a user cannot act on, and a rising count means database connectivity is
-            // degrading in a way that is otherwise invisible because every other request succeeds.
-            Logger?.LogError(
-                refusal,
-                "Refused to replay a platform transaction: its work had already begun. The " +
-                "transaction rolled back and nothing was committed.");
-
-            throw refusal;
         }
 
         state.CommitAttempted = false;
@@ -359,14 +371,14 @@ internal sealed class TransactionalExecutor
                 _replayGuard.MarkHandlerStarted();
             }
 
-            var result = await state.Operation(cancellationToken);
+            var result = await RunOverItsConnectionAsync(state.Operation, cancellationToken);
 
             // Captured before the commit is attempted, because if the commit turns out to have
             // landed we have to return this rather than replay to produce it again.
             state.Result = result;
             state.CommitAttempted = true;
 
-            await transaction.CommitAsync(cancellationToken);
+            await CommitAsync(transaction, cancellationToken);
 
             return result;
         }
@@ -382,11 +394,55 @@ internal sealed class TransactionalExecutor
     }
 
     /// <summary>
+    /// Runs the work over the connection its transaction was begun on, and over no other. When that one is
+    /// lost the transaction is over, whether the work has said so or not.
+    /// </summary>
+    private async Task<TResult> RunOverItsConnectionAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> work, CancellationToken cancellationToken)
+    {
+        _connectionGuard.Hold();
+
+        try
+        {
+            var result = await work(cancellationToken);
+
+            // It went unsaid, and nothing was sent over the connection since.
+            return HasLostItsConnection ? throw TransactionConnectionGuard.Refusal() : result;
+        }
+        catch (InvalidOperationException refused) when (HasLostItsConnection)
+        {
+            // It went unsaid, and the next thing was a write. That names the transaction it is part of, and
+            // the driver answers that this one is over.
+            throw TransactionConnectionGuard.Refusal(refused);
+        }
+        finally
+        {
+            _connectionGuard.LetGo();
+        }
+    }
+
+    /// <summary>
+    /// Commits, and has the database say so when there is nothing left to commit.
+    /// <para>
+    /// PostgreSQL ends a transaction at the first statement that fails, and answers its commit with a
+    /// rollback. The driver does not mention that, and whoever sent the statement may have kept the failure
+    /// to itself: the request would be answered with a success. A savepoint is refused in such a
+    /// transaction, and that is mentioned. The driver sends it along with the commit, so asking costs no
+    /// round trip.
+    /// </para>
+    /// </summary>
+    private static async Task CommitAsync(IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
+        await transaction.GetDbTransaction().SaveAsync("before_commit", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Asks the database whether the transaction committed, by looking for its receipt.
     /// <para>
     /// Runs on a connection the strategy has re-established, which is the whole point: the previous
-    /// one is why we are here. A missing receipt is a definite "no" — the row is written inside the
-    /// transaction, so it cannot survive a rollback.
+    /// one is why we are here. A receipt that is there is a definite "yes". One that is missing means that
+    /// the transaction has not committed so far, because the row is written inside it.
     /// </para>
     /// </summary>
     private async Task<ExecutionResult<TResult>> VerifyCommittedAsync<TResult>(

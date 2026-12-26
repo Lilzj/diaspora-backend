@@ -1,9 +1,9 @@
 using Diaspora.Domain.Abstractions;
 using Diaspora.Persistence;
+using Diaspora.Persistence.Atomic;
 using Diaspora.Persistence.ChangeTracking;
 using Diaspora.Persistence.Outbox;
 using Diaspora.Platform.Messaging.Outbox.Model;
-using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Primitives;
 using Diaspora.UnitTests.Platform.Outbox;
 using FluentAssertions;
@@ -53,7 +53,7 @@ public sealed class LostConnectionTests
     [Fact]
     public async Task A_save_that_is_tried_again_sends_its_message()
     {
-        var handler = new Handler();
+        var handler = new ActingDomainEventDispatcher();
         using var host = new TransactionTestHost(eventDispatcher: handler);
         using var context = host.NewContext();
 
@@ -158,7 +158,7 @@ public sealed class LostConnectionTests
     [Fact]
     public async Task A_save_whose_message_cannot_be_written_is_refused()
     {
-        var handler = new Handler();
+        var handler = new ActingDomainEventDispatcher();
         using var host = new TransactionTestHost(eventDispatcher: handler);
         using var context = host.NewContext();
 
@@ -303,6 +303,29 @@ public sealed class LostConnectionTests
     }
 
     /// <summary>
+    /// PostgreSQL's strategy takes every timeout for one of its own, also that of a payment provider a command had asked.
+    /// The command was run again, so the provider was asked four times.
+    /// </summary>
+    [Fact]
+    public async Task A_command_whose_provider_was_too_slow_asks_it_once()
+    {
+        using var host = new TransactionTestHost();
+        using var context = host.NewContext();
+        var asked = 0;
+
+        var refusal = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync<int>(_ =>
+        {
+            asked++;
+
+            throw new TimeoutException("The provider did not answer in time.");
+        }));
+
+        asked.Should().Be(1);
+        refusal.Should().BeOfType<TransientTransactionFailureException>()
+            .Which.InnerException.Should().BeOfType<TimeoutException>("the log has to say what it was");
+    }
+
+    /// <summary>
     /// The usual way to lose one: the database restarted or went to sleep while nobody used the connection. It is found
     /// before the command begins, so nobody notices.
     /// </summary>
@@ -335,7 +358,7 @@ public sealed class LostConnectionTests
     [Fact]
     public async Task A_handler_of_an_event_is_not_run_again_either()
     {
-        var handler = new Handler();
+        var handler = new ActingDomainEventDispatcher();
         using var host = new TransactionTestHost(eventDispatcher: handler);
         using var context = host.NewContext();
         var order = SoftDeleteTestOrder.Create("ORD-12");
@@ -359,6 +382,174 @@ public sealed class LostConnectionTests
 
         (Heard: heard, Orders: host.CountOrders()).Should().Be((1, 1));
         refusal.Should().BeOfType<TransientTransactionFailureException>();
+    }
+
+    // ── Work that goes on as if nothing had happened ─────────────────────
+
+    /// <summary>
+    /// Some answers are not worth failing a request over, so whoever asks for them catches everything. The transaction is
+    /// gone all the same. The next question opened another connection without one, and what was saved after it was saved
+    /// for good, while the request failed.
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(0)]
+    public async Task A_command_that_keeps_a_lost_connection_to_itself_saves_nothing(int maxRetryCount)
+    {
+        using var host = new TransactionTestHost(maxRetryCount);
+        using var context = host.NewContext();
+
+        var refusal = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+        {
+            host.Faults.FailNextStatement();
+            await CountOrNoneAsync(context);
+            await CountOrNoneAsync(context);
+
+            context.Add(NewOrder("ORD-15"));
+
+            return await context.SaveChangesAsync(token);
+        }));
+
+        (Lost: host.Faults.StatementFailures, Orders: host.CountOrders()).Should().Be((1, 0));
+        refusal.Should().BeOfType<TransientTransactionFailureException>();
+    }
+
+    /// <summary>
+    /// Stock is counted down over the connection itself, by code that opens one where there is none. Such a change was for
+    /// good as well.
+    /// </summary>
+    [Fact]
+    public async Task A_command_that_keeps_a_lost_connection_to_itself_changes_no_row_either()
+    {
+        using var host = new TransactionTestHost();
+        using var context = host.NewContext();
+        var order = SoftDeleteTestOrder.Create("ORD-20");
+
+        context.Add(order);
+        await context.SaveChangesAsync();
+
+        var refusal = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+        {
+            host.Faults.FailNextStatement();
+            await CountOrNoneAsync(context);
+
+            return await new EfAtomicUpdateExecutor(context).ExecuteAsync(
+                AtomicUpdate.For<SoftDeleteTestOrder>(order.Id).Set(row => row.Reference, "ORD-20, paid"), token);
+        }));
+
+        (await context.Set<SoftDeleteTestOrder>().AsNoTracking().SingleAsync()).Reference.Should().Be("ORD-20");
+        refusal.Should().BeOfType<TransientTransactionFailureException>();
+    }
+
+    /// <summary>What is asked without waiting for the answer opens a connection in a way of its own.</summary>
+    [Fact]
+    public async Task A_command_that_does_not_wait_for_its_answers_changes_no_row_either()
+    {
+        using var host = new TransactionTestHost();
+        using var context = host.NewContext();
+        var orders = context.Set<SoftDeleteTestOrder>();
+
+        context.Add(SoftDeleteTestOrder.Create("ORD-21"));
+        await context.SaveChangesAsync();
+
+        var refusal = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async _ =>
+        {
+            host.Faults.FailNextStatement();
+            await CountOrNoneAsync(context);
+            Record.Exception(() => orders.Count());
+
+            return orders.ExecuteUpdate(change => change.SetProperty(row => row.Reference, "ORD-21, paid"));
+        }));
+
+        (await orders.AsNoTracking().SingleAsync()).Reference.Should().Be("ORD-21");
+        refusal.Should().BeOfType<TransientTransactionFailureException>();
+    }
+
+    /// <summary>
+    /// EF keeps one to itself as well: a save has written its rows, and the connection goes before anything else is said
+    /// over it. Those rows are rolled back, and what the command saved afterwards was not.
+    /// </summary>
+    [Fact]
+    public async Task A_command_that_lost_its_first_save_does_not_keep_its_second()
+    {
+        using var host = new TransactionTestHost();
+        using var context = host.NewContext();
+
+        var refusal = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+        {
+            host.Faults.FailRelease();
+            context.Add(NewOrder("ORD-16"));
+            await context.SaveChangesAsync(token);
+
+            await CountOrNoneAsync(context);
+
+            context.Add(NewOrder("ORD-17"));
+
+            return await context.SaveChangesAsync(token);
+        }));
+
+        host.CountOrders().Should().Be(0);
+        refusal.Should().BeOfType<TransientTransactionFailureException>();
+    }
+
+    /// <summary>Nothing was written without the transaction then. The answer has to be the same one all the same.</summary>
+    [Fact]
+    public async Task A_save_whose_connection_was_lost_right_after_it_is_refused()
+    {
+        using var host = new TransactionTestHost(eventDispatcher: new RecordingDomainEventDispatcher());
+        using var context = host.NewContext();
+
+        host.Faults.FailRelease();
+        context.Add(NewOrder("ORD-18"));
+
+        var refusal = await Record.ExceptionAsync(() => context.SaveChangesAsync());
+
+        host.CountOrders().Should().Be(0);
+        refusal.Should().BeOfType<TransientTransactionFailureException>();
+    }
+
+    /// <summary>
+    /// Some statements name their transaction before they ask for a connection, and it is the driver that says no. For
+    /// whoever sent the request that is the lost connection too, and not an error nobody expected.
+    /// </summary>
+    [Fact]
+    public async Task What_the_driver_says_about_a_transaction_that_is_gone_is_the_lost_connection()
+    {
+        using var host = new TransactionTestHost();
+        using var context = host.NewContext();
+
+        var refusal = await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+        {
+            host.Faults.FailNextStatement();
+            await CountOrNoneAsync(context);
+
+            await context.Database.CurrentTransaction!.CreateSavepointAsync("mine", token);
+
+            return 0;
+        }));
+
+        refusal.Should().BeOfType<TransientTransactionFailureException>()
+            .Which.InnerException.Should().BeOfType<InvalidOperationException>("the log has to say what it was");
+    }
+
+    /// <summary>The next save has a transaction of its own, and may open a connection for it.</summary>
+    [Fact]
+    public async Task A_context_whose_command_was_stopped_can_save_again()
+    {
+        using var host = new TransactionTestHost();
+        using var context = host.NewContext();
+
+        await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(_ =>
+        {
+            host.Faults.FailNextStatement();
+
+            return CountOrNoneAsync(context);
+        }));
+
+        context.Add(NewOrder("ORD-19"));
+        await context.SaveChangesAsync();
+
+        (Lost: host.Faults.StatementFailures, Orders: host.CountOrders()).Should().Be((1, 1));
     }
 
     // ── Work that goes on afterwards, on the same context ────────────────
@@ -404,6 +595,19 @@ public sealed class LostConnectionTests
         }
     }
 
+    /// <summary>As many places do with an answer they can go without.</summary>
+    private static async Task<int> CountOrNoneAsync(DiasporaDbContext context)
+    {
+        try
+        {
+            return await context.Set<SoftDeleteTestOrder>().CountAsync();
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
     private static SoftDeleteTestOrder NewOrder(string reference)
     {
         var order = SoftDeleteTestOrder.Create(reference).WithLines(("SKU-1", 1));
@@ -414,20 +618,4 @@ public sealed class LostConnectionTests
     }
 
     private sealed record OrderPlaced(Guid EventId, DateTimeOffset OccurredAt) : IDomainEvent;
-
-    /// <summary>Does something about each event, on the context that is being saved, as a real handler does.</summary>
-    private sealed class Handler : IDomainEventDispatcher
-    {
-        public Action<IDomainEvent> Handles { get; set; } = _ => { };
-
-        public Task DispatchAsync(IEnumerable<IDomainEvent> domainEvents, CancellationToken cancellationToken = default)
-        {
-            foreach (var domainEvent in domainEvents)
-            {
-                Handles(domainEvent);
-            }
-
-            return Task.CompletedTask;
-        }
-    }
 }

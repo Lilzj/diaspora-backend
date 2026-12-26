@@ -1,3 +1,5 @@
+using System.Data.Common;
+
 namespace Diaspora.UnitTests.Persistence.Transactions;
 
 /// <summary>
@@ -18,6 +20,7 @@ public sealed class TransactionFaultInjector
     private int _failStatements;
     private int _failAtWrite;
     private string? _loseDeadlock;
+    private bool _failRelease;
 
     /// <summary>How many times the commit interceptor let a commit through and then threw.</summary>
     public int AcknowledgementFailures { get; private set; }
@@ -79,6 +82,16 @@ public sealed class TransactionFaultInjector
         return this;
     }
 
+    /// <summary>
+    /// Lose the connection when the next save has written its rows and EF lets go of the savepoint it had made for them.
+    /// EF writes that to its log and calls the save a success.
+    /// </summary>
+    public TransactionFaultInjector FailRelease()
+    {
+        _failRelease = true;
+        return this;
+    }
+
     /// <summary>Lose the connection before the next commit reaches the database, so that nothing is committed.</summary>
     public TransactionFaultInjector FailCommit()
     {
@@ -96,13 +109,13 @@ public sealed class TransactionFaultInjector
         return this;
     }
 
-    internal void ThrowIfFailingAt(string statement)
+    internal void ThrowIfFailingAt(DbCommand statement)
     {
         if (_failStatements > 0)
         {
             _failStatements--;
         }
-        else if (_failAtWrite == 0 || !IsWrite(statement) || --_failAtWrite > 0)
+        else if (_failAtWrite == 0 || !IsWrite(statement.CommandText) || --_failAtWrite > 0)
         {
             return;
         }
@@ -115,7 +128,16 @@ public sealed class TransactionFaultInjector
             throw new DeadlockTestException(sqlState);
         }
 
-        throw new TransientTestException("Injected: the connection was lost at a statement.");
+        throw Lost(statement.Connection, "at a statement");
+    }
+
+    internal void ThrowIfFailingRelease(DbTransaction transaction)
+    {
+        if (_failRelease)
+        {
+            _failRelease = false;
+            throw Lost(transaction.Connection, "after a save");
+        }
     }
 
     internal static bool IsReceipt(string statement) =>
@@ -146,13 +168,21 @@ public sealed class TransactionFaultInjector
         }
     }
 
-    internal void ThrowIfFailingCommit()
+    internal void ThrowIfFailingCommit(DbTransaction transaction)
     {
         if (_failCommit)
         {
             _failCommit = false;
-            throw new TransientTestException("Injected: the connection dropped before the commit.");
+            throw Lost(transaction.Connection, "before the commit");
         }
+    }
+
+    /// <summary>A driver takes a connection it has lost for closed, and the transaction went with it.</summary>
+    private static TransientTestException Lost(DbConnection? connection, string where)
+    {
+        connection!.Close();
+
+        return new TransientTestException($"Injected: the connection was lost {where}.");
     }
 
     internal bool ShouldFailCommitAcknowledgement()

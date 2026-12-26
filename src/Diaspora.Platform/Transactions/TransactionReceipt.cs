@@ -9,7 +9,8 @@ namespace Diaspora.Platform.Transactions;
 /// transaction reached the server. EF Core's answer is a <c>verifySucceeded</c> delegate, and EF's
 /// own connection-resiliency guidance lists "add state to the database" as the way to write one:
 /// insert a row with a known identifier inside the transaction, then look for it afterwards. If it
-/// is there the commit landed; if it is not, it did not. There is no third answer.
+/// is there the commit landed; if it is not, it has not. A server that is still busy with the commit
+/// when it is asked is taken for a "no" as well: the question is asked once and does not wait.
 /// </para>
 /// <para>
 /// <b>The column types are deliberately primitive, and that is not carelessness.</b> The identifier

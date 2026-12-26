@@ -153,8 +153,8 @@ public sealed class PlatformResiliencePolicyContributor : IOperationalPolicyCont
             // Matches what the EF execution strategy already does, expressed here so the number is
             // visible on the dashboard beside every other retry rather than buried in a provider
             // configuration call.
-            Description = "Transient database faults: deadlock, connection reset, failover.",
-            MaxAttempts = 5,
+            Description = "Transient database faults: connection reset, failover. Not once a handler has begun.",
+            MaxAttempts = 3,
             InitialDelay = TimeSpan.FromMilliseconds(100),
             MaxDelay = TimeSpan.FromSeconds(5),
             JitterRatio = 0.2

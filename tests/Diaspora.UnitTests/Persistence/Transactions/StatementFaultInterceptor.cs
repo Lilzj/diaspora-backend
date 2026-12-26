@@ -26,9 +26,7 @@ public sealed class StatementFaultInterceptor : DbCommandInterceptor
         InterceptionResult<DbDataReader> result,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(command);
-
-        _injector.ThrowIfFailingAt(command.CommandText);
+        _injector.ThrowIfFailingAt(command);
 
         return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
     }
@@ -46,7 +44,7 @@ public sealed class StatementFaultInterceptor : DbCommandInterceptor
             _injector.Receipts.Add(command.Parameters[0].Value);
         }
 
-        _injector.ThrowIfFailingAt(command.CommandText);
+        _injector.ThrowIfFailingAt(command);
 
         return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
     }

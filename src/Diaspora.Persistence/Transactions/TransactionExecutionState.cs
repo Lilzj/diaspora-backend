@@ -11,8 +11,8 @@ namespace Diaspora.Persistence.Transactions;
 /// <list type="bullet">
 /// <item>
 /// <see cref="ReceiptId"/> is new for every attempt, and verification asks about the last one: "did
-/// <em>this</em> transaction commit". An attempt that reached its commit is not followed by another
-/// that writes, so there is no earlier one to ask about.
+/// <em>this</em> transaction commit". An earlier one was asked about when it failed, before the next
+/// began.
 /// </item>
 /// <item>
 /// <see cref="Result"/> is captured before the commit is attempted. If the commit turns out to
