@@ -22,6 +22,9 @@ namespace Diaspora.IntegrationTests.Common;
 /// </summary>
 public sealed class PostgresWebApplicationFactory : FinancialMovementWebApplicationFactory
 {
+    /// <summary>Ends a connection when a test asks for it, and does nothing otherwise.</summary>
+    public ConnectionEnder Connections { get; } = new();
+
     /// <summary>The sequence Identity's erasure draws from exists here, so the real erasure runs.</summary>
     protected override bool RecordsAccountErasure => false;
 
@@ -43,7 +46,8 @@ public sealed class PostgresWebApplicationFactory : FinancialMovementWebApplicat
                 {
                     npgsql.MigrationsAssembly(typeof(DiasporaDbContext).Assembly.FullName);
                     npgsql.EnableRetryOnFailure(3);
-                }));
+                })
+                .AddInterceptors(Connections));
         });
     }
 }

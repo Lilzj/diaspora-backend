@@ -240,16 +240,26 @@ public sealed class GlobalExceptionHandlingMiddleware
                  "Service unavailable",
                  "A dependent service is currently unavailable."),
 
-            // B1.0.2. A transient database failure the platform declined to replay, because
-            // replaying would have run against a change tracker that no longer held the work.
-            // Nothing was committed, so 503 rather than 500: the honest instruction to the caller
-            // is "this did not happen, try again", and a 500 would invite them to assume otherwise.
+            // The connection was lost at the commit itself, and nobody knows whether it arrived.
+            // "Try again" would have the write done twice where it did.
+            TransientTransactionFailureException { MayHaveBeenSaved: true } =>
+                ((int)HttpStatusCode.ServiceUnavailable,
+                 PlatformErrorCodes.ServiceUnavailable,
+                 "Service unavailable",
+                 "The connection was lost at the last moment, so it is not certain whether this was " +
+                 "saved. Please check before you try again."),
+
+            // B1.0.2. A transient failure the platform declined to replay, because the work had
+            // begun and would not have been the same a second time. Nothing was committed, so 503
+            // rather than 500: the honest instruction to the caller is "this did not happen, try
+            // again", and a 500 would invite them to assume otherwise. "Saved", and not "changed":
+            // what the work had asked of a payment provider by then may have been done.
             TransientTransactionFailureException =>
                 ((int)HttpStatusCode.ServiceUnavailable,
                  PlatformErrorCodes.ServiceUnavailable,
                  "Service unavailable",
-                 "The write could not be completed because of a transient database failure. " +
-                 "Nothing was changed; please try again."),
+                 "This could not be completed because of a temporary failure, and nothing was " +
+                 "saved. Please try again."),
 
             // BBL-001. Thrown in 108 places across Financial, Trust and Recommendations, and
             // mapped nowhere until now, so a domain invariant its handler did not catch came back

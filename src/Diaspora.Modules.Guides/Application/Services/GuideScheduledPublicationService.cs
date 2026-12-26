@@ -16,11 +16,9 @@ namespace Diaspora.Modules.Guides.Application.Services;
 /// arrives — one definition of what publication writes, however it is triggered.
 /// </para>
 /// <para>
-/// Each guide is its own unit: publish, snapshot the version, save, and only then move on. A
-/// guide that fails — deleted since scheduling, no longer publishable — is logged and skipped,
-/// because one author's broken draft must not hold up everyone scheduled behind them. The
-/// batch is bounded, so a backlog after downtime is worked through rather than swallowed
-/// whole.
+/// Each guide is its own unit: publish, snapshot the version, save. The hosted publisher gives each of
+/// them a scope of its own, and goes on when one fails. The batch is bounded, so a backlog after
+/// downtime is worked through rather than swallowed whole.
 /// </para>
 /// </summary>
 internal sealed class GuideScheduledPublicationService
@@ -48,46 +46,23 @@ internal sealed class GuideScheduledPublicationService
         _logger = logger;
     }
 
-    /// <summary>Publishes everything due. Returns how many guides were published.</summary>
-    public async Task<int> RunOnceAsync(int batchSize, CancellationToken cancellationToken = default)
+    /// <summary>The guides whose instant has passed, the longest overdue first.</summary>
+    public Task<IReadOnlyList<GuideId>> ListDueAsync(
+        int batchSize, CancellationToken cancellationToken = default) =>
+        _guides.ListScheduledDueAsync(_clock.UtcNow, batchSize, cancellationToken);
+
+    /// <summary>Publishes one of them, unless it is not due any more. Says whether it was published.</summary>
+    public async Task<bool> PublishAsync(GuideId guideId, CancellationToken cancellationToken = default)
     {
         var now = _clock.UtcNow;
-        var due = await _guides.GetScheduledDueAsync(now, batchSize, cancellationToken);
+        var guide = await _guides.GetAsync(guideId, cancellationToken);
 
-        var published = 0;
-
-        foreach (var guide in due)
+        // Published by hand, called off, moved or deleted since the list was read.
+        if (guide?.ScheduledPublishAt is not { } due || due > now)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            try
-            {
-                if (await PublishAsync(guide, now, cancellationToken))
-                {
-                    published++;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-#pragma warning disable CA1031 // One broken draft must not hold up everyone scheduled behind it.
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "Scheduled publication of guide {GuideId} failed. It will be retried next pass.",
-                    guide.Id.Value);
-            }
-#pragma warning restore CA1031
+            return false;
         }
 
-        return published;
-    }
-
-    private async Task<bool> PublishAsync(
-        Guide guide, DateTimeOffset now, CancellationToken cancellationToken)
-    {
         // The snapshot is taken after Publish so the version records the reading time the
         // publication computed — the same order the manual publish handler will use.
         var publishedResult = guide.Publish(now);
@@ -135,9 +110,7 @@ internal sealed class GuideScheduledPublicationService
 
         await _versions.AddAsync(version.Value, cancellationToken);
 
-        // Saved per guide, deliberately: a failure on the ninth guide must not roll back the
-        // eight already published, and the outbox dispatches each guide's events with its own
-        // committed write.
+        // The outbox dispatches the guide's events with its own committed write.
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         GuideTelemetry.GuidesPublished.Add(1);
