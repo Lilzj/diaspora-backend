@@ -335,6 +335,11 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
     /// Mapped onto the finer model as "every channel at once", so the current client keeps working
     /// unchanged while a later one can address channels individually.
     /// </para>
+    /// <para>
+    /// Switching one on while email is on asks for its emails too, and so ends an unsubscribe. The general push
+    /// switch is not copied into it: until 24 Dec 2026 a kind switched on while push was off stayed silent on
+    /// the phone after push was on again.
+    /// </para>
     /// </summary>
     public Result SetCategoryEnabled(string categoryKey, bool isEnabled)
     {
@@ -345,7 +350,7 @@ public sealed class NotificationPreference : AggregateRoot<NotificationPreferenc
         return SetCategory(CategoryPreference.Create(
             categoryKey,
             inApp: isEnabled,
-            push: isEnabled && IsChannelEnabled(NotificationChannelKind.Push),
+            push: isEnabled,
             email: isEnabled && IsChannelEnabled(NotificationChannelKind.Email),
             useDigest: current.UseDigest,
             isMuted: !isEnabled));

@@ -220,7 +220,12 @@ public sealed class HousingIntegrationEventRelay
                 CountryCode = listing?.Location.CountryCode ?? string.Empty,
                 NeighborhoodAreaId = listing?.Location.NeighborhoodAreaId,
                 TimeToLetDays = domainEvent.TimeToLet?.TotalDays,
-                OccupiedAt = domainEvent.OccupiedAt
+                OccupiedAt = domainEvent.OccupiedAt,
+                Title = listing?.Title.Value,
+                RegionName = listing?.Location.RegionName,
+                CityName = listing?.Location.CityName,
+                NeighborhoodName = listing?.Location.NeighborhoodName,
+                IsListedPublicly = listing?.IsDiscoverable ?? false
             },
             cancellationToken);
     }

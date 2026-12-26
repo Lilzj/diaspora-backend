@@ -4,7 +4,7 @@ using Diaspora.SharedKernel.Primitives;
 namespace Diaspora.Modules.Trust.Domain.Events;
 
 /// <summary>
-/// Domain events raised by the verification aggregate.
+/// What the domain events of the verification aggregate say about their check.
 /// <para>
 /// These are in-process facts, dispatched by the platform's
 /// <c>IDomainEventDispatcher</c> after the aggregate is saved. They are deliberately
@@ -14,6 +14,21 @@ namespace Diaspora.Modules.Trust.Domain.Events;
 /// which is what lets the outbound contract stay frozen while the domain keeps moving.
 /// </para>
 /// </summary>
+public interface IVerificationNews
+{
+    VerificationRequestId RequestId { get; }
+
+    UserId UserId { get; }
+
+    VerificationType Type { get; }
+
+    /// <summary>The country it is about, for a check that names one.</summary>
+    string? TargetCountry { get; }
+
+    DateTimeOffset At { get; }
+}
+
+/// <summary>Raised when a check is sent, and again when the person answers its reviewer.</summary>
 /// <param name="IsAnswer">
 /// Whether the check was already there, and this is the person answering its reviewer (23 Dec 2026). Their account
 /// moved when they first asked, and may have moved on since.
@@ -26,7 +41,7 @@ public sealed record VerificationSubmittedDomainEvent(
     string? ResidenceCountry,
     string? TargetCountry,
     DateTimeOffset At,
-    bool IsAnswer = false) : DomainEvent;
+    bool IsAnswer = false) : DomainEvent, IVerificationNews;
 
 /// <summary>Raised on every legal status move, including ones with a richer event beside them.</summary>
 public sealed record VerificationStatusChangedDomainEvent(
@@ -43,8 +58,9 @@ public sealed record VerificationApprovedDomainEvent(
     UserId UserId,
     VerificationType Type,
     string? TargetCountry,
+    Guid? SubjectId,
     DateTimeOffset? ExpiresAt,
-    DateTimeOffset At) : DomainEvent;
+    DateTimeOffset At) : DomainEvent, IVerificationNews;
 
 /// <summary>
 /// Raised when a reviewer approves part of a claim, which gives the member nothing until the rest is approved.
@@ -55,8 +71,9 @@ public sealed record VerificationPartiallyApprovedDomainEvent(
     UserId UserId,
     VerificationType Type,
     string? TargetCountry,
+    Guid? SubjectId,
     string Details,
-    DateTimeOffset At) : DomainEvent;
+    DateTimeOffset At) : DomainEvent, IVerificationNews;
 
 /// <summary>
 /// Raised when a verification is refused, by a reviewer or by a rule.
@@ -71,9 +88,10 @@ public sealed record VerificationRejectedDomainEvent(
     UserId UserId,
     VerificationType Type,
     string? TargetCountry,
+    Guid? SubjectId,
     VerificationRejectionReason Reason,
     string? Details,
-    DateTimeOffset At) : DomainEvent;
+    DateTimeOffset At) : DomainEvent, IVerificationNews;
 
 public sealed record VerificationMoreInformationRequestedDomainEvent(
     VerificationRequestId RequestId,
@@ -91,7 +109,8 @@ public sealed record VerificationExpiredDomainEvent(
     UserId UserId,
     VerificationType Type,
     string? TargetCountry,
-    DateTimeOffset At) : DomainEvent;
+    Guid? SubjectId,
+    DateTimeOffset At) : DomainEvent, IVerificationNews;
 
 /// <summary>
 /// Raised when an approved verification is withdrawn for cause.
@@ -103,6 +122,7 @@ public sealed record VerificationRevokedDomainEvent(
     UserId UserId,
     VerificationType Type,
     string? TargetCountry,
+    Guid? SubjectId,
     bool Partial,
     string Reason,
-    DateTimeOffset At) : DomainEvent;
+    DateTimeOffset At) : DomainEvent, IVerificationNews;

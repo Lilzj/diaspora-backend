@@ -1,7 +1,6 @@
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Enums;
-using Diaspora.Modules.Financial.Domain.Placements;
-using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Logging;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 
@@ -10,13 +9,8 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Subjects;
 /// <summary>Ends placements over a cancelled community event.</summary>
 public sealed class EventCancelledConsumer : SubjectRetirementConsumer<EventCancelledIntegrationEvent>
 {
-    public EventCancelledConsumer(
-        IPlacementRepository placements,
-        IPlacementFacts placementFacts,
-        IUnitOfWork unitOfWork,
-        IClock clock,
-        ILogger<EventCancelledConsumer> logger)
-        : base(placements, placementFacts, unitOfWork, clock, logger)
+    public EventCancelledConsumer(PlacementSettlement settlement, IUnitOfWork unitOfWork, ILogger<EventCancelledConsumer> logger)
+        : base(settlement, unitOfWork, logger)
     {
     }
 

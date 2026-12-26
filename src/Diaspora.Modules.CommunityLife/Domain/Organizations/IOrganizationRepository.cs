@@ -62,7 +62,7 @@ public interface IOrganizationRepository
         IReadOnlyCollection<OrganizationId> among,
         CancellationToken cancellationToken = default);
 
-    /// <summary>The organization holding a Trust case. How an outcome finds its subject.</summary>
+    /// <summary>The organization whose mark names this case, for a message from before 24 Dec 2026, which does not name the organization.</summary>
     Task<Organization?> FindByVerificationAsync(
         Guid verificationId, CancellationToken cancellationToken = default);
 

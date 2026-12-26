@@ -1,3 +1,4 @@
+using Diaspora.Modules.Housing.Domain;
 using Diaspora.Modules.Housing.Domain.Enums;
 using Diaspora.Modules.Housing.Domain.Errors;
 using Diaspora.Modules.Housing.Domain.Events;
@@ -109,33 +110,101 @@ public sealed class HousingVerificationDecisionTests
     }
 
     /// <summary>
-    /// Trust approved it before they asked (24 Dec 2026). The mark keeps that date, so that its withdrawal is never taken
-    /// for an older decision. The change is dated now: a notice that is as old as the check would have run out unread.
+    /// The check that stands may have been approved long before the page hears of it (24 Dec 2026). The mark keeps Trust's
+    /// date, so that its withdrawal is never taken for an older decision. The change is dated now: a notice that is as old
+    /// as the check would have run out unread.
     /// </summary>
-    [Fact]
-    public void A_check_passed_earlier_is_dated_by_trust_and_announced_as_of_now()
+    [Theory]
+    [InlineData(Landlord)]
+    [InlineData(Property)]
+    public void A_check_passed_earlier_is_dated_by_trust_and_announced_as_of_now(string kind)
     {
-        var landlord = HousingFixtures.Landlord();
-        var check = Guid.NewGuid();
+        var subject = AskedAbout(kind, out var check);
         var passed = Asked.AddMonths(-8);
 
-        landlord.ApplyStandingVerification(check, "Identity", passed, Asked);
-        landlord.ApplyStandingVerification(check, "Identity", passed, Asked.AddDays(1));
+        subject.Page.ApplyStandingVerification(check, "Identity", passed, Asked);
+        subject.Page.ApplyStandingVerification(check, "Identity", passed, Asked.AddDays(1));
 
-        landlord.TrustMark.Should().Be(
+        subject.Mark().Should().Be(
             HousingTrustMark.FromOutcome(HousingVerificationState.Verified, check, "Identity", passed, null));
-        landlord.DomainEvents.OfType<HousingVerificationChangedDomainEvent>()
-            .Should().ContainSingle("asking again is no news").Which.ChangedAt.Should().Be(Asked);
+        subject.Announced().Should().ContainSingle("asking again is no news").Which.ChangedAt.Should().Be(Asked);
+    }
+
+    // ── A page with a badge is checked again (24 Dec 2026) ───────────────────────────────────
+
+    /// <summary>The owner decided so: the check that gave the badge still stands.</summary>
+    [Theory]
+    [InlineData(Landlord)]
+    [InlineData(Property)]
+    public void It_keeps_its_badge_while_another_check_is_open(string kind)
+    {
+        var subject = Verified(kind);
+        var (mark, modified) = (subject.Mark(), subject.Modified());
+        var second = Guid.NewGuid();
+
+        subject.Ask(second).IsSuccess.Should().BeTrue();
+
+        subject.Mark().Should().Be(mark);
+        subject.Modified().Should().Be(modified, "readers are sent this time, and nothing they see has changed");
+        subject.AskWhileItIsOpen(second).Error.Should().Be(HousingErrors.VerificationAlreadyPending);
+    }
+
+    [Theory]
+    [InlineData(Landlord)]
+    [InlineData(Property)]
+    public void Its_badge_moves_to_the_check_that_is_left_without_a_word(string kind)
+    {
+        var subject = Verified(kind);
+        var left = Guid.NewGuid();
+        var announced = subject.Announced().Count();
+
+        subject.Page.ApplyStandingVerification(left, "Business", Decided.AddDays(1), Decided.AddDays(9));
+
+        subject.Mark().Should().Be(HousingTrustMark.FromOutcome(
+            HousingVerificationState.Verified, left, "Business", Decided.AddDays(1), null));
+        subject.Announced().Should().HaveCount(announced, "a reader sees the same badge");
+    }
+
+    /// <summary>Trust opens a case only when the last one has its answer, so this news is older, whatever its date.</summary>
+    [Theory]
+    [InlineData(Landlord)]
+    [InlineData(Property)]
+    public void News_of_an_earlier_check_does_not_end_the_wait_for_this_one(string kind)
+    {
+        var subject = AskedAbout(kind, out var verification);
+
+        subject.Decide(HousingVerificationState.Rejected, Guid.NewGuid(), Decided);
+
+        subject.Mark().Should().Be(HousingTrustMark.Submitted(verification, Asked));
     }
 
     // ── The two subjects ─────────────────────────────────────────────────────────────────────
 
+    /// <param name="Page">The page itself.</param>
+    /// <param name="Modified">When it was last edited.</param>
+    /// <param name="Ask">Records an ask that opened this case.</param>
+    /// <param name="AskWhileItIsOpen">Records an ask that Trust answered with this case, which was open already.</param>
+    /// <param name="Announced">Every change of its badge that was announced.</param>
     private sealed record Subject(
-        Func<HousingTrustMark> Mark,
+        ICheckedPage Page,
         Func<DateTimeOffset?> Modified,
         Func<Guid, Result> Ask,
-        Action<HousingVerificationState, Guid, DateTimeOffset> Decide,
-        Func<IEnumerable<HousingVerificationChangedDomainEvent>> Announced);
+        Func<Guid, Result> AskWhileItIsOpen,
+        Func<IEnumerable<HousingVerificationChangedDomainEvent>> Announced)
+    {
+        public HousingTrustMark Mark() => Page.TrustMark;
+
+        public void Decide(HousingVerificationState state, Guid verification, DateTimeOffset at) =>
+            Page.ApplyVerificationOutcome(state, verification, "Business", null, at);
+    }
+
+    private static Subject Verified(string kind)
+    {
+        var subject = AskedAbout(kind, out var verification);
+        subject.Decide(HousingVerificationState.Verified, verification, Decided);
+
+        return subject;
+    }
 
     private static Subject AskedAbout(string kind, out Guid verification)
     {
@@ -151,10 +220,10 @@ public sealed class HousingVerificationDecisionTests
         var landlord = HousingFixtures.Landlord(LandlordKind.EstateAgent);
 
         return new Subject(
-            () => landlord.TrustMark,
+            landlord,
             () => landlord.ModifiedAt,
             verification => landlord.SubmitForVerification(verification, landlord.OwnerUserId, Asked),
-            (state, verification, at) => landlord.ApplyVerificationOutcome(state, verification, "Business", null, at),
+            verification => landlord.SubmitForVerification(verification, landlord.OwnerUserId, Asked, isDuplicate: true),
             () => landlord.DomainEvents.OfType<HousingVerificationChangedDomainEvent>());
     }
 
@@ -163,10 +232,11 @@ public sealed class HousingVerificationDecisionTests
         var listing = HousingFixtures.PublishedListing();
 
         return new Subject(
-            () => listing.TrustMark,
+            listing,
             () => listing.ModifiedAt,
             verification => listing.SubmitForVerification(verification, HousingFixtures.NewUserId(), Asked),
-            (state, verification, at) => listing.ApplyVerificationOutcome(state, verification, "Business", null, at),
+            verification => listing.SubmitForVerification(
+                verification, HousingFixtures.NewUserId(), Asked, isDuplicate: true),
             () => listing.DomainEvents.OfType<HousingVerificationChangedDomainEvent>());
     }
 }

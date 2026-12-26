@@ -64,7 +64,10 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
 
     public int NewMatchCount { get; private set; }
 
-    /// <summary>The automation this search's alert is delivered by, when the member made one.</summary>
+    /// <summary>
+    /// The automation this search's alert is delivered by. Nothing sets it: a search tells its member by itself, and
+    /// an automation that looks for something new does its own looking (<c>SavedSearchTriggers</c>).
+    /// </summary>
     public AutomationId? AutomationId { get; private set; }
 
     public int Revision { get; private set; }
@@ -132,19 +135,18 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
         Revision++;
     }
 
-    public void LinkAutomation(AutomationId automationId, DateTimeOffset now)
-    {
-        AutomationId = automationId;
-        UpdatedAt = now;
-        Revision++;
-    }
-
     public void RecordMatch(DateTimeOffset at)
     {
         LastMatchedAt = at;
         NewMatchCount++;
         Revision++;
     }
+
+    /// <summary>
+    /// Something it found is gone, which is not another match. The search is saved with its record all the same, so
+    /// that one deleted in the meantime keeps none.
+    /// </summary>
+    public void RecordGone() => Revision++;
 
     public IReadOnlyList<string> WatchForList() =>
         string.IsNullOrWhiteSpace(WatchFor)
@@ -179,21 +181,37 @@ public sealed class SavedSearch : AggregateRoot<SavedSearchId>
 /// later would notify again — so the barrier is a durable row with a unique index on
 /// <c>(SavedSearchId, MatchedItemId)</c> and the insert is what fails, not a prior read.
 /// </para>
+/// <para>
+/// <b>An automation on <c>savedSearch.newMatch</c> or <c>savedSearch.availabilityChanged</c> has its own
+/// rows</b> (24 Dec 2026), under its own id: see <see cref="FinderId"/>. Its run history cannot be the
+/// barrier. Runs are kept for ninety days, and a home comes back on offer after a tenancy.
+/// </para>
 /// </summary>
 public sealed class SavedSearchMatch : Entity<Guid>
 {
+    /// <summary>It came up, and the search found it.</summary>
+    public const string Found = "newMatch";
+
+    /// <summary>It was found, and is gone.</summary>
+    public const string Gone = "availabilityChange";
+
     private SavedSearchMatch() { }
 
     private SavedSearchMatch(Guid id) : base(id) { }
 
+    /// <summary>The search that found it, or the automation that did.</summary>
     public SavedSearchId SavedSearchId { get; private set; } = null!;
 
     /// <summary>The published item's own identifier, as the publishing module names it.</summary>
     public Guid MatchedItemId { get; private set; }
 
-    /// <summary>Which change produced it — <c>newMatch</c>, <c>availabilityChange</c>.</summary>
+    /// <summary>
+    /// What was last kept about it: <see cref="Found"/> or <see cref="Gone"/>. A saved search's row goes from one
+    /// to the other and never back, so each is said once.
+    /// </summary>
     public string Change { get; private set; } = string.Empty;
 
+    /// <summary>When the row was made. For a saved search that is when it found the item.</summary>
     public DateTimeOffset MatchedAt { get; private set; }
 
     /// <summary>
@@ -211,6 +229,16 @@ public sealed class SavedSearchMatch : Entity<Guid>
             Change = change,
             MatchedAt = at
         };
+
+    /// <summary>What an automation's rows are filed under.</summary>
+    public static SavedSearchId FinderId(AutomationId automationId)
+    {
+        ArgumentNullException.ThrowIfNull(automationId);
+
+        return SavedSearchId.From(automationId.Value);
+    }
+
+    public void RecordGone() => Change = Gone;
 
     public void MarkNotified() => Notified = true;
 }

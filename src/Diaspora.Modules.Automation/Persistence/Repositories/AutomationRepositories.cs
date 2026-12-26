@@ -100,6 +100,29 @@ public sealed class AutomationRepository : IAutomationRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<AutomationWatch>> ListWatchesAsync(
+        string triggerKey, CancellationToken cancellationToken = default) =>
+        await Automations
+            .Where(row => row.TriggerKey == triggerKey && row.Status == AutomationStatus.Active)
+            .Select(row => new AutomationWatch(row.Id, row.OwnerId, row.TriggerParameters))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<AutomationDefinition>> ListWithRulesAsync(
+        IReadOnlyCollection<AutomationId> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var wanted = ids.ToList();
+
+        return await Automations
+            .AsNoTracking()
+            .Include(row => row.Conditions)
+            .Include(row => row.Actions)
+            .AsSplitQuery()
+            .Where(row => wanted.Contains(row.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<CursorPagedResult<AutomationDefinition>> ListAsync(
         AutomationOwnerKind? ownerKind,
         Guid? ownerId,
@@ -259,9 +282,11 @@ public sealed class AutomationRunRepository : IAutomationRunRepository
         AutomationId automationId,
         string triggerEventId,
         CancellationToken cancellationToken = default) =>
-        Runs.FirstOrDefaultAsync(
-            row => row.AutomationId == automationId && row.TriggerEventId == triggerEventId,
-            cancellationToken);
+        Runs
+            .Include(row => row.ActionOutcomes)
+            .FirstOrDefaultAsync(
+                row => row.AutomationId == automationId && row.TriggerEventId == triggerEventId,
+                cancellationToken);
 
     public Task<AutomationRun?> FindForPendingActionAsync(
         AutomationRunId runId, CancellationToken cancellationToken = default) =>
@@ -502,14 +527,34 @@ public sealed class AutomationRunRepository : IAutomationRunRepository
     /// thirty seconds, so bounded batches converge without ever being the longest transaction on the
     /// connection.
     /// </para>
+    /// <para>
+    /// <b>A run that asked for a reminder stays until that reminder has gone.</b> Nothing else says that an
+    /// automation set it, so without its run it would pass for one the member set by hand, and it would still
+    /// come after they stopped going. An event can be further off than the horizon is long.
+    /// </para>
     /// </summary>
     public async Task<int> DeleteOlderThanAsync(
         DateTimeOffset cutoff, CancellationToken cancellationToken = default)
     {
         const int BatchSize = 500;
 
+        // A run starts a moment before the reminder it sets, so none that old asked for one newer than this.
+        var newest = cutoff.AddDays(1);
+
+        var waiting = await _dbContext.Set<AutomationReminder>()
+            .AsNoTracking()
+            .Where(row =>
+                row.CreatedAt < newest &&
+                (row.State == AutomationReminderState.Configured ||
+                 row.State == AutomationReminderState.Scheduled))
+            .ToListAsync(cancellationToken);
+
+        var names = waiting.Select(reminder => reminder.NameInHistory()).ToList();
+
         var expired = await Runs
             .Where(row => row.StartedAt < cutoff)
+            .Where(row => !row.ActionOutcomes.Any(outcome =>
+                outcome.ResultKind == AutomationReminder.KindInHistory && names.Contains(outcome.ResultId!)))
             .OrderBy(row => row.StartedAt)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
@@ -614,6 +659,10 @@ public sealed class AutomationSubjectHorizonRepository : IAutomationSubjectHoriz
 
     private DbSet<AutomationSubjectHorizon> Horizons => _dbContext.Set<AutomationSubjectHorizon>();
 
+    public Task<AutomationSubjectHorizon?> GetAsync(
+        AutomationSubjectHorizonId id, CancellationToken cancellationToken = default) =>
+        Horizons.FirstOrDefaultAsync(row => row.Id == id, cancellationToken);
+
     public Task<AutomationSubjectHorizon?> FindAsync(
         string triggerKey, Guid subjectId, CancellationToken cancellationToken = default) =>
         Horizons.FirstOrDefaultAsync(
@@ -717,14 +766,69 @@ public sealed class AutomationReminderRepository : IAutomationReminderRepository
             .OrderBy(row => row.OffsetMinutes)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<AutomationReminder>> ListPendingBySubjectAsync(
+    public async Task<IReadOnlyList<AutomationReminder>> ListOpenBySubjectAsync(
         Guid subjectId, CancellationToken cancellationToken = default) =>
         await Reminders
             .Where(row =>
                 row.SubjectId == subjectId &&
                 (row.State == AutomationReminderState.Configured ||
+                 row.State == AutomationReminderState.Scheduled ||
+                 (row.State == AutomationReminderState.Cancelled &&
+                  (row.FailureReason == AutomationReminder.SubjectWentAway ||
+                   row.FailureReason == AutomationReminder.DateCameTooNear))))
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<AutomationReminder>> ListPendingForMemberAsync(
+        UserId memberId, CancellationToken cancellationToken = default) =>
+        await Reminders
+            .Where(row =>
+                row.MemberId == memberId &&
+                (row.State == AutomationReminderState.Configured ||
                  row.State == AutomationReminderState.Scheduled))
             .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// Reads the history of the members whose reminders these are, and no more of it: a run is found by its
+    /// owner, and nothing finds one by what it produced.
+    /// </summary>
+    public async Task<IReadOnlyList<AutomationReminderAsk>> ListAsksAsync(
+        IReadOnlyCollection<AutomationReminder> reminders, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(reminders);
+
+        if (reminders.Count == 0)
+        {
+            return [];
+        }
+
+        var named = reminders.ToDictionary(reminder => reminder.NameInHistory(), reminder => reminder.Id);
+        var names = named.Keys.ToList();
+        var owners = reminders.Select(reminder => reminder.MemberId.Value).Distinct().ToList();
+
+        var asks = await (
+                from run in _dbContext.Set<AutomationRun>()
+                where owners.Contains(run.OwnerId)
+                join outcome in _dbContext.Set<AutomationRunActionOutcome>() on run.Id equals outcome.RunId
+                where outcome.ResultKind == AutomationReminder.KindInHistory && names.Contains(outcome.ResultId!)
+                join automation in _dbContext.Set<AutomationDefinition>()
+                    on run.AutomationId equals automation.Id into still
+                from automation in still.DefaultIfEmpty()
+                select new
+                {
+                    Name = outcome.ResultId!,
+                    run.AutomationId,
+                    IsOn = automation != null && automation.Status == AutomationStatus.Active,
+                    SetIt = outcome.Status == AutomationActionOutcomeStatus.Succeeded,
+                    run.TriggeredAt
+                })
+            .ToListAsync(cancellationToken);
+
+        return
+        [
+            .. asks.Select(ask => new AutomationReminderAsk(
+                named[ask.Name], ask.AutomationId, ask.IsOn, ask.SetIt, ask.TriggeredAt))
+        ];
+    }
 
     public async Task<IReadOnlyList<AutomationReminder>> ListDueAsync(
         DateTimeOffset asOf, int limit, CancellationToken cancellationToken = default) =>
@@ -799,6 +903,67 @@ public sealed class SavedSearchRepository : ISavedSearchRepository
         Matches.AnyAsync(
             row => row.SavedSearchId == savedSearchId && row.MatchedItemId == matchedItemId,
             cancellationToken);
+
+    public async Task<IReadOnlyList<SavedSearchMatch>> ListMatchesAsync(
+        IReadOnlyCollection<SavedSearchId> finderIds,
+        Guid matchedItemId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(finderIds);
+
+        var finders = finderIds.ToList();
+
+        return finders.Count == 0
+            ? []
+            : await Matches
+                .AsTracking()
+                .Where(row => finders.Contains(row.SavedSearchId) && row.MatchedItemId == matchedItemId)
+                .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// By way of what each member has, because a match is looked up by whatever found it and not by the item.
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> ListFoundForAsync(
+        Guid matchedItemId,
+        IReadOnlyCollection<Guid> memberIds,
+        string findingTrigger,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(memberIds);
+
+        if (memberIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ownerIds = memberIds.ToList();
+        var members = ownerIds.Select(UserId.From).ToList();
+
+        var searches = await Searches
+            .Where(row => members.Contains(row.MemberId))
+            .Select(row => new { row.Id, row.MemberId })
+            .ToListAsync(cancellationToken);
+
+        var automations = await _dbContext.Set<AutomationDefinition>()
+            .Where(row => ownerIds.Contains(row.OwnerId) && row.TriggerKey == findingTrigger)
+            .Select(row => new { row.Id, row.OwnerId })
+            .ToListAsync(cancellationToken);
+
+        var owners = searches
+            .Select(row => (Finder: row.Id, Member: row.MemberId.Value))
+            .Concat(automations.Select(row => (Finder: SavedSearchMatch.FinderId(row.Id), Member: row.OwnerId)))
+            .ToDictionary(row => row.Finder, row => row.Member);
+
+        return (await ListMatchesAsync(owners.Keys, matchedItemId, cancellationToken))
+            .Select(match => owners[match.SavedSearchId])
+            .ToHashSet();
+    }
+
+    public async Task RemoveMatchesAsync(SavedSearchId finderId, CancellationToken cancellationToken = default) =>
+        Matches.RemoveRange(await Matches
+            .Where(row => row.SavedSearchId == finderId)
+            .ToListAsync(cancellationToken));
 
     public void Add(SavedSearch savedSearch) => Searches.Add(savedSearch);
 

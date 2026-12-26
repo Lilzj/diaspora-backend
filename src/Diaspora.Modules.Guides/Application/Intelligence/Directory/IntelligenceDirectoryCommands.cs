@@ -40,7 +40,7 @@ public sealed record UpdateEmbassyCommand : ICommand<EmbassyResponse>
 [Auditable]
 [Transactional(Reason =
     "The submission opens a Trust case and the case identifier is then stored on the mission. " +
-    "Losing the second write means every decision Trust returns has nowhere to land.")]
+    "Losing the second write means the next ask is not told that this one is still open.")]
 public sealed record SubmitEmbassyVerificationCommand : ICommand<EmbassyResponse>
 {
     public required Guid EmbassyId { get; init; }

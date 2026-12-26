@@ -9,9 +9,8 @@ namespace Diaspora.Modules.Guides.Extensibility.Intelligence;
 /// single inbound projection is that there is exactly one.
 /// </para>
 /// <para>
-/// The case identifier is the only thing that has to come back, and it has to: without it, the
-/// decision Trust eventually publishes has nothing to correlate against. B8 shipped without storing
-/// the equivalent and every approval landed nowhere.
+/// The case identifier is the only thing that has to come back, and it has to: it tells a claim that is
+/// still open from a new one.
 /// </para>
 /// </summary>
 public sealed record AuthorityVerificationOutcome
@@ -22,7 +21,7 @@ public sealed record AuthorityVerificationOutcome
         IsAnswer = isAnswer;
     }
 
-    /// <summary>The case a reviewer will work. Stored on the subject, correlated on inbound.</summary>
+    /// <summary>The case a reviewer will work. Stored on the subject.</summary>
     public Guid CaseId { get; }
 
     /// <summary>Whether the claim answered the reviewer of that case, who had asked for more (23 Dec 2026).</summary>

@@ -7,6 +7,7 @@ using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Series;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using Diaspora.Platform.Services.Abstractions;
@@ -35,6 +36,7 @@ public sealed class UpdateOccurrenceCommandHandler
 
     private readonly ICommunityEventRepository _events;
     private readonly IEventSeriesRepository _series;
+    private readonly EventCancellationService _cancellations;
     private readonly IUnitOfWork _unitOfWork;
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly IClock _clock;
@@ -42,12 +44,14 @@ public sealed class UpdateOccurrenceCommandHandler
     public UpdateOccurrenceCommandHandler(
         ICommunityEventRepository events,
         IEventSeriesRepository series,
+        EventCancellationService cancellations,
         IUnitOfWork unitOfWork,
         CommunityLifeAuthorizationService authorization,
         IClock clock)
     {
         _events = events;
         _series = series;
+        _cancellations = cancellations;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
         _clock = clock;
@@ -84,14 +88,14 @@ public sealed class UpdateOccurrenceCommandHandler
 
         var now = _clock.UtcNow;
 
-        // The generated date, before anything moves. Read from the occurrence's original start when
-        // it has already been moved once, because that — not where it currently sits — is the date
-        // the rule holds.
-        var generatedDate = series.Schedule.ToLocalDate(
-            occurrence.OriginalStartsAt ?? occurrence.Schedule.StartsAt);
+        // The generated date, before anything moves: where it currently sits is not the date the rule
+        // holds once it has been moved.
+        var generatedDate = OccurrenceDay.Of(occurrence);
 
-        var applied = string.Equals(
-            command.Request.Status?.Trim(), CancelledStatus, StringComparison.OrdinalIgnoreCase)
+        var isCalledOff = string.Equals(
+            command.Request.Status?.Trim(), CancelledStatus, StringComparison.OrdinalIgnoreCase);
+
+        var applied = isCalledOff
             ? CancelOne(series, occurrence, command, generatedDate, caller.Value, now)
             : MoveOne(series, occurrence, command, generatedDate, caller.Value, now);
 
@@ -104,6 +108,11 @@ public sealed class UpdateOccurrenceCommandHandler
         _series.Update(series);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (isCalledOff)
+        {
+            await _cancellations.ReleaseAllAsync(occurrence.Id, _unitOfWork, now, cancellationToken);
+        }
 
         return Result.Success(
             EventSeriesMapper.ToOccurrence(

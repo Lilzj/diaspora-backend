@@ -6,10 +6,8 @@ namespace Diaspora.Modules.Guides.Domain.Intelligence;
 /// <summary>
 /// How the application layer reaches the register of issuing authorities.
 /// <para>
-/// <b><see cref="FindByVerificationCaseAsync"/> is the member that makes Trust integration work.</b>
-/// A decision arrives from Trust carrying its own case identifier and nothing this module chose, so
-/// the only way to find the authority it belongs to is to have stored that identifier and to be able
-/// to look it up. B8 shipped without the equivalent and every approval arrived with nowhere to land.
+/// <b><see cref="FindByVerificationCaseAsync"/> is for messages from before 24 Dec 2026.</b> A decision from
+/// Trust names its subject since then, so the authority is read by its own identifier, archived or not.
 /// </para>
 /// </summary>
 public interface IIssuingAuthorityRepository
@@ -32,7 +30,7 @@ public interface IIssuingAuthorityRepository
     Task<IReadOnlyDictionary<IssuingAuthorityId, IssuingAuthority>> GetByIdsAsync(
         IReadOnlyCollection<IssuingAuthorityId> ids, CancellationToken cancellationToken = default);
 
-    /// <summary>The authority a Trust decision belongs to, found by the case it opened.</summary>
+    /// <summary>The authority whose last submission opened this case.</summary>
     Task<IssuingAuthority?> FindByVerificationCaseAsync(
         Guid verificationCaseId, CancellationToken cancellationToken = default);
 

@@ -24,7 +24,10 @@ public sealed record OrganizationRequestWaitingIntegrationEvent : IntegrationEve
     /// <summary>How many people are waiting for an answer, the one who has just asked included.</summary>
     public required int WaitingCount { get; init; }
 
-    /// <summary>Whether this is news: nobody was waiting until now.</summary>
+    /// <summary>
+    /// Whether this is news: nobody was waiting until now, and it is not somebody asking again who has only
+    /// just taken a request back.
+    /// </summary>
     public required bool IsFirst { get; init; }
 
     public required DateTimeOffset RequestedAt { get; init; }

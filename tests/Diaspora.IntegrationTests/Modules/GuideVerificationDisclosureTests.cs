@@ -223,7 +223,7 @@ public sealed class GuideVerificationDisclosureTests : PooledIdentityTestBase
         return client;
     }
 
-    private static async Task<GuideResponse> PublishAsync(HttpClient author)
+    internal static async Task<GuideResponse> PublishAsync(HttpClient author)
     {
         var title = $"Renewing a passport in Abuja {Guid.NewGuid():N}";
 

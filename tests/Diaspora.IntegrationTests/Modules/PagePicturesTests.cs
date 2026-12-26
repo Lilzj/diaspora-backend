@@ -270,6 +270,32 @@ public sealed class PagePicturesTests : PageReadersTestBase
         (await OpensForAsync(shop, readers)).Should().Equal("the owner", "staff");
     }
 
+    /// <summary>What they agreed is theirs too: the page still opens for them, and what it shows with it.</summary>
+    [Theory]
+    [InlineData(Housing)]
+    [InlineData(Marketplace)]
+    public async Task The_pictures_of_what_was_put_away_open_for_whoever_dealt_with_it(string module)
+    {
+        var owner = await PersonAsync();
+        var dealt = await PersonAsync();
+        var isHome = module == Housing;
+        var id = isHome
+            ? await owner.PublishHomeAsync("Two rooms by the harbour")
+            : await owner.PublishListingAsync("A red bicycle");
+        var path = $"{module}/listings/{id}";
+        var page = new PicturedPage(
+            id, path, (await owner.GetAsync(path)).GetProperty("media")[0].GetProperty("mediaId").GetGuid());
+        Reader[] readers =
+            [new("whoever put it up", owner.Client), new("whoever dealt with them", dealt.Client), .. await OthersAsync()];
+
+        (await OpensForAsync(page, readers)).Should().Equal(NamesOf(readers), "it is public");
+
+        _ = isHome ? await dealt.AskToViewAsync(id) : await dealt.MakeOfferAsync(id);
+        await owner.DoAsync(page, "archive");
+
+        (await OpensForAsync(page, readers)).Should().Equal("whoever put it up", "whoever dealt with them", "staff");
+    }
+
     // ── What the page does not show ──────────────────────────────────────────────────────────
 
     /// <summary>Its page still opens for everybody, so this is about what the page shows and not about who reads it.</summary>

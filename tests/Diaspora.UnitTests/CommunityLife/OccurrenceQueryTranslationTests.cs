@@ -61,7 +61,7 @@ public sealed class OccurrenceQueryTranslationTests : IDisposable
     }
 
     /// <summary>
-    /// The occurrence page: series predicate, window, sequence cursor and ordering, all in SQL.
+    /// The occurrence page: series predicate, window, cursor and ordering, all in SQL.
     /// </summary>
     [Fact]
     public void The_occurrence_page_translates_entirely()
@@ -71,7 +71,8 @@ public sealed class OccurrenceQueryTranslationTests : IDisposable
         var seriesId = EventSeriesId.New();
         var from = Now;
         var to = Now.AddDays(90);
-        const int after = 3;
+        var startsAt = Now.AddDays(30);
+        const int sequence = 3;
 
         var sql = context.Set<CommunityEvent>()
             .AsNoTracking()
@@ -80,8 +81,11 @@ public sealed class OccurrenceQueryTranslationTests : IDisposable
                 && communityEvent.ModerationState != CommunityLifeModerationState.Hidden
                 && communityEvent.Schedule.EndsAt >= from
                 && communityEvent.Schedule.StartsAt <= to
-                && communityEvent.SeriesSequence > after)
-            .OrderBy(communityEvent => communityEvent.SeriesSequence)
+                && (communityEvent.Schedule.StartsAt > startsAt
+                    || (communityEvent.Schedule.StartsAt == startsAt
+                        && communityEvent.SeriesSequence > sequence)))
+            .OrderBy(communityEvent => communityEvent.Schedule.StartsAt)
+            .ThenBy(communityEvent => communityEvent.SeriesSequence)
             .Take(21)
             .ToQueryString();
 
@@ -96,7 +100,7 @@ public sealed class OccurrenceQueryTranslationTests : IDisposable
         sql.Should().Contain("ORDER BY");
         sql.Should().Contain("LIMIT");
 
-        // The cursor is an integer comparison, not a string one. That is what makes the occurrence
+        // The tie-break is an integer comparison, not a string one. That is what makes the occurrence
         // page immune to the value-converted-identifier problem every other page works around.
         sql.Should().Contain("\"SeriesSequence\" > ");
     }
@@ -111,29 +115,28 @@ public sealed class OccurrenceQueryTranslationTests : IDisposable
 
         var sql = context.Set<CommunityEvent>()
             .Where(communityEvent => communityEvent.SeriesId == seriesId
-                && communityEvent.SeriesSequence >= 1
                 && communityEvent.Schedule.StartsAt >= Now
                 && communityEvent.Status != EventStatus.Cancelled
                 && !communityEvent.IsSeriesException)
-            .OrderBy(communityEvent => communityEvent.SeriesSequence)
+            .OrderBy(communityEvent => communityEvent.Schedule.StartsAt)
             .ToQueryString();
 
         _output.WriteLine(sql);
 
         sql.Should().Contain("\"IsSeriesException\"");
-        sql.Should().Contain("\"SeriesSequence\"");
+        sql.Should().Contain("\"starts_at\"");
         sql.Should().NotContain("(SELECT", "the rewrite list is one scan of one index, not a join");
     }
 
     /// <summary>
-    /// The expansion idempotency read projects to integers and never materialises an aggregate.
+    /// The expansion idempotency read projects to a few columns and never materialises an aggregate.
     /// <para>
     /// It runs before every write pass, so a version of it that loaded rows would load a series'
     /// whole history to decide whether to add one date to it.
     /// </para>
     /// </summary>
     [Fact]
-    public void The_idempotency_read_projects_to_integers()
+    public void The_idempotency_read_projects_to_a_few_columns()
     {
         using var context = NewContext();
 
@@ -142,16 +145,21 @@ public sealed class OccurrenceQueryTranslationTests : IDisposable
         var sql = context.Set<CommunityEvent>()
             .AsNoTracking()
             .IgnoreQueryFilters()
-            .Where(communityEvent => communityEvent.SeriesId == seriesId
-                && communityEvent.SeriesSequence != null)
-            .Select(communityEvent => communityEvent.SeriesSequence!.Value)
+            .Where(communityEvent => communityEvent.SeriesId == seriesId)
+            .Select(communityEvent => new WrittenOccurrence(
+                communityEvent.Schedule.StartsAt,
+                communityEvent.OriginalStartsAt,
+                communityEvent.Schedule.TimeZoneId,
+                communityEvent.Status,
+                communityEvent.CancellationReason,
+                communityEvent.IsDeleted))
             .ToQueryString();
 
         _output.WriteLine(sql);
 
         // Contain rather than StartWith: ToQueryString prefixes the parameter declarations.
-        sql.Should().Contain("SELECT \"c\".\"SeriesSequence\"");
-        sql.Should().NotContain("\"title\"", "nothing but the ordinal is read");
+        sql.Should().Contain("SELECT \"c\".\"starts_at\"");
+        sql.Should().NotContain("\"title\"", "nothing but the day and whether it is on is read");
     }
 
     /// <summary>

@@ -15,8 +15,8 @@ namespace Diaspora.Platform.Transactions;
 /// <para>
 /// Counters, not logs. A retry storm produces thousands of these per minute, and the one thing
 /// worse than no visibility is a log line per occurrence drowning the signal that mattered. The
-/// two events rare enough to deserve a log — a verified commit and a refused replay — are logged
-/// at warning and error respectively, and nothing else is logged at all.
+/// two events rare enough to deserve a log — a verified commit and a refusal — are logged at
+/// warning and error respectively, and nothing else is logged at all.
 /// </para>
 /// </summary>
 public static class TransactionTelemetry
@@ -83,17 +83,19 @@ public static class TransactionTelemetry
         description: "Commits confirmed by verification after a lost acknowledgement.");
 
     /// <summary>
-    /// Replays the platform refused because the change tracker no longer held the work.
+    /// Times the platform refused to do work again that had already begun, or to let it go on after its
+    /// connection was lost. Work that other work begins in a scope of its own is not counted.
     /// <para>
-    /// Should be rare. Non-zero means transient database failures are landing after a write has
-    /// been accepted, and each one is a request that failed rather than a row written twice or
-    /// lost — worth alerting on, and worth investigating the connection health behind it.
+    /// Should be rare. Non-zero means transient failures are landing while handlers run or after a
+    /// write has been accepted, and each one is a request that failed rather than a row written twice or
+    /// lost — worth alerting on, and worth investigating the connection health behind it. The log line
+    /// beside it names the failure: a payment provider that timed out inside a handler counts too.
     /// </para>
     /// </summary>
     public static readonly Counter<long> RefusedReplays = Meter.CreateCounter<long>(
         "diaspora.transactions.refused_replays",
         unit: "{transaction}",
-        description: "Retries declined because replaying would have run against an accepted change tracker.");
+        description: "Work that had begun and was neither done again nor allowed to go on after a transient failure.");
 
     /// <summary>Receipts removed by the retention sweep.</summary>
     public static readonly Counter<long> ReceiptsPurged = Meter.CreateCounter<long>(

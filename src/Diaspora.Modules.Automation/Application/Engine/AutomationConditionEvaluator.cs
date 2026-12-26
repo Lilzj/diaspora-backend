@@ -203,13 +203,13 @@ public static class AutomationConditionEvaluator
     /// <c>location.enteredArea</c> carries every area the member newly entered — a neighbourhood and
     /// the town that holds it — because a rule watching the town must fire on arriving in it. So the
     /// trigger's value is read as a set: <c>equals</c> and <c>includes</c> — the only two the
-    /// catalogue offers on an area — match when any entered area is one the rule names. Every other
-    /// trigger carries one area, a set of one, and behaves exactly as before.
+    /// catalogue offers on an area — match when any entered area is one the rule names. A home that came
+    /// up carries everything its place is called, because people answer "Which areas?" with a name
+    /// (24 Dec 2026).
     /// </para>
     /// </summary>
     private static bool CompareAreas(string @operator, string? actual, string? expected) =>
-        @operator is "equals" or "includes"
-        && ListOf(actual).Any(area => ListOf(expected).Any(candidate => Equal(area, candidate)));
+        @operator is "equals" or "includes" && AreaNames.HaveOneInCommon(actual, expected);
 
     private static bool Equal(string? left, string? right) =>
         left is not null && right is not null &&

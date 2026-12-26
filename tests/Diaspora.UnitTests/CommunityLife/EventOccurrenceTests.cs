@@ -133,6 +133,64 @@ public class EventOccurrenceTests
         moved.Error.Code.Should().Be("community-life.occurrence.not-movable");
     }
 
+    // ── Changing one date as an event of its own ────────────────────────────────────────────
+
+    /// <summary>
+    /// A date changed through the event's own route is its organiser's from then on, as one changed
+    /// through the series is. A save that changed nothing leaves it the series' to rewrite.
+    /// </summary>
+    [Fact]
+    public void A_date_changed_as_an_event_is_an_exception_once_something_changed()
+    {
+        var communityEvent = Occurrence();
+        communityEvent.SetCapacity(40, null);
+
+        var revision = communityEvent.Revision;
+        communityEvent.SetCapacity(40, null).IsSuccess.Should().BeTrue();
+        communityEvent.MarkOwnChange(revision);
+        communityEvent.IsSeriesException.Should().BeFalse("it had forty places already");
+
+        communityEvent.SetCapacity(12, null);
+        communityEvent.MarkOwnChange(revision);
+        communityEvent.IsSeriesException.Should().BeTrue();
+        communityEvent.OriginalStartsAt.Should().BeNull("it was not moved");
+    }
+
+    /// <summary>
+    /// One that was moved keeps the start its series gave it, also when it is moved again: that is the
+    /// day the series must not write another date on.
+    /// </summary>
+    [Fact]
+    public void A_date_moved_as_an_event_keeps_the_start_its_series_gave_it()
+    {
+        var communityEvent = Occurrence();
+        var generated = communityEvent.Schedule.StartsAt;
+
+        foreach (var days in new[] { 1, 2 })
+        {
+            var (revision, startedAt) = (communityEvent.Revision, communityEvent.Schedule.StartsAt);
+            communityEvent.Reschedule(Schedule(generated.AddDays(days)), null, null, Now);
+            communityEvent.MarkOwnChange(revision, startedAt);
+        }
+
+        communityEvent.IsSeriesException.Should().BeTrue();
+        communityEvent.OriginalStartsAt.Should().Be(generated);
+    }
+
+    /// <summary>An event that belongs to no series has nothing to be an exception to.</summary>
+    [Fact]
+    public void A_one_off_event_is_never_marked()
+    {
+        var communityEvent = Draft();
+        var (revision, startedAt) = (communityEvent.Revision, communityEvent.Schedule.StartsAt);
+
+        communityEvent.Reschedule(Schedule(startedAt.AddDays(1)), null, null, Now);
+        communityEvent.MarkOwnChange(revision, startedAt);
+
+        communityEvent.IsSeriesException.Should().BeFalse();
+        communityEvent.OriginalStartsAt.Should().BeNull();
+    }
+
     // ── The derived status ──────────────────────────────────────────────────────────────────
 
     /// <summary>A date sitting where the rule put it is scheduled.</summary>

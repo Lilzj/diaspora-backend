@@ -91,8 +91,8 @@ public sealed class TrustGuideVerificationProvider : IGuideVerificationProvider
         // B8 learns outcomes from integration events and from nowhere else: reading a decision out
         // of the submission response would be a second path to a verified mark, and the whole
         // point of the projection is that there is exactly one.
-        return Result.Success(
-            GuideVerificationOutcome.Deferred(submitted.Value.VerificationId, submitted.Value.IsAnswer));
+        return Result.Success(GuideVerificationOutcome.Deferred(
+            submitted.Value.VerificationId, submitted.Value.IsAnswer, submitted.Value.IsDuplicate));
     }
 
     /// <summary>

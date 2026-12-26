@@ -1,5 +1,6 @@
 using Diaspora.Contracts.Authorization;
 using Diaspora.Modules.Recommendations.Domain.Enums;
+using Diaspora.Platform.Authorization;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
@@ -15,17 +16,22 @@ namespace Diaspora.Modules.Recommendations.Application.Services;
 /// parameter to put another member's identity into.
 /// </para>
 /// <para>
-/// <b>The tier is resolved from claims rather than by asking Identity.</b> This module holds no
-/// dependency on Identity and does not want one; the kernel puts the tier on the caller's claims and
-/// B2.0.1 fixed what the ladder means, so reading it here is reading a platform contract rather than
-/// reaching into a module.
+/// <b>The tier comes from the kernel rather than from Identity.</b> This module holds no dependency
+/// on Identity and does not want one; the kernel says where the caller sits and B2.0.1 fixed what the
+/// ladder means, so asking it is reading a platform contract rather than reaching into a module.
 /// </para>
 /// </summary>
 public sealed class RecommendationAuthorizationService
 {
     private readonly ICurrentUser _currentUser;
+    private readonly IAuthorizationSubjectAccessor _subjects;
 
-    public RecommendationAuthorizationService(ICurrentUser currentUser) => _currentUser = currentUser;
+    public RecommendationAuthorizationService(
+        ICurrentUser currentUser, IAuthorizationSubjectAccessor subjects)
+    {
+        _currentUser = currentUser;
+        _subjects = subjects;
+    }
 
     /// <summary>
     /// The caller's identity, or a failure.
@@ -48,31 +54,10 @@ public sealed class RecommendationAuthorizationService
     }
 
     /// <summary>
-    /// The caller's access tier, from their claims.
-    /// <para>
-    /// Falls back to <see cref="AccessTier.Anonymous"/> on anything unparseable, which is the
-    /// conservative direction: the access-tier policy shows an anonymous caller public content and
-    /// nothing else, so a claim this module cannot read costs a member some recommendations rather
-    /// than leaking any.
-    /// </para>
+    /// The caller's access tier. <see cref="AccessTier.Anonymous"/> when no member is signed in, and the
+    /// access-tier policy then shows public content and nothing else.
     /// </summary>
-    public AccessTier ResolveTier()
-    {
-        if (!_currentUser.IsAuthenticated)
-        {
-            return AccessTier.Anonymous;
-        }
-
-        var claim = _currentUser.Claims.GetValueOrDefault(PlatformClaimTypes.AccessTier);
-
-        return Enum.TryParse<AccessTier>(claim, ignoreCase: true, out var tier)
-            ? tier
-
-            // Authenticated but with no readable tier claim. Limited is what an onboarded member has
-            // and is the floor at which the platform is browsable, so this degrades to "signed in"
-            // rather than to "signed out".
-            : AccessTier.Limited;
-    }
+    public AccessTier ResolveTier() => _subjects.Current.Tier;
 
     /// <summary>Whether the caller holds a permission. Used by the administration handlers.</summary>
     public bool HasPermission(string permission) =>

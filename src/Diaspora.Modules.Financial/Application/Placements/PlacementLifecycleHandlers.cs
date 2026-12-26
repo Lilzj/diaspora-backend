@@ -31,6 +31,8 @@ public sealed class PlacementLifecycleHandlers
         ICommandHandler<SetPlacementAutoRenewCommand, PlacementResponse>
 {
     private readonly IPlacementRepository _placements;
+    private readonly IPlacementFacts _facts;
+    private readonly PlacementSettlement _settlement;
     private readonly IMonetizationProductRepository _products;
     private readonly IMonetizationPurchaseRepository _purchases;
     private readonly IPaymentIntentRepository _intents;
@@ -43,6 +45,8 @@ public sealed class PlacementLifecycleHandlers
 
     public PlacementLifecycleHandlers(
         IPlacementRepository placements,
+        IPlacementFacts facts,
+        PlacementSettlement settlement,
         IMonetizationProductRepository products,
         IMonetizationPurchaseRepository purchases,
         IPaymentIntentRepository intents,
@@ -54,6 +58,8 @@ public sealed class PlacementLifecycleHandlers
         IUnitOfWork unitOfWork)
     {
         _placements = placements;
+        _facts = facts;
+        _settlement = settlement;
         _products = products;
         _purchases = purchases;
         _intents = intents;
@@ -93,6 +99,13 @@ public sealed class PlacementLifecycleHandlers
             return Result.Failure<MonetizationPurchaseResponse>(Error.Conflict(
                 FinancialErrorCodes.PlacementNotRenewable,
                 $"A {placement.Status} placement cannot be renewed. Buy a new one."));
+        }
+
+        if (!await _facts.IsPaidForAsync(placement.Id, cancellationToken: cancellationToken))
+        {
+            return Result.Failure<MonetizationPurchaseResponse>(Error.Conflict(
+                FinancialErrorCodes.PlacementNotRenewable,
+                "That placement is not paid for yet. More days can be added once it is."));
         }
 
         var product = await _products.FindByCodeAsync(
@@ -185,7 +198,17 @@ public sealed class PlacementLifecycleHandlers
 
         return await MutateAsync(
             command.PlacementId,
-            placement => placement.Pause(_clock.UtcNow),
+            async placement =>
+            {
+                if (!await _facts.IsPaidForAsync(placement.Id, cancellationToken: cancellationToken))
+                {
+                    throw new DomainException(
+                        "That placement is not paid for yet, so there is nothing to pause.",
+                        FinancialErrorCodes.PlacementNotPausable);
+                }
+
+                placement.Pause(_clock.UtcNow);
+            },
             cancellationToken);
     }
 
@@ -196,7 +219,11 @@ public sealed class PlacementLifecycleHandlers
 
         return await MutateAsync(
             command.PlacementId,
-            placement => placement.Resume(_clock.UtcNow),
+            async placement =>
+            {
+                placement.Resume(_clock.UtcNow);
+                await _settlement.StartIfDueAsync(placement, cancellationToken);
+            },
             cancellationToken);
     }
 
@@ -207,12 +234,17 @@ public sealed class PlacementLifecycleHandlers
 
         return await MutateAsync(
             command.PlacementId,
-            placement => placement.SetAutoRenew(command.Enabled, _clock.UtcNow),
+            placement =>
+            {
+                placement.SetAutoRenew(command.Enabled, _clock.UtcNow);
+
+                return Task.CompletedTask;
+            },
             cancellationToken);
     }
 
     private async Task<Result<PlacementResponse>> MutateAsync(
-        Guid placementId, Action<Placement> mutate, CancellationToken cancellationToken)
+        Guid placementId, Func<Placement, Task> mutate, CancellationToken cancellationToken)
     {
         var owned = await MineAsync(placementId, cancellationToken);
 
@@ -223,7 +255,7 @@ public sealed class PlacementLifecycleHandlers
 
         try
         {
-            mutate(owned.Value);
+            await mutate(owned.Value);
         }
         catch (DomainException exception)
         {

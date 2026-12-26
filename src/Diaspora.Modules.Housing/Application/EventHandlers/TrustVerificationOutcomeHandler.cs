@@ -23,25 +23,19 @@ public sealed class TrustVerificationOutcomeHandler
 
         // Part of a claim earns no badge, but it is an answer, so the page stops reading Pending. Trust may
         // approve the rest of the same case later, which is why the mark keeps the case.
-        if (integrationEvent.Partial)
-        {
-            return _outcomes.ApplyAsync(
-                integrationEvent.VerificationId,
-                HousingVerificationState.Unverified,
-                badge: null,
-                integrationEvent.Details,
-                integrationEvent.ApprovedAt,
-                cancellationToken);
-        }
-
         return _outcomes.ApplyAsync(
-            integrationEvent.VerificationId,
-            HousingVerificationState.Verified,
-
-            // Trust's own name for the check, shown as it is and never interpreted.
-            badge: integrationEvent.VerificationType,
-            reason: null,
-            integrationEvent.ApprovedAt,
+            new TrustOutcome
+            {
+                VerificationId = integrationEvent.VerificationId,
+                SubjectId = integrationEvent.SubjectId,
+                MemberUserId = integrationEvent.UserId,
+                VerificationType = integrationEvent.VerificationType,
+                State = integrationEvent.Partial
+                    ? HousingVerificationState.Unverified
+                    : HousingVerificationState.Verified,
+                Reason = integrationEvent.Details,
+                DecidedAt = integrationEvent.ApprovedAt
+            },
             cancellationToken);
     }
 }

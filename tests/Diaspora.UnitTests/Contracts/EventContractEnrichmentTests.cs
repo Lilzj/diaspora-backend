@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Diaspora.Contracts.Automation.V1.Events;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.Creator.V1.Events;
 using Diaspora.Contracts.Events;
@@ -18,6 +19,8 @@ using ListingSoldIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.Lis
 using ListingUpdatedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.ListingUpdatedIntegrationEvent;
 using MarketplaceReservationCancelled = Diaspora.Contracts.Marketplace.V1.Events.ReservationCancelledIntegrationEvent;
 using OfferRejectedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.OfferRejectedIntegrationEvent;
+using PlacementActivatedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.PlacementActivatedIntegrationEvent;
+using PlacementEndedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.PlacementEndedIntegrationEvent;
 
 namespace Diaspora.UnitTests.Contracts;
 
@@ -325,8 +328,18 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 24 Dec 2026 appended so that only somebody whose request to join was approved is told that it was, and
+    /// by whom. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] ApprovedRequestEnrichments =
+    [
+        (typeof(OrganizationMemberJoinedIntegrationEvent), "WasApproved"),
+        (typeof(OrganizationMemberJoinedIntegrationEvent), "OrganizationName")
+    ];
+
+    /// <summary>
     /// What 24 Dec 2026 appended, so that whoever shows a copy of something published can keep it as the thing is
-    /// now. Recorded for the same reason as those above.
+    /// now. What an event is matched by came a day later. Recorded for the same reason as those above.
     /// </summary>
     public static readonly (Type Contract, string Property)[] CardEnrichments =
     [
@@ -366,6 +379,12 @@ public sealed class EventContractEnrichmentTests
         (typeof(EventUpdatedIntegrationEvent), "RegionName"),
         (typeof(EventUpdatedIntegrationEvent), "CityName"),
         (typeof(EventUpdatedIntegrationEvent), "NeighborhoodName"),
+        (typeof(EventUpdatedIntegrationEvent), "AttendanceMode"),
+        (typeof(EventUpdatedIntegrationEvent), "Facets"),
+        (typeof(EventUpdatedIntegrationEvent), "IsFree"),
+        (typeof(EventUpdatedIntegrationEvent), "IsFamilyFriendly"),
+        (typeof(EventUpdatedIntegrationEvent), "IsChildFriendly"),
+        (typeof(EventUpdatedIntegrationEvent), "IsStudentFocused"),
         (typeof(ProviderUpdatedIntegrationEvent), "Name"),
         (typeof(ProviderUpdatedIntegrationEvent), "CategoryId"),
         (typeof(ProviderUpdatedIntegrationEvent), "CategoryKey"),
@@ -398,6 +417,46 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 24 Dec 2026 appended so that whoever is told that one paid placement started or ended can say what that
+    /// means for whoever paid: more of the same, or one that never ran. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] PlacementEnrichments =
+    [
+        (typeof(PlacementActivatedIntegrationEvent), "IsRenewal"),
+        (typeof(PlacementEndedIntegrationEvent), "HasRun")
+    ];
+
+    /// <summary>
+    /// What 24 Dec 2026 appended for the automations that look for something new: what a home or a listing that has
+    /// gone is called, where it is and whether anybody could find it, and that a message is about something an
+    /// automation looked for. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] LookedForEnrichments =
+    [
+        (typeof(HousingOccupiedIntegrationEvent), "Title"),
+        (typeof(HousingOccupiedIntegrationEvent), "RegionName"),
+        (typeof(HousingOccupiedIntegrationEvent), "CityName"),
+        (typeof(HousingOccupiedIntegrationEvent), "NeighborhoodName"),
+        (typeof(HousingOccupiedIntegrationEvent), "IsListedPublicly"),
+        (typeof(ListingSoldIntegrationEvent), "Title"),
+        (typeof(ListingSoldIntegrationEvent), "RegionName"),
+        (typeof(ListingSoldIntegrationEvent), "CityName"),
+        (typeof(ListingSoldIntegrationEvent), "IsListedPublicly"),
+        (typeof(AutomationDeliveryRequestedIntegrationEvent), "IsSearchResult")
+    ];
+
+    /// <summary>
+    /// What 25 Dec 2026 appended for saved searches: the words and the categories that lead somebody to a business.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] SearchedForEnrichments =
+    [
+        (typeof(ProviderPublishedIntegrationEvent), "Summary"),
+        (typeof(ProviderPublishedIntegrationEvent), "Tags"),
+        (typeof(ProviderPublishedIntegrationEvent), "CategoryIds"),
+        (typeof(ProviderPublishedIntegrationEvent), "CategoryTerms")
+    ];
+
+    /// <summary>
     /// Each is appended after everything the contract carried before it — the promise the theories
     /// below make for the identifier enrichments, checked here for these because they are not
     /// recipients and so are not among <c>Cases</c> — and none is required, so a message written
@@ -411,9 +470,13 @@ public sealed class EventContractEnrichmentTests
                      .Concat(ListingEndingEnrichments)
                      .Concat(FindabilityEnrichments)
                      .Concat(CreatorAnswerEnrichments)
+                     .Concat(ApprovedRequestEnrichments)
                      .Concat(CardEnrichments)
                      .Concat(FreeAgainEnrichments)
                      .Concat(NoSaleEnrichments)
+                     .Concat(PlacementEnrichments)
+                     .Concat(LookedForEnrichments)
+                     .Concat(SearchedForEnrichments)
                      .GroupBy(entry => entry.Contract))
         {
             var contract = group.Key;
@@ -660,6 +723,7 @@ public sealed class EventContractEnrichmentTests
             .Concat(HiringEndingEnrichments)
             .Concat(ListingEndingEnrichments)
             .Concat(FindabilityEnrichments)
+            .Concat(ApprovedRequestEnrichments)
             .Concat(CardEnrichments)
             .Where(entry => entry.Contract == contract)
             .Select(entry => entry.Property)

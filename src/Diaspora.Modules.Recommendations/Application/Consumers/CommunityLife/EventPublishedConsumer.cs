@@ -51,15 +51,6 @@ public sealed class EventPublishedConsumer
             return;
         }
 
-        var attributes = new List<(InterestKind Kind, string Key)>();
-        attributes.AddRange(Attributes(InterestKind.Tag, integrationEvent.Facets));
-        attributes.Add((InterestKind.Tag, integrationEvent.AttendanceMode));
-
-        if (integrationEvent.IsFree) attributes.Add((InterestKind.Tag, "free"));
-        if (integrationEvent.IsFamilyFriendly) attributes.Add((InterestKind.Tag, "family-friendly"));
-        if (integrationEvent.IsChildFriendly) attributes.Add((InterestKind.Tag, "child-friendly"));
-        if (integrationEvent.IsStudentFocused) attributes.Add((InterestKind.Tag, "student-focused"));
-
         await Projector.ProjectAsync(
             new CandidateProjectionRequest
             {
@@ -76,16 +67,22 @@ public sealed class EventPublishedConsumer
                 CityName = integrationEvent.CityName,
                 NeighborhoodName = integrationEvent.NeighborhoodName,
                 OwnerUserId = UserId.From(integrationEvent.OrganizerUserId),
-                IsVerified = integrationEvent.IsOrganizerVerified,
+                Publisher = new PublisherStatement(
+                    integrationEvent.OrganizationId, integrationEvent.IsOrganizerVerified, integrationEvent.OccurredAt),
                 PopularityScore = Jobs.JobPublishedConsumer.InitialPopularity,
-                QualityScore = integrationEvent.IsOrganizerVerified ? 0.7m : 0.4m,
                 Visibility = CandidateVisibility.Members,
                 PublishedAt = integrationEvent.PublishedAt,
                 SourceUpdatedAt = integrationEvent.PublishedAt,
 
                 // The end, not the start. See the class summary.
                 ExpiresAt = integrationEvent.EndsAt,
-                Attributes = attributes,
+                Attributes = EventCandidateMap.Attributes(
+                    integrationEvent.Facets,
+                    integrationEvent.AttendanceMode,
+                    integrationEvent.IsFree,
+                    integrationEvent.IsFamilyFriendly,
+                    integrationEvent.IsChildFriendly,
+                    integrationEvent.IsStudentFocused),
                 ReplaceAttributes = true
             },
             cancellationToken);

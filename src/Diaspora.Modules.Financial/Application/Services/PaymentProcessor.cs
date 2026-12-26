@@ -2,6 +2,7 @@ using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Ledgers;
 using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Extensibility.Gateways;
@@ -38,6 +39,7 @@ public sealed class PaymentProcessor
     private readonly ILedgerPostingService _ledger;
     private readonly FinancialIdentityService _identities;
     private readonly IPaymentIntentRepository _intents;
+    private readonly IMonetizationPurchaseRepository _purchases;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly ILogger<PaymentProcessor> _logger;
@@ -47,6 +49,7 @@ public sealed class PaymentProcessor
         ILedgerPostingService ledger,
         FinancialIdentityService identities,
         IPaymentIntentRepository intents,
+        IMonetizationPurchaseRepository purchases,
         IGuidGenerator guids,
         IClock clock,
         ILogger<PaymentProcessor> logger)
@@ -55,6 +58,7 @@ public sealed class PaymentProcessor
         _ledger = ledger;
         _identities = identities;
         _intents = intents;
+        _purchases = purchases;
         _guids = guids;
         _clock = clock;
         _logger = logger;
@@ -85,6 +89,12 @@ public sealed class PaymentProcessor
                 FinancialErrorCodes.PaymentMethodNotSupported,
                 "Money cannot be added to a wallet from that same wallet. "
                 + "Top up with a card, a bank transfer or mobile money."));
+        }
+
+        // A payment that is over refuses for itself. This is one that is still open, for something that has ended.
+        if (!intent.IsTerminal && await _purchases.IsTooLateAsync(intent.Id, cancellationToken))
+        {
+            return Result.Failure<PaymentIntent>(TooLate());
         }
 
         var gateway = _gateways.Resolve(intent.MethodKind, intent.Currency, intent.CountryCode);
@@ -182,6 +192,13 @@ public sealed class PaymentProcessor
         var toCapture = amount ?? intent.Amount;
         var now = _clock.UtcNow;
 
+        // Whoever pays can be at the provider's page for a long time, and what they are paying for can end meanwhile.
+        // A one-step provider has the money already, so there the capture is recorded and staff are asked to return it.
+        if (gateway.SupportsSeparateAuthorization && await _purchases.IsTooLateAsync(intent.Id, cancellationToken))
+        {
+            return await CallOffAsync(gateway, intent, toCapture, cancellationToken);
+        }
+
         // **Asked before the money is taken, not after.**
         //
         // The capture used to call the gateway and then post, and a posting that could not be made
@@ -217,7 +234,8 @@ public sealed class PaymentProcessor
                 //
                 // `CancelAsync` has been on the gateway contract since the module shipped and had
                 // no caller anywhere in it. Every adapter implements it.
-                var released = await ReleaseHoldAsync(gateway, intent, cancellationToken);
+                var released =
+                    await ReleaseHoldAsync(gateway, intent, cancellationToken) == GatewayOutcome.Succeeded;
 
                 FinancialTelemetry.CapturesRefused.Add(
                     1,
@@ -264,6 +282,49 @@ public sealed class PaymentProcessor
 
         return Result.Success(intent);
     }
+
+    /// <summary>
+    /// Has the provider let go of the money for something that has ended, and calls the payment off.
+    /// <para>
+    /// <b>A provider that refuses does not hold the money.</b> It lapsed, nobody paid, or it was taken before and the
+    /// save that wrote it down here was lost. The same capture under the same key tells these apart and takes nothing
+    /// twice, so money that was taken is written down like any other, and staff are asked to return it.
+    /// </para>
+    /// <para>One that does not answer leaves the payment as it is, for somebody to look at.</para>
+    /// </summary>
+    private async Task<Result<PaymentIntent>> CallOffAsync(
+        IPaymentGateway gateway, PaymentIntent intent, Money amount, CancellationToken cancellationToken)
+    {
+        var outcome = await ReleaseHoldAsync(gateway, intent, cancellationToken);
+
+        if (outcome == GatewayOutcome.Declined)
+        {
+            var taken = await gateway.CaptureAsync(Request(intent, null), cancellationToken);
+
+            if (taken.Succeeded)
+            {
+                return await ConfirmCaptureAsync(intent, amount, cancellationToken: cancellationToken);
+            }
+
+            outcome = taken.Outcome;
+        }
+
+        if (outcome is not (GatewayOutcome.Succeeded or GatewayOutcome.Declined))
+        {
+            return Result.Failure<PaymentIntent>(Error.ServiceUnavailable(
+                FinancialErrorCodes.PaymentGatewayUnavailable,
+                "What this payment was for is no longer on offer. Its provider could not be reached to call it off."));
+        }
+
+        intent.Cancel(_clock.UtcNow);
+        _intents.Update(intent);
+
+        return Result.Failure<PaymentIntent>(TooLate());
+    }
+
+    private static Error TooLate() => Error.Conflict(
+        FinancialErrorCodes.PlacementNotActive,
+        "What this payment was for is no longer on offer. You have not been charged.");
 
     /// <summary>
     /// Applies a capture the provider has already confirmed, without asking it again.
@@ -742,20 +803,20 @@ public sealed class PaymentProcessor
     }
 
     /// <summary>
-    /// Asks the provider to let the member's money go, and says whether it did.
+    /// Asks the provider to let the member's money go, and says what it answered.
     /// <para>
     /// Never throws. This runs on a path that is already failing, and a provider that cannot be
     /// reached to void a hold must not also lose the record of the capture that was refused.
     /// </para>
     /// </summary>
-    private async Task<bool> ReleaseHoldAsync(
+    private async Task<GatewayOutcome> ReleaseHoldAsync(
         IPaymentGateway gateway, PaymentIntent intent, CancellationToken cancellationToken)
     {
         try
         {
             var voided = await gateway.CancelAsync(Request(intent, null), cancellationToken);
 
-            return voided.Succeeded;
+            return voided.Outcome;
         }
 #pragma warning disable CA1031 // The capture failure is the news; this is the attempt to soften it.
         catch (Exception exception)
@@ -766,7 +827,7 @@ public sealed class PaymentProcessor
                 intent.Id.Value,
                 gateway.Provider);
 
-            return false;
+            return GatewayOutcome.Unavailable;
         }
 #pragma warning restore CA1031
     }

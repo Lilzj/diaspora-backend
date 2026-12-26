@@ -3,7 +3,7 @@ namespace Diaspora.Modules.Financial.Domain.Enums;
 /// <summary>Whether a purchased placement is currently doing anything.</summary>
 public enum PlacementStatus
 {
-    /// <summary>Bought, starts later.</summary>
+    /// <summary>Waits for its payment, for its day, or for both.</summary>
     Scheduled = 1,
 
     Active = 2,

@@ -28,4 +28,10 @@ public sealed record AuthorizationSubject(
     /// <summary>An unauthenticated caller. Holds nothing.</summary>
     public static readonly AuthorizationSubject Anonymous =
         new(AccessTier.Anonymous, string.Empty, IsStaff: false, IsRestricted: false);
+
+    /// <summary>
+    /// Whether a check of who they are has been approved. Not while the account is restricted, whatever it had proven
+    /// before: a restricted account satisfies no tier gate either.
+    /// </summary>
+    public bool IsVerified => !IsRestricted && Tier >= AccessTier.Verified;
 }

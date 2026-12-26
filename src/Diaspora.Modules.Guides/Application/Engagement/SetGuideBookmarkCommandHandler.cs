@@ -11,9 +11,9 @@ namespace Diaspora.Modules.Guides.Application.Engagement;
 /// <summary>
 /// Saves or unsaves a guide, through Community.
 /// <para>
-/// The guide is read first purely to confirm it exists and the caller may see it — saving a
-/// guide that was hidden five minutes ago would create a bookmark the saved-collections screen
-/// can never render, and Community has no way to know that on its own.
+/// A guide is saved by whoever may open it — saving one that was hidden five minutes ago would
+/// create a bookmark the saved-collections screen can never render. Taking one off the list asks
+/// nothing about the guide: the list is the member's own, and the guide may have closed since.
 /// </para>
 /// <para>
 /// The guide's own bookmark counter is deliberately not touched here. Community owns the fact,
@@ -50,15 +50,16 @@ public sealed class SetGuideBookmarkCommandHandler : ICommandHandler<SetGuideBoo
         }
 
         var guideId = GuideId.From(command.GuideId);
-        var guide = await _guides.GetForReadAsync(guideId, cancellationToken);
 
-        if (guide is null || !await _authorization.CanSeeAsync(guide, cancellationToken))
+        if (!command.IsSaved)
         {
-            return Result.Failure(GuideErrors.NotFound);
+            return await _bookmarks.RemoveAsync(guideId, caller.Value, cancellationToken);
         }
 
-        return command.IsSaved
+        var guide = await _guides.GetForReadAsync(guideId, cancellationToken);
+
+        return guide is not null && await _authorization.CanSeeAsync(guide, cancellationToken)
             ? await _bookmarks.SaveAsync(guideId, caller.Value, cancellationToken)
-            : await _bookmarks.RemoveAsync(guideId, caller.Value, cancellationToken);
+            : Result.Failure(GuideErrors.NotFound);
     }
 }

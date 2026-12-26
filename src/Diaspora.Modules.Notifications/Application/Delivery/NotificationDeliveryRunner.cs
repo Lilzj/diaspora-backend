@@ -110,6 +110,14 @@ public sealed class NotificationDeliveryRunner
         var now = _clock.UtcNow;
         var attempted = 0;
 
+        // A reminder is in the inbox and on the badge before anything is sent. An app in use reads both again the
+        // moment it is told, and a server that stops in between leaves an ordinary message for the next pass.
+        if (notification.Arrive(now))
+        {
+            _notifications.Update(notification);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
         foreach (var delivery in notification.Deliveries.ToList())
         {
             if (delivery.IsTerminal
@@ -228,9 +236,9 @@ public sealed class NotificationDeliveryRunner
     /// <para>
     /// <b>Asked when it is sent, because it may have been planned long before.</b> A reminder is planned when an
     /// interview is made, days before it goes out, and other messages wait for the end of somebody's quiet hours,
-    /// for the daily push or for another attempt. "No more of these emails" has to hold for them too, and so has
-    /// asking for the account to be deleted (23 Dec 2026): that member is signed out, and their phone would go on
-    /// ringing for thirty days.
+    /// for the daily push or for another attempt. "No more of these emails" has to hold for them too, with the link
+    /// or with a switch, and so has asking for the account to be deleted (23 Dec 2026): that member is signed out,
+    /// and their phone would go on ringing for thirty days.
     /// </para>
     /// <para>
     /// What nobody can switch off goes out all the same: whoever is trying to get into the account, and what staff
@@ -248,9 +256,8 @@ public sealed class NotificationDeliveryRunner
         var reason = await _leaving.IncludesAsync(notification.RecipientUserId, cancellationToken)
             ? SuppressionReasons.AccountLeaving
             : channel == NotificationChannelKind.Email
-                && await HasUnsubscribedAsync(notification, cancellationToken)
-                    ? SuppressionReasons.Unsubscribed
-                    : null;
+                ? await ChosenAgainstEmailAsync(notification, cancellationToken)
+                : null;
 
         return reason is not null
             && (await _categories.FindByKeyAsync(notification.CategoryKey, cancellationToken))?.IsMandatory != true
@@ -258,10 +265,17 @@ public sealed class NotificationDeliveryRunner
                 : null;
     }
 
-    private async Task<bool> HasUnsubscribedAsync(
+    private async Task<string?> ChosenAgainstEmailAsync(
         Notification notification, CancellationToken cancellationToken) =>
-        (await _preferences.FindAsync(notification.RecipientUserId, cancellationToken))
-            ?.HasUnsubscribedFrom(notification.CategoryKey) == true;
+        await _preferences.FindAsync(notification.RecipientUserId, cancellationToken) is { } settings
+            ? DeliveryPolicyResolver.ChosenAgainst(
+                settings,
+                NotificationChannelKind.Email,
+                notification.RuleKey,
+                notification.CategoryKey,
+                notification.Priority,
+                isMandatory: false)
+            : null;
 
     private async Task RecordAsync(
         Notification notification,

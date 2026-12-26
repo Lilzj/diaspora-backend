@@ -193,7 +193,7 @@ public sealed class MonetizationOfferSource : IMonetizationOfferSource
             Product = product,
             BuyerUserId = userId,
             Subject = subject,
-            AccessTier = _authorization.Claim("access_tier"),
+            AccessTier = _authorization.Tier,
             IsVerified = _authorization.Has(FinancialPermissions.PurchasesCreate),
             CountryCode = countryCode,
             SubscriptionPlanCode = planCode,

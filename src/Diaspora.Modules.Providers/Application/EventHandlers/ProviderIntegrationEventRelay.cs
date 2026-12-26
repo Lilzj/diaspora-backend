@@ -95,6 +95,8 @@ public sealed class ProviderIntegrationEventRelay
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
+        var containing = await ListContainingAsync(domainEvent.CategoryId, cancellationToken);
+
         await PublishSafelyAsync(
             new ProviderPublishedIntegrationEvent
             {
@@ -110,9 +112,53 @@ public sealed class ProviderIntegrationEventRelay
                 AreaId = domainEvent.AreaId,
                 Latitude = domainEvent.Latitude,
                 Longitude = domainEvent.Longitude,
-                PublishedAt = domainEvent.OccurredAt
+                PublishedAt = domainEvent.OccurredAt,
+                Summary = domainEvent.Summary,
+                Tags = domainEvent.Tags,
+                CategoryIds = [.. containing.Select(category => category.Id.Value)],
+                CategoryTerms =
+                [
+                    .. containing
+                        .SelectMany(category => category.Aliases.Select(alias => alias.Value)
+                            .Concat(category.Keywords.Select(keyword => keyword.Value))
+                            .Prepend(category.Name))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                ]
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The category and those it is under, as the search reads them: the ones in use. Nothing when they cannot be
+    /// read, for the reason <see cref="ResolveCategoryKeyAsync"/> gives.
+    /// </summary>
+    private async Task<IReadOnlyList<ServiceCategory>> ListContainingAsync(
+        ServiceCategoryId categoryId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var inUse = await _categories.ListAllAsync(includeRetired: false, cancellationToken);
+            var own = inUse.FirstOrDefault(category => category.Id == categoryId)
+                ?? await _categories.GetAsync(categoryId, cancellationToken);
+
+            return own is null ? [] : [.. inUse.Where(category => own.Path.IsWithin(category.Path))];
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // A category read must never fail a publish. See ResolveCategoryKeyAsync.
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Reading what category {CategoryId} is under while publishing a provider failed. The payload " +
+                "carries the category alone.",
+                categoryId.Value);
+
+            return [];
+        }
+#pragma warning restore CA1031
     }
 
     /// <summary>

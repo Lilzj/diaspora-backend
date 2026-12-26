@@ -52,7 +52,7 @@ public interface IHousingListingRepository
     Task<HousingListing?> GetBySlugAsync(
         HousingSlug slug, CancellationToken cancellationToken = default);
 
-    /// <summary>The listing a Trust outcome correlates to.</summary>
+    /// <summary>The listing whose mark names this case, for a message from before 24 Dec 2026, which does not name the listing.</summary>
     Task<HousingListing?> GetByVerificationIdAsync(
         Guid verificationId, CancellationToken cancellationToken = default);
 

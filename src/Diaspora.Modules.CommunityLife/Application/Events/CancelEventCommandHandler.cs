@@ -84,18 +84,8 @@ public sealed class CancelEventCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        await ReleaseResponsesAsync(communityEvent.Id, now, cancellationToken);
+        await _cancellations.ReleaseAllAsync(communityEvent.Id, _unitOfWork, now, cancellationToken);
 
         return Result.Success(await _read.ToResponseAsync(communityEvent, cancellationToken));
-    }
-
-    /// <summary>Releases every response, a page at a time, each saved before the next is read.</summary>
-    private async Task ReleaseResponsesAsync(
-        CommunityEventId eventId, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        while (await _cancellations.ReleaseNextAsync(eventId, now, cancellationToken) > 0)
-        {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-        }
     }
 }

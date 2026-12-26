@@ -1,7 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Location.V1;
 using Diaspora.Contracts.Trust.V1.Events;
-using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Location.Application.Services;
 using Diaspora.Modules.Location.Domain.Residency;
@@ -62,7 +61,17 @@ public sealed class VerificationRevokedProjectionHandler
 
         if (integrationEvent.ResidencyRestsOn is { } other && IsAboutACountry(integrationEvent))
         {
-            await RestOnAsync(integrationEvent, other, cancellationToken);
+            if (await _projector.RestOnAsync(
+                    integrationEvent.UserId,
+                    integrationEvent.TargetCountry!,
+                    other,
+                    integrationEvent.RevokedAt,
+                    _clock.UtcNow,
+                    cancellationToken))
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
             return;
         }
 
@@ -85,32 +94,6 @@ public sealed class VerificationRevokedProjectionHandler
         string.Equals(
             integrationEvent.VerificationType, CountryVerificationType, StringComparison.Ordinal) &&
         !string.IsNullOrWhiteSpace(integrationEvent.TargetCountry);
-
-    /// <summary>
-    /// Leaves the residency standing on the member's other check on the same country (24 Dec 2026). The row names one
-    /// check, so it used to go with either of them.
-    /// </summary>
-    private async Task RestOnAsync(
-        VerificationRevokedIntegrationEvent integrationEvent,
-        StandingVerification other,
-        CancellationToken cancellationToken)
-    {
-        var moved = await _projector.ApplyAsync(
-            integrationEvent.UserId,
-            integrationEvent.TargetCountry!,
-            ResidencyVerificationState.Verified,
-            other.VerificationId,
-            integrationEvent.RevokedAt,
-            _clock.UtcNow,
-            other.ExpiresAt,
-            reason: null,
-            cancellationToken);
-
-        if (moved)
-        {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-    }
 
     /// <summary>The B3.0.1 path. Returns the country when the projection changed.</summary>
     private async Task<string?> ApplyByCountryAsync(

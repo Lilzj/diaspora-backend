@@ -7,8 +7,8 @@ namespace Diaspora.Modules.Notifications.Domain.Events;
 /// <summary>
 /// A message was addressed to a member.
 /// <para>
-/// Internal. The relay turns it into the published contract; the inbox counters are settled from it
-/// in the same unit of work, which is what keeps the badge and the message atomic.
+/// Internal. The relay turns it into the published contract. A reminder is written days before anybody has it,
+/// so the inbox counters are settled from <see cref="NotificationArrivedDomainEvent"/> instead.
 /// </para>
 /// </summary>
 public sealed record NotificationCreatedDomainEvent : DomainEvent

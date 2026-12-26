@@ -187,6 +187,27 @@ public class UnsubscribeTokenTests
         settings.HasUnsubscribedFrom("marketplace").Should().BeFalse("they have asked for these emails since");
     }
 
+    /// <summary>
+    /// The general switches decide that for themselves. Until 24 Dec 2026 a kind switched on while they were off
+    /// kept that, and stayed silent after they were on again.
+    /// </summary>
+    [Theory]
+    [InlineData(NotificationChannelKind.Push)]
+    [InlineData(NotificationChannelKind.Email)]
+    public void A_kind_switched_on_while_a_channel_is_off_uses_it_once_it_is_on(NotificationChannelKind channel)
+    {
+        var settings = NotificationPreference.CreateDefault(
+            NotificationPreferenceId.New(), Alice, _clock.UtcNow);
+
+        settings.SetChannel(channel, false);
+        settings.SetCategoryEnabled("marketplace", isEnabled: false);
+        settings.CategoryFor("marketplace").Allows(channel).Should().BeFalse();
+
+        settings.SetCategoryEnabled("marketplace", isEnabled: true);
+
+        settings.CategoryFor("marketplace").Allows(channel).Should().BeTrue();
+    }
+
     private UnsubscribeTokenFactory Build(
         string key = "a-test-signing-key-of-sufficient-length", int lifetimeDays = 90) =>
         new(

@@ -6,7 +6,7 @@ using Diaspora.Modules.Guides.Domain.Enums;
 namespace Diaspora.Modules.Guides.Application.EventHandlers;
 
 /// <summary>
-/// Trust withdrew a verification it had granted. Revokes the guide's mark.
+/// Trust withdrew a verification it had granted. Revokes the guide's mark, unless another check still stands.
 /// <para>
 /// <b>The event this whole projection exists for.</b> Verified advice that has since been found
 /// wrong is more dangerous than unverified advice, because a reader trusts it more. Revocation is
@@ -25,10 +25,9 @@ public sealed class GuideVerificationRevokedEventHandler
     /// <b>One module subscribes to one published contract exactly once, and the platform
     /// fails the build otherwise.</b> Two handlers for one Trust decision would be two
     /// subscriptions racing over the same delivery, and the architecture suite catches it —
-    /// which is how B8.2 found out that adding its own was wrong. Both projectors correlate on
-    /// the case identifier they stored at submission, so each silently ignores what is not its
-    /// own; a Trust decision about a guide reaches the guide, and one about a ministry reaches
-    /// the register.
+    /// which is how B8.2 found out that adding its own was wrong. Both projectors look the
+    /// subject up, so each silently ignores what is not its own; a Trust decision about a guide
+    /// reaches the guide, and one about a ministry reaches the register.
     /// </para>
     /// </summary>
     private readonly AuthorityVerificationProjector _authorities;
@@ -48,6 +47,7 @@ public sealed class GuideVerificationRevokedEventHandler
 
         await _projector.ApplyAsync(
             integrationEvent.VerificationId,
+            integrationEvent.SubjectId,
             integrationEvent.VerificationType,
             GuideVerificationState.Revoked,
             integrationEvent.RevokedAt,
@@ -63,6 +63,7 @@ public sealed class GuideVerificationRevokedEventHandler
         await _authorities.ApplyAsync(
             integrationEvent.VerificationType,
             integrationEvent.VerificationId,
+            integrationEvent.SubjectId,
             verified: false,
             cancellationToken);
     }

@@ -34,7 +34,7 @@ namespace Diaspora.Modules.Marketplace.Domain.Sellers;
 /// </para>
 /// </summary>
 public sealed class SellerProfile
-    : AggregateRoot<SellerProfileId>, IAuditableEntity, ISoftDeletable, IHasOwner
+    : AggregateRoot<SellerProfileId>, IAuditableEntity, ISoftDeletable, IHasOwner, ICheckedPage
 {
     private SellerProfile(
         SellerProfileId id,
@@ -263,11 +263,26 @@ public sealed class SellerProfile
             // Changing kind changes what Trust would be verifying, so an existing verification
             // stops applying. Keeping it would let an individual verify as a person and then
             // trade as a "Verified Business". The case goes too, even one approved only in part:
-            // Trust may still approve the rest of it.
+            // Trust may still approve the rest of it. Reported like a decision, or every copy of the
+            // badge would stay as it is.
             if (Identity.Kind != identity.Kind && TrustMark.VerificationId is not null)
             {
+                var previous = TrustMark.State;
+
                 TrustMark = ListingTrustMark.Cleared(
                     null, "The seller type changed, so the verification no longer applies.", now);
+
+                if (previous != TrustMark.State)
+                {
+                    RaiseDomainEvent(new SellerVerificationChangedDomainEvent
+                    {
+                        SellerId = Id,
+                        PreviousState = previous,
+                        CurrentState = TrustMark.State,
+                        Reason = TrustMark.Reason,
+                        ChangedAt = now
+                    });
+                }
             }
 
             Identity = identity;
@@ -491,10 +506,15 @@ public sealed class SellerProfile
 
     /// <summary>
     /// Records that a verification claim has gone to Trust. Refused only when Trust answered with the
-    /// case already on the mark, as on a listing and for the same reason.
+    /// case already on the mark, as on a listing and for the same reason. A badge stays while a second check is open,
+    /// as on a listing too.
     /// </summary>
+    /// <param name="now">When.</param>
+    /// <param name="requestedBy">Who asked.</param>
+    /// <param name="verificationId">Trust's case.</param>
+    /// <param name="isDuplicate">Whether that case was open before. A mark with a badge does not name it.</param>
     public Result SubmitForVerification(
-        DateTimeOffset now, UserId requestedBy, Guid verificationId)
+        DateTimeOffset now, UserId requestedBy, Guid verificationId, bool isDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
@@ -503,12 +523,15 @@ public sealed class SellerProfile
             return Result.Failure(MarketplaceErrors.SellerNotFound);
         }
 
-        if (TrustMark.VerificationId == verificationId)
+        if (TrustMark.VerificationId == verificationId || (isDuplicate && TrustMark.IsVerified))
         {
             return Result.Failure(MarketplaceErrors.VerificationAlreadyPending);
         }
 
-        TrustMark = ListingTrustMark.Pending(now, verificationId);
+        if (!TrustMark.IsVerified)
+        {
+            TrustMark = ListingTrustMark.Pending(now, verificationId);
+        }
 
         RaiseDomainEvent(new SellerVerificationRequestedDomainEvent
         {
@@ -533,7 +556,7 @@ public sealed class SellerProfile
         string? reason,
         DateTimeOffset decidedAt)
     {
-        if (TrustMark.IsNewerThan(decidedAt))
+        if (TrustMark.IsNewerThan(verificationId, decidedAt))
         {
             return Result.Success();
         }
@@ -571,8 +594,8 @@ public sealed class SellerProfile
     }
 
     /// <summary>
-    /// Applies a check that Trust had approved before this seller asked for one, or before the one they were verified
-    /// by was withdrawn (24 Dec 2026).
+    /// Applies the check that stands (24 Dec 2026): the one just approved, one approved before this seller asked, or the
+    /// one that is left when another has gone.
     /// <para>
     /// The mark keeps the moment Trust decided, so that a withdrawal counts whenever it arrives. The change is
     /// reported as of now, because that is when the page changed.

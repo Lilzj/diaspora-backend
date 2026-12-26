@@ -7,6 +7,7 @@ using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Extensibility.Campaigns;
 using Diaspora.Modules.Financial.Options;
+using Diaspora.Platform.Authorization;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.UnitTests.Common;
@@ -136,7 +137,8 @@ public sealed class FundraiserAudienceTests
         var updates = Substitute.For<ICampaignUpdateRepository>();
         updates.GetForReadAsync(Arg.Any<CampaignUpdateId>(), Arg.Any<CancellationToken>()).Returns(update);
 
-        var authorization = new FinancialAuthorizationService(caller);
+        var authorization = new FinancialAuthorizationService(
+            caller, Substitute.For<IAuthorizationSubjectAccessor>());
         var access = new CampaignAccessService(
             authorization, organizations, Microsoft.Extensions.Options.Options.Create(new FinancialOptions()));
         var audience = new FundraiserAudience(

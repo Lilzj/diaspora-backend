@@ -9,7 +9,9 @@ namespace Diaspora.Platform.Transactions;
 /// transaction reached the server. EF Core's answer is a <c>verifySucceeded</c> delegate, and EF's
 /// own connection-resiliency guidance lists "add state to the database" as the way to write one:
 /// insert a row with a known identifier inside the transaction, then look for it afterwards. If it
-/// is there the commit landed; if it is not, it did not. There is no third answer.
+/// is there the commit landed; if it is not, it has not so far. A server can still be busy with the
+/// commit when it is asked, and the question does not wait for that, so a missing receipt is never
+/// passed on as "nothing was saved".
 /// </para>
 /// <para>
 /// <b>The column types are deliberately primitive, and that is not carelessness.</b> The identifier
@@ -35,9 +37,8 @@ public sealed class TransactionReceipt
     }
 
     /// <summary>
-    /// The identifier the verifying query looks for. Generated per transactional execution and
-    /// reused across every retry of it, so the question stays "did <em>this</em> transaction
-    /// commit" rather than "did any of them".
+    /// The identifier the verifying query looks for. Generated for each attempt at a transaction, so
+    /// the question is "did <em>this</em> one commit" and no attempt waits for another's receipt.
     /// </summary>
     public string Id { get; private set; }
 

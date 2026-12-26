@@ -1021,18 +1021,31 @@ public sealed class Guide
     /// <summary>
     /// Records that a verification claim has gone to Trust. Says nothing about the outcome.
     /// Published guides only — verifying a draft would badge content nobody has seen.
+    /// <para>
+    /// Refused while a claim is open. Trust answers a repeated ask with the case that is open, so another case means the
+    /// last one was decided, and a guide left on Pending by a decision nobody heard is repaired by asking again
+    /// (24 Dec 2026).
+    /// </para>
+    /// <para>
+    /// <b>A badge stays while a second check is open (owner, 24 Dec 2026).</b> The one that gave it still stands, so
+    /// nothing changes on the guide until there is an answer, and only an approval changes it then.
+    /// </para>
     /// </summary>
+    /// <param name="now">When.</param>
+    /// <param name="requestedBy">Who asked.</param>
     /// <param name="verificationId">
     /// The deciding system's case identifier, when submission returned one.
     /// <para>
-    /// <b>Stamping it here is what lets an outcome find this guide again.</b> Trust's events name
-    /// a member, and a member may have many guides, so the correlation has to be the case — a
-    /// claim submitted without recording its identifier is a claim whose approval arrives with
-    /// nowhere to land.
+    /// <b>Stamping it here is what lets an outcome reach this guide.</b> One that names no case hears nothing from
+    /// Trust, so a claim submitted without recording its identifier is a claim whose approval arrives with nowhere
+    /// to land.
     /// </para>
     /// </param>
+    /// <param name="isDuplicate">
+    /// Whether that case was open before. A guide with a badge does not name it, so only Trust can say so.
+    /// </param>
     public Result SubmitForVerification(
-        DateTimeOffset now, UserId requestedBy, Guid? verificationId = null)
+        DateTimeOffset now, UserId requestedBy, Guid? verificationId = null, bool isDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
@@ -1046,13 +1059,22 @@ public sealed class Guide
             return Result.Failure(GuideErrors.NotPublished);
         }
 
-        if (TrustMark.State == GuideVerificationState.Pending)
+        var isVerified = TrustMark.State == GuideVerificationState.Verified;
+
+        var isOpen = verificationId is null
+            ? TrustMark.State == GuideVerificationState.Pending
+            : TrustMark.VerificationId == verificationId || (isDuplicate && isVerified);
+
+        if (isOpen)
         {
             return Result.Failure(GuideErrors.VerificationAlreadyPending);
         }
 
-        TrustMark = GuideTrustMark.Pending(now, verificationId);
-        Touch();
+        if (!isVerified)
+        {
+            TrustMark = GuideTrustMark.Pending(now, verificationId);
+            Touch();
+        }
 
         RaiseDomainEvent(new GuideVerificationRequestedDomainEvent
         {
@@ -1065,8 +1087,8 @@ public sealed class Guide
     }
 
     /// <summary>
-    /// Applies an outcome Trust decided. The only path to a verified mark, reachable only from
-    /// a handler for a Trust integration event.
+    /// Applies an outcome Trust decided. Beside <see cref="ApplyStandingVerification"/> the only path to a verified mark,
+    /// reachable only from a handler for a Trust integration event.
     /// <para>
     /// Guarded on <paramref name="decidedAt"/> because delivery is at-least-once and unordered:
     /// a delayed redelivery of an old approval must not re-verify a guide Trust has since
@@ -1081,7 +1103,7 @@ public sealed class Guide
         string? reason,
         DateTimeOffset decidedAt)
     {
-        if (TrustMark.IsNewerThan(decidedAt))
+        if (TrustMark.IsNewerThan(verificationId, decidedAt))
         {
             return Result.Success();
         }
@@ -1116,6 +1138,43 @@ public sealed class Guide
         }
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Applies the check that stands (24 Dec 2026): the one just approved, or the one that is left when another has
+    /// gone. The mark keeps the moment Trust decided, and the change is announced as of now.
+    /// <para>
+    /// When that is the check it rests on already, nothing is written. The author may be editing the guide, and news of
+    /// another check is no reason to refuse their save.
+    /// </para>
+    /// </summary>
+    public void ApplyStandingVerification(Guid verificationId, DateTimeOffset approvedAt, DateTimeOffset now)
+    {
+        var standing = GuideTrustMark.Verified(verificationId, badge: null, approvedAt);
+
+        if (TrustMark == standing)
+        {
+            return;
+        }
+
+        var previous = TrustMark.State;
+
+        TrustMark = standing;
+        Touch();
+
+        if (previous != GuideVerificationState.Verified)
+        {
+            RaiseDomainEvent(new GuideVerificationChangedDomainEvent
+            {
+                GuideId = Id,
+                PreviousState = previous,
+                CurrentState = TrustMark.State,
+                VerificationId = verificationId,
+                Badge = null,
+                Reason = null,
+                ChangedAt = now
+            });
+        }
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -1273,7 +1332,7 @@ public sealed class Guide
     /// the guide stays because other members built on it. Without an event: a reader never saw any of it.
     /// <para>
     /// <b>A badge it was granted stays.</b> The guide is still open to readers, a granted mark holds no sentence,
-    /// and Trust finds the guide by that mark when it has to take the badge back.
+    /// and only a guide whose mark names a case hears when Trust takes the badge back.
     /// </para>
     /// </summary>
     public void ForgetUngrantedCheck()

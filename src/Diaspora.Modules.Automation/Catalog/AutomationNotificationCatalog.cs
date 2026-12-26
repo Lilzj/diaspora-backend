@@ -62,6 +62,7 @@ public static class AutomationNotificationKeys
     public const string OrganizationTemplate = "automation.organization";
     public const string CreatorTemplate = "automation.creator";
     public const string SavedSearchTemplate = "automation.saved-search";
+    public const string SavedSearchGoneTemplate = "automation.saved-search.gone";
     public const string StoppedTemplate = "automation.stopped";
     public const string OwnStoppedTemplate = "automation.stopped.own";
     public const string UnverifiedCreatorTemplate = "automation.unverified-creator";
@@ -97,6 +98,11 @@ public static class AutomationNotificationKeys
 
     /// <summary>The same, for a search whose member asked to hear at once.</summary>
     public const string SavedSearchInstantAudience = "saved-search-instant";
+
+    /// <summary>The two again, for something a search found that is gone.</summary>
+    public const string SavedSearchGoneAudience = "saved-search-gone";
+
+    public const string SavedSearchGoneInstantAudience = "saved-search-gone-instant";
 
     /// <summary>The people who run a group, when the platform switches one of its automations off.</summary>
     public const string StoppedAudience = "stopped";
@@ -172,12 +178,13 @@ public sealed class AutomationNotificationCategoryContributor : INotificationCat
 /// <b>A request delivered twice is one message, and two requests are two.</b> §39 names notification
 /// dispatch as the place a duplicate is most visible. B13 knows a request by its own identifier, and
 /// the engine's idempotency on <c>(automationId, triggerEventId)</c> keeps one trigger from running an
-/// automation twice. Two automations that reach the same conclusion each say so.
+/// automation twice. Two automations that reach the same conclusion each say so, but not about an item that
+/// both were looking for: that is one piece of news (<c>SavedSearchTriggers</c>).
 /// </para>
 /// <para>
-/// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a reminder, a saved-search
-/// alert, one about the automation itself. A run's messages are grouped on the run, and B13 does not apply
-/// a window to a message with a group key, so on the other six rules it has no effect.
+/// <b>Only a message with no run has a window that works</b> (22 Dec 2026): a saved-search alert, one about
+/// the automation itself, and a reminder, which must not have one. A run's messages are grouped on the run, and
+/// B13 does not apply a window to a message with a group key, so on the other six rules it has no effect.
 /// </para>
 /// <para>
 /// <b>Nothing is <c>Critical</c>.</b> B13's critical override exists for suspensions and security
@@ -250,10 +257,12 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             Policy = DeliveryPolicy.Immediate,
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
 
-            // An hour, keyed on the reminder's own subject. A reminder is scheduled once per
-            // (member, subject, offset, anchor) and a second delivery inside an hour is a redelivery
-            // rather than a second intention.
-            DeduplicationWindow = TimeSpan.FromHours(1)
+            // None (24 Dec 2026), and it says so because a rule that says nothing has an hour. One that went
+            // out can be set again, by its member or by a rule of theirs that runs when an event is moved. For
+            // 19:00 it goes at 18:00, and when the event is put off to 19:45 it is due again at 18:45. That was
+            // dropped as a repeat, and the member saw that it had been sent. A request that arrives twice is
+            // still one message.
+            DeduplicationWindow = TimeSpan.Zero
         };
 
         yield return new NotificationRuleSeed
@@ -292,6 +301,19 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
             DeduplicationWindow = TimeSpan.FromMinutes(30)
         };
+
+        // Something a search found is gone. Its own words, and its own template for a second reason: a message is
+        // a repeat of another with the same template about the same item, and something can go within half an hour
+        // of coming up. It counts towards the search's one push an hour like any other.
+        yield return SavedSearchGone(
+            "automation.saved-search.gone",
+            AutomationNotificationKeys.SavedSearchGoneAudience,
+            DeliveryPolicy.Digest);
+
+        yield return SavedSearchGone(
+            "automation.saved-search.gone.instant",
+            AutomationNotificationKeys.SavedSearchGoneInstantAudience,
+            DeliveryPolicy.Immediate);
 
         // The three that reach other people. In-app only: a rule authored by one member that could
         // put a push on hundreds of devices is a different product decision from one that puts a card
@@ -353,6 +375,19 @@ public sealed class AutomationNotificationRuleContributor : INotificationRuleCon
             AutomationNotificationKeys.UnverifiedCreatorAudience,
             AutomationNotificationKeys.UnverifiedCreatorTemplate);
     }
+
+    private static NotificationRuleSeed SavedSearchGone(string key, string audience, DeliveryPolicy policy) => new()
+    {
+        Key = key,
+        EventName = AutomationNotificationKeys.DeliveryRequestedEvent,
+        Audience = audience,
+        TemplateKey = AutomationNotificationKeys.SavedSearchGoneTemplate,
+        CategoryKey = AutomationNotificationKeys.PersonalCategory,
+        Priority = NotificationPriority.Normal,
+        Policy = policy,
+        Channels = [NotificationChannelKind.InApp, NotificationChannelKind.Push],
+        DeduplicationWindow = TimeSpan.FromMinutes(30)
+    };
 
     private static NotificationRuleSeed About(string key, string audience, string templateKey) => new()
     {
@@ -475,6 +510,30 @@ public sealed class AutomationNotificationTemplateContributor : INotificationTem
                 new TemplateVariableSeed { Name = "searchName" },
                 new TemplateVariableSeed { Name = "summary" },
                 new TemplateVariableSeed { Name = "count", IsRequired = false }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = AutomationNotificationKeys.SavedSearchGoneTemplate,
+            CategoryKey = AutomationNotificationKeys.PersonalCategory,
+            Priority = NotificationPriority.Normal,
+            Description = "Something a saved search had found is no longer available.",
+            RouteTemplate = "/automation/searches",
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "No longer available: {subjectTitle}",
+                    Body = "It was in your saved search {searchName}.",
+                    ShortBody = "It was in your saved search {searchName}."
+                }
+            ],
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "subjectTitle" },
+                new TemplateVariableSeed { Name = "searchName" }
             ]
         };
 

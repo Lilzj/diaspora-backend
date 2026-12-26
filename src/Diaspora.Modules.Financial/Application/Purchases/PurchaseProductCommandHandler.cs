@@ -200,7 +200,11 @@ public sealed class PurchaseProductCommandHandler
             // Free is a real outcome: a hundred-percent coupon, or a zero-priced product. It
             // completes here rather than being pushed through a gateway that would refuse it.
             purchase.Complete(now);
-            placement?.Activate(now);
+
+            if (placement?.IsDue(now) == true)
+            {
+                placement.Activate(now);
+            }
         }
         else
         {
@@ -237,7 +241,7 @@ public sealed class PurchaseProductCommandHandler
             Product = product,
             BuyerUserId = buyerUserId,
             Subject = subject,
-            AccessTier = _authorization.Claim("access_tier"),
+            AccessTier = _authorization.Tier,
             IsVerified = _authorization.Has(FinancialPermissions.PurchasesCreate),
             CountryCode = command.CountryCode,
             SubscriptionPlanCode = subscription?.PlanCode,
@@ -355,8 +359,8 @@ public sealed class PurchaseProductCommandHandler
     /// <summary>
     /// Creates the placement a product grants, scheduled rather than active.
     /// <para>
-    /// It activates when the payment captures. A placement activated at purchase is one somebody
-    /// keeps when the payment later fails.
+    /// It activates when it is paid for and its day has come. A placement activated at purchase is one
+    /// somebody keeps when the payment later fails.
     /// </para>
     /// </summary>
     private Placement? CreatePlacement(

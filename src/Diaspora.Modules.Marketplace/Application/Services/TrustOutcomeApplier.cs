@@ -1,14 +1,18 @@
+using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Marketplace.Domain;
 using Diaspora.Modules.Marketplace.Domain.Enums;
+using Diaspora.Modules.Marketplace.Domain.Identifiers;
 using Diaspora.Modules.Marketplace.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Sellers;
 using Diaspora.Modules.Marketplace.Infrastructure.Trust;
+using Diaspora.SharedKernel.Identity;
 using Microsoft.Extensions.Logging;
 
 namespace Diaspora.Modules.Marketplace.Application.Services;
 
 /// <summary>
-/// Applies a Trust outcome to whichever seller or listing raised the claim.
+/// Applies a Trust outcome to the seller or the listing it is about.
 /// <para>
 /// <b>A service rather than a method on one of the handlers, and the reason is the container.</b>
 /// Four Trust contracts land on two handler classes, and both need this. A handler that depended on
@@ -19,17 +23,15 @@ namespace Diaspora.Modules.Marketplace.Application.Services;
 /// other.
 /// </para>
 /// <para>
-/// <b>Correlation is by verification identifier, not by member.</b> A member may have a seller
-/// profile and a hundred listings, and Trust's events name a case rather than a subject the
-/// marketplace would recognise — so the seller and the listing were each stamped with the case
-/// identifier at submission, and this is the read that finds them again. An outcome for a case
-/// nobody in this module raised is ignored silently, because Trust serves every vertical and most of
-/// its decisions are none of B10's business.
+/// <b>A badge comes with an approval and goes with the last check that stands (24 Dec 2026).</b> A page can be checked
+/// more than once and names one case, so Trust is asked what stands now. That is also why the order of the news does
+/// not matter: whichever answer is read last, it finds things as they are.
 /// </para>
 /// <para>
-/// <b>Every write is guarded on the decision timestamp inside the aggregate.</b> Delivery is
-/// at-least-once and unordered, so a delayed redelivery of an old approval must not re-verify a
-/// seller Trust has since revoked.
+/// <b>Found by the page and not by the case,</b> because a page does not name every case it asked for. A page that
+/// names none has never asked, or has given up what it had by changing its type, and hears nothing. An outcome about
+/// anything else is ignored silently, because Trust serves every vertical and most of its decisions are none of B10's
+/// business.
 /// </para>
 /// </summary>
 public sealed class TrustOutcomeApplier
@@ -54,67 +56,77 @@ public sealed class TrustOutcomeApplier
         _logger = logger;
     }
 
-    /// <summary>
-    /// Finds the seller or the listing the case belongs to and applies the decision to it.
-    /// <para>
-    /// Sellers are checked first because a seller-level claim is the common one and a listing-level
-    /// claim is the exception. Neither matching is an ordinary outcome rather than an error.
-    /// </para>
-    /// </summary>
-    public async Task ApplyAsync(
-        Guid verificationId,
-        ListingVerificationState state,
-        string? badge,
-        string? reason,
-        DateTimeOffset decidedAt,
-        CancellationToken cancellationToken = default)
+    public async Task ApplyAsync(TrustOutcome outcome, CancellationToken cancellationToken = default)
     {
-        if (verificationId == Guid.Empty)
+        ArgumentNullException.ThrowIfNull(outcome);
+
+        if (await FindSellerAsync(outcome, cancellationToken) is { TrustMark.VerificationId: not null } seller)
+        {
+            Apply(seller, await _trust.FindStandingAsync(seller, cancellationToken), outcome);
+        }
+        else if (await FindListingAsync(outcome, cancellationToken) is { TrustMark.VerificationId: not null } listing)
+        {
+            Apply(listing, await _trust.FindStandingAsync(listing, cancellationToken), outcome);
+        }
+        else
         {
             return;
         }
 
-        var seller = await _sellers.GetByVerificationIdAsync(verificationId, cancellationToken);
-
-        if (seller is not null)
-        {
-            // The badge goes with the last check that gives it (24 Dec 2026). Trust is asked what stands now, because
-            // the events of two checks arrive in no fixed order: the other one may be gone as well by the time this
-            // is read, and nobody here listened to that.
-            if (state is ListingVerificationState.Revoked or ListingVerificationState.None
-                && await _trust.FindStandingAsync(seller, cancellationToken) is { } other)
-            {
-                seller.ApplyStandingVerification(
-                    other.VerificationId, other.VerificationType, other.ApprovedAt, decidedAt);
-            }
-            else
-            {
-                seller.ApplyVerificationDecision(state, verificationId, badge, reason, decidedAt);
-            }
-
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-            _logger.LogInformation(
-                "Trust decision {State} applied to marketplace seller {SellerId}.",
-                state,
-                seller.Id.Value);
-
-            return;
-        }
-
-        var listing = await _listings.GetByVerificationIdAsync(verificationId, cancellationToken);
-
-        if (listing is null)
-        {
-            return;
-        }
-
-        listing.ApplyVerificationDecision(state, verificationId, badge, reason, decidedAt);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
-            "Trust decision {State} applied to marketplace listing {ListingId}.",
-            state,
-            listing.Id.Value);
+            "Trust decision {State} applied in the marketplace for case {VerificationId}.",
+            outcome.State,
+            outcome.VerificationId);
     }
+
+    /// <summary>
+    /// A refusal, a withdrawal or an expiry never gives a badge, not even an earlier check's: only an approval does.
+    /// Nor does an approval that no longer stands, whose withdrawal is on its way here.
+    /// </summary>
+    private static void Apply(ICheckedPage page, StandingVerification? standing, TrustOutcome outcome)
+    {
+        if (standing is not null && (outcome.IsApproval || page.TrustMark.IsVerified))
+        {
+            page.ApplyStandingVerification(
+                standing.VerificationId, standing.VerificationType, standing.ApprovedAt, outcome.DecidedAt);
+        }
+        else if (!outcome.IsApproval)
+        {
+            page.ApplyVerificationDecision(
+                outcome.State, outcome.VerificationId, badge: null, outcome.Reason, outcome.DecidedAt);
+        }
+    }
+
+    /// <summary>
+    /// A business by its profile, and somebody who sells as themselves by who they are: any check on their identity is
+    /// one on the seller too. A check on the business says nothing about somebody who has stopped being one.
+    /// </summary>
+    private async Task<SellerProfile?> FindSellerAsync(TrustOutcome outcome, CancellationToken cancellationToken)
+    {
+        if (outcome.SubjectId is { } subjectId)
+        {
+            return await _sellers.GetAsync(SellerProfileId.From(subjectId), cancellationToken) is
+                { Identity.Kind: SellerKind.Business } business
+                    ? business
+                    : null;
+        }
+
+        if (outcome.VerificationType == MarketplaceTrustVerificationProvider.Identity
+            && await _sellers.GetByUserAsync(
+                UserId.From(outcome.MemberUserId), cancellationToken) is
+                { Identity.Kind: not SellerKind.Business } seller)
+        {
+            return seller;
+        }
+
+        return await _sellers.GetByVerificationIdAsync(outcome.VerificationId, cancellationToken);
+    }
+
+    /// <summary>Also a listing that was deleted: it can come back, and then it says what stands.</summary>
+    private Task<MarketplaceListing?> FindListingAsync(TrustOutcome outcome, CancellationToken cancellationToken) =>
+        outcome.SubjectId is { } subjectId
+            ? _listings.GetIncludingDeletedAsync(MarketplaceListingId.From(subjectId), cancellationToken)
+            : _listings.GetByVerificationIdAsync(outcome.VerificationId, cancellationToken);
 }

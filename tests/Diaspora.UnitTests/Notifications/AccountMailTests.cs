@@ -34,6 +34,7 @@ public sealed class AccountMailTests
     private static readonly UserId Member = UserId.From(Guid.NewGuid());
 
     [Theory]
+    [InlineData("platform.welcome")]
     [InlineData("trust.verification.approved")]
     [InlineData("trust.verification.member-verified")]
     [InlineData("trust.verification.approved-in-part")]
@@ -58,6 +59,15 @@ public sealed class AccountMailTests
 
         email.Outcome.Should().Be(DeliveryStatus.Suppressed);
         email.ReasonCode.Should().Be(SuppressionReasons.ChannelDisabled);
+    }
+
+    /// <summary>Nothing has to be said about the kind of message as well (24 Dec 2026).</summary>
+    [Fact]
+    public async Task Any_other_message_is_emailed_once_the_switch_is_on()
+    {
+        var email = await EmailPlanAsync("financial.wallet.status-changed", WithEmailOn());
+
+        email.Outcome.Should().NotBe(DeliveryStatus.Suppressed, email.ReasonCode);
     }
 
     [Fact]
@@ -128,7 +138,6 @@ public sealed class AccountMailTests
     {
         var preference = NewMember();
         preference.SetChannel(NotificationChannelKind.Email, true);
-        preference.SetCategory(CategoryPreference.Create("trust", email: true));
 
         return preference;
     }

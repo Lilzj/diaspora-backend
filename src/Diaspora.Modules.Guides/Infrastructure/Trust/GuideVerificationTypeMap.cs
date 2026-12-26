@@ -47,8 +47,8 @@ public static class GuideVerificationTypeMap
     /// False is the common case and not an error: Trust raises verification events for phone
     /// possession, business registration and diaspora eligibility several times a minute in a
     /// healthy system, and a handler that treated an unmapped type as a failure would log noise
-    /// continuously. The guide the event concerns is found by verification identifier regardless;
-    /// this is the cheap filter that runs first.
+    /// continuously. Which guide the event concerns is looked up regardless; this is the cheap
+    /// filter that runs first.
     /// </para>
     /// </summary>
     public static bool IsGuideVerification(string? verificationType) =>

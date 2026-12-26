@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Authorization;
 using Diaspora.Modules.Financial.Domain.Catalog;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
@@ -21,8 +22,8 @@ public sealed record EligibilityContext
 
     public SubjectReference? Subject { get; init; }
 
-    /// <summary>The caller's access tier, from their own token.</summary>
-    public string? AccessTier { get; init; }
+    /// <summary>The caller's access tier, from their own token, as the kernel reads it.</summary>
+    public required AccessTier AccessTier { get; init; }
 
     public bool IsVerified { get; init; }
 

@@ -64,7 +64,7 @@ namespace Diaspora.Modules.Marketplace.Domain.Listings;
 /// </para>
 /// </summary>
 public sealed class MarketplaceListing
-    : AggregateRoot<MarketplaceListingId>, IAuditableEntity, ISoftDeletable, IHasOwner
+    : AggregateRoot<MarketplaceListingId>, IAuditableEntity, ISoftDeletable, IHasOwner, ICheckedPage
 {
     private readonly List<ListingAttribute> _attributes = [];
     private readonly List<ListingTag> _tags = [];
@@ -1544,13 +1544,19 @@ public sealed class MarketplaceListing
     /// the open case when there is one. A different case means the last one was decided, whatever the
     /// mark says, so a listing left on Pending by a decision nobody heard is repaired by asking again.
     /// </para>
+    /// <para>
+    /// <b>A badge stays while a second check is open (owner, 24 Dec 2026).</b> The one that gave it still stands, so
+    /// nothing changes on the listing until there is an answer, and only an approval changes it then.
+    /// </para>
     /// </summary>
-    /// <param name="verificationId">
-    /// Trust's case identifier. Stamping it here is what lets an outcome find this listing again:
-    /// Trust's events name a case, and nothing else that this module would recognise.
+    /// <param name="now">When.</param>
+    /// <param name="requestedBy">Who asked.</param>
+    /// <param name="verificationId">Trust's case. A listing that names none hears nothing from Trust.</param>
+    /// <param name="isDuplicate">
+    /// Whether that case was open before. A listing with a badge does not name it, so only Trust can say so.
     /// </param>
     public Result SubmitForVerification(
-        DateTimeOffset now, UserId requestedBy, Guid verificationId)
+        DateTimeOffset now, UserId requestedBy, Guid verificationId, bool isDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(requestedBy);
 
@@ -1561,13 +1567,16 @@ public sealed class MarketplaceListing
             return verifiable;
         }
 
-        if (TrustMark.VerificationId == verificationId)
+        if (TrustMark.VerificationId == verificationId || (isDuplicate && TrustMark.IsVerified))
         {
             return Result.Failure(MarketplaceErrors.VerificationAlreadyPending);
         }
 
-        TrustMark = ListingTrustMark.Pending(now, verificationId);
-        Touch();
+        if (!TrustMark.IsVerified)
+        {
+            TrustMark = ListingTrustMark.Pending(now, verificationId);
+            Touch();
+        }
 
         RaiseDomainEvent(new ListingVerificationRequestedDomainEvent
         {
@@ -1582,8 +1591,8 @@ public sealed class MarketplaceListing
     }
 
     /// <summary>
-    /// Applies an outcome Trust decided. The only path to a verified mark, reachable only from a
-    /// handler for a Trust integration event.
+    /// Applies an outcome Trust decided. Beside <see cref="ApplyStandingVerification"/> the only path to a verified
+    /// mark, reachable only from a handler for a Trust integration event.
     /// <para>
     /// Guarded on <paramref name="decidedAt"/> because delivery is at-least-once and unordered: a
     /// delayed redelivery of an old approval must not re-verify a listing Trust has since revoked.
@@ -1598,7 +1607,7 @@ public sealed class MarketplaceListing
         string? reason,
         DateTimeOffset decidedAt)
     {
-        if (TrustMark.IsNewerThan(decidedAt))
+        if (TrustMark.IsNewerThan(verificationId, decidedAt))
         {
             return Result.Success();
         }
@@ -1634,6 +1643,34 @@ public sealed class MarketplaceListing
         }
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Applies the check that stands on this listing (24 Dec 2026): the one just approved, or the one that is left when
+    /// another has gone. Dated by Trust and announced as of now, as on a seller. No Touch() here either.
+    /// </summary>
+    public void ApplyStandingVerification(
+        Guid verificationId, string badge, DateTimeOffset approvedAt, DateTimeOffset now)
+    {
+        var previous = TrustMark.State;
+
+        TrustMark = ListingTrustMark.Verified(verificationId, badge, approvedAt);
+
+        if (previous == ListingVerificationState.Verified)
+        {
+            return;
+        }
+
+        RaiseDomainEvent(new ListingVerificationChangedDomainEvent
+        {
+            ListingId = Id,
+            PreviousState = previous,
+            CurrentState = TrustMark.State,
+            VerificationId = verificationId,
+            Badge = badge,
+            Reason = null,
+            ChangedAt = now
+        });
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════

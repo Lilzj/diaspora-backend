@@ -179,7 +179,7 @@ public sealed class LandlordProfileConfiguration : IEntityTypeConfiguration<Land
             mark.Ignore(value => value.IsVerified);
             mark.Ignore(value => value.IsPending);
 
-            // The correlation key a Trust outcome arrives against.
+            // For a message from Trust that names the case and not the page.
             mark.HasIndex(value => value.VerificationId)
                 .HasDatabaseName("ix_housing_landlords_verification");
         });

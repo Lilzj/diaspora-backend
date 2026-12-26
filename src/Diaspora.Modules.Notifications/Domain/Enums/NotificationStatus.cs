@@ -13,6 +13,12 @@ namespace Diaspora.Modules.Notifications.Domain.Enums;
 /// </summary>
 public enum NotificationStatus
 {
+    /// <summary>
+    /// Written ahead of its moment, as a reminder is from the day it is planned (25 Dec 2026). Nobody has it
+    /// yet: it is in no list and no count until it arrives.
+    /// </summary>
+    Scheduled = -1,
+
     /// <summary>The message exists. No channel has been asked to do anything yet.</summary>
     Created = 0,
 

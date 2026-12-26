@@ -207,19 +207,11 @@ public sealed class GetPollQueryHandler : IQueryHandler<GetPollQuery, CommunityP
             return Result.Failure<CommunityPollResponse>(CommunityProgrammeErrors.PollNotFound);
         }
 
-        var canManage = poll.OrganizationId is { } organizationId
-            && await _access.HoldsAsync(
-                organizationId, OrganizationCapability.ManagePolls, cancellationToken);
+        var readable = await _audience.RequireReadAsync(poll, cancellationToken);
 
-        if (!poll.IsDiscoverable && !canManage)
+        if (readable.IsFailure)
         {
-            return Result.Failure<CommunityPollResponse>(CommunityProgrammeErrors.PollNotFound);
-        }
-
-        if (!canManage
-            && !await _audience.IsInAudienceAsync(poll, _access.CallerId, cancellationToken))
-        {
-            return Result.Failure<CommunityPollResponse>(CommunityProgrammeErrors.OutsideAudience);
+            return Result.Failure<CommunityPollResponse>(readable.Error);
         }
 
         var organization = poll.OrganizationId is { } id
@@ -235,7 +227,7 @@ public sealed class GetPollQueryHandler : IQueryHandler<GetPollQuery, CommunityP
             poll, _access.CallerId, myResponse is not null, cancellationToken);
 
         return Result.Success(CommunityProgrammeMapper.ToResponse(
-            poll, organization, myResponse, reason, canManage));
+            poll, organization, myResponse, reason, canManage: readable.Value));
     }
 }
 
@@ -257,18 +249,13 @@ public sealed class GetPollResultQueryHandler
     : IQueryHandler<GetPollResultQuery, PollResultResponse>
 {
     private readonly ICommunityPollRepository _polls;
-    private readonly CommunityProgrammeAccessService _access;
     private readonly PollAudienceResolver _audience;
     private readonly PollResultReader _results;
 
     public GetPollResultQueryHandler(
-        ICommunityPollRepository polls,
-        CommunityProgrammeAccessService access,
-        PollAudienceResolver audience,
-        PollResultReader results)
+        ICommunityPollRepository polls, PollAudienceResolver audience, PollResultReader results)
     {
         _polls = polls;
-        _access = access;
         _audience = audience;
         _results = results;
     }
@@ -285,24 +272,13 @@ public sealed class GetPollResultQueryHandler
             return Result.Failure<PollResultResponse>(CommunityProgrammeErrors.PollNotFound);
         }
 
-        var canManage = poll.OrganizationId is { } organizationId
-            && await _access.HoldsAsync(
-                organizationId, OrganizationCapability.ManagePolls, cancellationToken);
-
-        if (!poll.IsDiscoverable && !canManage)
-        {
-            return Result.Failure<PollResultResponse>(CommunityProgrammeErrors.PollNotFound);
-        }
-
-        // The authorization is this handler's; the arithmetic is the reader's. See PollResultReader
+        // The authorization is asked here; the arithmetic is the reader's. See PollResultReader
         // for why the vote command shares the second and not the first.
-        if (!canManage
-            && !await _audience.IsInAudienceAsync(poll, _access.CallerId, cancellationToken))
-        {
-            return Result.Failure<PollResultResponse>(CommunityProgrammeErrors.OutsideAudience);
-        }
+        var readable = await _audience.RequireReadAsync(poll, cancellationToken);
 
-        return Result.Success(await _results.ReadAsync(poll, canManage, cancellationToken));
+        return readable.IsSuccess
+            ? Result.Success(await _results.ReadAsync(poll, readable.Value, cancellationToken))
+            : Result.Failure<PollResultResponse>(readable.Error);
     }
 }
 

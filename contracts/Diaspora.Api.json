@@ -11803,6 +11803,43 @@
         ]
       }
     },
+    "/api/v1/community-life/organizations/{organizationId}/members/me/request": {
+      "delete": {
+        "tags": [
+          "Community Life"
+        ],
+        "summary": "The caller takes back a request to join that has not been answered.",
+        "operationId": "WithdrawMembershipRequest",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfObject"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/community-life/organizations/{organizationId}/invitation-links": {
       "get": {
         "tags": [
@@ -126030,6 +126067,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "clearCapacity": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "requiresRsvp": {
             "type": [

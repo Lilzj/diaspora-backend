@@ -1,4 +1,5 @@
 using System.Globalization;
+using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.CommunityProgramme.V1.Events;
 using Diaspora.Modules.Automation.Application.Engine;
@@ -8,6 +9,7 @@ using Diaspora.Modules.Automation.Domain.Enums;
 using Diaspora.Modules.Automation.Domain.Repositories;
 using Diaspora.Modules.Automation.Domain.Scheduling;
 using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
 
 namespace Diaspora.Modules.Automation.Application.Consumers;
 
@@ -84,8 +86,9 @@ public sealed class EventUpdatedAutomationConsumer
         // reminders would leave the horizon on the old date, to fire while the event is elsewhere.
         //
         // `ArmAsync` replaces rather than duplicates — a horizon already written for an earlier
-        // date is cancelled rather than left pending.
-        if (integrationEvent.StartsAt > _clock.UtcNow && audience is not null)
+        // date is cancelled rather than left pending. A start that has gone by is too near like any
+        // other, so a date that was mistyped can still be put right.
+        if (audience is not null)
         {
             var horizonValues = Values();
 
@@ -99,18 +102,14 @@ public sealed class EventUpdatedAutomationConsumer
                 audience,
                 horizonValues,
                 $"{integrationEvent.Title} is starting soon.",
+                bringBack: false,
                 cancellationToken);
         }
         else
         {
-            // Moved into the past. The same judgement the reminder rebase makes below: cancelled
-            // rather than fired, because a "starting soon" arriving afterwards is worse than
-            // silence. Or there is nobody left it may speak to.
             await _horizons.CancelForSubjectAsync(
                 integrationEvent.CommunityEventId,
-                audience is null
-                    ? "Nobody watching may see the event any more."
-                    : "The event was moved to a time that has already passed.",
+                "Nobody watching may see the event any more.",
                 cancellationToken);
         }
 
@@ -120,7 +119,11 @@ public sealed class EventUpdatedAutomationConsumer
         }
 
         await _reminders.MovePendingAsync(
-            integrationEvent.CommunityEventId, integrationEvent.StartsAt, _clock.UtcNow, cancellationToken);
+            integrationEvent.CommunityEventId,
+            integrationEvent.StartsAt,
+            integrationEvent.EndsAt,
+            _clock.UtcNow,
+            cancellationToken);
     }
 
     protected override IEnumerable<AutomationTriggerContext> Translate(
@@ -247,25 +250,30 @@ public sealed class RsvpSubmittedAutomationConsumer
     protected override IEnumerable<AutomationTriggerContext> Translate(
         RsvpSubmittedIntegrationEvent integrationEvent)
     {
-        var values = Values();
-        values["eventType"] = integrationEvent.Status;
+        // Going, and nothing less. "Interested" and a wait for a place are answers too, and neither is a
+        // registration. Somebody who gets a place later is published again, as going.
+        if (string.Equals(integrationEvent.Status, "Going", StringComparison.OrdinalIgnoreCase))
+        {
+            var values = Values();
+            values["eventType"] = integrationEvent.Status;
 
-        yield return Context(
-            "event.rsvpConfirmed",
-            integrationEvent.EventId,
+            yield return Context(
+                "event.rsvpConfirmed",
+                integrationEvent.EventId,
 
-            // This one concerns the attendee specifically: it is their registration and their rule.
-            Owners(integrationEvent.AttendeeUserId),
-            integrationEvent.EventTitle is { Length: > 0 } title
-                ? $"You registered for {title}."
-                : "You registered for an event.",
-            integrationEvent.OccurredAt,
-            "event",
-            integrationEvent.CommunityEventId,
-            integrationEvent.EventTitle,
-            integrationEvent.EventStartsAt,
-            null,
-            values);
+                // This one concerns the attendee specifically: it is their registration and their rule.
+                Owners(integrationEvent.AttendeeUserId),
+                integrationEvent.EventTitle is { Length: > 0 } title
+                    ? $"You registered for {title}."
+                    : "You registered for an event.",
+                integrationEvent.OccurredAt,
+                "event",
+                integrationEvent.CommunityEventId,
+                integrationEvent.EventTitle,
+                integrationEvent.EventStartsAt,
+                null,
+                values);
+        }
 
         if (integrationEvent.OrganizationId is not { } organizationId ||
             organizationId == Guid.Empty)
@@ -304,6 +312,39 @@ public sealed class RsvpSubmittedAutomationConsumer
     }
 }
 
+/// <summary>
+/// Somebody is not going any more, so the reminder that their automation set for it goes too.
+/// <para>
+/// It produces no trigger: nothing in the catalogue watches for this.
+/// </para>
+/// </summary>
+public sealed class RsvpWithdrawnAutomationConsumer : IntegrationEventHandler<RsvpWithdrawnIntegrationEvent>
+{
+    private readonly AutomationReminderRecall _recall;
+    private readonly IAutomationReminderRepository _reminders;
+
+    public RsvpWithdrawnAutomationConsumer(
+        AutomationReminderRecall recall, IAutomationReminderRepository reminders)
+    {
+        _recall = recall;
+        _reminders = reminders;
+    }
+
+    protected override async Task HandleAsync(
+        RsvpWithdrawnIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        await _recall.NoLongerGoingAsync(
+            UserId.From(integrationEvent.AttendeeUserId),
+            integrationEvent.CommunityEventId,
+            integrationEvent.OccurredAt,
+            cancellationToken);
+
+        await _reminders.SaveChangesAsync(cancellationToken);
+    }
+}
+
 /// <summary>A date in a repeating event moved. Rebases every pending reminder on that date.</summary>
 public sealed class EventOccurrenceRescheduledAutomationConsumer
     : AutomationEventConsumer<EventOccurrenceRescheduledIntegrationEvent>
@@ -330,6 +371,7 @@ public sealed class EventOccurrenceRescheduledAutomationConsumer
         await _reminders.MovePendingAsync(
             integrationEvent.CommunityEventId,
             integrationEvent.CurrentStartsAt,
+            integrationEvent.CurrentEndsAt,
             _clock.UtcNow,
             cancellationToken);
     }

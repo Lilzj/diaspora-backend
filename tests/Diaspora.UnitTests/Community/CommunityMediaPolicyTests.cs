@@ -13,6 +13,7 @@ using Diaspora.Modules.Community.Extensibility.Content;
 using Diaspora.Modules.Community.Extensibility.Visibility;
 using Diaspora.Modules.Location.Integration;
 using Diaspora.Modules.Media.Extensibility.Access;
+using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.UnitTests.Common;
@@ -146,10 +147,9 @@ public sealed class CommunityMediaPolicyTests
         comments.IsInThreadAsync(comment.Id, Arg.Any<CancellationToken>()).Returns(true);
 
         var references = new ContentReferenceResolver(
-            new CommunityContentSourceRegistry(sources), posts, Visibility(), _leaving);
+            new CommunityContentSourceRegistry(sources), posts, comments, Visibility(), _leaving);
 
-        return OpensAsync(
-            new CommentMediaPolicy(comments, references, _reader, _leaving), comment.Id.Value, file);
+        return OpensAsync(new CommentMediaPolicy(comments, references, _reader), comment.Id.Value, file);
     }
 
     private static async Task<bool> OpensAsync(PageMediaPolicy policy, Guid page, Guid file) =>
@@ -172,10 +172,14 @@ public sealed class CommunityMediaPolicyTests
         return posts;
     }
 
-    private VisibilityService Visibility(params IVisibilityEvaluator[] more) => new(
+    private VisibilityService Visibility(params IVisibilityEvaluator[] more) => Visibility(_reader, _leaving, more);
+
+    /// <summary>For a reader about whom nothing else is known.</summary>
+    internal static VisibilityService Visibility(
+        ICurrentUser reader, ILeavingMembers leaving, params IVisibilityEvaluator[] more) => new(
         new VisibilityEvaluatorRegistry([new AudienceVisibilityEvaluator(), .. more]),
         new ViewerContextResolver(
-            _reader,
+            reader,
             Substitute.For<ITrustService>(),
             Substitute.For<IResidencyDirectory>(),
             Substitute.For<IFollowRepository>(),
@@ -183,8 +187,8 @@ public sealed class CommunityMediaPolicyTests
             NullLogger<ViewerContextResolver>.Instance),
         Substitute.For<IVisibilityRuleRepository>(),
         Substitute.For<ILocationDirectory>(),
-        _reader,
-        _leaving);
+        reader,
+        leaving);
 
     /// <summary>A reason to refuse a reader that this module does not have yet: the author blocked them.</summary>
     private sealed class Refusal : IVisibilityEvaluator

@@ -26,7 +26,7 @@ public interface ILandlordProfileRepository
         IReadOnlyCollection<LandlordProfileId> ids,
         CancellationToken cancellationToken = default);
 
-    /// <summary>The profile a Trust outcome correlates to.</summary>
+    /// <summary>The profile whose mark names this case, for a message that does not name the profile.</summary>
     Task<LandlordProfile?> GetByVerificationIdAsync(
         Guid verificationId, CancellationToken cancellationToken = default);
 

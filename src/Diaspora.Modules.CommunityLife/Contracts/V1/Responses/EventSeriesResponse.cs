@@ -33,7 +33,10 @@ public sealed record EventSeriesResponse
 
     public required RecurrenceRuleResponse Recurrence { get; init; }
 
-    /// <summary>The local date the pattern starts from.</summary>
+    /// <summary>
+    /// The local date the pattern starts from. A changed pattern starts anew, so this is not always the
+    /// day the series began.
+    /// </summary>
     public required DateOnly StartDate { get; init; }
 
     /// <summary>The local wall-clock time every occurrence starts at.</summary>

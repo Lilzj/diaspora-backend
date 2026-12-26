@@ -144,38 +144,119 @@ public class RecurrenceExpanderTests
         Expand(rule, maxSlots: 50).Should().HaveCount(3);
     }
 
-    // ── Exceptions and sequence numbering ───────────────────────────────────────────────────
+    // ── Exceptions and resuming ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// <b>An excluded date consumes its ordinal and is then dropped.</b> A numbering that closed the
-    /// gap would renumber every later occurrence, and every stored reference to one would move.
+    /// <b>An excluded date uses up one of the count and is then dropped.</b> Three Mondays with the
+    /// second called off are two, and not the first, the third and a fourth nobody was promised.
     /// </summary>
     [Fact]
-    public void An_exception_removes_its_date_without_renumbering_the_rest()
+    public void An_exception_removes_its_date_and_uses_up_one_of_the_count()
     {
-        var excluded = Monday.AddDays(7);
-
         var slots = RecurrenceExpander.Expand(
-            Rule(RecurrenceFrequency.Weekly),
+            Rule(RecurrenceFrequency.Weekly, endKind: RecurrenceEndKind.AfterCount, count: 3),
             Schedule(Monday),
-            new HashSet<DateOnly> { excluded },
-            maxSlots: 3);
+            new HashSet<DateOnly> { Monday.AddDays(7) });
 
-        slots.Select(slot => slot.LocalDate).Should().NotContain(excluded);
-
-        // 1, 3, 4 — the second ordinal was consumed by the excluded date and not reused. Closing
-        // the gap would renumber every later occurrence and move every stored reference to one.
-        slots.Select(slot => slot.Sequence).Should().Equal([1, 3, 4]);
+        slots.Select(slot => slot.LocalDate).Should().Equal(Monday, Monday.AddDays(14));
     }
 
-    /// <summary>Resuming from an ordinal skips everything before it and renumbers nothing.</summary>
+    /// <summary>
+    /// Resuming behind a date starts with the next one, and the count is still the rule's own: of three
+    /// Mondays with two behind them, one is left.
+    /// </summary>
     [Fact]
-    public void Resuming_from_a_sequence_starts_there()
+    public void Resuming_behind_a_date_starts_with_the_next_one()
     {
-        var slots = Expand(Rule(RecurrenceFrequency.Weekly), maxSlots: 2, fromSequence: 3);
+        var slots = RecurrenceExpander.Expand(
+            Rule(RecurrenceFrequency.Weekly, endKind: RecurrenceEndKind.AfterCount, count: 3),
+            Schedule(Monday),
+            after: Monday.AddDays(7));
 
-        slots[0].Sequence.Should().Be(3);
-        slots[0].LocalDate.Should().Be(Monday.AddDays(14));
+        slots.Select(slot => slot.LocalDate).Should().Equal(Monday.AddDays(14));
+    }
+
+    // ── Starting a rule that replaces another ───────────────────────────────────────────────
+
+    /// <summary>
+    /// <b>"Every two weeks" starts in the week of the date people are coming to</b>, and the week before
+    /// it is one of the weeks between, even when it still has a day to offer.
+    /// </summary>
+    [Fact]
+    public void A_replacing_rule_is_in_step_with_the_date_people_are_coming_to()
+    {
+        var start = RecurrenceExpander.FirstInStep(
+            Rule(RecurrenceFrequency.Weekly, interval: 2, byWeekday: [1, 5]),
+            reference: Monday.AddDays(7),
+            from: Monday.AddDays(2),
+            over: new HashSet<DateOnly>());
+
+        // Not Friday the 7th, which is in the week between.
+        start.Should().Be(Monday.AddDays(7));
+    }
+
+    /// <summary>
+    /// When that week has no day of the new rule left, the next one that has is the first. Fridays that
+    /// become every other Monday start on the Monday three days later, and not two weeks after one that
+    /// has gone.
+    /// </summary>
+    [Fact]
+    public void A_replacing_rule_with_no_day_left_that_week_starts_in_the_next_one_that_has()
+    {
+        var friday = Monday.AddDays(4);
+
+        var start = RecurrenceExpander.FirstInStep(
+            Rule(RecurrenceFrequency.Weekly, interval: 2, byWeekday: [1]),
+            reference: friday,
+            from: friday,
+            over: new HashSet<DateOnly>());
+
+        start.Should().Be(Monday.AddDays(7));
+    }
+
+    /// <summary>A day that was called off by hand is passed over, so that "five times" gives five.</summary>
+    [Fact]
+    public void A_replacing_rule_does_not_start_on_a_day_that_was_called_off()
+    {
+        var start = RecurrenceExpander.FirstInStep(
+            Rule(RecurrenceFrequency.Weekly, interval: 2),
+            reference: Monday,
+            from: Monday,
+            over: new HashSet<DateOnly> { Monday });
+
+        start.Should().Be(Monday.AddDays(14));
+    }
+
+    /// <summary>What a rule leaves open is the day people already come on, whatever the period.</summary>
+    [Theory]
+    [InlineData(RecurrenceFrequency.Daily, 3)]
+    [InlineData(RecurrenceFrequency.Weekly, 1)]
+    [InlineData(RecurrenceFrequency.Monthly, 2)]
+    [InlineData(RecurrenceFrequency.Yearly, 1)]
+    public void A_replacing_rule_that_names_no_day_takes_the_one_people_come_on(
+        RecurrenceFrequency frequency, int interval) =>
+        RecurrenceExpander
+            .FirstInStep(Rule(frequency, interval), Monday, Monday, new HashSet<DateOnly>())
+            .Should().Be(Monday);
+
+    /// <summary>The next date of a rule that has ended is the one that would have come next.</summary>
+    [Fact]
+    public void The_next_date_of_a_rule_does_not_ask_whether_it_has_ended() =>
+        RecurrenceExpander
+            .NextDate(
+                Rule(RecurrenceFrequency.Weekly, interval: 2, endKind: RecurrenceEndKind.AfterCount, count: 1),
+                Monday,
+                from: Monday.AddDays(1))
+            .Should().Be(Monday.AddDays(14));
+
+    /// <summary>Every fifty-two years reaches the end of the calendar well inside the walk.</summary>
+    [Fact]
+    public void A_rule_stops_before_the_calendar_does()
+    {
+        var slots = Expand(Rule(RecurrenceFrequency.Yearly, interval: 52), maxSlots: 500);
+
+        slots.Should().NotBeEmpty();
+        slots[^1].LocalDate.Year.Should().BeLessThan(DateOnly.MaxValue.Year);
     }
 
     /// <summary>
@@ -203,9 +284,6 @@ public class RecurrenceExpanderTests
         var slots = RecurrenceExpander.Expand(
             Rule(RecurrenceFrequency.Weekly),
             Schedule(Monday),
-            exceptions: null,
-            fromSequence: 1,
-            maxSlots: 100,
             notAfterLocalDate: Monday.AddDays(20));
 
         slots.Should().HaveCount(3);
@@ -334,19 +412,6 @@ public class RecurrenceExpanderTests
         slot.EndsAt.Should().BeAfter(slot.StartsAt);
     }
 
-    // ── The inverse ─────────────────────────────────────────────────────────────────────────
-
-    /// <summary>A date the rule generates reports its ordinal; one it does not reports nothing.</summary>
-    [Fact]
-    public void The_sequence_of_a_generated_date_is_its_ordinal()
-    {
-        var rule = Rule(RecurrenceFrequency.Weekly);
-        var schedule = Schedule(Monday);
-
-        RecurrenceExpander.SequenceOf(rule, schedule, Monday.AddDays(14)).Should().Be(3);
-        RecurrenceExpander.SequenceOf(rule, schedule, Monday.AddDays(3)).Should().BeNull();
-    }
-
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -404,10 +469,8 @@ public class RecurrenceExpanderTests
             new TimeOnly(18, 0).ToTimeSpan());
     }
 
-    private static IReadOnlyList<RecurrenceSlot> Expand(
-        RecurrenceRule rule, int maxSlots, int fromSequence = 1) =>
-        RecurrenceExpander.Expand(
-            rule, Schedule(Monday), exceptions: null, fromSequence, maxSlots);
+    private static IReadOnlyList<RecurrenceSlot> Expand(RecurrenceRule rule, int maxSlots) =>
+        RecurrenceExpander.Expand(rule, Schedule(Monday), maxSlots: maxSlots);
 
     private static SeriesSchedule Schedule(DateOnly firstDate) =>
         SeriesSchedule.Create(firstDate, new TimeOnly(19, 0), 120, "UTC").Value;

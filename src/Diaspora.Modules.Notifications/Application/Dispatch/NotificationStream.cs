@@ -1,8 +1,8 @@
 namespace Diaspora.Modules.Notifications.Application.Dispatch;
 
 /// <summary>
-/// One thing a member hears about at once, but at most once an hour: what one of their saved searches
-/// finds.
+/// One thing a member hears about at once, but at most once an hour: what one of their saved searches, or an
+/// automation of theirs that looks for something, finds.
 /// <para>
 /// What follows within the hour is in the inbox, and waits for their daily push. This limits a Normal or a
 /// Low message only. One of a higher priority never waits.

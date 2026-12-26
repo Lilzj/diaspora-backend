@@ -62,4 +62,17 @@ public sealed record ListingSoldIntegrationEvent : IntegrationEvent
     /// it out. False on a message from before 24 Dec 2026.
     /// </summary>
     public bool IsBuyingRequest { get; init; }
+
+    /// <summary>
+    /// What the listing is called. It and the three below are appended on 24 Dec 2026, for whoever tells a member
+    /// that something they had heard of is gone, and are missing on a message from before.
+    /// </summary>
+    public string? Title { get; init; }
+
+    public string? RegionName { get; init; }
+
+    public string? CityName { get; init; }
+
+    /// <summary>Whether anybody can find it by searching. One that staff have hidden is nobody's news.</summary>
+    public bool IsListedPublicly { get; init; }
 }

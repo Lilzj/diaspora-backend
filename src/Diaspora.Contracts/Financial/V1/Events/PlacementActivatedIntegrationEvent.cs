@@ -58,4 +58,10 @@ public sealed record PlacementActivatedIntegrationEvent : IntegrationEvent
     public DateTimeOffset? EndsAt { get; init; }
 
     public required DateTimeOffset ActivatedAt { get; init; }
+
+    /// <summary>
+    /// It was running already, and <see cref="EndsAt"/> is later than it was. Null on messages published before
+    /// 24 Dec 2026, when more days were not announced at all.
+    /// </summary>
+    public bool? IsRenewal { get; init; }
 }

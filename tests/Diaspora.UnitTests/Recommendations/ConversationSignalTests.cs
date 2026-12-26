@@ -166,6 +166,7 @@ public sealed class ConversationSignalTests
         var consumer = new ConversationCreatedConsumer(
             new CandidateProjector(
                 Substitute.For<IRecommendationCandidateRepository>(),
+                Substitute.For<IPublisherBadgeRepository>(),
                 Substitute.For<IGuidGenerator>(),
                 Substitute.For<IErasedMemberCheck>()),
             signals);

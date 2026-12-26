@@ -52,9 +52,9 @@ internal static class CommunityPersistenceConstants
     public const int PathLength = 512;
 
     /// <summary>
-    /// A materialised comment path: thirty-two hex characters and a separator per level. Six
-    /// hundred and sixty characters holds twenty levels, which is far past anything a client
-    /// renders and short enough to index.
+    /// A materialised comment path: thirty-two hex characters and a separator per level. A thousand
+    /// and twenty-four characters hold a chain thirty deep, which is more than
+    /// <c>CommunityLimits.MaxCommentDepth</c> allows and short enough to index.
     /// </summary>
     public const int CommentPathLength = 1024;
 

@@ -29,26 +29,40 @@ internal static class MemberVerificationQueries
     }
 
     /// <summary>
-    /// The member's other approved country check on the country of the one being withdrawn (24 Dec 2026). Null when there
-    /// is none, and when that one was of another kind.
+    /// The member's other approved country check on the same country, as things were when this happened (24 Dec 2026).
+    /// Null when there is none, and for news of another kind of check.
     /// </summary>
     public static async Task<StandingVerification?> FindOtherCountryCheckAsync(
         this IVerificationRequestRepository verifications,
-        VerificationRevokedDomainEvent withdrawn,
+        IVerificationNews news,
         CancellationToken cancellationToken)
     {
-        if (withdrawn is not { Type: VerificationType.Country, TargetCountry: { } country })
+        if (news is not { Type: VerificationType.Country, TargetCountry: { } country })
         {
             return null;
         }
 
-        var granted = await verifications.ListGrantedAsync(withdrawn.UserId, withdrawn.At, cancellationToken);
+        var granted = await verifications.ListGrantedAsync(news.UserId, news.At, cancellationToken);
 
         return granted
             .ShowingResidencyIn(country)
-            .Where(check => check.Id != withdrawn.RequestId && check.Type == VerificationType.Country)
+            .Where(check => check.Id != news.RequestId && check.Type == VerificationType.Country)
             .LongestStanding()
             ?.AsStanding();
+    }
+
+    /// <summary>
+    /// As above for a check that was just approved, and only one that lasts longer: an appeal can give back a check that
+    /// ends sooner than the one approved meanwhile.
+    /// </summary>
+    public static async Task<StandingVerification?> FindLongerCountryCheckAsync(
+        this IVerificationRequestRepository verifications,
+        VerificationApprovedDomainEvent approved,
+        CancellationToken cancellationToken)
+    {
+        var other = await verifications.FindOtherCountryCheckAsync(approved, cancellationToken);
+
+        return approved.ExpiresAt is { } end && (other?.ExpiresAt is null || other.ExpiresAt > end) ? other : null;
     }
 
     /// <summary>A granted check as the other modules are told of it.</summary>

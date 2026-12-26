@@ -38,14 +38,19 @@ public sealed class TrustVerificationRefusedHandler :
         var integrationEvent = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            integrationEvent.VerificationId,
-            ListingVerificationState.Rejected,
-            badge: null,
+            new TrustOutcome
+            {
+                VerificationId = integrationEvent.VerificationId,
+                SubjectId = integrationEvent.SubjectId,
+                MemberUserId = integrationEvent.UserId,
+                VerificationType = integrationEvent.VerificationType,
+                State = ListingVerificationState.Rejected,
 
-            // Trust's own reason, passed through unchanged. Replacing it with a generic message
-            // would leave the claimant unable to fix what was wrong.
-            integrationEvent.Details ?? integrationEvent.ReasonCode,
-            integrationEvent.RejectedAt,
+                // Trust's own reason, passed through unchanged. Replacing it with a generic message
+                // would leave the claimant unable to fix what was wrong.
+                Reason = integrationEvent.Details ?? integrationEvent.ReasonCode,
+                DecidedAt = integrationEvent.RejectedAt
+            },
             cancellationToken);
     }
 
@@ -58,11 +63,16 @@ public sealed class TrustVerificationRefusedHandler :
         var integrationEvent = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            integrationEvent.VerificationId,
-            ListingVerificationState.Revoked,
-            badge: null,
-            integrationEvent.Reason,
-            integrationEvent.RevokedAt,
+            new TrustOutcome
+            {
+                VerificationId = integrationEvent.VerificationId,
+                SubjectId = integrationEvent.SubjectId,
+                MemberUserId = integrationEvent.UserId,
+                VerificationType = integrationEvent.VerificationType,
+                State = ListingVerificationState.Revoked,
+                Reason = integrationEvent.Reason,
+                DecidedAt = integrationEvent.RevokedAt
+            },
             cancellationToken);
     }
 
@@ -79,11 +89,16 @@ public sealed class TrustVerificationRefusedHandler :
         var integrationEvent = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            integrationEvent.VerificationId,
-            ListingVerificationState.None,
-            badge: null,
-            "The verification expired. Submit it again to restore the badge.",
-            integrationEvent.ExpiredAt,
+            new TrustOutcome
+            {
+                VerificationId = integrationEvent.VerificationId,
+                SubjectId = integrationEvent.SubjectId,
+                MemberUserId = integrationEvent.UserId,
+                VerificationType = integrationEvent.VerificationType,
+                State = ListingVerificationState.None,
+                Reason = "The verification expired. Submit it again to restore the badge.",
+                DecidedAt = integrationEvent.ExpiredAt
+            },
             cancellationToken);
     }
 }

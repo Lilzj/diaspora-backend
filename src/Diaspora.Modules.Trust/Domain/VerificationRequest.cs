@@ -489,7 +489,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             Id, reviewerId, reviewerName, from, VerificationStatus.Approved, null, notes, occurredAt));
 
         RaiseDomainEvent(new VerificationApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, expiresAt, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, expiresAt, occurredAt));
     }
 
     /// <summary>
@@ -526,7 +526,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationRejectionReason.ADDITIONAL_DOCS_NEEDED, VerificationReview.Entry(told, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationPartiallyApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, told, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, told, occurredAt));
     }
 
     /// <summary>Grants the verification without a human, on a named rule's authority.</summary>
@@ -545,7 +545,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationDecisionMode.AutomaticApproval, null, notes, occurredAt));
 
         RaiseDomainEvent(new VerificationApprovedDomainEvent(
-            Id, UserId, Type, TargetCountry, expiresAt, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, expiresAt, occurredAt));
     }
 
     /// <summary>Refuses the verification. A machine-readable reason is mandatory.</summary>
@@ -574,7 +574,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationReview.Entry(RejectionDetails, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationRejectedDomainEvent(
-            Id, UserId, Type, TargetCountry, reason, RejectionDetails, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, reason, RejectionDetails, occurredAt));
     }
 
     /// <summary>Refuses the verification without a human, on a named rule's authority.</summary>
@@ -596,7 +596,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationDecisionMode.AutomaticRejection, reason, details, occurredAt));
 
         RaiseDomainEvent(new VerificationRejectedDomainEvent(
-            Id, UserId, Type, TargetCountry, reason, RejectionDetails, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, reason, RejectionDetails, occurredAt));
     }
 
     /// <summary>Asks the member for more evidence, naming what is missing.</summary>
@@ -658,7 +658,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             "Verification lapsed.", occurredAt));
 
         RaiseDomainEvent(new VerificationExpiredDomainEvent(
-            Id, UserId, Type, TargetCountry, occurredAt));
+            Id, UserId, Type, TargetCountry, SubjectId, occurredAt));
     }
 
     /// <summary>Withdraws an approval for cause, whether it was for the whole claim or for part of it.</summary>
@@ -688,7 +688,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             VerificationReview.Entry(RejectionDetails, notes), occurredAt));
 
         RaiseDomainEvent(new VerificationRevokedDomainEvent(
-            Id, UserId, Type, TargetCountry, from == VerificationStatus.PartiallyApproved,
+            Id, UserId, Type, TargetCountry, SubjectId, from == VerificationStatus.PartiallyApproved,
             RejectionDetails!, occurredAt));
     }
 
@@ -753,7 +753,7 @@ public sealed class VerificationRequest : AggregateRoot<VerificationRequestId>, 
             AcceptPendingDocuments(notes, occurredAt);
 
             RaiseDomainEvent(new VerificationApprovedDomainEvent(
-                Id, UserId, Type, TargetCountry, ExpiresAt, occurredAt));
+                Id, UserId, Type, TargetCountry, SubjectId, ExpiresAt, occurredAt));
         }
 
         _reviews.Add(VerificationReview.ByRule(

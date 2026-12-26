@@ -72,19 +72,14 @@ public sealed class CommentService : ICommunityCommentService
 
         // Asked before whether this one is closed to new comments: whoever may not open the page is told that it is
         // not there, and nothing else about it.
-        if (!await _references.CanReadAsync(content, cancellationToken))
+        var open = await _references.RequireOpenAsync(content, cancellationToken);
+
+        if (open.IsFailure)
         {
-            return Result.Failure<Comment>(CommunityErrors.ContentNotFound);
+            return Result.Failure<Comment>(open.Error);
         }
 
-        var descriptor = await _references.DescribeAsync(content, cancellationToken);
-
-        if (descriptor is null || !descriptor.Exists)
-        {
-            return Result.Failure<Comment>(CommunityErrors.ContentNotFound);
-        }
-
-        if (!descriptor.AcceptsComments)
+        if (!open.Value.AcceptsComments)
         {
             return Result.Failure<Comment>(CommunityErrors.CommentsClosed);
         }
@@ -127,7 +122,7 @@ public sealed class CommentService : ICommunityCommentService
             post?.ApplyEngagement(counters => counters.WithComments(1));
         }
 
-        comment.RaiseAdded(descriptor.AuthorId, parent?.AuthorId.Value);
+        comment.RaiseAdded(open.Value.AuthorId, parent?.AuthorId.Value);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -148,8 +143,9 @@ public sealed class CommentService : ICommunityCommentService
         var replies = roots.Items.Count == 0
             ? []
             : await _comments.ListRepliesAsync(
+                content,
                 roots.Items.Select(comment => comment.Id).ToList(),
-                CommunityLimits.MaxFeedPageSize,
+                CommunityLimits.MaxRepliesPerRootComment,
                 includeHidden,
                 cancellationToken);
 

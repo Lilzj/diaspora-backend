@@ -61,4 +61,20 @@ public sealed record ProviderPublishedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public string? CategoryKey { get; init; }
+
+    /// <summary>
+    /// The beginning of what the provider says about itself. It and the three below are appended on 25 Dec 2026, for
+    /// whoever has to tell which searches would list it, and are missing on a message from before.
+    /// </summary>
+    public string? Summary { get; init; }
+
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>
+    /// The category above and every one that contains it. Somebody who looks in one of those is shown this provider.
+    /// </summary>
+    public IReadOnlyList<Guid> CategoryIds { get; init; } = [];
+
+    /// <summary>What people call those categories: their names, and the other words that lead to them.</summary>
+    public IReadOnlyList<string> CategoryTerms { get; init; } = [];
 }

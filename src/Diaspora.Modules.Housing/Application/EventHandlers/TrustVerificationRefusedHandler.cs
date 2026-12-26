@@ -28,11 +28,16 @@ public sealed class TrustVerificationRefusedHandler :
         var refusal = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            refusal.VerificationId,
-            HousingVerificationState.Rejected,
-            badge: null,
-            refusal.Details ?? refusal.ReasonCode,
-            refusal.RejectedAt,
+            new TrustOutcome
+            {
+                VerificationId = refusal.VerificationId,
+                SubjectId = refusal.SubjectId,
+                MemberUserId = refusal.UserId,
+                VerificationType = refusal.VerificationType,
+                State = HousingVerificationState.Rejected,
+                Reason = refusal.Details ?? refusal.ReasonCode,
+                DecidedAt = refusal.RejectedAt
+            },
             cancellationToken);
     }
 
@@ -45,11 +50,16 @@ public sealed class TrustVerificationRefusedHandler :
         var withdrawal = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            withdrawal.VerificationId,
-            HousingVerificationState.Revoked,
-            badge: null,
-            withdrawal.Reason,
-            withdrawal.RevokedAt,
+            new TrustOutcome
+            {
+                VerificationId = withdrawal.VerificationId,
+                SubjectId = withdrawal.SubjectId,
+                MemberUserId = withdrawal.UserId,
+                VerificationType = withdrawal.VerificationType,
+                State = HousingVerificationState.Revoked,
+                Reason = withdrawal.Reason,
+                DecidedAt = withdrawal.RevokedAt
+            },
             cancellationToken);
     }
 
@@ -63,11 +73,16 @@ public sealed class TrustVerificationRefusedHandler :
         var expiry = notification.IntegrationEvent;
 
         return _outcomes.ApplyAsync(
-            expiry.VerificationId,
-            HousingVerificationState.Unverified,
-            badge: null,
-            "The verification has run out. Ask again to renew it.",
-            expiry.ExpiredAt,
+            new TrustOutcome
+            {
+                VerificationId = expiry.VerificationId,
+                SubjectId = expiry.SubjectId,
+                MemberUserId = expiry.UserId,
+                VerificationType = expiry.VerificationType,
+                State = HousingVerificationState.Unverified,
+                Reason = "The verification has run out. Ask again to renew it.",
+                DecidedAt = expiry.ExpiredAt
+            },
             cancellationToken);
     }
 }

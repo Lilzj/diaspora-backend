@@ -54,6 +54,33 @@ public sealed class OrganizationNoticePushTests : IdentityTestBase<PushRecording
         Factory.Pushes.To(phone).Should().HaveCount(3);
     }
 
+    /// <summary>
+    /// Somebody who takes a request back and asks again is not the first to wait. This is what keeps them to one
+    /// notice a day.
+    /// </summary>
+    [Fact]
+    public async Task A_request_that_is_not_the_first_is_told_a_day_after_the_last_one_that_was()
+    {
+        var (member, phone) = await SignInWithPhoneAsync();
+        Factory.Clock.MoveTo(Noon);
+
+        await PublishAsync(FirstRequest(member, _organization));
+
+        // Past the hour that the phone is quiet for, so it is the day that holds these back.
+        foreach (var hours in new[] { 2, 23 })
+        {
+            Factory.Clock.MoveTo(Noon.AddHours(hours));
+            await PublishAsync(FirstRequest(member, _organization) with { IsFirst = false });
+        }
+
+        Factory.Pushes.To(phone).Should().ContainSingle();
+
+        Factory.Clock.MoveTo(Noon.AddHours(25));
+        await PublishAsync(FirstRequest(member, _organization) with { IsFirst = false });
+
+        Factory.Pushes.To(phone).Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task A_role_taken_away_and_given_back_rings_once_and_being_asked_to_take_the_organization_over_always_does()
     {

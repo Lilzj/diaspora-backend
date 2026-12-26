@@ -68,11 +68,14 @@ public sealed class SubmitListingVerificationCommandHandler
         }
 
         var verificationId = submitted.Value.VerificationId;
+        var mark = listing.Value.TrustMark;
 
-        // An answer to a reviewer (23 Dec 2026) is on the case that this page waits for already: nothing to record.
-        var marked = submitted.Value.IsAnswer && listing.Value.TrustMark.VerificationId == verificationId
+        // An answer to a reviewer (23 Dec 2026) is on a case that this page asked for already: nothing to record. A page
+        // with a badge does not name that case (24 Dec 2026).
+        var marked = submitted.Value.IsAnswer && (mark.IsVerified || mark.VerificationId == verificationId)
             ? Result.Success()
-            : listing.Value.SubmitForVerification(verificationId, landlord.Value.OwnerUserId, _clock.UtcNow);
+            : listing.Value.SubmitForVerification(
+                verificationId, landlord.Value.OwnerUserId, _clock.UtcNow, submitted.Value.IsDuplicate);
 
         if (marked.IsFailure)
         {

@@ -24,8 +24,8 @@ using Xunit;
 namespace Diaspora.UnitTests.Notifications;
 
 /// <summary>
-/// What people read when somebody asks to join their organization, when they are declined or invited, when
-/// they are given a bigger role, and when one is handed over — 22 Dec 2026.
+/// What people read when somebody asks to join their organization, when they are let in, declined or invited,
+/// when they are given a bigger role, and when one is handed over — 22 Dec 2026.
 /// <para>
 /// Each goes through the consumer, the rule and the template the platform ships with, so a value nothing
 /// fills or an audience no rule names fails here. Nothing else would say so: a message with a hole in it
@@ -79,6 +79,39 @@ public sealed class OrganizationNoticeWordsTests
         more.Stream.Should().Be(first.Stream);
         first.Stream.Should().NotBeNull();
         first.Stream!.HasOwnTiming.Should().BeFalse();
+    }
+
+    // ── Somebody is let in ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Somebody_let_in_reads_who_decided_it_and_what_they_are_now()
+    {
+        var approved = Joined("Member", wasRestored: false);
+        var restored = Joined("Administrator", wasRestored: true);
+
+        approved.Title.Should().Be("Your request was approved");
+        approved.Body.Should().Be("Lagos Supper Club approved your request to join. You are now a member.");
+        approved.Phone.Should().Be("An organisation approved your request to join.");
+        approved.Rule.Channels.Should().Equal(InboxAndPhone);
+
+        restored.Title.Should().Be("You are a member again");
+        restored.Body.Should().Be(
+            "An administrator of Lagos Supper Club brought you back as an administrator.");
+        restored.Phone.Should().Be("An administrator brought you back into an organisation.");
+        restored.Rule.Channels.Should().Equal(InboxOnly);
+
+        approved.Route.Should().Be($"/community-life/org/{Id}");
+        restored.Route.Should().Be(approved.Route);
+    }
+
+    /// <summary>An event can be read again long after it was written, and the older ones carry no name.</summary>
+    [Fact]
+    public void Without_a_name_it_is_still_a_sentence()
+    {
+        Joined("Member", wasRestored: false, name: null).Body.Should().Be(
+            "An organisation approved your request to join. You are now a member.");
+        Joined("Member", wasRestored: true, name: null).Body.Should().Be(
+            "An administrator of an organisation brought you back as a member.");
     }
 
     // ── Somebody is declined ────────────────────────────────────────────────────────────────────
@@ -264,6 +297,23 @@ public sealed class OrganizationNoticeWordsTests
             WaitingCount = count,
             IsFirst = isFirst,
             RequestedAt = Now
+        });
+
+    /// <summary>Somebody brought back, or somebody whose request was approved.</summary>
+    private static Message Joined(string role, bool wasRestored, string? name = Name) => Read(
+        dispatcher => new OrganizationMemberJoinedConsumer(dispatcher),
+        new OrganizationMemberJoinedIntegrationEvent
+        {
+            MembershipId = Guid.NewGuid(),
+            OrganizationId = Id,
+            MemberUserId = Recipient,
+            Role = role,
+            IsMembershipPublic = false,
+            MemberCount = 12,
+            JoinedAt = Now,
+            WasRestored = wasRestored,
+            WasApproved = !wasRestored,
+            OrganizationName = name
         });
 
     private static Message Declined(string? reason) => Read(

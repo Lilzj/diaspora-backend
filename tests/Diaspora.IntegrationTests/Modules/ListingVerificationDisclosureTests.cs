@@ -77,11 +77,12 @@ public sealed class ListingVerificationDisclosureTests : PooledIdentityTestBase
         var staff = Signed((await SignInAsRoleAsync("Moderator")).Auth.Tokens.AccessToken);
         var listing = await PublishAsync(seller);
         var path = $"{Root}/listings/{listing.ListingId}";
+        var check = Guid.NewGuid();
 
         foreach (var state in Enum.GetValues<ListingVerificationState>())
         {
             await ChangeAsync(listing.ListingId, row => row.ApplyVerificationDecision(
-                state, Guid.NewGuid(), "Organization", Sentence, DateTimeOffset.UtcNow).IsSuccess);
+                state, check, "Organization", Sentence, DateTimeOffset.UtcNow).IsSuccess);
 
             var proven = state == ListingVerificationState.Verified;
             var told = (await ReadAsync(seller, path)).Page.Trust;

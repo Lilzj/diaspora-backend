@@ -58,7 +58,7 @@ public sealed record PersonalizationContext
     public required bool HasCompletedOnboarding { get; init; }
 
     /// <summary>
-    /// The member's access tier, as the caller's claims reported it.
+    /// The member's access tier, as the kernel reported it for the caller.
     /// <para>
     /// Passed in rather than resolved here because this module must not reference Identity, and
     /// because the tier is a property of the request rather than of the member — a service token

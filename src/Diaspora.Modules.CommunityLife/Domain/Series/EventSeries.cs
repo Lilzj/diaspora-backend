@@ -142,8 +142,8 @@ public sealed class EventSeries
     public DateOnly? MaterialisedThrough { get; private set; }
 
     /// <summary>
-    /// The highest ordinal written. What the next expansion resumes from, and the reason the sweep
-    /// never has to re-walk the whole rule to find where it left off.
+    /// The highest number an occurrence was given. It only goes up, so that a changed pattern gives no
+    /// number twice. <see cref="MaterialisedThrough"/> says how far the dates are written.
     /// </summary>
     public int LastMaterialisedSequence { get; private set; }
 
@@ -189,9 +189,7 @@ public sealed class EventSeries
     public bool GeneratesOccurrences =>
         !IsDeleted
         && EventSeriesStatusTransitions.GeneratesOccurrences(Status)
-        && OccurrenceCount < CommunityLifeLimits.MaxSeriesOccurrences
-        && (Recurrence.TotalOccurrences is not { } total
-            || LastMaterialisedSequence < total);
+        && OccurrenceCount < CommunityLifeLimits.MaxSeriesOccurrences;
 
     /// <summary>Whether an occurrence written now is announced or drafted.</summary>
     public bool PublishesOccurrences =>
@@ -306,7 +304,8 @@ public sealed class EventSeries
     // ════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Replaces the descriptive template. Null means "leave it alone", as everywhere else in B12.
+    /// Replaces the descriptive template. Null means "leave it alone", as everywhere else in B12, so
+    /// taking the limit on places away has its own <paramref name="clearCapacity"/>.
     /// </summary>
     public Result<IReadOnlyList<string>> UpdateContent(
         int? baseRevision,
@@ -317,7 +316,8 @@ public sealed class EventSeries
         string? hostName = null,
         int? capacityMaximum = null,
         bool? requiresRsvp = null,
-        bool? isAttendeeListPublic = null)
+        bool? isAttendeeListPublic = null,
+        bool clearCapacity = false)
     {
         var guard = EnsureEditable(baseRevision);
 
@@ -363,19 +363,15 @@ public sealed class EventSeries
             }
         }
 
-        if (capacityMaximum is { } maximum)
+        if (capacityMaximum is < 1)
         {
-            if (maximum < 1)
-            {
-                return Result.Failure<IReadOnlyList<string>>(
-                    CommunityLifeErrors.CapacityInvalid);
-            }
+            return Result.Failure<IReadOnlyList<string>>(CommunityLifeErrors.CapacityInvalid);
+        }
 
-            if (maximum != CapacityMaximum)
-            {
-                CapacityMaximum = maximum;
-                changed.Add(nameof(CapacityMaximum));
-            }
+        if ((capacityMaximum is not null || clearCapacity) && capacityMaximum != CapacityMaximum)
+        {
+            CapacityMaximum = capacityMaximum;
+            changed.Add(nameof(CapacityMaximum));
         }
 
         if (requiresRsvp is { } takesRsvp && takesRsvp != RequiresRsvp)
@@ -458,14 +454,14 @@ public sealed class EventSeries
     /// caught up yet.
     /// </para>
     /// <para>
-    /// The horizon is rewound to the point the edit takes effect from, so the sweep rewrites what
-    /// the new rule now says rather than leaving the old rule's dates standing.
+    /// A rule or a first date that changed takes the horizon back, so that the next expansion walks the
+    /// new rule from its own start and writes the days that have no occurrence. A new time of day does
+    /// not: the days are the ones they were.
     /// </para>
     /// </summary>
     public Result<IReadOnlyList<string>> Rebase(
         RecurrenceRule? recurrence,
         SeriesSchedule? schedule,
-        int? fromSequence,
         int? baseRevision)
     {
         var guard = EnsureEditable(baseRevision);
@@ -489,6 +485,11 @@ public sealed class EventSeries
                 CommunityLifeErrors.RecurrenceProducesNothing);
         }
 
+        if (nextRule != Recurrence || nextSchedule.FirstLocalDate != Schedule.FirstLocalDate)
+        {
+            MaterialisedThrough = null;
+        }
+
         var changed = new List<string>();
 
         if (nextRule != Recurrence)
@@ -502,12 +503,6 @@ public sealed class EventSeries
             Schedule = nextSchedule;
             changed.Add(nameof(Schedule));
         }
-
-        // Rewinding to the sequence before the edit's first affected occurrence is what makes the
-        // sweep rewrite from there. Rewinding to zero would try to regenerate occurrences that
-        // already happened.
-        LastMaterialisedSequence = Math.Max(0, (fromSequence ?? 1) - 1);
-        MaterialisedThrough = null;
 
         Touch();
 
@@ -558,7 +553,9 @@ public sealed class EventSeries
     public Result Resume(DateTimeOffset now, UserId? changedBy) =>
         MoveTo(EventSeriesStatus.Published, now, changedBy, reason: null);
 
-    /// <summary>The rule has run out. Set by the expansion sweep, not by an organizer.</summary>
+    /// <summary>
+    /// The rule has run out and its last date has begun. Set by the expansion, not by an organizer.
+    /// </summary>
     public Result Complete(DateTimeOffset now) =>
         MoveTo(EventSeriesStatus.Completed, now);
 

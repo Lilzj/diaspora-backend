@@ -205,5 +205,21 @@ internal static class MembershipEndpoints
                         cancellationToken)))
             .WithName("LeaveOrganization")
             .WithSummary("The caller walks away from an organization.");
+
+        // Not the route above with a wider reach. A request may be approved while it is being taken back, and
+        // that must not end the membership.
+        group.MapDelete("/organizations/{organizationId:guid}/members/me/request", async (
+                Guid organizationId,
+                ISender sender,
+                HttpContext context,
+                CancellationToken cancellationToken) =>
+                PlatformResults.Ok(
+                    context,
+                    await sender.Send(
+                        new WithdrawMembershipRequestCommand { OrganizationId = organizationId },
+                        cancellationToken)))
+            .RequireAuthorization()
+            .WithName("WithdrawMembershipRequest")
+            .WithSummary("The caller takes back a request to join that has not been answered.");
     }
 }

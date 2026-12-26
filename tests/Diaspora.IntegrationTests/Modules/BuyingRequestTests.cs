@@ -175,7 +175,7 @@ public sealed class BuyingRequestTests : PooledIdentityTestBase
         (await Factory.ReadAsync(db => db.Set<UserSignal>().AsNoTracking()
                 .CountAsync(signal => signal.UserId == whoHadIt && signal.Kind == SignalKind.Transacted)))
             .Should().Be(sales, "only somebody who bought one is shown more like it");
-        (await Factory.NoticesAsync(watcher.Id)).Count(notice => notice.Body.Contains("has sold"))
+        (await Factory.NoticesAsync(watcher.Id)).Count(notice => notice.Title.StartsWith("No longer available", StringComparison.Ordinal))
             .Should().Be(sales);
     }
 

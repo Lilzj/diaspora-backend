@@ -320,6 +320,48 @@ public sealed class FinancialNotificationTests
             key => key.Contains("weight", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>It was live before they bought more days, and it is live now.</summary>
+    [Fact]
+    public void More_days_for_a_placement_are_not_announced_as_a_start() =>
+        Translate(
+            dispatcher => new PlacementActivatedConsumer(dispatcher),
+            new PlacementActivatedIntegrationEvent
+            {
+                PlacementId = Subject,
+                SubjectType = "MarketplaceListing",
+                SubjectId = Guid.NewGuid(),
+                Kind = "Boost",
+                PurchasedByUserId = Member,
+                PriorityWeight = 0.9m,
+                ProductCode = "boost-7d",
+                StartsAt = Now,
+                ActivatedAt = Now,
+                IsRenewal = true
+            }).Should().BeEmpty();
+
+    /// <summary>One that ended before its first day was never live, so it has not finished either (24 Dec 2026).</summary>
+    [Theory]
+    [InlineData("Expired", null, NotificationTemplateKeys.PlacementEnded)]
+    [InlineData("Cancelled", true, NotificationTemplateKeys.PlacementEnded)]
+    [InlineData("Cancelled", false, NotificationTemplateKeys.PlacementNotStarted)]
+    public void Whoever_paid_hears_that_a_placement_finished_or_that_it_will_not_start(
+        string status, bool? hasRun, string template)
+    {
+        var told = Translate(dispatcher => new PlacementEndedConsumer(dispatcher), Ended(status, hasRun))
+            .Should().ContainSingle().Subject;
+
+        told.RecipientUserId.Value.Should().Be(Member);
+        new FinancialNotificationRuleContributor().GetRules()
+            .Should().ContainSingle(rule =>
+                rule.EventName == typeof(PlacementEndedIntegrationEvent).FullName && rule.Audience == told.Audience)
+            .Which.TemplateKey.Should().Be(template);
+    }
+
+    [Fact]
+    public void A_placement_that_is_paused_has_not_finished() =>
+        Translate(dispatcher => new PlacementEndedConsumer(dispatcher), Ended("Paused", hasRun: true))
+            .Should().BeEmpty();
+
     // ── The catalogue ────────────────────────────────────────────────────
 
     /// <summary>
@@ -833,6 +875,19 @@ public sealed class FinancialNotificationTests
             Currency = "NGN",
             DecisionNote = note,
             DecidedAt = Now
+        };
+
+    private static PlacementEndedIntegrationEvent Ended(string status, bool? hasRun) =>
+        new()
+        {
+            PlacementId = Subject,
+            SubjectType = "MarketplaceListing",
+            SubjectId = Guid.NewGuid(),
+            Kind = "Boost",
+            Status = status,
+            PurchasedByUserId = Member,
+            EndedAt = Now,
+            HasRun = hasRun
         };
 
     private static WalletStatusChangedIntegrationEvent Wallet(string? ownerType) =>

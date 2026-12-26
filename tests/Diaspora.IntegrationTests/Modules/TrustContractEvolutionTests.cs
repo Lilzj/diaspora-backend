@@ -33,8 +33,8 @@ public sealed class TrustContractEvolutionTests : PooledIdentityTestBase
     // ── The whole lifecycle, each event carrying its own country ─────────
 
     /// <summary>
-    /// Approve → reject → expire → revoke, each attributed to the country it names, with no
-    /// prior state required for any of them.
+    /// Approved, refused, expired and revoked, each attributed to the country it names, with no prior state
+    /// required for any of them.
     /// </summary>
     [Fact]
     public async Task Every_lifecycle_event_projects_onto_the_country_it_names()
@@ -51,8 +51,59 @@ public sealed class TrustContractEvolutionTests : PooledIdentityTestBase
             ApprovedAt = DateTimeOffset.UtcNow.AddDays(-4)
         });
 
-        (await StateOfAsync(member, "GB")).Should().Be(ResidencyVerificationState.Verified);
+        await DispatchAsync(new VerificationRejectedIntegrationEvent
+        {
+            VerificationId = Guid.NewGuid(),
+            UserId = member,
+            VerificationType = "Country",
+            TargetCountry = "MU",
+            ReasonCode = "ILLEGIBLE_DOCUMENT",
+            RejectedAt = DateTimeOffset.UtcNow.AddDays(-3)
+        });
 
+        await DispatchAsync(new VerificationExpiredIntegrationEvent
+        {
+            VerificationId = Guid.NewGuid(),
+            UserId = member,
+            VerificationType = "Country",
+            TargetCountry = "FR",
+            ExpiredAt = DateTimeOffset.UtcNow.AddDays(-2)
+        });
+
+        await DispatchAsync(new VerificationRevokedIntegrationEvent
+        {
+            VerificationId = Guid.NewGuid(),
+            UserId = member,
+            VerificationType = "Country",
+            TargetCountry = "DE",
+            Reason = "Evidence found to be forged",
+            RevokedAt = DateTimeOffset.UtcNow.AddDays(-1)
+        });
+
+        (await StateOfAsync(member, "GB")).Should().Be(ResidencyVerificationState.Verified);
+        (await StateOfAsync(member, "MU")).Should().Be(ResidencyVerificationState.Rejected);
+        (await StateOfAsync(member, "FR")).Should().Be(ResidencyVerificationState.Expired);
+        (await StateOfAsync(member, "DE")).Should().Be(ResidencyVerificationState.Revoked);
+    }
+
+    /// <summary>A country is proven for as long as one approved check on it stands (24 Dec 2026).</summary>
+    [Fact]
+    public async Task A_refusal_of_another_check_leaves_a_proven_country_proven()
+    {
+        var member = Guid.NewGuid();
+        var proof = Guid.NewGuid();
+
+        await DispatchAsync(new VerificationApprovedIntegrationEvent
+        {
+            VerificationId = proof,
+            UserId = member,
+            VerificationType = "Country",
+            TargetCountry = "GB",
+            Partial = false,
+            ApprovedAt = DateTimeOffset.UtcNow.AddDays(-4)
+        });
+
+        // As it was stored before a refusal said which check is left.
         await DispatchAsync(new VerificationRejectedIntegrationEvent
         {
             VerificationId = Guid.NewGuid(),
@@ -63,30 +114,10 @@ public sealed class TrustContractEvolutionTests : PooledIdentityTestBase
             RejectedAt = DateTimeOffset.UtcNow.AddDays(-3)
         });
 
-        (await StateOfAsync(member, "GB")).Should().Be(ResidencyVerificationState.Rejected);
+        var residency = await FindAsync(member, "GB");
 
-        await DispatchAsync(new VerificationExpiredIntegrationEvent
-        {
-            VerificationId = Guid.NewGuid(),
-            UserId = member,
-            VerificationType = "Country",
-            TargetCountry = "GB",
-            ExpiredAt = DateTimeOffset.UtcNow.AddDays(-2)
-        });
-
-        (await StateOfAsync(member, "GB")).Should().Be(ResidencyVerificationState.Expired);
-
-        await DispatchAsync(new VerificationRevokedIntegrationEvent
-        {
-            VerificationId = Guid.NewGuid(),
-            UserId = member,
-            VerificationType = "Country",
-            TargetCountry = "GB",
-            Reason = "Evidence found to be forged",
-            RevokedAt = DateTimeOffset.UtcNow.AddDays(-1)
-        });
-
-        (await StateOfAsync(member, "GB")).Should().Be(ResidencyVerificationState.Revoked);
+        residency!.State.Should().Be(ResidencyVerificationState.Verified);
+        residency.VerificationId.Should().Be(proof);
     }
 
     // ── The gap the patch closes ─────────────────────────────────────────

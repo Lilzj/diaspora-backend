@@ -61,4 +61,23 @@ public sealed record OrganizationMemberJoinedIntegrationEvent : IntegrationEvent
     /// <para>Null on events published before B13.1, and null when the organization has no owner.</para>
     /// </summary>
     public Guid? OrganizerUserId { get; init; }
+
+    /// <summary>
+    /// Whether they had asked to join, and the organization said yes — 24 Dec 2026.
+    /// <para>
+    /// Apart from somebody brought back, everybody else let themselves in: they created it, joined one that is
+    /// open to anybody, or accepted an invitation. A consumer that tells somebody their request was approved
+    /// has to leave those out. False on events published before it existed.
+    /// </para>
+    /// </summary>
+    public bool WasApproved { get; init; }
+
+    /// <summary>
+    /// What the organization is called — 24 Dec 2026. Null on events published before it existed.
+    /// <para>
+    /// For what the member reads in their own inbox. Together with who they are it says where somebody
+    /// belongs, so it does not go into anything a locked phone shows.
+    /// </para>
+    /// </summary>
+    public string? OrganizationName { get; init; }
 }

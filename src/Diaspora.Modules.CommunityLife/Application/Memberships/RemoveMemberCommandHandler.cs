@@ -15,8 +15,11 @@ namespace Diaspora.Modules.CommunityLife.Application.Memberships;
 /// <summary>
 /// Removes somebody from an organization.
 /// <para>
+/// <b>An administrator removes</b>, as an administrator brings back.
+/// </para>
+/// <para>
 /// <b>Nobody may remove somebody who outranks them</b>, for the same reason nobody may demote them:
-/// otherwise a moderator takes the body by removing its owner. The aggregate refuses to remove an
+/// otherwise an administrator takes the body by removing its owner. The aggregate refuses to remove an
 /// owner at all.
 /// </para>
 /// <para>
@@ -64,7 +67,7 @@ public sealed class RemoveMemberCommandHandler
         }
 
         var caller = await _authorization.RequireRoleAsync(
-            membership.OrganizationId, MembershipRole.Moderator, cancellationToken);
+            membership.OrganizationId, MembershipRole.Administrator, cancellationToken);
 
         if (caller.IsFailure)
         {

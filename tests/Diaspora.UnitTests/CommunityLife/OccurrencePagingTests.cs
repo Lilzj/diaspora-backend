@@ -1,6 +1,7 @@
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Series;
 using Diaspora.Modules.CommunityLife.Domain.ValueObjects;
 using Diaspora.Modules.CommunityLife.Persistence;
 using Diaspora.Modules.CommunityLife.Persistence.Repositories;
@@ -21,9 +22,10 @@ namespace Diaspora.UnitTests.CommunityLife;
 /// <para>
 /// <b>These are the cases the platform has been bitten by before.</b> B9 lost nineteen applicants to
 /// a timestamp cursor with no tie-break; B1.3 found a tie group that served the same page forever.
-/// The occurrence page sidesteps both by paging on the sequence number — unique within a series, an
-/// integer, and ordered identically to the start time — and these tests are what prove it, including
-/// the case that breaks a timestamp cursor outright: two dates moved onto the same evening.
+/// The occurrence page has both halves, the start and the sequence number, which is unique within a
+/// series — and these tests are what prove it, including the case that breaks a timestamp cursor
+/// outright, two dates moved onto the same evening, and the one that breaks a number on its own: a date
+/// a changed pattern added between two that were there.
 /// </para>
 /// </summary>
 public sealed class OccurrencePagingTests : IDisposable
@@ -142,6 +144,51 @@ public sealed class OccurrencePagingTests : IDisposable
     }
 
     /// <summary>
+    /// <b>The page is in the order of the calendar, whatever the numbers.</b> A pattern that is changed
+    /// adds dates between the ones it keeps, and they take the next numbers.
+    /// </summary>
+    [Fact]
+    public async Task Dates_are_served_in_the_order_of_the_calendar_whatever_their_numbers()
+    {
+        int[] days = [7, 21, 35, 14, 28];
+
+        await SeedAsync(count: days.Length, startFor: index => Now.AddDays(days[index - 1]));
+
+        var seen = new List<int>();
+        string? cursor = null;
+
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var page = await PageAsync(limit: 2, cursor);
+
+            seen.AddRange(page.Items.Select(item => item.SeriesSequence!.Value));
+            cursor = page.NextCursor;
+
+            if (!page.HasMore)
+            {
+                break;
+            }
+        }
+
+        seen.Should().Equal([1, 4, 2, 5, 3]);
+    }
+
+    /// <summary>
+    /// A cursor from before 24 Dec 2026, which held the number and the slug, answers the first page.
+    /// Somebody has one in hand while the change is deployed.
+    /// </summary>
+    [Fact]
+    public async Task A_cursor_of_the_former_kind_answers_the_first_page()
+    {
+        await SeedAsync(count: 5);
+
+        var former = CommunityLifeCursor.FromNumber(3, "weekly-meetup-3").Encode();
+
+        (await PageAsync(limit: 2, cursor: former)).Items
+            .Select(item => item.SeriesSequence).Should().Equal(1, 2);
+    }
+
+    /// <summary>
     /// A malformed cursor answers the first page rather than an error.
     /// <para>
     /// A stale or hand-edited token is an ordinary event — an old app version, a shared link — and
@@ -196,18 +243,39 @@ public sealed class OccurrencePagingTests : IDisposable
         (await PageAsync(limit: 10, includeNonPublic: true)).Items.Should().HaveCount(3);
     }
 
-    /// <summary>Sequences already written are reported, so expansion never writes a date twice.</summary>
+    /// <summary>
+    /// Every date already written is reported, the called off and the deleted ones too, so expansion
+    /// never writes a day twice.
+    /// </summary>
     [Fact]
-    public async Task The_written_sequences_are_reported_for_idempotency()
+    public async Task The_written_dates_are_reported_for_idempotency()
     {
         await SeedAsync(count: 4);
+
+        await using (var write = NewContext())
+        {
+            var rows = await write.Set<CommunityEvent>()
+                .OrderBy(row => row.SeriesSequence)
+                .ToListAsync();
+
+            rows[1].Cancel(Now, null, WrittenOccurrence.PatternChanged);
+            rows[2].MarkDeleted(Now, null);
+            await write.SaveChangesAsync();
+        }
 
         await using var context = NewContext();
         var repository = new CommunityEventRepository(context, new FakeLeavingMembers());
 
-        var sequences = await repository.FindOccurrenceSequencesAsync(_seriesId);
+        var written = (await repository.FindWrittenOccurrencesAsync(_seriesId))
+            .OrderBy(occurrence => occurrence.StartsAt)
+            .ToList();
 
-        sequences.Should().BeEquivalentTo([1, 2, 3, 4]);
+        var first = DateOnly.FromDateTime(Now.UtcDateTime);
+
+        written.Select(occurrence => occurrence.Day).Should().Equal(
+            first.AddDays(7), first.AddDays(14), first.AddDays(21), first.AddDays(28));
+        written.Select(occurrence => occurrence.IsOn).Should().Equal(true, false, false, true);
+        written.Select(occurrence => occurrence.LeftThePattern).Should().Equal(false, true, false, false);
     }
 
     /// <summary>The next date is the soonest one that has not finished and is not called off.</summary>

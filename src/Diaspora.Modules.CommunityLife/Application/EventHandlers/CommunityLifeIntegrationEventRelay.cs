@@ -37,14 +37,12 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// own identifier is <c>CommunityEventId</c> throughout.
 /// </para>
 /// <para>
-/// <b>Ten of the module's thirty-four domain events are never published, and three reasons
-/// cover five of them.</b> A verification <em>request</em> is Trust's to announce, not this
+/// <b>Seven of the module's thirty-four domain events are never published, and two reasons
+/// cover three of them.</b> A verification <em>request</em> is Trust's to announce, not this
 /// module's — publishing it would tell every subscriber that a body is under review before anybody
-/// has decided anything (<c>OrganizationVerificationRequested</c>). A media <em>detachment</em> is
-/// the absence of a fact rather than a fact (<c>CommunityEventMediaDetached</c>,
-/// <c>OrganizationMediaDetached</c>). And a restore-from-archive is followed by a publication if it
-/// matters, so announcing it separately would double-count (<c>CommunityEventRestored</c>,
-/// <c>OrganizationRestored</c>).
+/// has decided anything (<c>OrganizationVerificationRequested</c>). And a restore-from-archive is
+/// followed by a publication if it matters, so announcing it separately would double-count
+/// (<c>CommunityEventRestored</c>, <c>OrganizationRestored</c>).
 /// </para>
 /// <para>
 /// <b>A change of role is published only when an owner stands down</b>
@@ -52,15 +50,18 @@ namespace Diaspora.Modules.CommunityLife.Application.EventHandlers;
 /// organization and of no use to another module; that one changes whose the organization is.
 /// </para>
 /// <para>
-/// <b>The remaining five are not decisions, and saying so is the point of counting them.</b>
+/// <b>A picture that is taken away is published only where a card may have shown it</b>
+/// (<c>CommunityEventMediaDetached</c>, <c>OrganizationMediaDetached</c>). What goes out is how the event or the
+/// organization is shown now, not which picture went.
+/// </para>
+/// <para>
+/// <b>The remaining four are not decisions, and saying so is the point of counting them.</b>
 /// <c>EventRsvpCreated</c> is handled inside the module to move the event's own counter and needs
 /// no subscriber. The three <c>EventSeries</c> events — created, updated, status changed — are
 /// raised by the aggregate and consumed by nothing at all, which is a series being invisible to
-/// every module that can already see its occurrences. <c>OrganizationUpdated</c> is the same gap
-/// with a sharper edge: <c>CommunityEventUpdated</c> <em>is</em> published, so an event's rename
-/// propagates and an organization's does not. Both are contract additions rather than refactors,
-/// so BSOLID-005 records them here rather than inventing the events; what the finding fixed is the
-/// link that was simply missing, which was in B9 rather than here.
+/// every module that can already see its occurrences. That is a contract addition rather than a
+/// refactor, so BSOLID-005 records it here rather than inventing the events; what the finding fixed
+/// is the link that was simply missing, which was in B9 rather than here.
 /// </para>
 /// <para>
 /// <b>What is kept from other modules is still told to the person it concerns (22 Dec 2026).</b>
@@ -195,6 +196,53 @@ public sealed class CommunityLifeIntegrationEventRelay
                 IsFirstPublication = isFirstPublication,
                 PublishedAt = publishedAt,
                 OrganizerUserId = await OwnerOfAsync(organization.Id, cancellationToken)
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// An edit of an organization that people can find. While they cannot, what its people write stays in the module,
+    /// and the publication that opens it says how it is then.
+    /// </summary>
+    public Task PublishAsync(
+        OrganizationUpdatedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishEditedAsync(
+            domainEvent.OrganizationId, domainEvent.ChangedFields, domainEvent.OccurredAt, cancellationToken);
+    }
+
+    private async Task PublishEditedAsync(
+        OrganizationId organizationId,
+        IReadOnlyList<string> changedFields,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken)
+    {
+        var organization = await _organizations.GetAsync(organizationId, cancellationToken);
+
+        if (organization is not { IsDiscoverable: true })
+        {
+            return;
+        }
+
+        await PublishSafelyAsync(
+            new OrganizationUpdatedIntegrationEvent
+            {
+                OrganizationId = organization.Id.Value,
+                Name = organization.Name.Value,
+                Slug = organization.Slug.Value,
+                OrganizationTypeKey = organization.OrganizationTypeKey,
+                Summary = organization.Description.Summary,
+                CountryCode = organization.Location.CountryCode,
+                RegionName = organization.Location.RegionName,
+                CityName = organization.Location.CityName,
+                NeighborhoodName = organization.Location.NeighborhoodName,
+                LogoMediaId = organization.Logo?.MediaId,
+                Languages = [.. organization.Languages.Select(language => language.Name)],
+                ChangedFields = changedFields,
+                UpdatedAt = updatedAt
             },
             cancellationToken);
     }
@@ -384,7 +432,8 @@ public sealed class CommunityLifeIntegrationEventRelay
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        var organization = await _organizations.GetAsync(
+        // Also one that was deleted: it hears of its check, and is named like any other.
+        var organization = await _organizations.GetIncludingDeletedAsync(
             domainEvent.OrganizationId, cancellationToken);
 
         await PublishSafelyAsync(
@@ -429,6 +478,7 @@ public sealed class CommunityLifeIntegrationEventRelay
     /// </summary>
     public async Task PublishAsync(
         OrganizationMembershipStatusChangedDomainEvent domainEvent,
+        string? organizationName,
         bool isMembershipPublic,
         int memberCount,
         CancellationToken cancellationToken = default)
@@ -451,7 +501,11 @@ public sealed class CommunityLifeIntegrationEventRelay
                     // The only way out of a removal is an administrator undoing it.
                     WasRestored = domainEvent.PreviousStatus == MembershipStatus.Removed,
                     OrganizerUserId =
-                        await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken)
+                        await OwnerOfAsync(domainEvent.OrganizationId, cancellationToken),
+
+                    // Also when they opened a private link while they waited. An administrator made it.
+                    WasApproved = domainEvent.PreviousStatus == MembershipStatus.Requested,
+                    OrganizationName = organizationName
                 },
                 cancellationToken);
 
@@ -714,7 +768,7 @@ public sealed class CommunityLifeIntegrationEventRelay
             return;
         }
 
-        // 24 Dec 2026. What a suggestion shows is sent only of an event that anybody can find.
+        // 24 Dec 2026. What a suggestion shows, and whom it is for, is sent only of an event that anybody can find.
         var found = communityEvent.IsListedPublicly ? communityEvent : null;
 
         await PublishSafelyAsync(
@@ -741,7 +795,13 @@ public sealed class CommunityLifeIntegrationEventRelay
                 CountryCode = found?.Location.CountryCode,
                 RegionName = found?.Location.RegionName,
                 CityName = found?.Location.CityName,
-                NeighborhoodName = found?.Location.NeighborhoodName
+                NeighborhoodName = found?.Location.NeighborhoodName,
+                AttendanceMode = found?.AttendanceMode.ToString(),
+                Facets = found is null ? null : await FacetsForAsync(found.CategoryKey, cancellationToken),
+                IsFree = found?.Audience.IsFree,
+                IsFamilyFriendly = found?.Audience.IsFamilyFriendly,
+                IsChildFriendly = found?.Audience.IsChildFriendly,
+                IsStudentFocused = found?.Audience.IsStudentFocused
             },
             cancellationToken);
     }
@@ -1166,7 +1226,7 @@ public sealed class CommunityLifeIntegrationEventRelay
     // Media
     // ════════════════════════════════════════════════════════════════════════════════════════
 
-    public Task PublishAsync(
+    public async Task PublishAsync(
         CommunityEventMediaAttachedDomainEvent domainEvent,
         CancellationToken cancellationToken = default)
     {
@@ -1177,10 +1237,10 @@ public sealed class CommunityLifeIntegrationEventRelay
         // a public gallery.
         if (domainEvent.Role == CommunityLifeMediaRole.VerificationEvidence)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return PublishSafelyAsync(
+        await PublishSafelyAsync(
             new CommunityLifeMediaAttachedIntegrationEvent
             {
                 SubjectType = nameof(ReportSubjectType.Event),
@@ -1191,9 +1251,59 @@ public sealed class CommunityLifeIntegrationEventRelay
                 AttachedAt = domainEvent.OccurredAt
             },
             cancellationToken);
+
+        await PublishCoverAsync(
+            domainEvent.CommunityEventId, domainEvent.Role, domainEvent.OccurredAt, cancellationToken);
     }
 
     public Task PublishAsync(
+        CommunityEventMediaDetachedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishCoverAsync(
+            domainEvent.CommunityEventId, domainEvent.Role, domainEvent.OccurredAt, cancellationToken);
+    }
+
+    /// <summary>
+    /// What an event that anybody can find is shown with, after a picture of it came or went.
+    /// <para>
+    /// A gallery counts while there is no cover, because its first picture stands in for one. Which of them was first
+    /// is not known here, so this can say again what was already so.
+    /// </para>
+    /// </summary>
+    private async Task PublishCoverAsync(
+        CommunityEventId communityEventId,
+        CommunityLifeMediaRole role,
+        DateTimeOffset changedAt,
+        CancellationToken cancellationToken)
+    {
+        if (role is not (CommunityLifeMediaRole.Cover or CommunityLifeMediaRole.Gallery))
+        {
+            return;
+        }
+
+        var communityEvent = await _events.GetAsync(communityEventId, cancellationToken);
+
+        if (communityEvent is not { IsListedPublicly: true }
+            || (role == CommunityLifeMediaRole.Gallery
+                && communityEvent.CoverImage is { Role: CommunityLifeMediaRole.Cover }))
+        {
+            return;
+        }
+
+        await PublishSafelyAsync(
+            new EventCoverChangedIntegrationEvent
+            {
+                CommunityEventId = communityEvent.Id.Value,
+                CoverMediaId = communityEvent.CoverImage?.MediaId,
+                ChangedAt = changedAt
+            },
+            cancellationToken);
+    }
+
+    public async Task PublishAsync(
         OrganizationMediaAttachedDomainEvent domainEvent,
         CancellationToken cancellationToken = default)
     {
@@ -1201,10 +1311,10 @@ public sealed class CommunityLifeIntegrationEventRelay
 
         if (domainEvent.Role == CommunityLifeMediaRole.VerificationEvidence)
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        return PublishSafelyAsync(
+        await PublishSafelyAsync(
             new CommunityLifeMediaAttachedIntegrationEvent
             {
                 SubjectType = nameof(ReportSubjectType.Organization),
@@ -1215,7 +1325,30 @@ public sealed class CommunityLifeIntegrationEventRelay
                 AttachedAt = domainEvent.OccurredAt
             },
             cancellationToken);
+
+        await PublishLogoAsync(
+            domainEvent.OrganizationId, domainEvent.Role, domainEvent.OccurredAt, cancellationToken);
     }
+
+    public Task PublishAsync(
+        OrganizationMediaDetachedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishLogoAsync(
+            domainEvent.OrganizationId, domainEvent.Role, domainEvent.OccurredAt, cancellationToken);
+    }
+
+    /// <summary>Another logo, or none, is an edit like any other. No other picture is on an organization's card.</summary>
+    private Task PublishLogoAsync(
+        OrganizationId organizationId,
+        CommunityLifeMediaRole role,
+        DateTimeOffset changedAt,
+        CancellationToken cancellationToken) =>
+        role == CommunityLifeMediaRole.Logo
+            ? PublishEditedAsync(organizationId, [nameof(Organization.Logo)], changedAt, cancellationToken)
+            : Task.CompletedTask;
 
     // ════════════════════════════════════════════════════════════════════════════════════════
     // Trust & safety

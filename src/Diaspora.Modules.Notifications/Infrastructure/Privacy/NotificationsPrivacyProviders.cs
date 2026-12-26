@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Notifications.V1;
 using Diaspora.Modules.Notifications.Domain.Devices;
 using Diaspora.Modules.Notifications.Domain.Digests;
 using Diaspora.Modules.Notifications.Domain.Inboxes;
@@ -154,7 +155,8 @@ public sealed class NotificationsDataErasureProvider : IDataErasureProvider
 /// Gives a member back what they were sent and how they asked to be reached — 21 Dec 2026.
 /// <para>
 /// <b>Notifications</b> as the member saw them: the words, what they did with each, where it led and
-/// which module sent it, with each channel's delivery state. <b>Not</b> the ones they deleted (owner's
+/// which module sent it, with each channel's delivery state. A reminder they have not had yet says when it
+/// comes, and has not been sent. <b>Not</b> the ones they deleted (owner's
 /// decision N2): a member who deleted a message asked for it to be gone, and handing it back in their
 /// own download would be the opposite. <b>Digests</b> with their lines; <b>devices</b> without the push
 /// token or the device identifier — a token is a credential for somebody else's service, and the
@@ -221,7 +223,10 @@ public sealed class NotificationsDataExportProvider : IDataExportProvider
             ["title"] = notification.Content.Title,
             ["body"] = notification.Content.Body,
             ["status"] = notification.Status.ToString(),
-            ["sentAt"] = notification.CreatedAt,
+            ["plannedFor"] = notification.IsScheduled
+                ? notification.DeliveryFor(NotificationChannelKind.InApp)?.DeliverAfter
+                : null,
+            ["sentAt"] = notification.IsScheduled ? null : notification.CreatedAt,
             ["openedAt"] = notification.Engagement.OpenedAt,
             ["clickedAt"] = notification.Engagement.ClickedAt,
             ["archivedAt"] = notification.Engagement.ArchivedAt,
@@ -311,7 +316,7 @@ public sealed class NotificationsDataExportProvider : IDataExportProvider
                     ["category"] = category.CategoryKey,
                     ["inApp"] = category.InApp,
                     ["push"] = category.Push,
-                    ["email"] = category.Email,
+                    ["email"] = category.Allows(NotificationChannelKind.Email),
                     ["useDigest"] = category.UseDigest,
                     ["muted"] = category.IsMuted,
                     ["unsubscribedAt"] = category.UnsubscribedAt,

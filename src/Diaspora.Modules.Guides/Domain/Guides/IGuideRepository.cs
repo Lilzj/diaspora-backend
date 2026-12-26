@@ -25,7 +25,7 @@ namespace Diaspora.Modules.Guides.Domain.Guides;
 /// <para>
 /// Twenty-three of this interface's sixty-nine consumer classes call <see cref="GetAsync"/> and
 /// nothing else, which is the measurement that made this split worth doing rather than a size
-/// complaint. <see cref="GetScheduledDueAsync"/> is a write: its caller publishes what it loaded.
+/// complaint. <see cref="ListScheduledDueAsync"/> is here because its caller publishes what it lists.
 /// </para>
 /// </summary>
 public interface IGuideRepository
@@ -51,21 +51,20 @@ public interface IGuideRepository
     /// <summary>
     /// The guide holding Trust's verification identifier, tracked.
     /// <para>
-    /// <b>How an outcome finds the claim that raised it.</b> Trust reviews people and its events
-    /// name a member, but a member may have many guides and only one of them raised this case —
-    /// so the correlation is the identifier B8 stored when it submitted, not the author. It also
-    /// works for a claim this deployment never saw submitted: after a replay, or a decision that
-    /// arrives across a deployment gap.
+    /// <b>How an outcome from before 24 Dec 2026 finds its guide.</b> Such a message names a member
+    /// and a case. A member may have many guides, so it is matched by the identifier B8 stored when it
+    /// submitted. One from after that date names the guide itself.
     /// </para>
     /// </summary>
     Task<Guide?> GetByVerificationIdAsync(
         Guid verificationId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Drafts whose scheduled publication instant has passed. The scheduled publisher's query —
-    /// batch-bounded so a backlog after downtime is worked through rather than swallowed whole.
+    /// Drafts whose scheduled publication instant has passed, the longest overdue first. The scheduled
+    /// publisher's query — batch-bounded so a backlog after downtime is worked through rather than
+    /// swallowed whole.
     /// </summary>
-    Task<IReadOnlyList<Guide>> GetScheduledDueAsync(
+    Task<IReadOnlyList<GuideId>> ListScheduledDueAsync(
         DateTimeOffset now, int batchSize, CancellationToken cancellationToken = default);
 
     /// <summary>

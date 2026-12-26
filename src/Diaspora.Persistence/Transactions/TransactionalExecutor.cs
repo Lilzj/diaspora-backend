@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using System.Diagnostics;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Platform.Services.Abstractions;
@@ -11,8 +13,8 @@ using Microsoft.Extensions.Logging;
 namespace Diaspora.Persistence.Transactions;
 
 /// <summary>
-/// Runs an operation inside a transaction, through the provider's execution strategy, and survives
-/// the three ways that can fail.
+/// Runs an operation inside a transaction, through the provider's execution strategy, and says after a
+/// transient failure what may be tried again and what may not.
 /// <para>
 /// <b>The platform's only transactional execution.</b> Everything a module sees is
 /// <see cref="IUnitOfWork.ExecuteTransactionalAsync{TResult}"/>; this is what is behind it. The
@@ -32,6 +34,7 @@ internal sealed class TransactionalExecutor
     private readonly DbContext _context;
     private readonly IClock? _clock;
     private readonly TransactionReplayGuard _replayGuard;
+    private readonly TransactionConnectionGuard _connectionGuard;
 
     /// <summary>
     /// The receipt insert, built once per context from the model's own metadata. Constant for the
@@ -43,11 +46,16 @@ internal sealed class TransactionalExecutor
     private ILogger? _logger;
     private bool _loggerResolved;
 
-    internal TransactionalExecutor(DbContext context, IClock? clock, TransactionReplayGuard replayGuard)
+    internal TransactionalExecutor(
+        DbContext context,
+        IClock? clock,
+        TransactionReplayGuard replayGuard,
+        TransactionConnectionGuard connectionGuard)
     {
         _context = context;
         _clock = clock;
         _replayGuard = replayGuard;
+        _connectionGuard = connectionGuard;
     }
 
     /// <summary>
@@ -88,15 +96,18 @@ internal sealed class TransactionalExecutor
 
     private bool HasActiveTransaction => _context.Database.CurrentTransaction is not null;
 
+    private bool HasLostItsConnection => _context.Database.GetDbConnection().State != ConnectionState.Open;
+
     /// <summary>
-    /// Runs an operation inside a transaction, through the provider's execution strategy.
+    /// Runs somebody's work inside a transaction, through the provider's execution strategy. The work is
+    /// begun once, whatever happens to the connection: <see cref="ExecuteVerifiedAsync"/> says why.
     /// <para>
     /// The execution strategy is not optional decoration. The Npgsql provider is configured
     /// with <c>EnableRetryOnFailure</c>, and EF refuses to start a user-initiated
     /// transaction under a retrying strategy unless the whole unit of work is wrapped in
-    /// one — because a retry has to replay the transaction from the beginning, and it
-    /// cannot do that if the caller owns the <c>using</c> block. Calling
-    /// <c>BeginTransactionAsync</c> directly throws at runtime with exactly that message.
+    /// one — because a retry has to open the transaction again, and it cannot do that if the
+    /// caller owns the <c>using</c> block. Calling <c>BeginTransactionAsync</c> directly throws
+    /// at runtime with exactly that message.
     /// </para>
     /// <para>
     /// <b>B1.0.2 made the retry itself safe.</b> Until then this passed
@@ -104,12 +115,28 @@ internal sealed class TransactionalExecutor
     /// replay — I have no way to tell you whether it already worked". That is wrong in one
     /// specific and unrecoverable way: a transient failure raised <em>at commit time</em> may
     /// arrive after the commit has already reached the server, and the replay then writes
-    /// everything a second time. Two of the three paths below exist to make that impossible.
+    /// everything a second time.
     /// </para>
     /// </summary>
-    internal async Task<TResult> ExecuteAsync<TResult>(
+    internal Task<TResult> ExecuteAsync<TResult>(
         Func<CancellationToken, Task<TResult>> operation,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RunAsync(operation, startsOnce: true, cancellationToken);
+
+    /// <summary>
+    /// Runs a save that is in no transaction yet. All it does is write what the change tracker holds, and a
+    /// write that failed leaves that as it was, so it can be tried again until something was accepted or a
+    /// handler has begun.
+    /// </summary>
+    internal Task<TResult> ExecuteSaveAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> save,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(save, startsOnce: false, cancellationToken);
+
+    private async Task<TResult> RunAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> operation,
+        bool startsOnce,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
 
@@ -129,7 +156,7 @@ internal sealed class TransactionalExecutor
         // A strategy that does not retry never calls verifySucceeded and never replays, so the
         // receipt would be a write per transaction bought for nothing.
         return strategy.RetriesOnFailure
-            ? await ExecuteVerifiedAsync(strategy, operation, cancellationToken)
+            ? await ExecuteVerifiedAsync(strategy, operation, startsOnce, cancellationToken)
             : await ExecuteOnceAsync(strategy, operation, cancellationToken);
     }
 
@@ -161,9 +188,9 @@ internal sealed class TransactionalExecutor
                     // replaces the first one on the way out.
                     await using var transaction = await _context.Database.BeginTransactionAsync(token);
 
-                    var value = await work(token);
+                    var value = await RunOverItsConnectionAsync(work, token);
 
-                    await transaction.CommitAsync(token);
+                    await CommitAsync(transaction, token);
 
                     return value;
                 },
@@ -187,37 +214,53 @@ internal sealed class TransactionalExecutor
 
     /// <summary>
     /// The retrying path: a receipt written inside the transaction, a verification delegate that
-    /// reads it back, and a guard that refuses a replay which would run against an accepted change
-    /// tracker.
+    /// reads it back, and a guard that refuses to do again what would not be the same the second time.
     /// <para>
-    /// <b>The three failure windows, and what each one does.</b>
+    /// <b>The four failure windows, and what each one does.</b>
     /// </para>
     /// <list type="number">
     /// <item>
-    /// <b>Before anything is written</b> — the connection drops acquiring itself, or the first
-    /// <c>SaveChanges</c> fails. The change tracker still holds every pending change, so the replay
-    /// is exactly the original operation. Retried transparently; nobody notices.
+    /// <b>Before the work has begun</b> — no connection to be had, or one that died while nobody used
+    /// it. Nothing has happened yet, so everything is tried again and nobody notices. The receipt is
+    /// written first so that it, and not the work, is what finds such a connection.
+    /// </item>
+    /// <item>
+    /// <b>While a save writes what the change tracker holds</b> (<see cref="ExecuteSaveAsync"/>) — the
+    /// tracker still holds all of it, and what there is to tell, so the save is tried again.
+    /// </item>
+    /// <item>
+    /// <b>While somebody's work is running</b>, a command's handler or a domain event's, <b>or after a
+    /// save was accepted</b> — the database is as it was, and the program is not. Rows the work added
+    /// are still tracked, amounts it raised are still raised, what it called was called; done again, it
+    /// would come on top of the first time. An accepted save is the other way round: the tracker holds
+    /// nothing any more, so doing it again would write nothing and report success. The guard raises
+    /// <see cref="TransientTransactionFailureException"/>, and the request fails, loudly, with nothing of
+    /// it in the database. Work that catches the failure and goes on gets the same answer from
+    /// <see cref="RunOverItsConnectionAsync"/>. Where a deadlock ended the work, and no connection was lost,
+    /// it is a <see cref="ConcurrencyConflictException"/> instead.
     /// </item>
     /// <item>
     /// <b>At the commit</b> — the transaction may or may not have reached the server. The receipt
     /// answers it: present means the commit landed, so the strategy returns the result it captured
     /// and no replay happens. This is the window <c>verifySucceeded: null</c> could not survive,
-    /// and the one that wrote everything twice.
-    /// </item>
-    /// <item>
-    /// <b>After a save was accepted but before the commit landed</b> — the transaction rolled back,
-    /// but the change tracker is now empty, so a replay would write nothing, commit nothing, and
-    /// report success. The guard raises <see cref="TransientTransactionFailureException"/> instead.
-    /// The request fails, loudly, having changed nothing.
+    /// and the one that wrote everything twice. Absent, or nobody there to be asked, means that it is
+    /// not known, because a commit that was on its way can still arrive. The request fails, and its
+    /// answer is to look before it is sent again (<see cref="CommitInDoubt"/>).
     /// </item>
     /// </list>
+    /// <para>
+    /// <b>Until 26 Dec 2026 a handler that had saved nothing yet was run again,</b> in the belief that
+    /// the change tracker made that the original operation. It added its row a second time, beside the
+    /// first one, and both were written.
+    /// </para>
     /// </summary>
     private async Task<TResult> ExecuteVerifiedAsync<TResult>(
         IExecutionStrategy strategy,
         Func<CancellationToken, Task<TResult>> operation,
+        bool startsOnce,
         CancellationToken cancellationToken)
     {
-        var state = new TransactionExecutionState<TResult>(operation);
+        var state = new TransactionExecutionState<TResult>(operation, startsOnce);
         var stopwatch = Stopwatch.StartNew();
 
         using var activity = TransactionTelemetry.Activity.StartActivity(
@@ -231,15 +274,7 @@ internal sealed class TransactionalExecutor
 
         try
         {
-            // The DbContext the strategy hands each delegate is this executor's own context — it
-            // comes from the same ICurrentDbContext the strategy was created from — so it is
-            // discarded here rather than cast back. The cast was only ever how a method on the
-            // context reached itself.
-            var result = await strategy.ExecuteAsync(
-                state,
-                (_, executionState, token) => RunTransactionAttemptAsync(executionState, token),
-                (_, executionState, token) => VerifyCommittedAsync(executionState, token),
-                cancellationToken);
+            var result = await RunAttemptsAsync(strategy, state, cancellationToken);
 
             activity?.SetTag("transaction.attempts", state.Attempts);
             TransactionTelemetry.Committed.Add(1, RetryingTag(true));
@@ -255,6 +290,20 @@ internal sealed class TransactionalExecutor
         {
             activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
             RecordRollback(exception, retrying: true);
+
+            if (exception is TransientTransactionFailureException)
+            {
+                TransactionTelemetry.RefusedReplays.Add(1);
+
+                // Error rather than warning. Each one is a request that failed for an infrastructure
+                // reason a user cannot act on, and a rising count means database connectivity is
+                // degrading in a way that is otherwise invisible because every other request succeeds.
+                Logger?.LogError(
+                    exception,
+                    "Refused to replay a platform transaction, or to go on without it: its work had " +
+                    "already begun. The exception says whether it may have been committed all the same.");
+            }
+
             throw;
         }
         finally
@@ -264,59 +313,100 @@ internal sealed class TransactionalExecutor
         }
     }
 
-    /// <summary>One attempt: guard, begin, run, receipt, commit.</summary>
+    /// <summary>
+    /// Lets the strategy make its attempts, and says so when it gives up while it is still asking whether the
+    /// last one was committed.
+    /// </summary>
+    private async Task<TResult> RunAttemptsAsync<TResult>(
+        IExecutionStrategy strategy, TransactionExecutionState<TResult> state, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The DbContext the strategy hands each delegate is this executor's own context — it
+            // comes from the same ICurrentDbContext the strategy was created from — so it is
+            // discarded here rather than cast back. The cast was only ever how a method on the
+            // context reached itself.
+            return await strategy.ExecuteAsync(
+                state,
+                (_, executionState, token) => RunTransactionAttemptAsync(executionState, token),
+                (_, executionState, token) => VerifyCommittedAsync(executionState, token),
+                cancellationToken);
+        }
+        catch (RetryLimitExceededException exception) when (state.CommitAttempted)
+        {
+            throw CommitInDoubt(state.Attempts, exception);
+        }
+    }
+
+    /// <summary>One attempt: guard, begin, receipt, run, commit.</summary>
     private async Task<TResult> RunTransactionAttemptAsync<TResult>(
         TransactionExecutionState<TResult> state, CancellationToken cancellationToken)
     {
         state.Attempts++;
 
         // The guard. Reached only on a second or later attempt, and only when an earlier attempt
-        // got as far as an accepted save. Replaying from here would run the operation against a
-        // change tracker holding nothing, write nothing, and commit an empty transaction — data
-        // loss reported as success, which is worse than the failure that caused it.
+        // began somebody's work or had a save accepted. Done again from here, the first would come on
+        // top of what it left in memory, and the second would write nothing and report success. Both
+        // are worse than the failure that caused them.
         if (_replayGuard.BlocksReplay)
         {
-            TransactionTelemetry.RefusedReplays.Add(1);
+            // Two that waited for each other, and the database ended this one. Somebody was faster, as
+            // when a row turns out to be changed or a key taken, so it is answered like those and not as
+            // an outage.
+            if (LostToAnotherTransaction(state.LastFailure))
+            {
+                throw new ConcurrencyConflictException(
+                    "Another request needed the same records at the same moment, and this one gave way.",
+                    state.LastFailure!);
+            }
 
-            var refusal = new TransientTransactionFailureException(
+            var cause = state.LastFailure
+                ?? new InvalidOperationException("The original failure was not captured.");
+
+            // The last attempt's, because this one has not come to a commit yet.
+            if (state.CommitAttempted)
+            {
+                throw CommitInDoubt(state.Attempts - 1, cause);
+            }
+
+            throw new TransientTransactionFailureException(
                 $"A transient failure rolled back the transaction after {state.Attempts - 1} " +
-                "attempt(s), and it cannot be replayed: an earlier attempt had already persisted " +
-                "part of the work, so the change tracker no longer holds it. Nothing was " +
-                "committed. Retry the request.",
-                state.LastFailure ?? new InvalidOperationException("The original failure was not captured."))
+                "attempt(s), and it cannot be replayed: the work had begun, and what it did in " +
+                "memory was not rolled back with it. Nothing was committed. Retry the request.",
+                cause)
             {
                 Attempts = state.Attempts - 1
             };
-
-            // Error rather than warning. Each one is a request that failed for an infrastructure
-            // reason a user cannot act on, and a rising count means database connectivity is
-            // degrading in a way that is otherwise invisible because every other request succeeds.
-            Logger?.LogError(
-                refusal,
-                "Refused to replay a platform transaction: an earlier attempt had already " +
-                "persisted work. The transaction rolled back and nothing was committed.");
-
-            throw refusal;
         }
 
         state.CommitAttempted = false;
+
+        // Each attempt has its own. When the network goes silent, the server still holds what the last
+        // attempt wrote until it notices, and the same receipt again would wait for that.
+        state.ReceiptId = TransactionReceipt.NewId();
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
 
         try
         {
-            var result = await state.Operation(cancellationToken);
-
-            // Inside the transaction, immediately before the commit, so its presence afterwards
-            // means exactly one thing: this transaction committed.
+            // Inside the transaction, so its presence afterwards means exactly one thing: this
+            // transaction committed. And the first thing in it: beginning one sends PostgreSQL nothing,
+            // so this is where a connection that has died is found, before any work has begun over it.
             await WriteTransactionReceiptAsync(state.ReceiptId, cancellationToken);
+
+            if (state.StartsOnce)
+            {
+                _replayGuard.MarkHandlerStarted();
+            }
+
+            var result = await RunOverItsConnectionAsync(state.Operation, cancellationToken);
 
             // Captured before the commit is attempted, because if the commit turns out to have
             // landed we have to return this rather than replay to produce it again.
             state.Result = result;
             state.CommitAttempted = true;
 
-            await transaction.CommitAsync(cancellationToken);
+            await CommitAsync(transaction, cancellationToken);
 
             return result;
         }
@@ -332,19 +422,78 @@ internal sealed class TransactionalExecutor
     }
 
     /// <summary>
+    /// Runs the work over the connection its transaction was begun on, and over no other. When that one is
+    /// lost the transaction is over, whether the work has said so or not.
+    /// </summary>
+    private async Task<TResult> RunOverItsConnectionAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> work, CancellationToken cancellationToken)
+    {
+        _connectionGuard.Hold();
+
+        try
+        {
+            var result = await work(cancellationToken);
+
+            // It went unsaid, and nothing was sent over the connection since.
+            return HasLostItsConnection ? throw TransactionConnectionGuard.Refusal() : result;
+        }
+        catch (InvalidOperationException refused) when (HasLostItsConnection)
+        {
+            // It went unsaid, and the next thing was a write. That names the transaction it is part of, and
+            // the driver answers that this one is over.
+            throw TransactionConnectionGuard.Refusal(refused);
+        }
+        finally
+        {
+            _connectionGuard.LetGo();
+        }
+    }
+
+    /// <summary>
+    /// Commits, and has the database say so when there is nothing left to commit.
+    /// <para>
+    /// PostgreSQL ends a transaction at the first statement that fails, and answers its commit with a
+    /// rollback. The driver does not mention that, and whoever sent the statement may have kept the failure
+    /// to itself: the request would be answered with a success. A savepoint is refused in such a
+    /// transaction, and that is mentioned. The driver sends it along with the commit, so asking costs no
+    /// round trip. A refusal costs the connection, which the driver closes.
+    /// </para>
+    /// </summary>
+    private static async Task CommitAsync(IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
+        await transaction.GetDbTransaction().SaveAsync("before_commit", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// What the caller is told when the connection was lost at the commit and nobody could say what became of
+    /// it: there was no receipt when the database was asked, or no database to ask. "Nothing was saved, try
+    /// again" would have the work done twice where the commit arrives late.
+    /// </summary>
+    private static TransientTransactionFailureException CommitInDoubt(int attempts, Exception cause) =>
+        new(
+            "The connection was lost at the commit of a transaction, and the database could not confirm it. " +
+            "It may have been committed all the same: look before the request is sent again.",
+            cause)
+        {
+            Attempts = attempts,
+            MayHaveBeenSaved = true
+        };
+
+    /// <summary>
     /// Asks the database whether the transaction committed, by looking for its receipt.
     /// <para>
     /// Runs on a connection the strategy has re-established, which is the whole point: the previous
-    /// one is why we are here. A missing receipt is a definite "no" — the row is written inside the
-    /// transaction, so it cannot survive a rollback.
+    /// one is why we are here. A receipt that is there is a definite "yes". One that is missing means that
+    /// the transaction has not committed so far, because the row is written inside it.
     /// </para>
     /// </summary>
     private async Task<ExecutionResult<TResult>> VerifyCommittedAsync<TResult>(
         TransactionExecutionState<TResult> state, CancellationToken cancellationToken)
     {
-        // The failure happened before the commit was reached, so the receipt was never written and
-        // the answer is already known. Skipping the query keeps the common transient failure — a
-        // connection lost mid-operation — at one round trip instead of two.
+        // The failure happened before the commit was reached, so nothing was committed and the answer
+        // is already known. Skipping the query keeps the common transient failure — a connection lost
+        // mid-operation — at one round trip instead of two.
         if (!state.CommitAttempted)
         {
             return new ExecutionResult<TResult>(successful: false, default!);
@@ -429,6 +578,24 @@ internal sealed class TransactionalExecutor
 
         return $"INSERT INTO {sql.DelimitIdentifier(tableName, schema)} " +
                $"({sql.DelimitIdentifier(id)}, {sql.DelimitIdentifier(ticks)}) VALUES ({{0}}, {{1}})";
+    }
+
+    /// <summary>
+    /// Whether the database ended the transaction in favour of another one: a serialization failure, or a
+    /// deadlock. Both are class 40 of SQLSTATE, "transaction rollback", which a driver hands over whatever
+    /// database it is for.
+    /// </summary>
+    private static bool LostToAnotherTransaction(Exception? failure)
+    {
+        for (var current = failure; current is not null; current = current.InnerException)
+        {
+            if (current is DbException { SqlState: "40001" or "40P01" })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void RecordRollback(Exception exception, bool retrying)

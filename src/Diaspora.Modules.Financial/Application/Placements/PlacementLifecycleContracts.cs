@@ -20,8 +20,8 @@ public sealed record GetPlacementQuery : IQuery<PlacementResponse>
 /// <summary>
 /// Extends a placement rather than opening a second one.
 /// <para>
-/// <b>The difference the member's money notices.</b> Re-purchasing produces a second placement
-/// starting when the first ends, because B15 refuses overlaps; renewing moves the end of the one that
+/// <b>The difference the member's money notices.</b> Re-purchasing produces a second placement, which
+/// runs beside the first unless its buyer picks a later day; renewing moves the end of the one that
 /// exists, which is what the word has always meant.
 /// </para>
 /// </summary>

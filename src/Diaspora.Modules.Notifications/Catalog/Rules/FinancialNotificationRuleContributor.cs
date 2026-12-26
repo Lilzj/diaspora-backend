@@ -170,6 +170,17 @@ public sealed class FinancialNotificationRuleContributor : INotificationRuleCont
             Channels = InAppAndPush
         };
 
+        yield return new NotificationRuleSeed
+        {
+            Key = "billing.placement.not-started",
+            EventName = typeof(PlacementEndedIntegrationEvent).FullName!,
+            Audience = "purchaser-before-start",
+            TemplateKey = NotificationTemplateKeys.PlacementNotStarted,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush
+        };
+
         // ── Giving ───────────────────────────────────────────────────────
 
         yield return new NotificationRuleSeed

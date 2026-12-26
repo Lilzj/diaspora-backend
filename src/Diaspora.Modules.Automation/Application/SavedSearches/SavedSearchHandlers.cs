@@ -240,7 +240,7 @@ public sealed class UpdateSavedSearchCommandHandler
     }
 }
 
-/// <summary>Deletes a saved search. Idempotent.</summary>
+/// <summary>Deletes a saved search and everything it found. Idempotent.</summary>
 [RequirePolicy(AutomationPolicies.SavedSearchesWrite)]
 public sealed record DeleteSavedSearchCommand : ICommand<SavedSearchDeletedResponse>
 {
@@ -278,6 +278,7 @@ public sealed class DeleteSavedSearchCommandHandler
         if (search is not null && search.MemberId == member.Value)
         {
             _searches.Remove(search);
+            await _searches.RemoveMatchesAsync(search.Id, cancellationToken);
             await _searches.SaveChangesAsync(cancellationToken);
         }
 

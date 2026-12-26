@@ -80,6 +80,7 @@ public static class CommunityLifeErrorCodes
     public const string VenueNotPermitted = Prefix + ".venue.not-permitted";
     public const string CapacityInvalid = Prefix + ".capacity.invalid";
     public const string CapacityBelowCommitted = Prefix + ".capacity.below-committed";
+    public const string CapacityConflict = Prefix + ".capacity.conflict";
     public const string RegistrationDeadlineInvalid = Prefix + ".registration-deadline.invalid";
     public const string AgendaLimit = Prefix + ".agenda.limit";
     public const string SpeakerLimit = Prefix + ".speaker.limit";
@@ -107,6 +108,7 @@ public static class CommunityLifeErrorCodes
     public const string MembershipInviteOnly = Prefix + ".membership.invite-only";
     public const string MembershipRemoved = Prefix + ".membership.removed";
     public const string MembershipNotPending = Prefix + ".membership.not-pending";
+    public const string MembershipRequestAnswered = Prefix + ".membership.request-answered";
     public const string MembershipNotRemoved = Prefix + ".membership.not-removed";
     public const string MembershipRequirementsNotMet = Prefix + ".membership.requirements-not-met";
     public const string MembershipPolicyInvalid = Prefix + ".membership.policy-invalid";

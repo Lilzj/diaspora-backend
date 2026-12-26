@@ -1,5 +1,7 @@
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Modules.Financial.Domain.Placements;
 using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Persistence;
@@ -82,6 +84,50 @@ public sealed class MonetizationPurchaseRepository : IMonetizationPurchaseReposi
             .Take(Math.Clamp(take, 1, Domain.Policies.FinancialLimits.MaxLedgerPageSize))
             .ToListAsync(cancellationToken);
     }
+
+    public Task<bool> IsTooLateAsync(PaymentIntentId payment, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(payment);
+
+        return Purchases.AnyAsync(
+            purchase => purchase.PaymentIntentId == payment
+                && (purchase.Status == PurchaseStatus.Failed
+                    || purchase.Status == PurchaseStatus.Cancelled
+                    || (purchase.Status == PurchaseStatus.Pending
+                        && _dbContext.Set<Placement>().Any(placement => placement.Id == purchase.PlacementId
+                            && (placement.Status == PlacementStatus.Cancelled
+                                || placement.Status == PlacementStatus.Refunded)))),
+            cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MonetizationPurchase>> ListUnpaidAsync(
+        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(placements);
+
+        if (placements.Count == 0)
+        {
+            return [];
+        }
+
+        var wanted = placements.ToList<PlacementId?>();
+
+        return await Purchases
+            .Where(purchase => purchase.Status == PurchaseStatus.Pending && wanted.Contains(purchase.PlacementId))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MonetizationPurchase>> ListAbandonedAsync(
+        int take, CancellationToken cancellationToken = default) =>
+        await Purchases
+            .Where(purchase => purchase.Status == PurchaseStatus.Pending
+                && _dbContext.Set<PaymentIntent>().Any(payment => payment.Id == purchase.PaymentIntentId
+                    && (payment.Status == PaymentIntentStatus.Failed
+                        || payment.Status == PaymentIntentStatus.Cancelled
+                        || payment.Status == PaymentIntentStatus.Expired)))
+            .OrderBy(purchase => purchase.CreatedAt)
+            .Take(Math.Max(1, take))
+            .ToListAsync(cancellationToken);
 
     public Task<bool> HasCompletedPurchaseAsync(
         Guid buyerUserId,

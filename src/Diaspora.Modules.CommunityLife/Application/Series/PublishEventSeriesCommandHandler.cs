@@ -91,7 +91,6 @@ public sealed class PublishEventSeriesCommandHandler
 
         var occurrences = await _communityEventSeries.FindOccurrencesToRewriteAsync(
             series.Id,
-            fromSequence: 1,
             notBefore: now,
 
             // Individually edited dates are published too. An organizer who moved one week's meeting

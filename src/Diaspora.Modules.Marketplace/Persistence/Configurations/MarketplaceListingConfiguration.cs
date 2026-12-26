@@ -361,7 +361,7 @@ public sealed class MarketplaceListingConfiguration : IEntityTypeConfiguration<M
 
             mark.Ignore(value => value.IsVerified);
 
-            // How a Trust outcome finds the listing that raised the claim.
+            // For a message from Trust that names the case and not the page.
             mark.HasIndex(value => value.VerificationId)
                 .HasDatabaseName("ix_marketplace_listings_verification_id");
         });

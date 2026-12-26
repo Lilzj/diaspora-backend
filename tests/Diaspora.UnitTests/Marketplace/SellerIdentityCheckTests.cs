@@ -70,10 +70,7 @@ public sealed class SellerIdentityCheckTests
         seller.TrustMark.VerificationId.Should().Be(Second.VerificationId, "it goes when that one is withdrawn");
     }
 
-    /// <summary>
-    /// The news of two checks comes in no fixed order. That of the second comes first here, while the page still rests on
-    /// the other one, so nobody listens to it.
-    /// </summary>
+    /// <summary>The news of two checks comes in no fixed order, and once neither stands, the first of it ends the badge.</summary>
     [Fact]
     public async Task The_badge_goes_when_both_have_gone_whichever_is_heard_of_first()
     {
@@ -86,6 +83,48 @@ public sealed class SellerIdentityCheckTests
         seller.TrustMark.State.Should().Be(ListingVerificationState.Revoked);
     }
 
+    // ── Only an approval gives a badge ───────────────────────────────────────────────────────
+
+    /// <summary>The approval of the check that stands is on its way, and is what gives and announces the badge.</summary>
+    [Theory]
+    [InlineData(ListingVerificationState.None)]
+    [InlineData(ListingVerificationState.Rejected)]
+    [InlineData(ListingVerificationState.Revoked)]
+    public async Task No_other_answer_gives_one(ListingVerificationState answer)
+    {
+        var seller = WaitingFor(First);
+        Stands(Second);
+
+        await HearAsync(seller, First, answer);
+
+        seller.TrustMark.State.Should().Be(answer);
+    }
+
+    /// <summary>It was withdrawn before its approval was heard of, and that news is on its way too.</summary>
+    [Fact]
+    public async Task One_that_no_longer_stands_gives_none()
+    {
+        var seller = WaitingFor(First);
+        Stands(null);
+
+        await HearAsync(seller, First, ListingVerificationState.Verified);
+
+        seller.TrustMark.State.Should().Be(ListingVerificationState.Pending);
+    }
+
+    /// <summary>Somebody may be checked as a person for another reason, and never have asked for a badge here.</summary>
+    [Fact]
+    public async Task A_page_that_never_asked_hears_nothing()
+    {
+        var seller = MarketplaceFixtures.Seller();
+        var before = seller.TrustMark;
+        Stands(First);
+
+        await HearAsync(seller, First, ListingVerificationState.Verified);
+
+        seller.TrustMark.Should().Be(before);
+    }
+
     // ── The harness ──────────────────────────────────────────────────────────────────────────
 
     private static StandingVerification Passed(DateTimeOffset at) =>
@@ -93,6 +132,14 @@ public sealed class SellerIdentityCheckTests
 
     private void Stands(StandingVerification? check) =>
         _passed.FindStandingAsync(Arg.Any<Guid>(), "Identity", Arg.Any<CancellationToken>()).Returns(check);
+
+    private static SellerProfile WaitingFor(StandingVerification check)
+    {
+        var seller = MarketplaceFixtures.Seller();
+        seller.SubmitForVerification(MarketplaceFixtures.Now.AddMonths(-9), seller.OwnerUserId, check.VerificationId).IsSuccess.Should().BeTrue();
+
+        return seller;
+    }
 
     private static SellerProfile VerifiedBy(StandingVerification check)
     {
@@ -122,12 +169,11 @@ public sealed class SellerIdentityCheckTests
             new SubmitVerificationRequest { EvidenceMediaIds = [Guid.NewGuid()], SelfieMediaId = Guid.NewGuid() });
     }
 
-    /// <summary>Delivers the end of one check. The seller is found by it only while their page names it.</summary>
-    private Task HearAsync(SellerProfile seller, StandingVerification check, ListingVerificationState ended)
+    /// <summary>Delivers an answer. It is about a person, so their page is found by who they are.</summary>
+    private Task HearAsync(SellerProfile seller, StandingVerification check, ListingVerificationState answer)
     {
         var sellers = Substitute.For<ISellerProfileRepository>();
-        sellers.GetByVerificationIdAsync(seller.TrustMark.VerificationId!.Value, Arg.Any<CancellationToken>())
-            .Returns(seller);
+        sellers.GetByUserAsync(seller.OwnerUserId, Arg.Any<CancellationToken>()).Returns(seller);
 
         return new TrustOutcomeApplier(
                 sellers,
@@ -135,6 +181,16 @@ public sealed class SellerIdentityCheckTests
                 Trust(),
                 Substitute.For<IUnitOfWork>(),
                 NullLogger<TrustOutcomeApplier>.Instance)
-            .ApplyAsync(check.VerificationId, ended, badge: null, "It was altered.", MarketplaceFixtures.Now);
+            .ApplyAsync(
+                new TrustOutcome
+                {
+                    VerificationId = check.VerificationId,
+                    MemberUserId = seller.OwnerUserId.Value,
+                    VerificationType = check.VerificationType,
+                    State = answer,
+                    Reason = answer == ListingVerificationState.Verified ? null : "It was altered.",
+                    DecidedAt = MarketplaceFixtures.Now
+                },
+                CancellationToken.None);
     }
 }

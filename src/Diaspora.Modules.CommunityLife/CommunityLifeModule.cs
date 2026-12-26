@@ -164,6 +164,7 @@ public sealed class CommunityLifeModule : IPlatformModule
         // rule each for the member's own request and for the erasure of a member's account.
         services.AddScoped<EventCancellationService>();
         services.AddScoped<RsvpWithdrawalService>();
+        services.AddScoped<WaitlistPromotionService>();
 
         // B12.1. The single place an occurrence is ever written — creation, top-up and regeneration
         // after a rule change all come through it, so there is one answer to what an occurrence is
