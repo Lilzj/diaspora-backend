@@ -14,7 +14,7 @@ public sealed record ListingInventoryResponse
     /// <summary>Units the seller has, in total.</summary>
     public required int Quantity { get; init; }
 
-    /// <summary>Units a buyer could commit to right now.</summary>
+    /// <summary>Units a buyer could commit to right now. Says nothing unless <see cref="IsTracked"/>.</summary>
     public required int Available { get; init; }
 
     /// <summary>Units held by a live reservation.</summary>

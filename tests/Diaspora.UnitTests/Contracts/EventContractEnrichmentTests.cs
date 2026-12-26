@@ -408,6 +408,15 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 24 Dec 2026 appended so that a buying request whose owner has found one is not taken for a sale. Recorded
+    /// for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] NoSaleEnrichments =
+    [
+        (typeof(ListingSoldIntegrationEvent), "IsBuyingRequest")
+    ];
+
+    /// <summary>
     /// What 24 Dec 2026 appended so that whoever is told that one paid placement started or ended can say what that
     /// means for whoever paid: more of the same, or one that never ran. Recorded for the same reason as those above.
     /// </summary>
@@ -464,6 +473,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(ApprovedRequestEnrichments)
                      .Concat(CardEnrichments)
                      .Concat(FreeAgainEnrichments)
+                     .Concat(NoSaleEnrichments)
                      .Concat(PlacementEnrichments)
                      .Concat(LookedForEnrichments)
                      .Concat(SearchedForEnrichments)

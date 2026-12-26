@@ -1,3 +1,4 @@
+using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Identifiers;
 using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Primitives;
@@ -23,6 +24,12 @@ public sealed record ListingSoldDomainEvent : DomainEvent
     public required MarketplaceListingId ListingId { get; init; }
 
     public required SellerProfileId SellerId { get; init; }
+
+    /// <summary>
+    /// What kind of listing it was. On a <see cref="ListingType.Wanted"/> one nothing was sold: whoever was looking for
+    /// something has found it.
+    /// </summary>
+    public required ListingType ListingType { get; init; }
 
     /// <summary>Who bought, when the platform knows. Null on a directly recorded sale.</summary>
     public UserId? BuyerUserId { get; init; }

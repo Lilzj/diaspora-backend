@@ -66,8 +66,9 @@ public sealed class AggregateSurfaceArchitectureTests
         // PR 5b, when an erasure needed to empty one other people had dealt with (HoldsSellersDetails, ForgetSeller).
         // 1,940 until 24 Dec 2026, when one that had run out could be published again (Publish); 1,983 until later
         // that day, when one our team had hidden could not; 1,991 until its badge began to last as long as one approved
-        // check on it stands (ApplyStandingVerification).
-        ("MarketplaceListing", 2028),
+        // check on it stands (ApplyStandingVerification); 2,028 until a buying request was closed for good (MarkSold)
+        // and could no longer be given a count (SetQuantity).
+        ("MarketplaceListing", 2040),
         // 1,742 until 22 Dec 2026 (PR 5a), when an erasure needed to take the exact place off a job people had
         // applied to, and a person's words off their own (HoldsOwnersDetails, ForgetOwner); 1,792 until PR 5b, when
         // what a reviewer wrote about it had to go as well; 1,798 until 24 Dec 2026, when one past its closing date

@@ -298,6 +298,7 @@ public sealed class MarketplaceIntegrationEventRelay
                 IsSoldOut = domainEvent.IsSoldOut,
                 TimeToSale = domainEvent.TimeToSale,
                 SoldAt = domainEvent.SoldAt,
+                IsBuyingRequest = domainEvent.ListingType == ListingType.Wanted,
                 Title = listing?.Title.Value,
                 RegionName = listing?.Location.RegionName,
                 CityName = listing?.Location.CityName,

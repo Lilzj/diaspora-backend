@@ -487,8 +487,10 @@ public sealed class ListingSoldAutomationConsumer
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
         // Only a sold-out listing is an availability change worth telling somebody about. One unit of
-        // twenty going is not.
-        if (integrationEvent is not { IsSoldOut: true, IsListedPublicly: true, Title: { } title })
+        // twenty going is not, and neither is a buying request whose owner has found one: there was
+        // nothing to buy.
+        if (integrationEvent is not
+            { IsSoldOut: true, IsListedPublicly: true, IsBuyingRequest: false, Title: { } title })
         {
             return null;
         }

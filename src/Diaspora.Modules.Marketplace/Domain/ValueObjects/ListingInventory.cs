@@ -48,11 +48,16 @@ public sealed class ListingInventory : ValueObject
     /// </summary>
     public bool IsTracked { get; private set; }
 
-    /// <summary>Units a buyer could commit to right now.</summary>
+    /// <summary>
+    /// Units a buyer could commit to right now. Says nothing where they are not counted: ask <see cref="HasStock"/>.
+    /// </summary>
     public int Available => Math.Max(0, Quantity - Reserved - Sold);
 
-    /// <summary>Whether anything is left.</summary>
-    public bool HasStock => Available > 0;
+    /// <summary>
+    /// Whether anything is left. What is counted needs a unit that is free, and what is not counted is there until its
+    /// owner closes it, with <see cref="SellOut"/>. The listings' repository says the same in SQL.
+    /// </summary>
+    public bool HasStock => !IsTracked || Available > 0;
 
     /// <summary>Whether every unit has been handed over.</summary>
     public bool IsSoldOut => IsTracked && Sold >= Quantity;
@@ -145,11 +150,16 @@ public sealed class ListingInventory : ValueObject
             : new ListingInventory(Quantity, Reserved, Sold + units, IsTracked);
     }
 
-    /// <summary>Sells everything that is left, held or not. What "mark sold" means with no count.</summary>
-    public ListingInventory SellOut() =>
-        IsTracked
-            ? new ListingInventory(Quantity, 0, Quantity, IsTracked)
-            : new ListingInventory(Quantity, 0, Sold + 1, IsTracked);
+    /// <summary>
+    /// Sells everything that is left, held or not. What "mark sold" means with no count. Where units were not counted
+    /// they are now, because their owner has just said that this was the last one.
+    /// </summary>
+    public ListingInventory SellOut()
+    {
+        var all = IsTracked ? Quantity : Sold + 1;
+
+        return new ListingInventory(all, 0, all, isTracked: true);
+    }
 
     protected override IEnumerable<object?> GetEqualityComponents()
     {
