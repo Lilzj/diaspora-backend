@@ -19,9 +19,9 @@ namespace Diaspora.Persistence.Transactions;
 /// result of work that really did happen.
 /// </item>
 /// <item>
-/// <see cref="CommitAttempted"/> distinguishes a failure during the operation, where the receipt
-/// was never written and verification would be a wasted round trip, from a failure at the commit,
-/// where it is the only thing that can answer the question.
+/// <see cref="CommitAttempted"/> distinguishes a failure during the operation, where nothing can have
+/// been committed and verification would be a wasted round trip, from a failure at the commit, where it
+/// is the only thing that can answer the question.
 /// </item>
 /// </list>
 /// <para>
@@ -31,13 +31,20 @@ namespace Diaspora.Persistence.Transactions;
 /// </summary>
 internal sealed class TransactionExecutionState<TResult>
 {
-    public TransactionExecutionState(Func<CancellationToken, Task<TResult>> operation)
+    public TransactionExecutionState(Func<CancellationToken, Task<TResult>> operation, bool startsOnce)
     {
         Operation = operation;
+        StartsOnce = startsOnce;
         ReceiptId = TransactionReceipt.NewId();
     }
 
     public Func<CancellationToken, Task<TResult>> Operation { get; }
+
+    /// <summary>
+    /// Whether the operation is somebody's work, which is not begun a second time, or only the save of what
+    /// the change tracker holds.
+    /// </summary>
+    public bool StartsOnce { get; }
 
     /// <summary>Stable for the whole execution, across every retry of it.</summary>
     public string ReceiptId { get; }

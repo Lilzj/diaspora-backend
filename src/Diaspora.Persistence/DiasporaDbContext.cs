@@ -28,8 +28,8 @@ namespace Diaspora.Persistence;
 /// verification delegate and the telemetry.
 /// </item>
 /// <item>
-/// <see cref="TransactionReplayGuard"/> — the one piece of state the two share, and the third
-/// transient-failure window.
+/// <see cref="TransactionReplayGuard"/> — the one piece of state the two share: whether the work has
+/// come too far to be done again after a transient failure.
 /// </item>
 /// </list>
 /// <para>
@@ -230,7 +230,7 @@ public class DiasporaDbContext : DbContext, IUnitOfWork
         // relying on the pipeline is deliberate: only a fraction of commands are marked
         // transactional, and the outbox guarantee cannot be conditional on an attribute
         // somebody remembered to apply.
-        return ExecuteTransactionalAsync(
+        return _transactions.ExecuteSaveAsync(
             token => _saves.SaveAndDispatchAsync(acceptAllChangesOnSuccess, token),
             cancellationToken);
     }
@@ -260,8 +260,8 @@ public class DiasporaDbContext : DbContext, IUnitOfWork
     public bool HasActiveTransaction => Database.CurrentTransaction is not null;
 
     /// <summary>
-    /// Runs an operation inside a transaction, through the provider's execution strategy, and
-    /// survives a transient failure in any of the three windows it can arrive in.
+    /// Runs an operation inside a transaction, through the provider's execution strategy. It is begun
+    /// once: a transient failure before that is survived, and one while it runs is refused.
     /// <para>
     /// The whole of that is <see cref="TransactionalExecutor"/>'s. This is the member
     /// <see cref="IUnitOfWork"/> declares, and a delegation is all it is.

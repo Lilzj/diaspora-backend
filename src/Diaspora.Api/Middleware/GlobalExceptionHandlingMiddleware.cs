@@ -240,9 +240,9 @@ public sealed class GlobalExceptionHandlingMiddleware
                  "Service unavailable",
                  "A dependent service is currently unavailable."),
 
-            // B1.0.2. A transient database failure the platform declined to replay, because
-            // replaying would have run against a change tracker that no longer held the work.
-            // Nothing was committed, so 503 rather than 500: the honest instruction to the caller
+            // B1.0.2. A transient database failure the platform declined to replay, because the
+            // work had begun and would not have been the same a second time. Nothing was
+            // committed, so 503 rather than 500: the honest instruction to the caller
             // is "this did not happen, try again", and a 500 would invite them to assume otherwise.
             TransientTransactionFailureException =>
                 ((int)HttpStatusCode.ServiceUnavailable,

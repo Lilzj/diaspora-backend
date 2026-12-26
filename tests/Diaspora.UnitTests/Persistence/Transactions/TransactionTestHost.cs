@@ -42,7 +42,9 @@ public sealed class TransactionTestHost : IDisposable
                 _connection,
                 sqlite => sqlite.ExecutionStrategy(
                     dependencies => new FaultInjectingExecutionStrategy(dependencies, maxRetryCount)))
-            .AddInterceptors(new CommitAcknowledgementFaultInterceptor(Faults))
+            .AddInterceptors(
+                new CommitAcknowledgementFaultInterceptor(Faults),
+                new StatementFaultInterceptor(Faults))
             .Options;
 
         using var context = NewContext();

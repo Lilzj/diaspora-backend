@@ -23,10 +23,15 @@ public interface IUnitOfWork : IDisposable
     /// success and rolling back on any exception.
     /// <para>
     /// Deliberately a callback rather than the begin/commit/rollback triple it replaces.
-    /// The provider is configured to retry transient failures, and a retry must replay the
-    /// <em>whole</em> unit of work, not resume a transaction whose connection has gone. Only
-    /// the implementation knows how to do that, so only the implementation owns the loop —
-    /// which also means a handler cannot forget the rollback.
+    /// The provider is configured to retry transient failures, and that takes a new connection
+    /// and a new transaction, not the one whose connection has gone. Only the implementation
+    /// knows how to do that, so only the implementation owns the loop — which also means a
+    /// handler cannot forget the rollback.
+    /// </para>
+    /// <para>
+    /// <b><paramref name="operation"/> is begun once.</b> A transient failure before that is tried
+    /// again, and nobody notices. A connection that is lost while it runs is a
+    /// <see cref="TransientTransactionFailureException"/>, with nothing changed.
     /// </para>
     /// <para>
     /// Re-entrant: when a transaction is already in flight the operation runs inside it,

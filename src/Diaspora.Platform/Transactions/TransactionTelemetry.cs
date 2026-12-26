@@ -83,17 +83,18 @@ public static class TransactionTelemetry
         description: "Commits confirmed by verification after a lost acknowledgement.");
 
     /// <summary>
-    /// Replays the platform refused because the change tracker no longer held the work.
+    /// Replays the platform refused because the work had already begun.
     /// <para>
-    /// Should be rare. Non-zero means transient database failures are landing after a write has
-    /// been accepted, and each one is a request that failed rather than a row written twice or
-    /// lost — worth alerting on, and worth investigating the connection health behind it.
+    /// Should be rare. Non-zero means transient database failures are landing while handlers run or
+    /// after a write has been accepted, and each one is a request that failed rather than a row
+    /// written twice or lost — worth alerting on, and worth investigating the connection health
+    /// behind it.
     /// </para>
     /// </summary>
     public static readonly Counter<long> RefusedReplays = Meter.CreateCounter<long>(
         "diaspora.transactions.refused_replays",
         unit: "{transaction}",
-        description: "Retries declined because replaying would have run against an accepted change tracker.");
+        description: "Retries declined because the work had begun and would not have been the same again.");
 
     /// <summary>Receipts removed by the retention sweep.</summary>
     public static readonly Counter<long> ReceiptsPurged = Meter.CreateCounter<long>(

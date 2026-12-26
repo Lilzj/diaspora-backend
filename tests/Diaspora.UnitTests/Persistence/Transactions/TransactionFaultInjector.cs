@@ -14,13 +14,39 @@ public sealed class TransactionFaultInjector
     private int _failOperationsBeforeSave;
     private int _failOperationsAfterSave;
     private int _failCommitAcknowledgements;
+    private bool _failCommit;
+    private int _failStatements;
+    private int _failAtWrite;
 
     /// <summary>How many times the commit interceptor let a commit through and then threw.</summary>
     public int AcknowledgementFailures { get; private set; }
 
+    /// <summary>How many statements the connection was lost at.</summary>
+    public int StatementFailures { get; private set; }
+
     /// <summary>
-    /// Fail inside the operation before anything is written. The change tracker is untouched, so a
-    /// replay is safe and the platform should retry transparently.
+    /// Lose the connection at the next statement, whatever it is. That is how one that died while nobody used it is
+    /// found: beginning a transaction sends nothing, so the first statement in it is the first to know.
+    /// </summary>
+    public TransactionFaultInjector FailNextStatement(int times = 1)
+    {
+        _failStatements = times;
+        return this;
+    }
+
+    /// <summary>
+    /// Lose the connection while a row is being written: the <paramref name="nth"/> from now on, not counting the
+    /// transaction's own receipt.
+    /// </summary>
+    public TransactionFaultInjector FailWrite(int nth = 1)
+    {
+        _failAtWrite = nth;
+        return this;
+    }
+
+    /// <summary>
+    /// Fail inside the operation before anything is written. It has begun, and what it has done by then is not known
+    /// to anybody else, so it is not run again.
     /// </summary>
     public TransactionFaultInjector FailBeforeSave(int times = 1)
     {
@@ -38,6 +64,13 @@ public sealed class TransactionFaultInjector
         return this;
     }
 
+    /// <summary>Lose the connection before the next commit reaches the database, so that nothing is committed.</summary>
+    public TransactionFaultInjector FailCommit()
+    {
+        _failCommit = true;
+        return this;
+    }
+
     /// <summary>
     /// Let the commit reach the database and succeed, then fail as though the acknowledgement was
     /// lost on the way back. The single scenario <c>verifySucceeded: null</c> could not survive.
@@ -47,6 +80,27 @@ public sealed class TransactionFaultInjector
         _failCommitAcknowledgements = times;
         return this;
     }
+
+    internal void ThrowIfFailingAt(string statement)
+    {
+        if (_failStatements > 0)
+        {
+            _failStatements--;
+        }
+        else if (_failAtWrite == 0 || !IsWrite(statement) || --_failAtWrite > 0)
+        {
+            return;
+        }
+
+        StatementFailures++;
+        throw new TransientTestException("Injected: the connection was lost at a statement.");
+    }
+
+    private static bool IsWrite(string statement) =>
+        !statement.Contains("transaction_receipts", StringComparison.Ordinal)
+        && (statement.StartsWith("INSERT", StringComparison.Ordinal)
+            || statement.StartsWith("UPDATE", StringComparison.Ordinal)
+            || statement.StartsWith("DELETE", StringComparison.Ordinal));
 
     internal void ThrowIfFailingBeforeSave()
     {
@@ -63,6 +117,15 @@ public sealed class TransactionFaultInjector
         {
             _failOperationsAfterSave--;
             throw new TransientTestException("Injected: the connection dropped after a write.");
+        }
+    }
+
+    internal void ThrowIfFailingCommit()
+    {
+        if (_failCommit)
+        {
+            _failCommit = false;
+            throw new TransientTestException("Injected: the connection dropped before the commit.");
         }
     }
 

@@ -11,8 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace Diaspora.Persistence.Transactions;
 
 /// <summary>
-/// Runs an operation inside a transaction, through the provider's execution strategy, and survives
-/// the three ways that can fail.
+/// Runs an operation inside a transaction, through the provider's execution strategy, and says after a
+/// transient failure what may be tried again and what may not.
 /// <para>
 /// <b>The platform's only transactional execution.</b> Everything a module sees is
 /// <see cref="IUnitOfWork.ExecuteTransactionalAsync{TResult}"/>; this is what is behind it. The
@@ -89,14 +89,15 @@ internal sealed class TransactionalExecutor
     private bool HasActiveTransaction => _context.Database.CurrentTransaction is not null;
 
     /// <summary>
-    /// Runs an operation inside a transaction, through the provider's execution strategy.
+    /// Runs somebody's work inside a transaction, through the provider's execution strategy. The work is
+    /// begun once, whatever happens to the connection: <see cref="ExecuteVerifiedAsync"/> says why.
     /// <para>
     /// The execution strategy is not optional decoration. The Npgsql provider is configured
     /// with <c>EnableRetryOnFailure</c>, and EF refuses to start a user-initiated
     /// transaction under a retrying strategy unless the whole unit of work is wrapped in
-    /// one — because a retry has to replay the transaction from the beginning, and it
-    /// cannot do that if the caller owns the <c>using</c> block. Calling
-    /// <c>BeginTransactionAsync</c> directly throws at runtime with exactly that message.
+    /// one — because a retry has to open the transaction again, and it cannot do that if the
+    /// caller owns the <c>using</c> block. Calling <c>BeginTransactionAsync</c> directly throws
+    /// at runtime with exactly that message.
     /// </para>
     /// <para>
     /// <b>B1.0.2 made the retry itself safe.</b> Until then this passed
@@ -104,12 +105,28 @@ internal sealed class TransactionalExecutor
     /// replay — I have no way to tell you whether it already worked". That is wrong in one
     /// specific and unrecoverable way: a transient failure raised <em>at commit time</em> may
     /// arrive after the commit has already reached the server, and the replay then writes
-    /// everything a second time. Two of the three paths below exist to make that impossible.
+    /// everything a second time.
     /// </para>
     /// </summary>
-    internal async Task<TResult> ExecuteAsync<TResult>(
+    internal Task<TResult> ExecuteAsync<TResult>(
         Func<CancellationToken, Task<TResult>> operation,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RunAsync(operation, startsOnce: true, cancellationToken);
+
+    /// <summary>
+    /// Runs a save that is in no transaction yet. All it does is write what the change tracker holds, and a
+    /// write that failed leaves that as it was, so it can be tried again until something was accepted or a
+    /// handler has begun.
+    /// </summary>
+    internal Task<TResult> ExecuteSaveAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> save,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(save, startsOnce: false, cancellationToken);
+
+    private async Task<TResult> RunAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> operation,
+        bool startsOnce,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
 
@@ -129,7 +146,7 @@ internal sealed class TransactionalExecutor
         // A strategy that does not retry never calls verifySucceeded and never replays, so the
         // receipt would be a write per transaction bought for nothing.
         return strategy.RetriesOnFailure
-            ? await ExecuteVerifiedAsync(strategy, operation, cancellationToken)
+            ? await ExecuteVerifiedAsync(strategy, operation, startsOnce, cancellationToken)
             : await ExecuteOnceAsync(strategy, operation, cancellationToken);
     }
 
@@ -187,16 +204,28 @@ internal sealed class TransactionalExecutor
 
     /// <summary>
     /// The retrying path: a receipt written inside the transaction, a verification delegate that
-    /// reads it back, and a guard that refuses a replay which would run against an accepted change
-    /// tracker.
+    /// reads it back, and a guard that refuses to do again what would not be the same the second time.
     /// <para>
-    /// <b>The three failure windows, and what each one does.</b>
+    /// <b>The four failure windows, and what each one does.</b>
     /// </para>
     /// <list type="number">
     /// <item>
-    /// <b>Before anything is written</b> — the connection drops acquiring itself, or the first
-    /// <c>SaveChanges</c> fails. The change tracker still holds every pending change, so the replay
-    /// is exactly the original operation. Retried transparently; nobody notices.
+    /// <b>Before the work has begun</b> — no connection to be had, or one that died while nobody used
+    /// it. Nothing has happened yet, so everything is tried again and nobody notices. The receipt is
+    /// written first so that it, and not the work, is what finds such a connection.
+    /// </item>
+    /// <item>
+    /// <b>While a save writes what the change tracker holds</b> (<see cref="ExecuteSaveAsync"/>) — the
+    /// tracker still holds all of it, and what there is to tell, so the save is tried again.
+    /// </item>
+    /// <item>
+    /// <b>While somebody's work is running</b>, a command's handler or a domain event's, <b>or after a
+    /// save was accepted</b> — the database is as it was, and the program is not. Rows the work added
+    /// are still tracked, amounts it raised are still raised, what it called was called; done again, it
+    /// would come on top of the first time. An accepted save is the other way round: the tracker holds
+    /// nothing any more, so doing it again would write nothing and report success. The guard raises
+    /// <see cref="TransientTransactionFailureException"/>, and the request fails, loudly, having changed
+    /// nothing.
     /// </item>
     /// <item>
     /// <b>At the commit</b> — the transaction may or may not have reached the server. The receipt
@@ -204,20 +233,20 @@ internal sealed class TransactionalExecutor
     /// and no replay happens. This is the window <c>verifySucceeded: null</c> could not survive,
     /// and the one that wrote everything twice.
     /// </item>
-    /// <item>
-    /// <b>After a save was accepted but before the commit landed</b> — the transaction rolled back,
-    /// but the change tracker is now empty, so a replay would write nothing, commit nothing, and
-    /// report success. The guard raises <see cref="TransientTransactionFailureException"/> instead.
-    /// The request fails, loudly, having changed nothing.
-    /// </item>
     /// </list>
+    /// <para>
+    /// <b>Until 26 Dec 2026 a handler that had saved nothing yet was run again,</b> in the belief that
+    /// the change tracker made that the original operation. It added its row a second time, beside the
+    /// first one, and both were written.
+    /// </para>
     /// </summary>
     private async Task<TResult> ExecuteVerifiedAsync<TResult>(
         IExecutionStrategy strategy,
         Func<CancellationToken, Task<TResult>> operation,
+        bool startsOnce,
         CancellationToken cancellationToken)
     {
-        var state = new TransactionExecutionState<TResult>(operation);
+        var state = new TransactionExecutionState<TResult>(operation, startsOnce);
         var stopwatch = Stopwatch.StartNew();
 
         using var activity = TransactionTelemetry.Activity.StartActivity(
@@ -264,25 +293,24 @@ internal sealed class TransactionalExecutor
         }
     }
 
-    /// <summary>One attempt: guard, begin, run, receipt, commit.</summary>
+    /// <summary>One attempt: guard, begin, receipt, run, commit.</summary>
     private async Task<TResult> RunTransactionAttemptAsync<TResult>(
         TransactionExecutionState<TResult> state, CancellationToken cancellationToken)
     {
         state.Attempts++;
 
         // The guard. Reached only on a second or later attempt, and only when an earlier attempt
-        // got as far as an accepted save. Replaying from here would run the operation against a
-        // change tracker holding nothing, write nothing, and commit an empty transaction — data
-        // loss reported as success, which is worse than the failure that caused it.
+        // began somebody's work or had a save accepted. Done again from here, the first would come on
+        // top of what it left in memory, and the second would write nothing and report success. Both
+        // are worse than the failure that caused them.
         if (_replayGuard.BlocksReplay)
         {
             TransactionTelemetry.RefusedReplays.Add(1);
 
             var refusal = new TransientTransactionFailureException(
                 $"A transient failure rolled back the transaction after {state.Attempts - 1} " +
-                "attempt(s), and it cannot be replayed: an earlier attempt had already persisted " +
-                "part of the work, so the change tracker no longer holds it. Nothing was " +
-                "committed. Retry the request.",
+                "attempt(s), and it cannot be replayed: the work had begun, and what it did in " +
+                "memory was not rolled back with it. Nothing was committed. Retry the request.",
                 state.LastFailure ?? new InvalidOperationException("The original failure was not captured."))
             {
                 Attempts = state.Attempts - 1
@@ -293,8 +321,8 @@ internal sealed class TransactionalExecutor
             // degrading in a way that is otherwise invisible because every other request succeeds.
             Logger?.LogError(
                 refusal,
-                "Refused to replay a platform transaction: an earlier attempt had already " +
-                "persisted work. The transaction rolled back and nothing was committed.");
+                "Refused to replay a platform transaction: its work had already begun. The " +
+                "transaction rolled back and nothing was committed.");
 
             throw refusal;
         }
@@ -305,11 +333,17 @@ internal sealed class TransactionalExecutor
 
         try
         {
-            var result = await state.Operation(cancellationToken);
-
-            // Inside the transaction, immediately before the commit, so its presence afterwards
-            // means exactly one thing: this transaction committed.
+            // Inside the transaction, so its presence afterwards means exactly one thing: this
+            // transaction committed. And the first thing in it: beginning one sends PostgreSQL nothing,
+            // so this is where a connection that has died is found, before any work has begun over it.
             await WriteTransactionReceiptAsync(state.ReceiptId, cancellationToken);
+
+            if (state.StartsOnce)
+            {
+                _replayGuard.MarkHandlerStarted();
+            }
+
+            var result = await state.Operation(cancellationToken);
 
             // Captured before the commit is attempted, because if the commit turns out to have
             // landed we have to return this rather than replay to produce it again.
@@ -342,9 +376,9 @@ internal sealed class TransactionalExecutor
     private async Task<ExecutionResult<TResult>> VerifyCommittedAsync<TResult>(
         TransactionExecutionState<TResult> state, CancellationToken cancellationToken)
     {
-        // The failure happened before the commit was reached, so the receipt was never written and
-        // the answer is already known. Skipping the query keeps the common transient failure — a
-        // connection lost mid-operation — at one round trip instead of two.
+        // The failure happened before the commit was reached, so nothing was committed and the answer
+        // is already known. Skipping the query keeps the common transient failure — a connection lost
+        // mid-operation — at one round trip instead of two.
         if (!state.CommitAttempted)
         {
             return new ExecutionResult<TResult>(successful: false, default!);
