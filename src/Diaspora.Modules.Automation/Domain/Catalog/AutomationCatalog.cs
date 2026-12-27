@@ -103,6 +103,11 @@ public sealed record ConditionCatalogEntry(
 /// <summary>
 /// An action this platform knows about.
 /// </summary>
+/// <param name="IsAvailable">
+/// Whether a run carries it out. One that it does not is left out, and the run says so in the words of
+/// <paramref name="UnavailableReason"/>.
+/// </param>
+/// <param name="UnavailableReason">Why it is left out, in words for a member.</param>
 /// <param name="NotificationCategoryKey">
 /// The B13 category an action's message belongs to. Preferences apply.
 /// <para>
@@ -601,6 +606,10 @@ public static class AutomationCatalog
 
     // ── Actions ─────────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>What a member is told of the calendar steps, while nothing here writes to a calendar.</summary>
+    public const string NoCalendar =
+        "Diaspora cannot write to your calendar by itself. You can add an event to it from the event's own page.";
+
     /// <summary>
     /// The twelve actions, and the three families that are deliberately absent.
     /// <para>
@@ -661,22 +670,28 @@ public static class AutomationCatalog
                 AutomationCapabilities.Creator, true, true, null,
                 [AutomationOwnerKind.Creator]),
 
-            // Client executors. The server records them and never claims to have performed them —
-            // §57's rule that a simulated or unperformed outcome must never look like a real one.
-            new("item.save", "search", AutomationActionExecutor.Client,
-                AutomationRepeatRisk.Safe, null, null, false, true, null, EveryBusinessOwner),
-            new("open.deepLink", "notifications", AutomationActionExecutor.Client,
-                AutomationRepeatRisk.Safe, null, null, false, true, null, EveryBusinessOwner),
+            // The five below are left out of every run. They were listed as available until 27 Dec 2026, so
+            // a member could switch on an automation that did nothing at all. They stay in the catalogue,
+            // because members have automations that name them.
 
-            // Unattended calendar writing needs a configured B22 provider. The action exists and is
-            // routed through B22's port; with no adapter configured it reports providerUnavailable,
-            // which is the honest answer and is what GAP-025 records as an external dependency.
+            // Client executors: the app's to do, and it does nothing with them.
+            new("item.save", "search", AutomationActionExecutor.Client,
+                AutomationRepeatRisk.Safe, null, null, false, false,
+                "Diaspora cannot save it for you by itself. You can save it when you open it.",
+                EveryBusinessOwner),
+            new("open.deepLink", "notifications", AutomationActionExecutor.Client,
+                AutomationRepeatRisk.Safe, null, null, false, false,
+                "Diaspora cannot open a screen on your phone by itself.", EveryBusinessOwner),
+
+            // Unattended calendar writing needs a configured B22 provider, and there is none: GAP-025
+            // records it as an external dependency. The step is routed through B22's port all the same, so
+            // whoever writes an adapter has these three flags left to change.
             new("calendar.addEvent", "events", AutomationActionExecutor.Client,
-                AutomationRepeatRisk.Visible, null, null, false, true, null, EveryBusinessOwner),
+                AutomationRepeatRisk.Visible, null, null, false, false, NoCalendar, EveryBusinessOwner),
             new("calendar.updateEvent", "events", AutomationActionExecutor.Client,
-                AutomationRepeatRisk.Deduplicated, null, null, false, true, null, EveryBusinessOwner),
+                AutomationRepeatRisk.Deduplicated, null, null, false, false, NoCalendar, EveryBusinessOwner),
             new("calendar.removeEvent", "events", AutomationActionExecutor.Client,
-                AutomationRepeatRisk.Safe, null, null, false, true, null, EveryBusinessOwner)
+                AutomationRepeatRisk.Safe, null, null, false, false, NoCalendar, EveryBusinessOwner)
         }.ToFrozenDictionary(action => action.Key, StringComparer.Ordinal);
 
     /// <summary>Every trigger keyed on the contract it consumes. Several triggers may share one.</summary>
@@ -748,4 +763,14 @@ public static class AutomationCatalog
 
     public static ActionCatalogEntry? FindAction(string? key) =>
         key is not null && Actions.TryGetValue(key, out var action) ? action : null;
+
+    /// <summary>
+    /// Whether a run leaves out every one of these steps, so that an automation of them does nothing.
+    /// <para>
+    /// That is the reason not to switch one on. A single such step is none, because the others are done all the
+    /// same. Members have automations like that, and whoever pauses theirs has to be able to switch it on again.
+    /// </para>
+    /// </summary>
+    public static bool AllLeftOut(IEnumerable<string> actionKeys) =>
+        actionKeys.All(key => FindAction(key) is not { IsAvailable: true });
 }

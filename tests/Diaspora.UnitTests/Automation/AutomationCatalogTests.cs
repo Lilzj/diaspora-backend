@@ -240,6 +240,14 @@ public sealed class AutomationCatalogTests
             .Where(trigger => !trigger.IsAvailable)
             .Should().OnlyContain(trigger => !string.IsNullOrWhiteSpace(trigger.UnavailableReason));
 
+    /// <summary>A run tells the member so too, when it leaves the step out.</summary>
+    [Fact]
+    public void Every_unavailable_action_states_a_reason() =>
+        AutomationCatalog.Actions.Values
+            .Where(action => !action.IsAvailable)
+            .Should().OnlyContain(action => !string.IsNullOrWhiteSpace(action.UnavailableReason))
+            .And.NotBeEmpty();
+
     [Fact]
     public void Every_unevaluable_condition_states_a_reason() =>
         AutomationCatalog.Conditions.Values

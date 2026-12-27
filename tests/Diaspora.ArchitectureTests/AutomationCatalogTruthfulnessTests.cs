@@ -6,6 +6,7 @@ using Diaspora.Modules.Automation.Contracts.V1.Responses;
 using Diaspora.Modules.Automation.Domain.Automations;
 using Diaspora.Modules.Automation.Domain.Catalog;
 using Diaspora.Modules.Automation.Domain.Enums;
+using Diaspora.Modules.Automation.Extensibility.Actions;
 using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -282,6 +283,36 @@ public sealed class AutomationCatalogTruthfulnessTests
             "`AutomationConditionKeys` is what a module implements against and the catalogue is what "
             + "a member is offered; a key in one and not the other is a seam with no surface or a "
             + "surface with no seam");
+    }
+
+    /// <summary>
+    /// The catalogue says for itself whether a calendar is written to, and a run asks whoever is registered.
+    /// <para>
+    /// So the day somebody writes an adapter, the three steps are done and still said not to be. This fails then,
+    /// until the catalogue says otherwise.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void The_calendar_steps_are_available_exactly_when_something_writes_to_a_calendar()
+    {
+        var writers = SourceTree.ProductionFiles
+            .SelectMany(file => file.Root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            .Where(type => type.BaseList?.Types
+                .Any(parent => parent.Type.ToString().EndsWith(
+                    nameof(IAutomationCalendarWriter), StringComparison.Ordinal)) == true)
+            .Select(type => type.Identifier.ValueText)
+            .ToList();
+
+        writers.Should().Contain(
+            nameof(NotConfiguredCalendarWriter), "a search that misses the one there is would miss the next as well");
+
+        var steps = AutomationCatalog.Actions.Values
+            .Where(action => action.Key.StartsWith("calendar.", StringComparison.Ordinal))
+            .ToList();
+
+        steps.Should().HaveCount(3).And.OnlyContain(
+            action => action.IsAvailable == (writers.Count > 1),
+            "these write to a calendar, or say that they cannot: {0}", string.Join(", ", writers));
     }
 
     /// <summary>A deployment where a module claims each of these keys, and nobody claims another.</summary>
