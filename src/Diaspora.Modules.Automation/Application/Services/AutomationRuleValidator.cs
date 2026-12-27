@@ -33,7 +33,7 @@ public readonly record struct ActionInput(Guid? Id, string Key, string? Paramete
 /// <b>A trigger the platform cannot observe may be saved as a draft and may not be activated.</b> The
 /// fail-closed reading: a member may keep a rule for a capability that has not shipped, and switching
 /// it on is refused with a 400 naming what is missing — because a rule that is on and will never fire
-/// is how a member concludes the platform is broken.
+/// is how a member concludes the platform is broken. So is one whose every step would be left out.
 /// </para>
 /// </summary>
 public sealed class AutomationRuleValidator
@@ -163,12 +163,6 @@ public sealed class AutomationRuleValidator
                     AutomationErrors.OwnerNotAllowed(definition.Key, ownerKind.ToString()));
             }
 
-            if (activating && !definition.IsAvailable)
-            {
-                return Result.Failure(
-                    AutomationErrors.ActionUnavailable(definition.Key, definition.UnavailableReason));
-            }
-
             // The capability check on the write path. It is checked again at dispatch, and both are
             // needed: this one stops a rule being written that could never run, and the dispatch one
             // stops a rule that could run yesterday running today.
@@ -182,6 +176,13 @@ public sealed class AutomationRuleValidator
             {
                 return Result.Failure(AutomationErrors.InvalidSchedule(actionFailure!));
             }
+        }
+
+        if (activating && AutomationCatalog.AllLeftOut(actions.Select(action => action.Key)))
+        {
+            var first = AutomationCatalog.FindAction(actions[0].Key)!;
+
+            return Result.Failure(AutomationErrors.ActionUnavailable(first.Key, first.UnavailableReason));
         }
 
         return Result.Success();

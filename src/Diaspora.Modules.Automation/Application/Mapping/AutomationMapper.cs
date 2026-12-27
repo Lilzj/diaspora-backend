@@ -367,7 +367,8 @@ public static class AutomationMapper
     /// <para>
     /// Never declared. An automation is only as executable as its least-supported component, so a
     /// <c>CONNECTED</c> trigger feeding an unavailable action reports <c>PARTIAL</c> and an
-    /// unobservable trigger reports <c>BACKEND_GAP</c> whatever its actions say.
+    /// unobservable trigger reports <c>BACKEND_GAP</c> whatever its actions say. So does one that has
+    /// no other action, because it does nothing.
     /// </para>
     /// </summary>
     private static (string Support, IReadOnlyList<string> Gaps) DeriveSupport(
@@ -400,7 +401,14 @@ public static class AutomationMapper
             }
         }
 
-        return gaps.Count == 0 ? ("CONNECTED", gaps) : ("PARTIAL", gaps);
+        if (gaps.Count == 0)
+        {
+            return ("CONNECTED", gaps);
+        }
+
+        return AutomationCatalog.AllLeftOut(automation.Actions.Select(action => action.Key))
+            ? ("BACKEND_GAP", gaps)
+            : ("PARTIAL", gaps);
     }
 
     /// <summary>
@@ -429,6 +437,10 @@ public static class AutomationMapper
             BlocksActivation = trigger?.IsAvailable != true
         });
 
+        // As `AutomationRuleValidator` answers when it is turned on: a step that is left out stops only an
+        // automation that has no other.
+        var doesNothing = AutomationCatalog.AllLeftOut(draft.Actions.Select(action => action.Key));
+
         foreach (var action in draft.Actions)
         {
             var definition = AutomationCatalog.FindAction(action.Key);
@@ -440,7 +452,7 @@ public static class AutomationMapper
                 State = definition?.IsAvailable == true ? "met" : "gap",
                 Detail = definition?.UnavailableReason ?? "The platform can do this.",
                 GapId = definition?.IsAvailable == true ? null : action.Key,
-                BlocksActivation = definition?.IsAvailable != true
+                BlocksActivation = doesNothing
             });
         }
 

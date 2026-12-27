@@ -206,12 +206,11 @@ public sealed class AutomationActionDispatcher
 
             case "item.save":
             case "open.deepLink":
-                // Genuinely the device's work, and the server does not claim otherwise. §57 forbids an
-                // unperformed outcome looking like a performed one, so this is skipped with a reason
-                // rather than reported as succeeded.
+                // Meant for the app, which does nothing with them. §57 forbids an unperformed outcome
+                // looking like a performed one, so this is skipped with a reason rather than reported as
+                // succeeded.
                 Record(run, action, definition.Key, AutomationActionOutcomeStatus.Skipped,
-                    "This happens on your device when you open the notification.",
-                    AutomationFailureKind.None, null, now);
+                    definition.UnavailableReason, AutomationFailureKind.None, null, now);
                 break;
 
             default:
@@ -557,9 +556,7 @@ public sealed class AutomationActionDispatcher
             // write with the integration platform; with no adapter configured, the run says the
             // platform cannot do this rather than that it tried and failed.
             Record(run, action, key, AutomationActionOutcomeStatus.Skipped,
-                "This deployment cannot write to a connected calendar on your behalf. Add it from "
-                + "the event screen while the app is open instead.",
-                AutomationFailureKind.None, null, now);
+                AutomationCatalog.NoCalendar, AutomationFailureKind.None, null, now);
             return;
         }
 
