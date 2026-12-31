@@ -295,6 +295,15 @@ public static class FinancialErrorCodes
     /// <summary>Nothing can describe this membership: no seam is registered, or it does not exist.</summary>
     public const string MembershipNotFound = "financial.membership.not_found";
 
+    /// <summary>The payment is not what the membership costs. The message names what it does cost.</summary>
+    public const string MembershipAmountMismatch = "financial.membership.amount_mismatch";
+
+    /// <summary>The membership waits for a payment and none can be made: it is free, or its organization takes none.</summary>
+    public const string MembershipNotPayable = "financial.membership.not_payable";
+
+    /// <summary>The payment is on its way back, or somebody asked for that, so it buys no membership.</summary>
+    public const string MembershipPaymentRefundAsked = "financial.membership.refund_asked";
+
     // ── B15.1 Giving: campaigns ──────────────────────────────────────────────────────────────
 
     public const string CampaignNotFound = "financial.campaign.not_found";

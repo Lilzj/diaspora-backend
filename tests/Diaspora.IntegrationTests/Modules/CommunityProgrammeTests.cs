@@ -366,6 +366,7 @@ public sealed class CommunityProgrammeTests : PooledIdentityTestBase
             $"{Root}/memberships/{held.MembershipId}/renew", new { }));
 
         renewed.Status.Should().Be("Active");
+        renewed.IsRenewable.Should().BeTrue("it is free, so asking renews it");
     }
 
     /// <summary>

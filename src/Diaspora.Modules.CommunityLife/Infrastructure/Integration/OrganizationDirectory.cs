@@ -193,7 +193,7 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
 
     /// <summary>
     /// As another module may show them. One that closes with an account waiting to be deleted (23 Dec 2026) reads
-    /// as private, which already keeps it from everybody outside it.
+    /// as private, which already keeps it from everybody outside it, and takes no money.
     /// </summary>
     private async Task<IReadOnlyList<OrganizationSummary>> ToPublishedAsync(
         IReadOnlyList<Organization> organizations, CancellationToken cancellationToken)
@@ -204,7 +204,12 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
         return
         [
             .. organizations.Select(organization => closing.Contains(organization.Id)
-                ? OrganizationMapper.ToPublished(organization) with { IsDiscoverable = false, IsPrivate = true }
+                ? OrganizationMapper.ToPublished(organization) with
+                {
+                    IsDiscoverable = false,
+                    IsPrivate = true,
+                    AcceptsPayments = false
+                }
                 : OrganizationMapper.ToPublished(organization))
         ];
     }

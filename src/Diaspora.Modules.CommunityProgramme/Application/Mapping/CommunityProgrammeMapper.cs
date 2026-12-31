@@ -204,7 +204,7 @@ public static class CommunityProgrammeMapper
             JoinedAt = membership.JoinedAt,
             ExpiresAt = membership.ExpiresAt,
             RenewalDueAt = membership.RenewalDueAt,
-            IsRenewable = membership.IsRenewable,
+            IsRenewable = membership.IsRenewable && tier?.Price is null,
             GrantsBenefits = membership.GrantsBenefits,
             PaymentIntentId = membership.PaymentIntentId,
             History = [.. membership.History.Select(ToResponse)],

@@ -3,10 +3,10 @@ namespace Diaspora.Modules.Financial.Extensibility.Memberships;
 /// <summary>
 /// The little B15 is allowed to know about a community membership it is taking money for.
 /// <para>
-/// <b>Three facts, and none of them is money.</b> Who holds the membership, which body runs it, and
-/// whether it is waiting to be paid for. B15 needs the first to refuse a caller binding somebody
-/// else's membership, the second for the audit trail, and the third so a payment cannot be bound to
-/// a membership that was never approved.
+/// <b>Who holds the membership, which body runs it, whether it is waiting to be paid for, and what is
+/// due.</b> B15 needs the first to refuse a caller paying for somebody else's membership, the second for
+/// the audit trail, the third so a payment is not taken for a membership that was never approved, and the
+/// last because the amount on a payment comes from whoever makes it (31 Dec 2026).
 /// </para>
 /// <para>
 /// <b>Why a seam and not a module reference.</b> B15 references no vertical, which is what lets it
@@ -33,8 +33,9 @@ public interface IMembershipSubjectAuthority
 /// <summary>
 /// What the owning module says about one membership.
 /// <para>
-/// Deliberately not the membership: no tier, no price, no history, no name. Each of those would be
-/// a field B15 could start deciding with, and B15 decides nothing about a membership.
+/// Deliberately not the membership: no tier, no history, no name. Each of those would be a field B15 could
+/// start deciding with, and B15 decides nothing about a membership. What is due is an answer like the
+/// others: which tier it comes from, and whether a payment can be made at all, stays with the owner.
 /// </para>
 /// </summary>
 public sealed record MembershipSubjectFacts
@@ -54,4 +55,23 @@ public sealed record MembershipSubjectFacts
     /// </para>
     /// </summary>
     public required bool IsAwaitingPayment { get; init; }
+
+    /// <summary>
+    /// What the next payment has to be, to the penny. Null when none can be made now: the membership is
+    /// free, or its organization takes no money.
+    /// <para>
+    /// Apart from <see cref="IsAwaitingPayment"/>, because a membership that was paid for still has to be
+    /// activated when its organization stops taking money a moment later.
+    /// </para>
+    /// </summary>
+    public required MembershipAmountDue? Due { get; init; }
+
+    /// <summary>
+    /// When the membership last became active, or null when it never was. A payment recorded before then
+    /// has bought what it was for.
+    /// </summary>
+    public required DateTimeOffset? LastActivatedAt { get; init; }
 }
+
+/// <summary>An amount as the module that owns the membership keeps it, in the currency's smallest unit.</summary>
+public sealed record MembershipAmountDue(long MinorUnits, string Currency, int Exponent);

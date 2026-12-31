@@ -59,6 +59,13 @@ public sealed record OrganizationSummary
     public required string? EventsBlockedBy { get; init; }
 
     /// <summary>
+    /// Whether it may take money now. Not while it is suspended or archived, nor while it closes with an account that
+    /// waits to be deleted.
+    /// <para>Why not is for whoever runs it, so an answer to anybody else says no more than that it takes none.</para>
+    /// </summary>
+    public required bool AcceptsPayments { get; init; }
+
+    /// <summary>
     /// Whether people who do not belong to it can find it: it is live, and neither private nor unlisted.
     /// <para>
     /// The directory answers for every organization there is, private ones too, because a module asks it

@@ -18,25 +18,38 @@ using Microsoft.Extensions.Logging;
 namespace Diaspora.Modules.CommunityProgramme.Application.Financial;
 
 /// <summary>
-/// Answers B15's three questions about a membership it is taking money for.
+/// Answers what B15 asks about a membership it is taking money for.
 /// <para>
 /// <b>The arrow points one way and this is what keeps it that way.</b> B15 references no vertical;
 /// B18 already references B15 for the currency catalogue, composes after it, and implements this
-/// seam. Every fact B15 needs to decide whether a payment may be bound to a membership comes from
-/// here — and nothing about the membership beyond those three facts crosses the boundary.
+/// seam. Every fact B15 needs to decide whether a payment may be made for a membership, or bound to
+/// one, comes from here — and nothing else about the membership crosses the boundary.
 /// </para>
 /// <para>
 /// <b>"Awaiting payment" is this module's judgement, not a list B15 keeps.</b> Approved,
 /// payment-pending, payment-failed and renewal-due are the four states a membership can be paid for
 /// from; encoding that ladder in B15 would be a second copy of a state machine that lives here.
 /// </para>
+/// <para>
+/// <b>What is due is the tier's price as it stands</b> (31 Dec 2026), for a first payment and for a
+/// renewal alike. Nothing is due while the organization takes no money.
+/// </para>
 /// </summary>
 public sealed class MembershipSubjectAuthority : IMembershipSubjectAuthority
 {
     private readonly IProgrammeMembershipRepository _memberships;
+    private readonly IMembershipProgrammeRepository _programmes;
+    private readonly IOrganizationDirectory _organizations;
 
-    public MembershipSubjectAuthority(IProgrammeMembershipRepository memberships) =>
+    public MembershipSubjectAuthority(
+        IProgrammeMembershipRepository memberships,
+        IMembershipProgrammeRepository programmes,
+        IOrganizationDirectory organizations)
+    {
         _memberships = memberships;
+        _programmes = programmes;
+        _organizations = organizations;
+    }
 
     public async Task<MembershipSubjectFacts?> DescribeAsync(
         Guid membershipId, CancellationToken cancellationToken = default)
@@ -50,8 +63,27 @@ public sealed class MembershipSubjectAuthority : IMembershipSubjectAuthority
             {
                 MemberUserId = membership.MemberUserId.Value,
                 OrganizationId = membership.OrganizationId,
-                IsAwaitingPayment = MembershipActivation.IsAwaitingPayment(membership.Status)
+                IsAwaitingPayment = MembershipActivation.IsAwaitingPayment(membership.Status),
+                Due = await DueAsync(membership, cancellationToken),
+                LastActivatedAt = membership.LastActivatedAt
             };
+    }
+
+    private async Task<MembershipAmountDue?> DueAsync(
+        ProgrammeMembership membership, CancellationToken cancellationToken)
+    {
+        var programme = await _programmes.FindByOrganizationAsync(membership.OrganizationId, cancellationToken);
+
+        if (programme?.FindTier(membership.TierId)?.Price is not { } price)
+        {
+            return null;
+        }
+
+        var organization = await _organizations.FindAsync(membership.OrganizationId, cancellationToken);
+
+        return organization is { AcceptsPayments: true }
+            ? new MembershipAmountDue(price.MinorUnits, price.Currency, price.Exponent)
+            : null;
     }
 }
 
@@ -125,7 +157,8 @@ public sealed class CampaignOrganizerAuthority : ICampaignOrganizerAuthority
 /// <para>
 /// <b>Idempotent, and it has to be.</b> At-least-once is the delivery contract and the
 /// reconciliation sweep replays deliberately. <c>MoveTo</c> a state the membership already holds
-/// succeeds and does nothing, so a redelivery adds no history entry and raises no second event.
+/// succeeds and does nothing, so a redelivery adds no history entry and raises no second event. A payment
+/// buys one period: one that settled before the membership last became active is not used again.
 /// </para>
 /// <para>
 /// <b>Refuses to activate a membership the payment was not for.</b> The event names a membership and
@@ -185,6 +218,11 @@ public sealed class MembershipSettlementConsumer
                 integrationEvent.PayerUserId,
                 integrationEvent.MembershipId);
 
+            return;
+        }
+
+        if (membership.LastActivatedAt >= integrationEvent.SettledAt)
+        {
             return;
         }
 

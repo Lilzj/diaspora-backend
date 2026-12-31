@@ -315,7 +315,10 @@ public sealed record ProgrammeMembershipResponse
 
     public DateTimeOffset? RenewalDueAt { get; init; }
 
-    /// <summary>Server-decided. The client does not compare dates to reach it.</summary>
+    /// <summary>
+    /// Whether asking for it renews the membership. One with a price is renewed by paying for it once it is due.
+    /// Server-decided. The client does not compare dates to reach it.
+    /// </summary>
     public required bool IsRenewable { get; init; }
 
     /// <summary>Whether the membership currently entitles its holder to the tier's benefits.</summary>

@@ -47,6 +47,9 @@ public static class CommunityProgrammeErrorCodes
     public const string TierFull = Prefix + ".membership-tier.full";
     public const string RequirementsNotMet = Prefix + ".membership.requirements-not-met";
     public const string MembershipNotRenewable = Prefix + ".membership.not-renewable";
+
+    /// <summary>The membership has a price, so a payment renews it and asking does not.</summary>
+    public const string MembershipRenewedByPaying = Prefix + ".membership.renewed-by-paying";
     public const string ProgrammeAlreadyExists = Prefix + ".membership-programme.already-exists";
 
     // ── Volunteering ────────────────────────────────────────────────────────────────────────

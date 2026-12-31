@@ -46,7 +46,7 @@ public sealed class PlacementSettlementTests
         var payments = Substitute.For<IPaymentIntentRepository>();
         payments.FindAsync(payment.Id, Arg.Any<CancellationToken>()).Returns(payment);
         var requests = Substitute.For<IRefundRequestRepository>();
-        requests.FindOpenAsync(payment.Id, Arg.Any<CancellationToken>()).Returns((RefundRequest?)null);
+        requests.FindLatestAsync(payment.Id, Arg.Any<CancellationToken>()).Returns((RefundRequest?)null);
 
         await Settlement(purchases, payments, requests).PaidAsync(payment.Id, transaction: null, CancellationToken.None);
 
@@ -75,10 +75,12 @@ public sealed class PlacementSettlementTests
             Substitute.For<IPlacementSchedule>(),
             Substitute.For<IPlacementFacts>(),
             payments,
-            requests,
-            new FinancialIntegrationEventRelay(
-                Substitute.For<IIntegrationEventPublisher>(), NullLogger<FinancialIntegrationEventRelay>.Instance),
-            guids,
+            new UndeliveredPayments(
+                requests,
+                new FinancialIntegrationEventRelay(
+                    Substitute.For<IIntegrationEventPublisher>(), NullLogger<FinancialIntegrationEventRelay>.Instance),
+                guids,
+                new FakeClock(Now)),
             new FakeClock(Now));
     }
 

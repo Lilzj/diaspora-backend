@@ -228,6 +228,10 @@ public sealed class FinancialModule : IPlatformModule
         // What a payment means for the placement it was for. Every way of paying for one, and of ending one, asks it.
         services.AddScoped<PlacementSettlement>();
 
+        // Whether a payment is the one a membership waits for, and what happens to money that bought nothing.
+        services.AddScoped<Application.Memberships.MembershipPaymentTerms>();
+        services.AddScoped<UndeliveredPayments>();
+
         // Drives a payment through a gateway and writes what happened into the ledger.
         services.AddScoped<PaymentProcessor>();
 

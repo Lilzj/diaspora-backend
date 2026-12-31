@@ -1,3 +1,4 @@
+using Diaspora.Modules.Financial.Application.Memberships;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Ledgers;
@@ -40,6 +41,7 @@ public sealed class PaymentProcessor
     private readonly FinancialIdentityService _identities;
     private readonly IPaymentIntentRepository _intents;
     private readonly IMonetizationPurchaseRepository _purchases;
+    private readonly MembershipPaymentTerms _memberships;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly ILogger<PaymentProcessor> _logger;
@@ -50,6 +52,7 @@ public sealed class PaymentProcessor
         FinancialIdentityService identities,
         IPaymentIntentRepository intents,
         IMonetizationPurchaseRepository purchases,
+        MembershipPaymentTerms memberships,
         IGuidGenerator guids,
         IClock clock,
         ILogger<PaymentProcessor> logger)
@@ -59,6 +62,7 @@ public sealed class PaymentProcessor
         _identities = identities;
         _intents = intents;
         _purchases = purchases;
+        _memberships = memberships;
         _guids = guids;
         _clock = clock;
         _logger = logger;
@@ -95,6 +99,19 @@ public sealed class PaymentProcessor
         if (!intent.IsTerminal && await _purchases.IsTooLateAsync(intent.Id, cancellationToken))
         {
             return Result.Failure<PaymentIntent>(TooLate());
+        }
+
+        // The same for a membership, whose price can have changed since the payment was started. Nothing has moved, so
+        // the payment is left to run out and the member starts one for what is due now.
+        if (!intent.IsTerminal && intent.Captured.IsZero)
+        {
+            var terms = await _memberships.CheckAsync(
+                intent.Subject, intent.PayerUserId, intent.Amount, cancellationToken);
+
+            if (terms.IsFailure)
+            {
+                return Result.Failure<PaymentIntent>(terms.Error);
+            }
         }
 
         var gateway = _gateways.Resolve(intent.MethodKind, intent.Currency, intent.CountryCode);
@@ -192,11 +209,20 @@ public sealed class PaymentProcessor
         var toCapture = amount ?? intent.Amount;
         var now = _clock.UtcNow;
 
+        // Part of a price buys no membership. The request is refused and the payment is not: the whole can be taken.
+        if (toCapture != intent.Amount && MembershipPaymentTerms.IsForMembership(intent.Subject))
+        {
+            return Result.Failure<PaymentIntent>(Error.Conflict(
+                FinancialErrorCodes.MembershipAmountMismatch,
+                $"A membership is paid for in full, which is {intent.Amount}."));
+        }
+
         // Whoever pays can be at the provider's page for a long time, and what they are paying for can end meanwhile.
         // A one-step provider has the money already, so there the capture is recorded and staff are asked to return it.
-        if (gateway.SupportsSeparateAuthorization && await _purchases.IsTooLateAsync(intent.Id, cancellationToken))
+        if (gateway.SupportsSeparateAuthorization
+            && await NoLongerWantedAsync(intent, cancellationToken) is { } reason)
         {
-            return await CallOffAsync(gateway, intent, toCapture, cancellationToken);
+            return await CallOffAsync(gateway, intent, toCapture, reason, cancellationToken);
         }
 
         // **Asked before the money is taken, not after.**
@@ -283,6 +309,28 @@ public sealed class PaymentProcessor
         return Result.Success(intent);
     }
 
+    /// <summary>Why the money for a payment must not be taken any more, or null when it may be.</summary>
+    private async Task<Error?> NoLongerWantedAsync(PaymentIntent intent, CancellationToken cancellationToken)
+    {
+        if (await _purchases.IsTooLateAsync(intent.Id, cancellationToken))
+        {
+            return TooLate();
+        }
+
+        // One that was taken already has paid for the membership, which waits for no payment any more.
+        if (!intent.Captured.IsZero)
+        {
+            return null;
+        }
+
+        var terms = await _memberships.CheckAsync(
+            intent.Subject, intent.PayerUserId, intent.Amount, cancellationToken);
+
+        return terms.IsSuccess
+            ? null
+            : Error.Conflict(terms.Error.Code, $"{terms.Error.Description} You have not been charged.");
+    }
+
     /// <summary>
     /// Has the provider let go of the money for something that has ended, and calls the payment off.
     /// <para>
@@ -293,7 +341,11 @@ public sealed class PaymentProcessor
     /// <para>One that does not answer leaves the payment as it is, for somebody to look at.</para>
     /// </summary>
     private async Task<Result<PaymentIntent>> CallOffAsync(
-        IPaymentGateway gateway, PaymentIntent intent, Money amount, CancellationToken cancellationToken)
+        IPaymentGateway gateway,
+        PaymentIntent intent,
+        Money amount,
+        Error reason,
+        CancellationToken cancellationToken)
     {
         var outcome = await ReleaseHoldAsync(gateway, intent, cancellationToken);
 
@@ -319,7 +371,7 @@ public sealed class PaymentProcessor
         intent.Cancel(_clock.UtcNow);
         _intents.Update(intent);
 
-        return Result.Failure<PaymentIntent>(TooLate());
+        return Result.Failure<PaymentIntent>(reason);
     }
 
     private static Error TooLate() => Error.Conflict(

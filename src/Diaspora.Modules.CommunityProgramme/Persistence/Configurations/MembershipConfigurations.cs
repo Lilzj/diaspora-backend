@@ -281,5 +281,6 @@ public sealed class ProgrammeMembershipConfiguration
         builder.Ignore(membership => membership.OccupiesCapacity);
         builder.Ignore(membership => membership.IsTerminal);
         builder.Ignore(membership => membership.IsRenewable);
+        builder.Ignore(membership => membership.LastActivatedAt);
     }
 }

@@ -17,6 +17,10 @@ public interface IRefundRequestRepository
     Task<RefundRequest?> FindOpenAsync(
         PaymentIntentId paymentIntentId, CancellationToken cancellationToken = default);
 
+    /// <summary>The last request for a payment, whatever became of it, or null when there was none.</summary>
+    Task<RefundRequest?> FindLatestAsync(
+        PaymentIntentId paymentIntentId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<RefundRequest>> ListForUserAsync(
         Guid userId, int take, CancellationToken cancellationToken = default);
 
