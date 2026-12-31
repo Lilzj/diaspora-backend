@@ -198,6 +198,10 @@ public sealed class StripePaymentWebhookProcessor : IPaymentWebhookProcessor
             ProviderReference = providerReference,
             EventKind = kind,
             AmountMinorUnits = ReadAmount(subject, kind),
+
+            // A charge carries amount_refunded, which grows with every refund of it. The event does not say how much
+            // of that is new.
+            AmountIsTotalSoFar = kind == "refunded",
             Currency = subject.TryGetProperty("currency", out var currency)
                 && currency.ValueKind is JsonValueKind.String
                     ? currency.GetString()?.ToUpperInvariant()
@@ -215,8 +219,8 @@ public sealed class StripePaymentWebhookProcessor : IPaymentWebhookProcessor
     /// <summary>
     /// The amount this event is about, which is not always the intent's total.
     /// <para>
-    /// A refund is for <c>amount_refunded</c>, and reporting the original charge there would tell
-    /// the platform a partial refund was a full one. A capturable update is for
+    /// A refund is for <c>amount_refunded</c>, everything that has gone back so far, and reporting the original
+    /// charge there would tell the platform a partial refund was a full one. A capturable update is for
     /// <c>amount_capturable</c>, which is what may actually be taken.
     /// </para>
     /// </summary>

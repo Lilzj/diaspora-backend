@@ -1,4 +1,5 @@
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Identifiers;
@@ -176,6 +177,92 @@ public class PaymentIntentTests
 
         refund.Should().Throw<DomainException>().WithMessage("*larger than what remains*");
     }
+
+    // ── A refund its provider has not answered ───────────────────────────────────────────────
+
+    /// <summary>No money has moved for certain, and what may be on its way is not left either.</summary>
+    [Fact]
+    public void A_refund_that_waits_for_its_provider_is_not_counted_and_not_left()
+    {
+        var intent = Captured(25m);
+        intent.ClearDomainEvents();
+
+        var refund = Begin(intent, 10m);
+
+        refund.Status.Should().Be(RefundStatus.Pending);
+        intent.RefundUnderWay.Should().BeSameAs(refund);
+        intent.RefundedMinorUnits.Should().Be(0);
+        intent.RefundableRemaining.MinorUnits.Should().Be(1500);
+        intent.DomainEvents.Should().BeEmpty("nobody is told of money that may not have moved");
+    }
+
+    [Fact]
+    public void A_refund_its_provider_made_is_counted_and_told_once()
+    {
+        var intent = Captured(25m);
+        intent.ClearDomainEvents();
+        var refund = Begin(intent, 25m);
+
+        intent.CompleteRefund(refund.RefundId, FinancialTestData.Now.AddMinutes(1), " re_1 ");
+
+        refund.Status.Should().Be(RefundStatus.Succeeded);
+        refund.ExternalReference.Should().Be("re_1");
+        intent.RefundUnderWay.Should().BeNull();
+        intent.Status.Should().Be(PaymentIntentStatus.Refunded);
+        intent.DomainEvents.OfType<RefundIssuedDomainEvent>().Should().ContainSingle()
+            .Which.Should().Match<RefundIssuedDomainEvent>(told =>
+                told.AmountMinorUnits == 2500 && told.IsFullRefund && told.RefundId.Value == refund.RefundId);
+
+        var twice = () => intent.CompleteRefund(refund.RefundId, FinancialTestData.Now);
+
+        twice.Should().Throw<DomainException>().WithMessage("*answered already*");
+        intent.RefundedMinorUnits.Should().Be(2500);
+    }
+
+    [Fact]
+    public void A_refund_its_provider_refused_leaves_the_money_to_be_refunded()
+    {
+        var intent = Captured(25m);
+        var refund = Begin(intent, 25m);
+
+        intent.FailRefund(refund.RefundId, FinancialTestData.Now);
+
+        refund.Status.Should().Be(RefundStatus.Failed);
+        intent.RefundableRemaining.MinorUnits.Should().Be(2500);
+        Begin(intent, 25m).RefundId.Should().NotBe(refund.RefundId);
+    }
+
+    [Fact]
+    public void Another_refund_waits_until_the_first_is_answered()
+    {
+        var intent = Captured(25m);
+        Begin(intent, 10m);
+
+        var second = () => Begin(intent, 5m);
+
+        second.Should().Throw<DomainException>().WithMessage("*refund of 10.00 GBP*")
+            .Which.Code.Should().Be(FinancialErrorCodes.RefundUnderWay);
+        intent.Refunds.Should().ContainSingle();
+    }
+
+    /// <summary>What a provider has done is done, whatever else is waiting.</summary>
+    [Fact]
+    public void Money_the_provider_has_given_back_is_counted_beside_a_refund_that_waits()
+    {
+        var intent = Captured(25m);
+        Begin(intent, 10m);
+
+        intent.Refund(
+            Guid.NewGuid(), FinancialTestData.Gbp_(20m), RefundReason.RequestedByPayer, FinancialTestData.Now);
+
+        intent.RefundedMinorUnits.Should().Be(2000);
+        intent.RefundableRemaining.IsZero.Should().BeTrue();
+        intent.RefundUnderWay.Should().NotBeNull();
+    }
+
+    private static RefundRecord Begin(PaymentIntent intent, decimal amount) =>
+        intent.BeginRefund(
+            Guid.NewGuid(), FinancialTestData.Gbp_(amount), RefundReason.Goodwill, FinancialTestData.Now);
 
     /// <summary>
     /// Three declines followed by a success is a different story from one clean success, and it is

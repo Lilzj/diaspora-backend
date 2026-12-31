@@ -291,7 +291,8 @@ public sealed class ClosedAccountTests
                 Substitute.For<IMonetizationPurchaseRepository>(),
                 new MembershipPaymentTerms(Substitute.For<IMembershipSubjectAuthority>()), Guids(), Clock(),
                 NullLogger<PaymentProcessor>.Instance)
-            .RefundAsync(payment, payment.Amount, RefundReason.RequestedByPayer, Guid.NewGuid(), "Asked for it back.");
+            .BeginRefundAsync(
+                payment, payment.Amount, RefundReason.RequestedByPayer, Guid.NewGuid(), "Asked for it back.");
 
         refunded.IsFailure.Should().BeTrue();
         refunded.Error.Code.Should().Be(code);

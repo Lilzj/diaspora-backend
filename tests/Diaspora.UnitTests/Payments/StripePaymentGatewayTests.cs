@@ -272,6 +272,94 @@ public class StripePaymentGatewayTests
         result.FailureMessage.Should().Be("expired_or_canceled_card");
     }
 
+    /// <summary>Two refunds of one payment are two sums, and Stripe repeats its first answer to a key.</summary>
+    [Fact]
+    public async Task A_refund_asks_for_its_own_sum_under_its_own_key()
+    {
+        var handler = new StripeStub((_, _) => (HttpStatusCode.OK, """{"id":"re_1","status":"succeeded"}"""));
+        var request = Request() with { ExternalReference = "pi_123", RefundId = Refund, IdempotencyKey = "one" };
+
+        await Gateway(handler).RefundAsync(request with { Amount = Money.FromMinorUnits(400, "GBP") });
+
+        handler.Paths.Should().Equal("/v1/refunds");
+        handler.Form["amount"].Should().Be("400");
+        handler.Form["metadata[diaspora_refund]"].Should().Be("22222222222222222222222222222222");
+        handler.IdempotencyKey.Should().Be("diaspora-payment-refund-one");
+    }
+
+    [Theory]
+    [InlineData("succeeded", GatewayOutcome.Succeeded)]
+    [InlineData("pending", GatewayOutcome.Succeeded)]
+    [InlineData("failed", GatewayOutcome.Declined)]
+    public async Task A_refund_that_was_made_already_is_found_and_not_made_again(string status, GatewayOutcome outcome)
+    {
+        var handler = new StripeStub((_, _) => (HttpStatusCode.OK, $$$"""
+            {"object":"list","has_more":false,"data":[
+              {"id":"re_9","status":"succeeded","metadata":{}},
+              {"id":"re_7","status":"{{{status}}}","metadata":{"diaspora_refund":"22222222222222222222222222222222"}}]}
+            """));
+
+        var result = await Gateway(handler).RefundAsync(MayHaveHappened());
+
+        result.Outcome.Should().Be(outcome);
+        handler.Paths.Should().Equal("/v1/refunds");
+        handler.Form.Should().BeEmpty("it only looked");
+        handler.LastQuery.Should().Be("?payment_intent=pi_123&limit=100");
+
+        if (outcome == GatewayOutcome.Succeeded)
+        {
+            result.ExternalReference.Should().Be("re_7");
+        }
+    }
+
+    [Fact]
+    public async Task A_refund_that_was_not_made_yet_is_made_after_looking_for_it()
+    {
+        var handler = new StripeStub((message, _) => (HttpStatusCode.OK, message.Method == HttpMethod.Get
+            ? """{"has_more":false,"data":[{"id":"re_9","status":"succeeded","metadata":{}}]}"""
+            : """{"id":"re_1","status":"succeeded"}"""));
+
+        var result = await Gateway(handler).RefundAsync(MayHaveHappened());
+
+        result.ExternalReference.Should().Be("re_1");
+        handler.Paths.Should().Equal("/v1/refunds", "/v1/refunds");
+        handler.Form["amount"].Should().Be("1000");
+    }
+
+    /// <summary>Whether it was made is what nobody knows, so a refusal to say is not a refusal to refund.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """{"has_more":true,"data":[]}""")]
+    [InlineData(HttpStatusCode.OK, "not json")]
+    [InlineData(HttpStatusCode.OK, "{}")]
+    [InlineData(HttpStatusCode.Unauthorized, """{"error":{"message":"No such key"}}""")]
+    [InlineData(HttpStatusCode.InternalServerError, "")]
+    public async Task A_refund_that_cannot_be_looked_for_is_not_made_and_not_refused(HttpStatusCode status, string body)
+    {
+        var handler = new StripeStub((_, _) => (status, body));
+
+        var result = await Gateway(handler).RefundAsync(MayHaveHappened());
+
+        result.Outcome.Should().BeOneOf(GatewayOutcome.Unavailable, GatewayOutcome.Retryable);
+        handler.Form.Should().BeEmpty();
+    }
+
+    /// <summary>The same when the payment itself cannot be found at the start of it.</summary>
+    [Fact]
+    public async Task A_refund_whose_payment_cannot_be_looked_up_is_not_refused_when_it_may_have_been_made()
+    {
+        var handler = new StripeStub((_, _) => (HttpStatusCode.NotFound, """{"error":{"message":"No such session"}}"""));
+        var request = MayHaveHappened() with { ExternalReference = "cs_test_1" };
+
+        (await Gateway(handler).RefundAsync(request)).Outcome.Should().Be(GatewayOutcome.Unavailable);
+        (await Gateway(handler).RefundAsync(request with { MayHaveHappened = false }))
+            .Outcome.Should().Be(GatewayOutcome.Declined, "one that was never asked for has not been made");
+    }
+
+    private static readonly Guid Refund = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+    private static PaymentGatewayRequest MayHaveHappened() =>
+        Request() with { ExternalReference = "pi_123", RefundId = Refund, IdempotencyKey = "two", MayHaveHappened = true };
+
     // ── Reading an intent ────────────────────────────────────────────────────
 
     [Theory]
@@ -459,6 +547,8 @@ public class StripePaymentGatewayTests
 
         public string? LastPath => Paths.Count > 0 ? Paths[^1] : null;
 
+        public string? LastQuery { get; private set; }
+
         public string? IdempotencyKey { get; private set; }
 
         /// <summary>The form of the LAST request, which is the one that acted.</summary>
@@ -488,6 +578,7 @@ public class StripePaymentGatewayTests
 
             var call = _calls++;
             Paths.Add(request.RequestUri?.AbsolutePath ?? string.Empty);
+            LastQuery = request.RequestUri?.Query;
 
             if (request.Headers.TryGetValues("Idempotency-Key", out var key))
             {

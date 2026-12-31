@@ -71,6 +71,9 @@ public static class FinancialErrorCodes
     public const string PaymentGatewayUnavailable = "financial.payment.gateway_unavailable";
     public const string PaymentGatewayUnknown = "financial.payment.gateway_unknown";
 
+    /// <summary>What was bought is handed over whole, so part of its price cannot be taken. The message names the price.</summary>
+    public const string PaymentTakenInFull = "financial.payment.taken_in_full";
+
     /// <summary>The method is real, and wrong for what is being paid for.</summary>
     public const string PaymentMethodNotSupported = "financial.payment.method_not_supported";
     public const string PaymentMethodUnsupported = "financial.payment.method_unsupported";
@@ -103,6 +106,12 @@ public static class FinancialErrorCodes
 
     public const string RefundNotAllowed = "financial.refund.not_allowed";
     public const string RefundExceedsCaptured = "financial.refund.exceeds_captured";
+
+    /// <summary>The provider gave no answer. The refund is written down, and trying again asks for the same one.</summary>
+    public const string RefundUnanswered = "financial.refund.unanswered";
+
+    /// <summary>A refund of this payment has not been answered yet, so nothing else can be done about it.</summary>
+    public const string RefundUnderWay = "financial.refund.under_way";
     public const string RefundRequestNotFound = "financial.refund_request.not_found";
     public const string RefundRequestExists = "financial.refund_request.already_open";
     public const string RefundRequestNotDecidable = "financial.refund_request.not_decidable";

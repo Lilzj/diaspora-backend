@@ -2,6 +2,7 @@ using Diaspora.Modules.Financial.Extensibility.Gateways;
 using Diaspora.Modules.Financial.Infrastructure.Gateways;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -23,6 +24,11 @@ public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
         ArgumentNullException.ThrowIfNull(builder);
 
         base.ConfigureWebHost(builder);
+
+        // A deposit is the one payment that can be taken in part. See RefundTests.
+        builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Financial:EnableDeposits"] = "true" }));
 
         builder.ConfigureServices(services =>
         {

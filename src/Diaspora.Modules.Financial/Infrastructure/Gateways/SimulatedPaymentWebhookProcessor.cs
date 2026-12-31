@@ -65,7 +65,9 @@ public sealed class SimulatedPaymentWebhookProcessor : IPaymentWebhookProcessor
                 Currency = Text(root, "currency"),
                 FailureCode = Text(root, "failureCode"),
                 FailureMessage = Text(root, "failureMessage"),
-                AmountMinorUnits = Number(root, "amountMinorUnits")
+                AmountMinorUnits = Number(root, "amountMinorUnits"),
+                AmountIsTotalSoFar = root.TryGetProperty("amountIsTotalSoFar", out var isTotal)
+                    && isTotal.ValueKind == JsonValueKind.True
             });
         }
         catch (JsonException)

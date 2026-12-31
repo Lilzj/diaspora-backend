@@ -161,10 +161,15 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
 
     public Money Refunded => Money.FromMinorUnits(RefundedMinorUnits, Currency, Exponent);
 
-    /// <summary>What is still refundable.</summary>
+    /// <summary>The refund that a provider was asked for and has not answered. There is one at a time.</summary>
+    public RefundRecord? RefundUnderWay => _refunds.Find(refund => refund.Status == RefundStatus.Pending);
+
+    /// <summary>What is still refundable. A refund that may be on its way is not.</summary>
     public Money RefundableRemaining =>
         Money.FromMinorUnits(
-            Math.Max(0, CapturedMinorUnits - RefundedMinorUnits), Currency, Exponent);
+            Math.Max(0, CapturedMinorUnits - RefundedMinorUnits - (RefundUnderWay?.AmountMinorUnits ?? 0)),
+            Currency,
+            Exponent);
 
     public bool IsTerminal => Status is PaymentIntentStatus.Failed
         or PaymentIntentStatus.Cancelled
@@ -298,22 +303,7 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
     /// </summary>
     public void Capture(Money amount, DateTimeOffset now, GatewayReference? gateway = null)
     {
-        ArgumentNullException.ThrowIfNull(amount);
-        Require(PaymentIntentStatus.Authorized, PaymentIntentStatus.Pending);
-
-        if (!string.Equals(amount.Currency, Currency, StringComparison.Ordinal))
-        {
-            throw new DomainException(
-                $"A {amount.Currency} capture cannot settle a {Currency} intent.",
-                FinancialErrorCodes.CurrencyMismatch);
-        }
-
-        if (amount.MinorUnits > AmountMinorUnits)
-        {
-            throw new DomainException(
-                "A capture cannot exceed the authorised amount.",
-                FinancialErrorCodes.PaymentCaptureFailed);
-        }
+        EnsureCanCapture(amount);
 
         Status = PaymentIntentStatus.Captured;
         CapturedMinorUnits = amount.MinorUnits;
@@ -343,6 +333,30 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
             CountryCode = CountryCode,
             CapturedAt = now
         });
+    }
+
+    /// <summary>
+    /// Refuses a capture that this payment does not allow. Asked before a provider is told to take the money, because
+    /// a provider does as it is told, and again when the capture is written down.
+    /// </summary>
+    public void EnsureCanCapture(Money amount)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        Require(PaymentIntentStatus.Authorized, PaymentIntentStatus.Pending);
+
+        if (!string.Equals(amount.Currency, Currency, StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                $"A {amount.Currency} capture cannot settle a {Currency} intent.",
+                FinancialErrorCodes.CurrencyMismatch);
+        }
+
+        if (amount.MinorUnits > AmountMinorUnits)
+        {
+            throw new DomainException(
+                "A capture cannot exceed the authorised amount.",
+                FinancialErrorCodes.PaymentCaptureFailed);
+        }
     }
 
     /// <summary>
@@ -443,7 +457,77 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
     }
 
     /// <summary>
-    /// Returns money, in whole or in part.
+    /// Refuses a refund that this payment does not allow. Asked before a provider is told to send the money, because
+    /// a provider does as it is told.
+    /// <para>
+    /// Another refund waits until the one before it is answered: nobody can say what is left of a payment while part
+    /// of it may be on its way.
+    /// </para>
+    /// </summary>
+    public void EnsureCanRefund(Money amount)
+    {
+        RequireRefundable(amount);
+
+        if (RefundUnderWay is { } underWay)
+        {
+            var waiting = Money.FromMinorUnits(underWay.AmountMinorUnits, Currency, Exponent);
+
+            throw new DomainException(
+                $"A refund of {waiting} from this payment has not been answered by its provider yet. "
+                + "Try that one again first.",
+                FinancialErrorCodes.RefundUnderWay);
+        }
+    }
+
+    /// <summary>Writes down a refund that the provider is about to be asked for. No money has moved.</summary>
+    public RefundRecord BeginRefund(
+        Guid refundId,
+        Money amount,
+        RefundReason reason,
+        DateTimeOffset now,
+        Guid? issuedByUserId = null,
+        string? note = null)
+    {
+        EnsureCanRefund(amount);
+
+        var record = RefundRecord.Create(
+            refundId, amount.MinorUnits, reason, now, RefundStatus.Pending, note, issuedByUserId);
+
+        _refunds.Add(record);
+        Touch(now);
+
+        return record;
+    }
+
+    /// <summary>The provider made the refund it was asked for.</summary>
+    public RefundRecord CompleteRefund(
+        Guid refundId, DateTimeOffset now, string? externalReference = null, Guid? payeeUserId = null)
+    {
+        var record = Waiting(refundId);
+
+        RequireRefundable(Money.FromMinorUnits(record.AmountMinorUnits, Currency, Exponent));
+        record.Succeed(now, externalReference);
+        GiveBack(record, now, payeeUserId);
+
+        return record;
+    }
+
+    /// <summary>The provider refused. The money is still here, and another refund can be asked for.</summary>
+    public void FailRefund(Guid refundId, DateTimeOffset now)
+    {
+        Waiting(refundId).Fail();
+        Touch(now);
+    }
+
+    /// <summary>The provider is asked once more for a refund that it has not answered for some time.</summary>
+    public void AskAgainForRefund(Guid refundId, DateTimeOffset now)
+    {
+        Waiting(refundId).AskAgain(now);
+        Touch(now);
+    }
+
+    /// <summary>
+    /// Returns money that its provider has given back already, in whole or in part.
     /// <para>
     /// The intent moves to <c>Refunded</c> only when everything captured has gone back; a partial
     /// refund leaves it captured or settled, because it is still a payment that happened.
@@ -458,6 +542,52 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
         string? note = null,
         string? externalReference = null,
         Guid? payeeUserId = null)
+    {
+        RequireRefundable(amount);
+
+        var record = RefundRecord.Create(
+            refundId, amount.MinorUnits, reason, now,
+            note: note, issuedByUserId: issuedByUserId, externalReference: externalReference);
+
+        _refunds.Add(record);
+        GiveBack(record, now, payeeUserId);
+
+        return record;
+    }
+
+    /// <summary>Counts money that has gone back, and tells whoever has to know.</summary>
+    private void GiveBack(RefundRecord record, DateTimeOffset now, Guid? payeeUserId)
+    {
+        RefundedMinorUnits += record.AmountMinorUnits;
+
+        var isFull = RefundedMinorUnits >= CapturedMinorUnits;
+
+        if (isFull)
+        {
+            Status = PaymentIntentStatus.Refunded;
+            TerminatedAt = now;
+        }
+
+        Touch(now);
+
+        RaiseDomainEvent(new RefundIssuedDomainEvent
+        {
+            RefundId = RefundId.From(record.RefundId),
+            PaymentIntentId = Id,
+            PayerUserId = PayerUserId,
+            AmountMinorUnits = record.AmountMinorUnits,
+            Currency = Currency,
+            IsFullRefund = isFull,
+            Reason = record.Reason,
+            SubjectType = Subject?.SubjectType,
+            SubjectId = Subject?.SubjectId,
+            IssuedAt = now,
+            PayeeUserId = payeeUserId
+        });
+    }
+
+    /// <summary>Whether a sum can go back at all: the money was taken, and that much of it is still here.</summary>
+    private void RequireRefundable(Money amount)
     {
         ArgumentNullException.ThrowIfNull(amount);
 
@@ -481,41 +611,13 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
                 "That refund is larger than what remains of the captured amount.",
                 FinancialErrorCodes.RefundExceedsCaptured);
         }
-
-        var record = RefundRecord.Create(
-            refundId, amount.MinorUnits, reason, now,
-            note: note, issuedByUserId: issuedByUserId, externalReference: externalReference);
-
-        _refunds.Add(record);
-        RefundedMinorUnits += amount.MinorUnits;
-
-        var isFull = RefundedMinorUnits >= CapturedMinorUnits;
-
-        if (isFull)
-        {
-            Status = PaymentIntentStatus.Refunded;
-            TerminatedAt = now;
-        }
-
-        Touch(now);
-
-        RaiseDomainEvent(new RefundIssuedDomainEvent
-        {
-            RefundId = RefundId.From(refundId),
-            PaymentIntentId = Id,
-            PayerUserId = PayerUserId,
-            AmountMinorUnits = amount.MinorUnits,
-            Currency = Currency,
-            IsFullRefund = isFull,
-            Reason = reason,
-            SubjectType = Subject?.SubjectType,
-            SubjectId = Subject?.SubjectId,
-            IssuedAt = now,
-            PayeeUserId = payeeUserId
-        });
-
-        return record;
     }
+
+    private RefundRecord Waiting(Guid refundId) =>
+        RefundUnderWay is { } underWay && underWay.RefundId == refundId
+            ? underWay
+            : throw new DomainException(
+                "That refund has been answered already.", FinancialErrorCodes.RefundNotAllowed);
 
     /// <summary>Whether the intent has lapsed without anybody finishing it.</summary>
     public bool HasExpired(DateTimeOffset now) =>

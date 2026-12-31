@@ -4,8 +4,8 @@ namespace Diaspora.Modules.Financial.Contracts.V1.Requests;
 /// Take the money.
 /// <para>
 /// The amount is optional: omitting it captures everything authorised, which is the common case.
-/// Capturing less is legitimate and common enough — a partial fulfilment — that it must be
-/// expressible, and capturing more is refused by the aggregate.
+/// Capturing less is for a deposit, which is worth as much as arrives. Anything that is bought is
+/// handed over whole and is paid for whole. Capturing more is refused by the aggregate.
 /// </para>
 /// </summary>
 public sealed record CapturePaymentRequest

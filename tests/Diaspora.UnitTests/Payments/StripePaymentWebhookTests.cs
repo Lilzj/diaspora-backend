@@ -195,6 +195,7 @@ public class StripePaymentWebhookTests
 
         result.EventKind.Should().Be("refunded");
         result.AmountMinorUnits.Should().Be(1500);
+        result.AmountIsTotalSoFar.Should().BeTrue("the charge adds up every refund of it");
         result.ExternalReference.Should().Be("pi_123", "a charge event names its intent");
     }
 

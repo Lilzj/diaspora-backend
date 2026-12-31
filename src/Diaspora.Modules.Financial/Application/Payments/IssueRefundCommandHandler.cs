@@ -11,25 +11,27 @@ using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.Payments;
 
-/// <summary>Refunds a captured payment.</summary>
+/// <summary>
+/// Refunds a captured payment. The same sum as a refund that waits for its provider's answer asks for that one again.
+/// </summary>
 public sealed class IssueRefundCommandHandler
     : ICommandHandler<IssueRefundCommand, PaymentIntentResponse>
 {
     private readonly IPaymentIntentRepository _intents;
-    private readonly PaymentProcessor _processor;
+    private readonly RefundIssuer _refunds;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
     private readonly IUnitOfWork _unitOfWork;
 
     public IssueRefundCommandHandler(
         IPaymentIntentRepository intents,
-        PaymentProcessor processor,
+        RefundIssuer refunds,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
         IUnitOfWork unitOfWork)
     {
         _intents = intents;
-        _processor = processor;
+        _refunds = refunds;
         _authorization = authorization;
         _currencies = currencies;
         _unitOfWork = unitOfWork;
@@ -58,9 +60,13 @@ public sealed class IssueRefundCommandHandler
 
         var facts = await _currencies.FactsAsync(intent.Currency, cancellationToken);
 
+        var underWay = intent.RefundUnderWay;
+
         var amount = command.Amount is { } value
             ? Money.FromAmount(value, facts.Code, facts.Exponent)
-            : intent.RefundableRemaining;
+            : underWay is null
+                ? intent.RefundableRemaining
+                : Money.FromMinorUnits(underWay.AmountMinorUnits, facts.Code, facts.Exponent);
 
         if (amount.IsZero)
         {
@@ -69,17 +75,19 @@ public sealed class IssueRefundCommandHandler
                 "There is nothing left to refund on this payment."));
         }
 
-        Result<PaymentIntent> refunded;
+        Result<RefundRecord> refunded;
 
         try
         {
-            refunded = await _processor.RefundAsync(
-                intent,
-                amount,
-                reason,
-                _authorization.UserIdOrNull(),
-                command.Note,
-                cancellationToken);
+            refunded = underWay is not null && underWay.AmountMinorUnits == amount.MinorUnits
+                ? await _refunds.AskAgainAsync(intent, underWay, cancellationToken)
+                : await _refunds.IssueAsync(
+                    intent,
+                    amount,
+                    reason,
+                    _authorization.UserIdOrNull(),
+                    command.Note,
+                    cancellationToken: cancellationToken);
         }
         catch (DomainException exception)
         {
@@ -94,6 +102,6 @@ public sealed class IssueRefundCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(FinancialMapper.ToResponse(refunded.Value, facts.Symbol));
+        return Result.Success(FinancialMapper.ToResponse(intent, facts.Symbol));
     }
 }

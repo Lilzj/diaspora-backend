@@ -164,6 +164,7 @@ public sealed class PaymentIntentConfiguration : IEntityTypeConfiguration<Paymen
         builder.Ignore(intent => intent.Captured);
         builder.Ignore(intent => intent.Refunded);
         builder.Ignore(intent => intent.RefundableRemaining);
+        builder.Ignore(intent => intent.RefundUnderWay);
         builder.Ignore(intent => intent.Subject);
         builder.Ignore(intent => intent.Gateway);
         builder.Ignore(intent => intent.IsTerminal);

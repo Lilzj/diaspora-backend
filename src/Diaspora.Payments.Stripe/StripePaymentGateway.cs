@@ -45,6 +45,12 @@ public sealed class StripePaymentGateway : IPaymentGateway
 {
     public const string HttpClientName = "payments.stripe.charges";
 
+    /// <summary>Where our own id for a refund is kept at Stripe. See <see cref="FindRefundAsync"/>.</summary>
+    private const string RefundMetadata = "metadata[diaspora_refund]";
+
+    /// <summary>As many as Stripe gives at a time.</summary>
+    private const int RefundsPerPage = 100;
+
     private static readonly HashSet<PaymentMethodKind> Methods = [PaymentMethodKind.Card];
 
     /// <summary>Empty: the account's own country and agreement decide, not this adapter.</summary>
@@ -258,7 +264,23 @@ public sealed class StripePaymentGateway : IPaymentGateway
 
         if (unresolved is not null)
         {
-            return unresolved;
+            return StillUnknown(request, unresolved);
+        }
+
+        if (request is { MayHaveHappened: true, RefundId: { } asked })
+        {
+            var (made, unanswered) = await FindRefundAsync(
+                intentId!, asked, settings, request.PaymentIntentId, cancellationToken).ConfigureAwait(false);
+
+            if (unanswered is not null)
+            {
+                return StillUnknown(request, unanswered);
+            }
+
+            if (made is not null)
+            {
+                return InterpretRefund(made, request.PaymentIntentId);
+            }
         }
 
         var form = new List<KeyValuePair<string, string>>
@@ -267,6 +289,11 @@ public sealed class StripePaymentGateway : IPaymentGateway
             new("amount", request.Amount.MinorUnits.ToString(CultureInfo.InvariantCulture)),
             new("metadata[diaspora_payment_intent]", request.PaymentIntentId.ToString("N")),
         };
+
+        if (request.RefundId is { } refund)
+        {
+            form.Add(new KeyValuePair<string, string>(RefundMetadata, refund.ToString("N")));
+        }
 
         var attempt = await SendAsync(
             $"{settings.ApiBase.TrimEnd('/')}/v1/refunds",
@@ -277,35 +304,102 @@ public sealed class StripePaymentGateway : IPaymentGateway
             "refund",
             cancellationToken).ConfigureAwait(false);
 
-        if (attempt.Failure is not null)
-        {
-            return attempt.Failure;
-        }
+        return attempt.Failure ?? InterpretRefund(attempt.Payload!, request.PaymentIntentId);
+    }
 
-        // A refund has its own status vocabulary — succeeded, pending, failed, canceled — and
-        // reading it with the intent's would call a pending refund an unrecognised state.
-        var status = ReadString(attempt.Payload!, "status");
-        var refundId = ReadString(attempt.Payload!, "id");
+    /// <summary>
+    /// Turns a refund's body into the platform's vocabulary.
+    /// <para>
+    /// A refund has its own status vocabulary — succeeded, pending, failed, canceled — and reading it with the
+    /// intent's would call a pending refund an unrecognised state.
+    /// </para>
+    /// </summary>
+    private static PaymentGatewayResult InterpretRefund(string payload, Guid paymentIntentId)
+    {
+        var status = ReadString(payload, "status");
+        var refundId = ReadString(payload, "id");
 
         if (refundId is null)
         {
             // Same reasoning as an intent with no id: a refund the platform cannot name is one it
             // can never reconcile against Stripe's own record of it.
             return PaymentGatewayResult.Unavailable(
-                $"Stripe returned a refund with no id for {request.PaymentIntentId:N}.");
+                $"Stripe returned a refund with no id for {paymentIntentId:N}.");
         }
 
         return status switch
         {
             "failed" or "canceled" => PaymentGatewayResult.Declined(
                 $"stripe.refund_{status}",
-                ReadFailureReason(attempt.Payload!) ?? "Stripe did not complete the refund."),
+                ReadFailureReason(payload) ?? "Stripe did not complete the refund."),
 
             // `pending` included: the refund is accepted and on its way, and calling that a failure
             // would have the platform tell a member their refund was refused while it was in flight.
             _ => PaymentGatewayResult.Success(refundId, status),
         };
     }
+
+    /// <summary>
+    /// The refund that was made for one of ours, if there is one: each carries our id for it.
+    /// <para>
+    /// Asked for before a refund that may have been made is made again. Stripe can forget a key once it is a day old,
+    /// and it would make a second refund under it.
+    /// </para>
+    /// </summary>
+    private async Task<(string? Refund, PaymentGatewayResult? Failure)> FindRefundAsync(
+        string intentId,
+        Guid refundId,
+        StripeOptions settings,
+        Guid paymentIntentId,
+        CancellationToken cancellationToken)
+    {
+        var attempt = await ReadAsync(
+            $"{settings.ApiBase.TrimEnd('/')}/v1/refunds"
+            + $"?payment_intent={Uri.EscapeDataString(intentId)}&limit={RefundsPerPage}",
+            settings,
+            paymentIntentId,
+            cancellationToken).ConfigureAwait(false);
+
+        if (attempt.Failure is not null)
+        {
+            return (null, attempt.Failure);
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(attempt.Payload!);
+            var refunds = document.RootElement.GetProperty("data");
+
+            foreach (var refund in refunds.EnumerateArray())
+            {
+                if (refund.TryGetProperty("metadata", out var metadata)
+                    && metadata.ValueKind is JsonValueKind.Object
+                    && metadata.TryGetProperty("diaspora_refund", out var ours)
+                    && ours.ValueKind is JsonValueKind.String
+                    && string.Equals(ours.GetString(), refundId.ToString("N"), StringComparison.OrdinalIgnoreCase))
+                {
+                    return (refund.GetRawText(), null);
+                }
+            }
+
+            // It could be on the next page, and this is no place to guess.
+            return document.RootElement.TryGetProperty("has_more", out var more) && more.ValueKind is JsonValueKind.True
+                ? (null, PaymentGatewayResult.Unavailable("That payment has more refunds than can be looked through."))
+                : (null, null);
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return (null, PaymentGatewayResult.Unavailable("Stripe's list of refunds could not be read."));
+        }
+    }
+
+    /// <summary>
+    /// A refusal to look something up says nothing about a refund that was asked for before. It may have been made.
+    /// </summary>
+    private static PaymentGatewayResult StillUnknown(PaymentGatewayRequest request, PaymentGatewayResult answer) =>
+        request.MayHaveHappened && answer.Outcome is GatewayOutcome.Declined
+            ? answer with { Outcome = GatewayOutcome.Unavailable }
+            : answer;
 
     // ── Interpretation ───────────────────────────────────────────────────────
 
@@ -487,9 +581,36 @@ public sealed class StripePaymentGateway : IPaymentGateway
             return (reference, null);
         }
 
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            $"{settings.ApiBase.TrimEnd('/')}/v1/checkout/sessions/{Uri.EscapeDataString(reference)}");
+        var attempt = await ReadAsync(
+            $"{settings.ApiBase.TrimEnd('/')}/v1/checkout/sessions/{Uri.EscapeDataString(reference)}",
+            settings,
+            paymentIntentId,
+            cancellationToken).ConfigureAwait(false);
+
+        if (attempt.Failure is not null)
+        {
+            return (null, attempt.Failure);
+        }
+
+        var intentId = ReadString(attempt.Payload!, "payment_intent");
+
+        if (string.IsNullOrWhiteSpace(intentId))
+        {
+            // The member has not completed Checkout, so there is nothing to capture, cancel or
+            // refund. A refusal with a reason, not an error.
+            return (null, PaymentGatewayResult.Declined(
+                "stripe.checkout_not_completed",
+                "The member has not completed the Stripe Checkout for that payment."));
+        }
+
+        return (intentId, null);
+    }
+
+    /// <summary>Reads something that Stripe has. Nothing is changed there, so it needs no key.</summary>
+    private async Task<Attempt> ReadAsync(
+        string url, StripeOptions settings, Guid paymentIntentId, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
 
         StripeSettlementProvider.Authorize(request, settings);
 
@@ -504,12 +625,11 @@ public sealed class StripePaymentGateway : IPaymentGateway
         {
             _logger.LogWarning(
                 exception,
-                "Stripe could not be reached to resolve Checkout session {Session} for payment "
-                + "{PaymentIntentId}.",
-                reference,
+                "Stripe could not be reached to read {Path} for payment {PaymentIntentId}.",
+                request.RequestUri?.AbsolutePath,
                 paymentIntentId);
 
-            return (null, PaymentGatewayResult.Unavailable("Stripe could not be reached."));
+            return new Attempt(null, PaymentGatewayResult.Unavailable("Stripe could not be reached."));
         }
 
         using (response)
@@ -517,31 +637,20 @@ public sealed class StripePaymentGateway : IPaymentGateway
             var payload = await response.Content
                 .ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-            if (!response.IsSuccessStatusCode)
+            if (response.IsSuccessStatusCode)
             {
-                return (null, IsRetryable(response.StatusCode)
-                    ? new PaymentGatewayResult
-                    {
-                        Outcome = GatewayOutcome.Retryable,
-                        FailureCode = $"stripe.http_{(int)response.StatusCode}",
-                        FailureMessage = ReadError(payload),
-                    }
-                    : PaymentGatewayResult.Declined(
-                        $"stripe.http_{(int)response.StatusCode}", ReadError(payload)));
+                return new Attempt(payload, null);
             }
 
-            var intentId = ReadString(payload, "payment_intent");
-
-            if (string.IsNullOrWhiteSpace(intentId))
-            {
-                // The member has not completed Checkout, so there is nothing to capture, cancel or
-                // refund. A refusal with a reason, not an error.
-                return (null, PaymentGatewayResult.Declined(
-                    "stripe.checkout_not_completed",
-                    "The member has not completed the Stripe Checkout for that payment."));
-            }
-
-            return (intentId, null);
+            return new Attempt(null, IsRetryable(response.StatusCode)
+                ? new PaymentGatewayResult
+                {
+                    Outcome = GatewayOutcome.Retryable,
+                    FailureCode = $"stripe.http_{(int)response.StatusCode}",
+                    FailureMessage = ReadError(payload),
+                }
+                : PaymentGatewayResult.Declined(
+                    $"stripe.http_{(int)response.StatusCode}", ReadError(payload)));
         }
     }
 

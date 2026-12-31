@@ -47,6 +47,12 @@ public sealed record PaymentWebhookResult
 
     public long? AmountMinorUnits { get; init; }
 
+    /// <summary>
+    /// Whether <see cref="AmountMinorUnits"/> on a <c>refunded</c> event is everything that has gone back of the
+    /// payment so far. False for a provider that names the one refund that the event is about.
+    /// </summary>
+    public bool AmountIsTotalSoFar { get; init; }
+
     public string? Currency { get; init; }
 
     public string? ExternalStatus { get; init; }

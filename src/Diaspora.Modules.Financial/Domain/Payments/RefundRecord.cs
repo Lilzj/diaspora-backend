@@ -10,6 +10,10 @@ namespace Diaspora.Modules.Financial.Domain.Payments;
 /// modelling a refund as a single nullable amount on the intent would make the second one
 /// unrepresentable and the first one unattributable.
 /// </para>
+/// <para>
+/// <b>Written down before its provider is asked for it.</b> It is <c>Pending</c> until the provider answers. One that
+/// is never answered stays so, because it may have been made, and asking again is asking for this one.
+/// </para>
 /// <para>Owned by the intent, caller-supplied key, <c>ValueGeneratedNever()</c>.</para>
 /// </summary>
 public sealed class RefundRecord : ValueObject
@@ -51,6 +55,7 @@ public sealed class RefundRecord : ValueObject
 
     public string? ExternalReference { get; private set; }
 
+    /// <summary>When it was made. While it is <c>Pending</c>, when its provider was last asked for it.</summary>
     public DateTimeOffset IssuedAt { get; private set; }
 
     public static RefundRecord Create(
@@ -75,6 +80,17 @@ public sealed class RefundRecord : ValueObject
             string.IsNullOrWhiteSpace(externalReference) ? null : externalReference.Trim(),
             issuedAt);
     }
+
+    internal void Succeed(DateTimeOffset now, string? externalReference)
+    {
+        Status = RefundStatus.Succeeded;
+        ExternalReference = string.IsNullOrWhiteSpace(externalReference) ? null : externalReference.Trim();
+        IssuedAt = now;
+    }
+
+    internal void Fail() => Status = RefundStatus.Failed;
+
+    internal void AskAgain(DateTimeOffset now) => IssuedAt = now;
 
     protected override IEnumerable<object?> GetEqualityComponents()
     {

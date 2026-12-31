@@ -40,6 +40,10 @@ namespace Diaspora.Modules.Financial.Application.Webhooks;
 /// against a reference that will never resolve. The refusal that <em>is</em> reported as a failure is
 /// the signature — because a signature that does not verify should be loud.
 /// </para>
+/// <para>
+/// <b>One callback is sent back to come again:</b> news of a refund while a refund of ours waits for its answer.
+/// Nothing of it is recorded, or it would be a duplicate when it returns.
+/// </para>
 /// </summary>
 public sealed class ProcessPaymentWebhookCommandHandler
     : ICommandHandler<ProcessPaymentWebhookCommand, WebhookAcknowledgementResponse>
@@ -48,6 +52,7 @@ public sealed class ProcessPaymentWebhookCommandHandler
     private readonly IProcessedWebhookEventRepository _events;
     private readonly IPaymentIntentRepository _intents;
     private readonly PaymentProcessor _payments;
+    private readonly RefundIssuer _refunds;
     private readonly CurrencyCatalog _currencies;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IGuidGenerator _guids;
@@ -59,6 +64,7 @@ public sealed class ProcessPaymentWebhookCommandHandler
         IProcessedWebhookEventRepository events,
         IPaymentIntentRepository intents,
         PaymentProcessor payments,
+        RefundIssuer refunds,
         CurrencyCatalog currencies,
         IUnitOfWork unitOfWork,
         IGuidGenerator guids,
@@ -69,6 +75,7 @@ public sealed class ProcessPaymentWebhookCommandHandler
         _events = events;
         _intents = intents;
         _payments = payments;
+        _refunds = refunds;
         _currencies = currencies;
         _unitOfWork = unitOfWork;
         _guids = guids;
@@ -146,24 +153,37 @@ public sealed class ProcessPaymentWebhookCommandHandler
 
         var applied = await ApplyAsync(provider, eventId, result, cancellationToken);
 
-        _events.Add(applied.Record);
+        if (applied.IsFailure)
+        {
+            FinancialTelemetry.WebhooksReceived.Add(
+                1,
+                new KeyValuePair<string, object?>("provider", provider),
+                new KeyValuePair<string, object?>("outcome", "later"));
+
+            return Result.Failure<WebhookAcknowledgementResponse>(applied.Error);
+        }
+
+        var record = applied.Value;
+
+        _events.Add(record);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         FinancialTelemetry.WebhooksReceived.Add(
             1,
             new KeyValuePair<string, object?>("provider", provider),
-            new KeyValuePair<string, object?>("outcome", applied.Record.Outcome.ToString()));
+            new KeyValuePair<string, object?>("outcome", record.Outcome.ToString()));
 
         return Result.Success(new WebhookAcknowledgementResponse
         {
-            Outcome = applied.Record.Outcome.ToString(),
+            Outcome = record.Outcome.ToString(),
             WasDuplicate = false,
-            Detail = applied.Record.Detail
+            Detail = record.Detail
         });
     }
 
-    private async Task<(ProcessedWebhookEvent Record, bool Changed)> ApplyAsync(
+    /// <summary>What to record about a callback, or a failure when it has to come again.</summary>
+    private async Task<Result<ProcessedWebhookEvent>> ApplyAsync(
         string provider,
         string eventId,
         PaymentWebhookResult result,
@@ -171,9 +191,9 @@ public sealed class ProcessPaymentWebhookCommandHandler
     {
         var now = _clock.UtcNow;
 
-        ProcessedWebhookEvent Record(
+        Result<ProcessedWebhookEvent> Record(
             WebhookOutcome outcome, PaymentIntentId? intentId = null, string? detail = null) =>
-            ProcessedWebhookEvent.Record(
+            Result.Success(ProcessedWebhookEvent.Record(
                 WebhookEventId.From(_guids.NewSequentialGuid()),
                 provider,
                 eventId,
@@ -182,18 +202,18 @@ public sealed class ProcessPaymentWebhookCommandHandler
                 result.EventKind,
                 result.ExternalReference,
                 intentId,
-                detail);
+                detail));
 
         if (!result.IsRecognized || string.IsNullOrWhiteSpace(result.ExternalReference))
         {
-            return (Record(WebhookOutcome.Ignored, detail: "Not a payment this platform tracks."), false);
+            return Record(WebhookOutcome.Ignored, detail: "Not a payment this platform tracks.");
         }
 
         var intent = await FindIntentAsync(provider, result.ExternalReference, cancellationToken);
 
         if (intent is null)
         {
-            return (Record(WebhookOutcome.Unmatched, detail: "No payment matched that reference."), false);
+            return Record(WebhookOutcome.Unmatched, detail: "No payment matched that reference.");
         }
 
         // A callback naming a different currency from the intent it claims to be about is either a
@@ -203,9 +223,7 @@ public sealed class ProcessPaymentWebhookCommandHandler
             && Money.NormalizeCurrency(currency) is { } normalized
             && !string.Equals(normalized, intent.Currency, StringComparison.Ordinal))
         {
-            return (
-                Record(WebhookOutcome.Refused, intent.Id, "The callback's currency is not the payment's."),
-                false);
+            return Record(WebhookOutcome.Refused, intent.Id, "The callback's currency is not the payment's.");
         }
 
         try
@@ -214,7 +232,13 @@ public sealed class ProcessPaymentWebhookCommandHandler
 
             if (changed.IsSuccess)
             {
-                return (Record(WebhookOutcome.Applied, intent.Id, result.EventKind), true);
+                return Record(WebhookOutcome.Applied, intent.Id, result.EventKind);
+            }
+
+            // Nothing has been changed, and nothing is written down.
+            if (changed.Error.Code == FinancialErrorCodes.RefundUnderWay)
+            {
+                return Result.Failure<ProcessedWebhookEvent>(changed.Error);
             }
 
             // A capture this platform could not complete is not a callback it refused. Recording
@@ -224,7 +248,7 @@ public sealed class ProcessPaymentWebhookCommandHandler
                 ? WebhookOutcome.CaptureFailed
                 : WebhookOutcome.Refused;
 
-            return (Record(outcome, intent.Id, changed.Error.Code), false);
+            return Record(outcome, intent.Id, changed.Error.Code);
         }
         catch (DomainException exception)
         {
@@ -237,7 +261,7 @@ public sealed class ProcessPaymentWebhookCommandHandler
                 result.EventKind,
                 exception.Code);
 
-            return (Record(WebhookOutcome.Refused, intent.Id, exception.Code), false);
+            return Record(WebhookOutcome.Refused, intent.Id, exception.Code);
         }
     }
 
@@ -384,17 +408,12 @@ public sealed class ProcessPaymentWebhookCommandHandler
                 return Result.Success();
 
             case "refunded":
-            {
-                var amount = await AmountAsync(intent, result, cancellationToken);
-                var refunded = await _payments.ConfirmRefundAsync(
+                return await _refunds.HearAsync(
                     intent,
-                    amount,
-                    RefundReason.RequestedByPayer,
+                    await AmountAsync(intent, result, cancellationToken),
+                    result.AmountIsTotalSoFar,
                     result.ExternalReference,
                     cancellationToken);
-
-                return refunded.IsSuccess ? Result.Success() : Result.Failure(refunded.Error);
-            }
 
             default:
                 return Result.Failure(Error.Validation(

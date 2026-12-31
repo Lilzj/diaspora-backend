@@ -1,3 +1,4 @@
+using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Application.Memberships;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
@@ -209,12 +210,27 @@ public sealed class PaymentProcessor
         var toCapture = amount ?? intent.Amount;
         var now = _clock.UtcNow;
 
-        // Part of a price buys no membership. The request is refused and the payment is not: the whole can be taken.
-        if (toCapture != intent.Amount && MembershipPaymentTerms.IsForMembership(intent.Subject))
+        // The provider does as it is asked, so what this payment allows is settled before it is.
+        try
         {
-            return Result.Failure<PaymentIntent>(Error.Conflict(
-                FinancialErrorCodes.MembershipAmountMismatch,
-                $"A membership is paid for in full, which is {intent.Amount}."));
+            intent.EnsureCanCapture(toCapture);
+        }
+        catch (DomainException exception)
+        {
+            return Result.Failure<PaymentIntent>(Error.Conflict(exception.Code, exception.Message));
+        }
+
+        // Whatever is bought is handed over whole, so part of its price buys nothing. A deposit is as much as arrives.
+        // The request is refused and the payment is not: the whole can be taken.
+        if (toCapture != intent.Amount && intent.Purpose != PaymentPurpose.Deposit)
+        {
+            return Result.Failure<PaymentIntent>(MembershipPaymentTerms.IsForMembership(intent.Subject)
+                ? Error.Conflict(
+                    FinancialErrorCodes.MembershipAmountMismatch,
+                    $"A membership is paid for in full, which is {intent.Amount}.")
+                : Error.Conflict(
+                    FinancialErrorCodes.PaymentTakenInFull,
+                    $"This payment is taken in full, which is {intent.Amount}."));
         }
 
         // Whoever pays can be at the provider's page for a long time, and what they are paying for can end meanwhile.
@@ -246,7 +262,8 @@ public sealed class PaymentProcessor
         // again would take it twice.
         if (gateway.SupportsSeparateAuthorization)
         {
-            var result = await gateway.CaptureAsync(Request(intent, null), cancellationToken);
+            var result = await gateway.CaptureAsync(
+                Request(intent, null) with { Amount = toCapture }, cancellationToken);
 
             if (!result.Succeeded)
             {
@@ -317,12 +334,6 @@ public sealed class PaymentProcessor
             return TooLate();
         }
 
-        // One that was taken already has paid for the membership, which waits for no payment any more.
-        if (!intent.Captured.IsZero)
-        {
-            return null;
-        }
-
         var terms = await _memberships.CheckAsync(
             intent.Subject, intent.PayerUserId, intent.Amount, cancellationToken);
 
@@ -351,7 +362,8 @@ public sealed class PaymentProcessor
 
         if (outcome == GatewayOutcome.Declined)
         {
-            var taken = await gateway.CaptureAsync(Request(intent, null), cancellationToken);
+            var taken = await gateway.CaptureAsync(
+                Request(intent, null) with { Amount = amount }, cancellationToken);
 
             if (taken.Succeeded)
             {
@@ -431,7 +443,7 @@ public sealed class PaymentProcessor
 
         var payee = await PayeeAsync(intent, amount.Currency, cancellationToken);
 
-        intent.Refund(
+        var record = intent.Refund(
             _guids.NewSequentialGuid(),
             amount,
             reason,
@@ -441,7 +453,7 @@ public sealed class PaymentProcessor
             externalReference: externalReference,
             payeeUserId: payee);
 
-        var posted = await PostRefundAsync(intent, amount, reason, cancellationToken);
+        var posted = await PostRefundAsync(intent, record, cancellationToken);
 
         if (posted.IsFailure)
         {
@@ -453,8 +465,11 @@ public sealed class PaymentProcessor
         return Result.Success(intent);
     }
 
-    /// <summary>Gives money back and posts the reverse legs.</summary>
-    public async Task<Result<PaymentIntent>> RefundAsync(
+    /// <summary>
+    /// Writes down a refund that the provider is about to be asked for, once nothing stands in its way. Nothing is
+    /// sent and nothing is posted. See <see cref="RefundIssuer"/>, which saves it and asks.
+    /// </summary>
+    public async Task<Result<RefundRecord>> BeginRefundAsync(
         PaymentIntent intent,
         Money amount,
         RefundReason reason,
@@ -465,48 +480,126 @@ public sealed class PaymentProcessor
         ArgumentNullException.ThrowIfNull(intent);
         ArgumentNullException.ThrowIfNull(amount);
 
-        // Asked before the provider is told to send anything, as the capture does. A refund used to call the
-        // provider first and post second, so one the ledger then refused had already left (22 Dec 2026, PR 6).
-        var postable = await CanPostRefundAsync(intent, amount, cancellationToken);
-
-        if (postable.IsFailure)
+        try
         {
-            return Result.Failure<PaymentIntent>(postable.Error);
+            intent.EnsureCanRefund(amount);
+        }
+        catch (DomainException exception)
+        {
+            return Result.Failure<RefundRecord>(Error.Conflict(exception.Code, exception.Message));
         }
 
-        var gateway = _gateways.Find(intent.GatewayProvider ?? string.Empty);
+        var possible = await CanAskForRefundAsync(intent, amount, cancellationToken);
 
-        if (gateway is not null)
+        if (possible.IsFailure)
         {
-            var result = await gateway.RefundAsync(Request(intent, null), cancellationToken);
-
-            if (!result.Succeeded)
-            {
-                return Result.Failure<PaymentIntent>(Error.Conflict(
-                    FinancialErrorCodes.RefundNotAllowed,
-                    result.FailureMessage ?? "The provider refused the refund."));
-            }
+            return Result.Failure<RefundRecord>(possible.Error);
         }
 
-        var payee = await PayeeAsync(intent, amount.Currency, cancellationToken);
+        var record = intent.BeginRefund(
+            _guids.NewSequentialGuid(), amount, reason, _clock.UtcNow, issuedByUserId, note);
 
-        var record = intent.Refund(
-            _guids.NewSequentialGuid(), amount, reason, _clock.UtcNow, issuedByUserId, note,
-            payeeUserId: payee);
+        _intents.Update(intent);
 
-        var posted = await PostRefundAsync(intent, amount, reason, cancellationToken);
+        return Result.Success(record);
+    }
+
+    /// <summary>
+    /// Whether there is somebody to ask for a refund, and whether it could be posted once they have made it.
+    /// <para>
+    /// A refund used to call the provider first and post second, so one the ledger then refused had already left
+    /// (22 Dec 2026, PR 6). One whose provider is not here any more has nobody to send it.
+    /// </para>
+    /// </summary>
+    public async Task<Result> CanAskForRefundAsync(
+        PaymentIntent intent, Money amount, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        ArgumentNullException.ThrowIfNull(amount);
+
+        return _gateways.Find(intent.GatewayProvider ?? string.Empty) is null
+            ? Result.Failure(Error.ServiceUnavailable(
+                FinancialErrorCodes.PaymentGatewayUnknown,
+                "The provider that took this payment is not set up here any more, so it cannot give it back."))
+            : await CanPostRefundAsync(intent, amount, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks the provider for one refund, for its own sum and under its own key.
+    /// <para>
+    /// The key is made of what is written down, so asking again has the same one until the refund is written down as
+    /// asked for anew. Never throws for a provider that cannot be reached: that is an answer nobody has.
+    /// </para>
+    /// </summary>
+    public async Task<PaymentGatewayResult> AskForRefundAsync(
+        PaymentIntent intent,
+        RefundRecord refund,
+        bool mayHaveHappened,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        ArgumentNullException.ThrowIfNull(refund);
+
+        if (_gateways.Find(intent.GatewayProvider ?? string.Empty) is not { } gateway)
+        {
+            return PaymentGatewayResult.Unavailable("The provider that took this payment is not set up here any more.");
+        }
+
+        var request = Request(intent, null) with
+        {
+            Amount = AmountOf(intent, refund),
+            RefundId = refund.RefundId,
+            IdempotencyKey = $"{refund.RefundId:N}-{refund.IssuedAt.ToUnixTimeSeconds()}",
+            MayHaveHappened = mayHaveHappened
+        };
+
+        try
+        {
+            return await gateway.RefundAsync(request, cancellationToken);
+        }
+#pragma warning disable CA1031 // Whatever went wrong, the refund may have been made. It is written down as waiting.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            _logger.LogError(
+                exception,
+                "Asking {Provider} for refund {RefundId} of payment {PaymentIntentId} threw.",
+                gateway.Provider,
+                refund.RefundId,
+                intent.Id.Value);
+
+            return PaymentGatewayResult.Unavailable("The provider could not be reached.");
+        }
+    }
+
+    /// <summary>Books a refund that was written down, now that its provider has made it.</summary>
+    public async Task<Result<RefundRecord>> CompleteRefundAsync(
+        PaymentIntent intent,
+        RefundRecord refund,
+        string? externalReference = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        ArgumentNullException.ThrowIfNull(refund);
+
+        var payee = await PayeeAsync(intent, intent.Currency, cancellationToken);
+
+        intent.CompleteRefund(refund.RefundId, _clock.UtcNow, externalReference, payee);
+
+        var posted = await PostRefundAsync(intent, refund, cancellationToken);
 
         if (posted.IsFailure)
         {
-            return Result.Failure<PaymentIntent>(posted.Error);
+            return Result.Failure<RefundRecord>(posted.Error);
         }
 
         _intents.Update(intent);
 
-        _ = record;
-
-        return Result.Success(intent);
+        return Result.Success(refund);
     }
+
+    private static Money AmountOf(PaymentIntent intent, RefundRecord refund) =>
+        Money.FromMinorUnits(refund.AmountMinorUnits, intent.Currency, intent.Exponent);
 
     /// <summary>
     /// Whether the capture could be posted, checked before the gateway is asked to take anything.
@@ -667,8 +760,10 @@ public sealed class PaymentProcessor
     }
 
     private async Task<Result> PostRefundAsync(
-        PaymentIntent intent, Money amount, RefundReason reason, CancellationToken cancellationToken)
+        PaymentIntent intent, RefundRecord refund, CancellationToken cancellationToken)
     {
+        var amount = AmountOf(intent, refund);
+
         // The refund reverses whatever the capture did, so it debits the same counterparty. A refund
         // of a deposit takes the money back out of the member's own wallet — and is refused when they
         // have already spent it, which is the correct answer rather than a negative balance.
@@ -705,11 +800,11 @@ public sealed class PaymentProcessor
                 Audit = AuditStamp.Create(
                     FinancialActor.System(nameof(PaymentProcessor)),
                     FinancialSource.Api,
-                    $"Refund ({reason}) against {intent.Description}"),
+                    $"Refund ({refund.Reason}) against {intent.Description}"),
                 Legs = legs.Value,
                 Subject = intent.Subject,
                 InitiatedByUserId = intent.PayerUserId,
-                Reference = $"refund:{_guids.NewSequentialGuid():N}",
+                Reference = $"refund:{refund.RefundId:N}",
                 CountryCode = intent.CountryCode
             },
             cancellationToken);
