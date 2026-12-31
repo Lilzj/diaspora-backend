@@ -34,11 +34,16 @@ namespace Diaspora.Modules.Financial.Application.Memberships;
 /// something calls is worth more than an abstraction nothing does.
 /// </para>
 /// <para>
-/// <b>Eight checks, in this order, and each refuses on its own.</b> The caller is signed in and
-/// cleared to move money; the intent exists; the caller is the intent's payer; the intent's subject
-/// is this membership; the membership exists; the caller holds it; the intent has actually settled;
-/// the membership is waiting to be paid for. The ordering matters — asking about a membership before
-/// checking who owns the payment would let a caller probe which membership identifiers exist.
+/// <b>Each check refuses on its own, in this order.</b> The caller is signed in and cleared to move
+/// money; the intent exists; the caller is the intent's payer; the intent's subject is this
+/// membership; the intent has actually settled; its money is not on its way back; and the membership
+/// exists, is the caller's, waits to be paid for and costs what was taken, which
+/// <see cref="MembershipPaymentTerms"/> answers. The ordering matters — asking about a membership
+/// before checking who owns the payment would let a caller probe which membership identifiers exist.
+/// </para>
+/// <para>
+/// <b>Money that is here and buys nothing goes before staff</b> (31 Dec 2026), because by now a refusal
+/// alone would leave the member without the membership and without the money.
 /// </para>
 /// <para>
 /// <b>Idempotency is inherited rather than reinvented.</b> The register says so and it is right: the
@@ -52,6 +57,7 @@ public sealed class MembershipPaymentBinder : IMembershipPayments
     private readonly IMembershipPaymentBindingRepository _bindings;
     private readonly IPaymentIntentRepository _intents;
     private readonly IMembershipSubjectAuthority _memberships;
+    private readonly UndeliveredPayments _undelivered;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
     private readonly IGuidGenerator _guids;
@@ -63,6 +69,7 @@ public sealed class MembershipPaymentBinder : IMembershipPayments
         IMembershipPaymentBindingRepository bindings,
         IPaymentIntentRepository intents,
         IMembershipSubjectAuthority memberships,
+        UndeliveredPayments undelivered,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
         IGuidGenerator guids,
@@ -73,6 +80,7 @@ public sealed class MembershipPaymentBinder : IMembershipPayments
         _bindings = bindings;
         _intents = intents;
         _memberships = memberships;
+        _undelivered = undelivered;
         _authorization = authorization;
         _currencies = currencies;
         _guids = guids;
@@ -123,22 +131,9 @@ public sealed class MembershipPaymentBinder : IMembershipPayments
                 "That payment was not made for this membership."));
         }
 
+        // Before the binding is looked for: a membership that this very payment has activated meanwhile waits for none,
+        // and by then the binding is there to be found.
         var facts = await _memberships.DescribeAsync(membershipId, cancellationToken);
-
-        // Null covers both "no such membership" and "nothing is registered to answer". The second is
-        // a deployment that has not composed the owning module, and refusing is the safe direction:
-        // binding a payment nobody can vouch for would activate a membership on nobody's authority.
-        if (facts is null)
-        {
-            return Result.Failure<MembershipPaymentBindingResponse>(Error.NotFound(
-                FinancialErrorCodes.MembershipNotFound, "No membership with that identifier."));
-        }
-
-        if (facts.MemberUserId != caller.Value)
-        {
-            return Result.Failure<MembershipPaymentBindingResponse>(Error.Forbidden(
-                FinancialErrorCodes.Forbidden, "That membership is not yours."));
-        }
 
         var existing = await _bindings.FindByPaymentIntentAsync(intentKey, cancellationToken);
 
@@ -159,11 +154,28 @@ public sealed class MembershipPaymentBinder : IMembershipPayments
                 $"That payment is {intent.Status}. A membership activates on settlement, not before."));
         }
 
-        if (!facts.IsAwaitingPayment)
+        if (await _undelivered.IsAskedForAsync(intentKey, cancellationToken))
         {
             return Result.Failure<MembershipPaymentBindingResponse>(Error.Conflict(
-                FinancialErrorCodes.MembershipPaymentAlreadyBound,
-                "That membership is not waiting for a payment."));
+                FinancialErrorCodes.MembershipPaymentRefundAsked,
+                "A refund has been asked for this payment, so it cannot pay for a membership."));
+        }
+
+        var terms = MembershipPaymentTerms.Check(facts, caller.Value, intent.Captured);
+
+        if (terms.IsFailure)
+        {
+            var isAsked = await _undelivered.AskForRefundAsync(
+                intent, "This payment did not buy the membership it was for.", cancellationToken);
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            return Result.Failure<MembershipPaymentBindingResponse>(isAsked
+                ? terms.Error with
+                {
+                    Description = $"{terms.Error.Description} We have asked our team to return your payment."
+                }
+                : terms.Error);
         }
 
         var now = _clock.UtcNow;
@@ -176,7 +188,7 @@ public sealed class MembershipPaymentBinder : IMembershipPayments
             intent.Captured,
             intent.SettledAt ?? intent.CapturedAt ?? now,
             now,
-            facts.OrganizationId);
+            facts!.OrganizationId);
 
         _bindings.Add(binding);
 

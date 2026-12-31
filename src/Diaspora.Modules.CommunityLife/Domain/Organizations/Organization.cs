@@ -248,6 +248,16 @@ public sealed class Organization
         && ModerationState is not (CommunityLifeModerationState.Hidden
             or CommunityLifeModerationState.Suspended);
 
+    /// <summary>
+    /// Whether it may take money. A draft may, because it can have members before its page is out; one that is
+    /// suspended, archived or deleted may not.
+    /// </summary>
+    public bool AcceptsPayments =>
+        !IsDeleted
+        && Status is not (OrganizationStatus.Suspended or OrganizationStatus.Archived)
+        && ModerationState is not (CommunityLifeModerationState.Hidden
+            or CommunityLifeModerationState.Suspended);
+
     /// <summary>Whether the page has the minimum somebody needs to judge it.</summary>
     public bool IsPublishable =>
         Description.Summary.Length > 0

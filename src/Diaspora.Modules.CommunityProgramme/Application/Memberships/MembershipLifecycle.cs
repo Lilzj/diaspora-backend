@@ -579,8 +579,8 @@ public sealed class CancelMembershipCommandHandler
 /// a replayed application and return the membership unchanged.
 /// </para>
 /// <para>
-/// <b>No money moves here.</b> Renewing a priced tier extends the window and B15 takes the payment
-/// through its own routes; binding the two is COMMUNITY-LIFE-GAP-003 and belongs to B15.1.
+/// <b>For a membership without a price.</b> No money moves here, so one with a price is renewed by paying
+/// for it, and the payment that is bound to it extends it (31 Dec 2026).
 /// </para>
 /// </summary>
 [RequirePermission(CommunityProgrammePermissions.Participate)]
@@ -679,6 +679,12 @@ public sealed class RenewMembershipCommandHandler
             membership.OrganizationId, cancellationToken);
 
         var tier = programme?.FindTier(membership.TierId);
+
+        if (tier?.Price is not null)
+        {
+            return Result.Failure<ProgrammeMembershipResponse>(
+                CommunityProgrammeErrors.MembershipRenewedByPaying);
+        }
 
         var renewed = membership.Renew(
             _guids.NewSequentialGuid(), _clock.UtcNow, tier?.RenewalMonths, key);

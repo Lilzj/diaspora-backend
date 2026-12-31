@@ -42,15 +42,25 @@ public abstract class MembershipPaymentBindingTestBase<TFactory> : IdentityTestB
 
     protected async Task<TestMember> MemberAsync()
     {
-        var (_, auth) = await RegisterVerifiedMemberAsync();
-
-        Api.Authenticate(auth.Tokens.AccessToken);
-        Authorize(auth.Tokens.AccessToken);
+        var (phone, auth) = await RegisterVerifiedMemberAsync();
 
         await Factory.DrainOutboxAsync();
         await ActivateFinancialIdentityAsync(auth.User.Id);
 
-        return new TestMember(auth.User.Id, auth.Tokens.AccessToken);
+        var member = new TestMember(auth.User.Id, auth.Tokens.AccessToken, phone);
+
+        SignedInAs(member);
+
+        return member;
+    }
+
+    /// <summary>Whoever the next requests come from.</summary>
+    protected void SignedInAs(TestMember member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        Api.Authenticate(member.AccessToken);
+        Authorize(member.AccessToken);
     }
 
     /// <summary>
@@ -78,28 +88,37 @@ public abstract class MembershipPaymentBindingTestBase<TFactory> : IdentityTestB
     }
 
     /// <summary>An organization, a paid tier and an approved application. All through the real routes.</summary>
-    protected async Task<MembershipShape> ApprovedMembershipAsync()
+    protected async Task<MembershipShape> ApprovedMembershipAsync(decimal price = 25m)
     {
         var organizationId = await CreateOrganizationAsync();
-        var programme = await SaveProgrammeAsync(organizationId);
-        var tierId = programme.Tiers.Single(tier => tier.Price is not null).TierId;
+        var programme = await SaveProgrammeAsync(organizationId, price);
 
-        var membership = await ReadDataAsync<MembershipShape>(
-            await HttpClient.PostAsJsonAsync(
-                new Uri($"{Communities}/{organizationId}/memberships/applications", UriKind.Relative),
-                new { tierId }));
+        var membership = await ApplyAsync(organizationId, programme);
 
         // The organization approves. The caller is its owner, which is what creating it made them.
-        var approved = await ReadDataAsync<MembershipShape>(
+        await ApproveAsync(membership.MembershipId);
+
+        return await MembershipAsync(membership.MembershipId);
+    }
+
+    protected async Task<MembershipShape> ApplyAsync(Guid organizationId, ProgrammeShape programme)
+    {
+        ArgumentNullException.ThrowIfNull(programme);
+
+        return await ReadDataAsync<MembershipShape>(
             await HttpClient.PostAsJsonAsync(
-                new Uri(
-                    $"{Communities}/memberships/{membership.MembershipId}/decision",
-                    UriKind.Relative),
+                new Uri($"{Communities}/{organizationId}/memberships/applications", UriKind.Relative),
+                new { tierId = programme.Tiers.Single(tier => tier.Price is not null).TierId }));
+    }
+
+    protected async Task ApproveAsync(Guid membershipId)
+    {
+        var approved = await ReadDataAsync<DecisionShape>(
+            await HttpClient.PostAsJsonAsync(
+                new Uri($"{Communities}/memberships/{membershipId}/decision", UriKind.Relative),
                 new { decision = "Approve" }));
 
         approved.Status.Should().Be("Approved", "a priced tier stops here until the money arrives");
-
-        return approved;
     }
 
     protected async Task<Guid> CreateOrganizationAsync() =>
@@ -115,7 +134,9 @@ public abstract class MembershipPaymentBindingTestBase<TFactory> : IdentityTestB
                     cityName = "London"
                 }))).OrganizationId;
 
-    protected async Task<ProgrammeShape> SaveProgrammeAsync(Guid organizationId) =>
+    /// <summary>One tier at this price, or a free one. Naming the tier changes the one that is there.</summary>
+    protected async Task<ProgrammeShape> SaveProgrammeAsync(
+        Guid organizationId, decimal? price = 25m, Guid? tierId = null) =>
         await ReadDataAsync<ProgrammeShape>(
             await HttpClient.PutAsJsonAsync(
                 new Uri($"{Communities}/{organizationId}/membership", UriKind.Relative),
@@ -129,10 +150,11 @@ public abstract class MembershipPaymentBindingTestBase<TFactory> : IdentityTestB
                     {
                         new
                         {
+                            tierId,
                             name = "Patron",
                             description = "The paid one.",
-                            priceAmount = 25m,
-                            currency = "GBP",
+                            priceAmount = price,
+                            currency = price is null ? null : "GBP",
                             billingPeriod = "Yearly",
                             sortOrder = 0
                         }
@@ -141,19 +163,22 @@ public abstract class MembershipPaymentBindingTestBase<TFactory> : IdentityTestB
 
     protected async Task<Guid> CreateIntentAsync(
         Guid subjectId, decimal amount, string subjectType = "CommunityMembership") =>
-        (await ReadDataAsync<PaymentShape>(
-            await HttpClient.PostAsJsonAsync(
-                new Uri($"{Financial}/payment-intents", UriKind.Relative),
-                new
-                {
-                    amount,
-                    currency = "GBP",
-                    methodKind = "Card",
-                    description = "Membership",
-                    subjectType,
-                    subjectId,
-                    idempotencyKey = Guid.NewGuid().ToString("N")
-                }))).PaymentIntentId;
+        (await ReadDataAsync<PaymentShape>(await StartPaymentAsync(subjectId, amount, subjectType))).PaymentIntentId;
+
+    protected Task<HttpResponseMessage> StartPaymentAsync(
+        Guid subjectId, decimal amount, string subjectType = "CommunityMembership", string currency = "GBP") =>
+        HttpClient.PostAsJsonAsync(
+            new Uri($"{Financial}/payment-intents", UriKind.Relative),
+            new
+            {
+                amount,
+                currency,
+                methodKind = "Card",
+                description = "Membership",
+                subjectType,
+                subjectId,
+                idempotencyKey = Guid.NewGuid().ToString("N")
+            });
 
     protected Task<HttpResponseMessage> AuthorizePaymentAsync(Guid intentId) =>
         HttpClient.PostAsJsonAsync(
@@ -197,7 +222,34 @@ public abstract class MembershipPaymentBindingTestBase<TFactory> : IdentityTestB
         return payload.GetProperty("data").Deserialize<T>(JsonOptions)!;
     }
 
-    protected sealed record TestMember(Guid UserId, string AccessToken);
+    /// <summary>
+    /// Records the binding without the activation that ordinarily follows it.
+    /// <para>
+    /// This is what the platform looks like after a crash between B15's transaction and B18's: the
+    /// money is captured, the binding exists, and the member is not a member.
+    /// </para>
+    /// </summary>
+    protected async Task BindWithoutActivatingAsync(
+        string accessToken, Guid membershipId, Guid paymentIntentId)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        ScopedCurrentUser.Apply(scope.ServiceProvider, accessToken);
+
+        var binder = scope.ServiceProvider.GetRequiredService<MembershipPaymentBinder>();
+        var bound = await binder.BindAsync(membershipId, paymentIntentId);
+
+        bound.IsSuccess.Should().BeTrue(bound.IsFailure ? bound.Error.Description : null);
+    }
+
+    protected Task<int> RunReconciliationAsync() =>
+        Factory.Services
+            .GetServices<IHostedService>()
+            .OfType<MembershipBindingReconciliationSweep>()
+            .Single()
+            .RunOnceAsync();
+
+    protected sealed record TestMember(Guid UserId, string AccessToken, string Phone);
 
     protected sealed record OrganizationShape(Guid OrganizationId);
 
@@ -207,9 +259,18 @@ public abstract class MembershipPaymentBindingTestBase<TFactory> : IdentityTestB
 
     protected sealed record MoneyShape(decimal Amount, string Currency, long MinorUnits);
 
-    protected sealed record MembershipShape(Guid MembershipId, string Status, Guid? PaymentIntentId);
+    protected sealed record MembershipShape(
+        Guid MembershipId,
+        Guid OrganizationId,
+        Guid TierId,
+        string Status,
+        Guid? PaymentIntentId,
+        DateTimeOffset? ExpiresAt,
+        bool IsRenewable);
 
-    protected sealed record PaymentShape(Guid PaymentIntentId, string Status);
+    protected sealed record DecisionShape(string Status);
+
+    protected sealed record PaymentShape(Guid PaymentIntentId, string Status, MoneyShape Captured);
 
     protected sealed record BindingShape(
         Guid BindingId,
@@ -319,9 +380,8 @@ public sealed class MembershipPaymentBindingTests
     {
         await MemberAsync();
 
-        var membership = await ApprovedMembershipAsync();
-
         // .01 is the simulated gateway's decline. A real decline, through the real authorize route.
+        var membership = await ApprovedMembershipAsync(price: 25.01m);
         var intent = await CreateIntentAsync(membership.MembershipId, 25.01m);
 
         await AuthorizePaymentAsync(intent);
@@ -384,7 +444,8 @@ public sealed class MembershipPaymentBindingTests
         await MemberAsync();
 
         var membership = await ApprovedMembershipAsync();
-        var intent = await SettledPaymentForAsync(Guid.NewGuid(), 25m);
+        var another = await ApprovedMembershipAsync();
+        var intent = await SettledPaymentForAsync(another.MembershipId, 25m);
 
         var response = await BindAsync(membership.MembershipId, intent);
 
@@ -426,15 +487,14 @@ public sealed class MembershipPaymentBindingTests
 
         await MemberAsync();
 
-        // A settled payment of the caller's own, naming somebody else's membership.
-        var intent = await SettledPaymentForAsync(strangersMembership.MembershipId, 25m);
+        // A settled payment of the caller's own, for their own membership.
+        var intent = await SettledPaymentForAsync((await ApprovedMembershipAsync()).MembershipId, 25m);
 
         var response = await BindAsync(strangersMembership.MembershipId, intent);
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        Api.Authenticate(stranger.AccessToken);
-        Authorize(stranger.AccessToken);
+        SignedInAs(stranger);
 
         (await MembershipAsync(strangersMembership.MembershipId)).Status.Should().Be("Approved");
     }
@@ -532,33 +592,6 @@ public sealed class MembershipPaymentBindingTests
 
         (await RunReconciliationAsync()).Should().Be(0);
     }
-
-    /// <summary>
-    /// Records the binding without the activation that ordinarily follows it.
-    /// <para>
-    /// This is what the platform looks like after a crash between B15's transaction and B18's: the
-    /// money is captured, the binding exists, and the member is not a member.
-    /// </para>
-    /// </summary>
-    private async Task BindWithoutActivatingAsync(
-        string accessToken, Guid membershipId, Guid paymentIntentId)
-    {
-        using var scope = Factory.Services.CreateScope();
-
-        ScopedCurrentUser.Apply(scope.ServiceProvider, accessToken);
-
-        var binder = scope.ServiceProvider.GetRequiredService<MembershipPaymentBinder>();
-        var bound = await binder.BindAsync(membershipId, paymentIntentId);
-
-        bound.IsSuccess.Should().BeTrue(bound.IsFailure ? bound.Error.Description : null);
-    }
-
-    private Task<int> RunReconciliationAsync() =>
-        Factory.Services
-            .GetServices<IHostedService>()
-            .OfType<MembershipBindingReconciliationSweep>()
-            .Single()
-            .RunOnceAsync();
 }
 
 /// <summary>

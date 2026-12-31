@@ -252,7 +252,8 @@ public sealed class MembershipBindingReconciliationSweep : FinancialSweep
             foreach (var binding in stale)
             {
                 // Where the owning module can be asked, ask it: a membership that is no longer
-                // waiting for a payment has been activated, and re-announcing it would be noise.
+                // waiting for a payment has been activated, and re-announcing it would be noise. One
+                // that became active after this payment has had what it paid for, and waits for the next.
                 // Where nothing answers, announce anyway — a deployment with no consumer is exactly
                 // the one whose activations never landed.
                 if (authority is not null)
@@ -260,7 +261,8 @@ public sealed class MembershipBindingReconciliationSweep : FinancialSweep
                     var facts = await authority.DescribeAsync(
                         binding.MembershipId, cancellationToken);
 
-                    if (facts is not null && !facts.IsAwaitingPayment)
+                    if (facts is not null
+                        && (!facts.IsAwaitingPayment || facts.LastActivatedAt >= binding.CreatedAt))
                     {
                         continue;
                     }

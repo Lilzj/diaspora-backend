@@ -1,4 +1,3 @@
-using Diaspora.Modules.Financial.Application.EventHandlers;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
@@ -29,9 +28,7 @@ public sealed class PlacementSettlement
     private readonly IPlacementSchedule _schedule;
     private readonly IPlacementFacts _facts;
     private readonly IPaymentIntentRepository _payments;
-    private readonly IRefundRequestRepository _refundRequests;
-    private readonly FinancialIntegrationEventRelay _relay;
-    private readonly IGuidGenerator _guids;
+    private readonly UndeliveredPayments _undelivered;
     private readonly IClock _clock;
 
     public PlacementSettlement(
@@ -40,9 +37,7 @@ public sealed class PlacementSettlement
         IPlacementSchedule schedule,
         IPlacementFacts facts,
         IPaymentIntentRepository payments,
-        IRefundRequestRepository refundRequests,
-        FinancialIntegrationEventRelay relay,
-        IGuidGenerator guids,
+        UndeliveredPayments undelivered,
         IClock clock)
     {
         _purchases = purchases;
@@ -50,9 +45,7 @@ public sealed class PlacementSettlement
         _schedule = schedule;
         _facts = facts;
         _payments = payments;
-        _refundRequests = refundRequests;
-        _relay = relay;
-        _guids = guids;
+        _undelivered = undelivered;
         _clock = clock;
     }
 
@@ -271,24 +264,10 @@ public sealed class PlacementSettlement
     /// </summary>
     private async Task AskForRefundAsync(PaymentIntentId payment, CancellationToken cancellationToken)
     {
-        if (await _payments.FindAsync(payment, cancellationToken) is not { } taken
-            || taken.RefundableRemaining.IsZero
-            || await _refundRequests.FindOpenAsync(payment, cancellationToken) is not null)
+        if (await _payments.FindAsync(payment, cancellationToken) is { } taken)
         {
-            return;
+            await _undelivered.AskForRefundAsync(
+                taken, "The payment arrived after the promotion it was for had ended.", cancellationToken);
         }
-
-        var request = RefundRequest.Raise(
-            RefundRequestId.From(_guids.NewSequentialGuid()),
-            payment,
-            taken.PayerUserId,
-            taken.RefundableRemaining,
-            RefundReason.NotDelivered,
-            "Raised by the platform. The payment arrived after the promotion it was for had ended.",
-            _clock.UtcNow);
-
-        _refundRequests.Add(request);
-
-        await _relay.PublishAsync(request, isDecision: false, cancellationToken);
     }
 }

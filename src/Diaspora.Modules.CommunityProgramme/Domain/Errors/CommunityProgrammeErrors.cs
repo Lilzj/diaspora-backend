@@ -106,6 +106,10 @@ public static class CommunityProgrammeErrors
         CommunityProgrammeErrorCodes.MembershipNotRenewable,
         "This membership cannot be renewed from where it is.");
 
+    public static readonly Error MembershipRenewedByPaying = Error.Conflict(
+        CommunityProgrammeErrorCodes.MembershipRenewedByPaying,
+        "This membership is renewed by paying for it once it is due. If it has expired, apply again.");
+
     public static readonly Error ProgrammeAlreadyExists = Error.Conflict(
         CommunityProgrammeErrorCodes.ProgrammeAlreadyExists,
         "This organization already runs a membership programme.");

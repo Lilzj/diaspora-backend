@@ -130,6 +130,12 @@ public sealed class ProgrammeMembership
 
     public bool GrantsBenefits => ProgrammeMembershipTransitions.GrantsBenefits(Status);
 
+    /// <summary>When it last became active, or was extended while it was. Null when it never was.</summary>
+    public DateTimeOffset? LastActivatedAt =>
+        _history
+            .Where(entry => entry.Status == ProgrammeMembershipStatus.Active)
+            .Max(entry => (DateTimeOffset?)entry.OccurredAt);
+
     public bool OccupiesCapacity => ProgrammeMembershipTransitions.OccupiesCapacity(Status);
 
     public bool IsTerminal => ProgrammeMembershipTransitions.IsTerminal(Status);

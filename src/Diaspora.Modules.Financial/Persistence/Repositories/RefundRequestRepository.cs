@@ -52,6 +52,17 @@ public sealed class RefundRequestRepository : IRefundRequestRepository
             request => request.OpenForPaymentIntentId == open, cancellationToken);
     }
 
+    public async Task<RefundRequest?> FindLatestAsync(
+        PaymentIntentId paymentIntentId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paymentIntentId);
+
+        return await Requests
+            .Where(request => request.PaymentIntentId == paymentIntentId)
+            .OrderByDescending(request => request.RequestedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<RefundRequest>> ListForUserAsync(
         Guid userId, int take, CancellationToken cancellationToken = default) =>
         await Requests

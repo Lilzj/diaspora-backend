@@ -77,6 +77,7 @@ public sealed class OrganizationConfiguration : IEntityTypeConfiguration<Organiz
         builder.Ignore(organization => organization.IsDiscoverable);
         builder.Ignore(organization => organization.AcceptsMembership);
         builder.Ignore(organization => organization.AcceptsEvents);
+        builder.Ignore(organization => organization.AcceptsPayments);
         builder.Ignore(organization => organization.IsPublishable);
         builder.Ignore(organization => organization.Completeness);
     }

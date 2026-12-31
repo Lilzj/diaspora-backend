@@ -1,6 +1,7 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Application.EventHandlers;
+using Diaspora.Modules.Financial.Application.Memberships;
 using Diaspora.Modules.Financial.Application.Rewards;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Application.Webhooks;
@@ -16,6 +17,7 @@ using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Domain.Webhooks;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
 using Diaspora.Modules.Financial.Extensibility.Gateways;
+using Diaspora.Modules.Financial.Extensibility.Memberships;
 using Diaspora.Modules.Financial.Extensibility.Payouts;
 using Diaspora.Modules.Financial.Extensibility.Provisioning;
 using Diaspora.Modules.Financial.Options;
@@ -286,7 +288,8 @@ public sealed class ClosedAccountTests
 
         var refunded = await new PaymentProcessor(
                 gateways, ledger, Identities(new FakeErasedMembers()), Substitute.For<IPaymentIntentRepository>(),
-                Substitute.For<IMonetizationPurchaseRepository>(), Guids(), Clock(),
+                Substitute.For<IMonetizationPurchaseRepository>(),
+                new MembershipPaymentTerms(Substitute.For<IMembershipSubjectAuthority>()), Guids(), Clock(),
                 NullLogger<PaymentProcessor>.Instance)
             .RefundAsync(payment, payment.Amount, RefundReason.RequestedByPayer, Guid.NewGuid(), "Asked for it back.");
 

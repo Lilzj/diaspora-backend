@@ -1,6 +1,7 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Application.Mapping;
+using Diaspora.Modules.Financial.Application.Memberships;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Enums;
@@ -26,6 +27,10 @@ namespace Diaspora.Modules.Financial.Application.Payments;
 /// additive so a future model runs alongside the shipped velocity rules rather than replacing them;
 /// a refusal is a 403 naming the fraud code, so support can tell it apart from a decline.
 /// </para>
+/// <para>
+/// <b>What a membership costs is asked of the module that owns it</b>, before anything is written
+/// (31 Dec 2026). See <see cref="MembershipPaymentTerms"/>.
+/// </para>
 /// </summary>
 public sealed class CreatePaymentIntentCommandHandler
     : ICommandHandler<CreatePaymentIntentCommand, PaymentIntentResponse>
@@ -35,6 +40,7 @@ public sealed class CreatePaymentIntentCommandHandler
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
     private readonly IEnumerable<IFraudAssessor> _fraud;
+    private readonly MembershipPaymentTerms _memberships;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
@@ -45,6 +51,7 @@ public sealed class CreatePaymentIntentCommandHandler
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
         IEnumerable<IFraudAssessor> fraud,
+        MembershipPaymentTerms memberships,
         IGuidGenerator guids,
         IClock clock,
         IUnitOfWork unitOfWork)
@@ -54,6 +61,7 @@ public sealed class CreatePaymentIntentCommandHandler
         _authorization = authorization;
         _currencies = currencies;
         _fraud = fraud;
+        _memberships = memberships;
         _guids = guids;
         _clock = clock;
         _unitOfWork = unitOfWork;
@@ -102,6 +110,12 @@ public sealed class CreatePaymentIntentCommandHandler
         }
 
         var subject = resolved.Value;
+        var terms = await _memberships.CheckAsync(subject, caller.Value, amount, cancellationToken);
+
+        if (terms.IsFailure)
+        {
+            return Result.Failure<PaymentIntentResponse>(terms.Error);
+        }
 
         var assessment = await AssessAsync(caller.Value, amount, methodKind, subject, command, cancellationToken);
 
