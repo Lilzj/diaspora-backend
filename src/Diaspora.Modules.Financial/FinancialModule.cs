@@ -374,6 +374,9 @@ public sealed class FinancialModule : IPlatformModule
         // clears through this rather than through a second posting path of its own.
         services.AddScoped<IPlatformDisbursement, PlatformDisbursement>();
 
+        // And what is left of the payment it is a share of, which whoever pays the share asks first.
+        services.AddScoped<Extensibility.Refunds.IPaymentRemainders, Persistence.PaymentRemainders>();
+
         // Payouts. Sources are additive so a deployment can overlay its own matrix on a shipped one;
         // the router collapses conflicts toward the more cautious row. Scoped like every other seam
         // here — the router reads IOptionsMonitor rather than caching, so a matrix edit reaches the

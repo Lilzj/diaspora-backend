@@ -441,6 +441,10 @@ public interface ICreatorEarningRepository
     /// <summary>Whether this producing event has already been recorded. The idempotency barrier.</summary>
     Task<bool> ExistsAsync(string sourceReference, CancellationToken cancellationToken = default);
 
+    /// <summary>The earning that came from one of these, to change it. See <see cref="CreatorEarningReference"/>.</summary>
+    Task<CreatorEarning?> FindBySourceAsync(
+        IReadOnlyCollection<string> sourceReferences, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// One creator's earnings, newest first, optionally narrowed.
     /// <para>
@@ -469,7 +473,10 @@ public interface ICreatorEarningRepository
         SumByStateAsync(
             CreatorId creatorId, DateTimeOffset? since, CancellationToken cancellationToken = default);
 
-    /// <summary>Totals per source, summed at the database. Same currency rule as above.</summary>
+    /// <summary>
+    /// Totals per source, summed at the database. Same currency rule as above. What was taken back is left out, as it is
+    /// from what a creator has earned in all: each source is shown as a part of that.
+    /// </summary>
     Task<IReadOnlyList<(CreatorEarningSource Source, string Currency, long MinorUnits, int Count)>>
         SumBySourceAsync(
             CreatorId creatorId, DateTimeOffset? since, CancellationToken cancellationToken = default);

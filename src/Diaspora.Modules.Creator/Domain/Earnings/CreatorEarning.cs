@@ -80,11 +80,15 @@ public sealed class CreatorEarning : AggregateRoot<CreatorEarningId>
     public long AmountMinorUnits { get; private set; }
 
     /// <summary>
-    /// What the member actually paid.
+    /// What the member actually paid, less what has gone back to them since.
     /// <para>
     /// Kept alongside the share so a creator can see both figures. A dashboard showing only the net
     /// invites "why is this £5 when they paid £10", and the honest answer is a rate somebody set —
     /// which cannot be shown if the gross was thrown away at the boundary.
+    /// </para>
+    /// <para>
+    /// It goes down together with the share. The difference between the two is read as what the platform keeps, and
+    /// money that went back to whoever paid is not that.
     /// </para>
     /// </summary>
     public long GrossMinorUnits { get; private set; }
@@ -126,7 +130,7 @@ public sealed class CreatorEarning : AggregateRoot<CreatorEarningId>
 
     public DateTimeOffset? SettledAt { get; private set; }
 
-    /// <summary>Why it is not payable, when it is not. Shown to the creator.</summary>
+    /// <summary>Why it is less than it was, or not payable. Shown to the creator.</summary>
     public string? StateReason { get; private set; }
 
     public int Revision { get; private set; }
@@ -192,8 +196,8 @@ public sealed class CreatorEarning : AggregateRoot<CreatorEarningId>
             return Result.Failure(CreatorEarningErrors.NotPending);
         }
 
+        // What a refund took off it is still the reason that it is less than it was.
         State = CreatorEarningState.Available;
-        StateReason = null;
         Revision++;
         return Result.Success();
     }
@@ -227,25 +231,43 @@ public sealed class CreatorEarning : AggregateRoot<CreatorEarningId>
     }
 
     /// <summary>
-    /// The originating payment came back.
+    /// Some or all of the payment behind this went back to whoever made it, so the creator's share of that goes back
+    /// with it.
     /// <para>
-    /// Terminal, and deliberately allowed from any state that is not already terminal: a refund can
-    /// land after a payout has settled, and refusing to record it would leave the dashboard showing
-    /// an earning the platform knows is gone.
+    /// <b>Only for as long as it has not been paid out</b> (the owner, 1 Jan 2027). What has reached a creator's wallet
+    /// is theirs, and the platform bears a refund that comes after that.
+    /// </para>
+    /// <para>
+    /// <b><paramref name="leftMinorUnits"/> is what is left of the payment, and not what went back this time.</b> Being
+    /// told twice, late or out of order then changes nothing.
+    /// </para>
+    /// <para>
+    /// An earning that goes back whole keeps its sums: they say how much it was.
     /// </para>
     /// </summary>
-    public Result Reverse(CreatorEarningState terminal, string? reason)
+    /// <returns>Whether anything changed.</returns>
+    public bool TakeBack(long leftMinorUnits, string reason)
     {
-        if (terminal is not (CreatorEarningState.Reversed
-            or CreatorEarningState.Refunded
-            or CreatorEarningState.Cancelled))
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        if (State != CreatorEarningState.Pending || leftMinorUnits >= GrossMinorUnits)
         {
-            return Result.Failure(CreatorEarningErrors.NotATerminalReversal);
+            return false;
         }
 
-        State = terminal;
+        if (leftMinorUnits <= 0)
+        {
+            State = CreatorEarningState.Refunded;
+        }
+        else
+        {
+            // Rounds down, as the share itself did. Wider than a long on the way: two sums multiplied need not fit.
+            AmountMinorUnits = (long)((Int128)AmountMinorUnits * leftMinorUnits / GrossMinorUnits);
+            GrossMinorUnits = leftMinorUnits;
+        }
+
         StateReason = reason;
         Revision++;
-        return Result.Success();
+        return true;
     }
 }

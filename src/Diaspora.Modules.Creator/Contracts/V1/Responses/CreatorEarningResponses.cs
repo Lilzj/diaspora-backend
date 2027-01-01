@@ -25,7 +25,7 @@ public sealed record CreatorEarningResponse
     /// <summary>The creator's share, in minor units.</summary>
     public required long AmountMinorUnits { get; init; }
 
-    /// <summary>What the member actually paid, in minor units.</summary>
+    /// <summary>What the member actually paid, less what has gone back to them since, in minor units.</summary>
     public required long GrossMinorUnits { get; init; }
 
     public required string Currency { get; init; }
@@ -58,7 +58,7 @@ public sealed record CreatorEarningResponse
 
     public DateTimeOffset? SettledAt { get; init; }
 
-    /// <summary>Why it is not payable, when it is not.</summary>
+    /// <summary>Why it is less than it was, or not payable. A sentence to show as it is.</summary>
     public string? StateReason { get; init; }
 
     /// <summary>

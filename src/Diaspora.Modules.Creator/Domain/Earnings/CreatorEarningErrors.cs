@@ -43,8 +43,4 @@ public static class CreatorEarningErrors
 
     public static readonly Error NotProcessing = Error.Conflict(
         "Creator.Earning.NotProcessing", "Only an earning on a payout can be marked paid.");
-
-    public static readonly Error NotATerminalReversal = Error.Validation(
-        "Creator.Earning.NotATerminalReversal",
-        "A reversal must be Reversed, Refunded or Cancelled.");
 }
