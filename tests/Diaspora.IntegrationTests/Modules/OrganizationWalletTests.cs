@@ -100,6 +100,18 @@ public sealed class OrganizationWalletTests : DirectPaymentTestBase
         (await Factory.RupeesAsync(club.Id)).Should().Be(0m);
     }
 
+    [Fact]
+    public async Task What_an_organisation_had_when_it_closed_can_still_be_taken_out()
+    {
+        var club = await ClubAsync();
+        await PaidForAsync(await GoingAsync(club), Event, club.Supper, Entry);
+        await MoveAsync(club.Id, OrganizationStatus.Archived);
+
+        await DataAsync(await TakeOutAsync(club.Owner, club.Id, Entry));
+
+        (await BalanceAsync(club.Owner)).Should().Be(Entry);
+    }
+
     // ── Who sees it ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -491,7 +503,6 @@ public sealed class OrganizationWalletTests : DirectPaymentTestBase
                 AppealId = Guid.NewGuid(),
                 UserId = person.Id,
                 AppealType = FinancialAppealApprovedConsumer.MoneyAppealType,
-                TargetType = "Wallet",
                 TargetId = wallet.ToString(),
                 DecidedByUserId = Guid.NewGuid(),
                 Explanation = "The two payments were real.",

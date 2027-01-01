@@ -69,7 +69,7 @@ public sealed class OrganizationWalletNoticeConsumer
     {
         OrganizationWalletNoticeKinds.WalletFrozen => (
             "frozen",
-            "Money can still arrive, but none can leave until the freeze is lifted. "
+            "Nobody can pay into it, and no money can leave it, until the freeze is lifted. "
                 + "If you think this is wrong, you can appeal from Profile, Appeals."),
         OrganizationWalletNoticeKinds.WalletClosed => ("closed", "No money can move in or out of it any more."),
         OrganizationWalletNoticeKinds.WalletOpen => ("open again", "You can use it as normal."),

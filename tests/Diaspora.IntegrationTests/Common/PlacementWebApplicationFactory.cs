@@ -1,3 +1,4 @@
+using Diaspora.Modules.Financial.Extensibility.Fraud;
 using Diaspora.Modules.Financial.Extensibility.Gateways;
 using Diaspora.Modules.Financial.Infrastructure.Gateways;
 using Diaspora.Payments.Stripe;
@@ -23,6 +24,8 @@ public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
 
     public PlacementPaymentGateway Provider { get; } = new();
 
+    public PlacementFraudAssessor Fraud { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -41,6 +44,7 @@ public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
                 service.ServiceType == typeof(IPaymentGateway)
                 && service.ImplementationType == typeof(SimulatedPaymentGateway)));
             services.AddSingleton<IPaymentGateway>(Provider);
+            services.AddSingleton<IFraudAssessor>(Fraud);
 
             // Every provider has words of its own, and the ones that production hears are tried on the whole way through.
             services.Configure<StripeOptions>(options => options.WebhookSecret = StripeSecret);

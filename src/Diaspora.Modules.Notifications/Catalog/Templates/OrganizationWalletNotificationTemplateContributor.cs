@@ -110,7 +110,7 @@ public sealed class OrganizationWalletNotificationTemplateContributor : INotific
                 {
                     Name = "nexttext",
                     IsRequired = false,
-                    Sample = "Money can still arrive, but none can leave until the freeze is lifted."
+                    Sample = "Nobody can pay into it, and no money can leave it, until the freeze is lifted."
                 },
                 OrganizationId
             ],
