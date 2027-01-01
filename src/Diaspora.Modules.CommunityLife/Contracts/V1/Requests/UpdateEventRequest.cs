@@ -31,7 +31,17 @@ public sealed record UpdateEventRequest
 
     public bool? IsStudentFocused { get; init; }
 
+    /// <summary>Whether there is nothing to pay. An event that becomes free loses its entry price.</summary>
     public bool? IsFree { get; init; }
+
+    /// <summary>
+    /// What one person pays to come, in whole units of <see cref="EntryCurrency"/>. Nought takes the price away, and then
+    /// an event that is not free is paid for at the door. Whoever has paid already keeps what they paid for.
+    /// </summary>
+    public decimal? EntryPrice { get; init; }
+
+    /// <summary>ISO 4217. The one it has stays without this.</summary>
+    public string? EntryCurrency { get; init; }
 
     public string? DressCode { get; init; }
 

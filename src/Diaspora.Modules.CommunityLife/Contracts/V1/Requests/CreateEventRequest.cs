@@ -75,11 +75,17 @@ public sealed record CreateEventRequest
 
     public bool IsStudentFocused { get; init; }
 
-    /// <summary>
-    /// Whether there is anything to pay at the door. A flag, not a price: paid events and ticketing
-    /// are explicitly out of scope, and a price field would be the first half of a payment system.
-    /// </summary>
+    /// <summary>Whether there is nothing to pay.</summary>
     public bool IsFree { get; init; } = true;
+
+    /// <summary>
+    /// What one person pays to come, in whole units of <see cref="EntryCurrency"/>, such as 12.50. They pay it from their
+    /// wallet into the organizer's. Without it an event that is not free is paid for at the door.
+    /// </summary>
+    public decimal? EntryPrice { get; init; }
+
+    /// <summary>ISO 4217. Needed with <see cref="EntryPrice"/>.</summary>
+    public string? EntryCurrency { get; init; }
 
     public string? DressCode { get; init; }
 

@@ -52,6 +52,15 @@ public sealed record EventOccurrenceResponse
 
     public required EventCapacityResponse Capacity { get; init; }
 
+    /// <summary>Of this date, which can cost something else than the rest of the series.</summary>
+    public required bool IsFree { get; init; }
+
+    /// <summary>What one person pays here to come. Null when it is free, and when it is paid for at the door.</summary>
+    public decimal? EntryPrice { get; init; }
+
+    /// <summary>The currency of <see cref="EntryPrice"/>, and null without one.</summary>
+    public string? EntryCurrency { get; init; }
+
     /// <summary>The caller's own response to this date, when they have one.</summary>
     public string? ViewerRsvpStatus { get; init; }
 

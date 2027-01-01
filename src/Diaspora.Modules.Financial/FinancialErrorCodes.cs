@@ -90,6 +90,7 @@ public static class FinancialErrorCodes
 
     /// <summary>It cannot be had for now.</summary>
     public const string DirectPaymentNotNow = "financial.direct_payment.not_now";
+    public const string DirectPaymentPlaceFirst = "financial.direct_payment.place_first";
 
     /// <summary>It is over: sold, let, held or taken away.</summary>
     public const string DirectPaymentSubjectOver = "financial.direct_payment.subject_over";

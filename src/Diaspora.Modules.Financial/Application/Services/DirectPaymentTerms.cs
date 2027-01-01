@@ -103,6 +103,8 @@ public sealed class DirectPaymentTerms
             PayableStanding.Over => SubjectOver,
             PayableStanding.Open => await WhyNotPayerAsync(payerUserId, price, cancellationToken)
                 ?? await WhyNotPayeeAsync(offer.Subject.PayeeUserId, price, cancellationToken),
+            PayableStanding.PlaceFirst => Error.Conflict(
+                FinancialErrorCodes.DirectPaymentPlaceFirst, "You need a place first. Say that you are going, then pay."),
             _ => Error.Conflict(
                 FinancialErrorCodes.DirectPaymentNotNow, "This cannot be paid for at the moment.")
         };

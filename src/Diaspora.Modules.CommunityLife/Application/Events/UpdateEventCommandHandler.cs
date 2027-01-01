@@ -234,11 +234,16 @@ public sealed class UpdateEventCommandHandler
             && request.IsChildFriendly is null
             && request.IsStudentFocused is null
             && request.IsFree is null
+            && request.EntryPrice is null
+            && request.EntryCurrency is null
             && request.DressCode is null
             && request.AccessibilityNotes is null)
         {
             return Result.Success<EventAudience?>(null);
         }
+
+        // An event that becomes free has no price any more, unless the same change names one, which is refused.
+        var price = request.EntryPrice ?? (request.IsFree is true ? null : communityEvent.Audience.EntryPrice);
 
         var built = EventAudience.Create(
             request.IsFamilyFriendly ?? communityEvent.Audience.IsFamilyFriendly,
@@ -246,7 +251,9 @@ public sealed class UpdateEventCommandHandler
             request.IsStudentFocused ?? communityEvent.Audience.IsStudentFocused,
             request.IsFree ?? communityEvent.Audience.IsFree,
             request.DressCode ?? communityEvent.Audience.DressCode,
-            request.AccessibilityNotes ?? communityEvent.Audience.AccessibilityNotes);
+            request.AccessibilityNotes ?? communityEvent.Audience.AccessibilityNotes,
+            price,
+            request.EntryCurrency ?? communityEvent.Audience.EntryCurrency);
 
         return built.IsFailure
             ? Result.Failure<EventAudience?>(built.Error)

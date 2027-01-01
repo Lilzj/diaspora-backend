@@ -293,6 +293,8 @@ public sealed class CommunityEventConfiguration : IEntityTypeConfiguration<Commu
             audience.Property(value => value.IsChildFriendly).HasColumnName("child_friendly");
             audience.Property(value => value.IsStudentFocused).HasColumnName("student_focused");
             audience.Property(value => value.IsFree).HasColumnName("is_free");
+            audience.Property(value => value.EntryPrice).HasColumnName("entry_price").HasPrecision(18, 4);
+            audience.Property(value => value.EntryCurrency).HasColumnName("entry_currency").HasMaxLength(3);
 
             audience.Property(value => value.DressCode)
                 .HasColumnName("dress_code")

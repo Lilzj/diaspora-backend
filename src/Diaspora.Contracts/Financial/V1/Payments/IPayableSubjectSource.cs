@@ -66,7 +66,10 @@ public enum PayableStanding
     NotNow = 2,
 
     /// <summary>It is over: sold, let, held or taken away.</summary>
-    Over = 3
+    Over = 3,
+
+    /// <summary>It can, by whoever has a place. The one who asks has none yet.</summary>
+    PlaceFirst = 4
 }
 
 /// <summary>A payment that is being made for something.</summary>
@@ -78,4 +81,5 @@ public static class PayableSubjectTypes
 {
     public const string MarketplaceListing = "MarketplaceListing";
     public const string HousingListing = "HousingListing";
+    public const string Event = "Event";
 }

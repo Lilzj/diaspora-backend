@@ -269,7 +269,9 @@ public sealed class CreateEventSeriesCommandHandler
             request.IsStudentFocused,
             request.IsFree,
             request.DressCode,
-            request.AccessibilityNotes);
+            request.AccessibilityNotes,
+            request.EntryPrice,
+            request.EntryCurrency);
 
         if (audience.IsFailure)
         {

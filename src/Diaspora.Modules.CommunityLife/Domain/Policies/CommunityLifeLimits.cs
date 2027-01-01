@@ -85,6 +85,9 @@ public static class CommunityLifeLimits
 
     public const int MaxDressCode = 200;
 
+    /// <summary>The most that an entry can cost. Low enough that a slip of the finger is refused.</summary>
+    public const decimal MaxEntryPrice = 999_999_999.99m;
+
     /// <summary>
     /// How far ahead an event may be scheduled. Five years is generous for a real occasion and
     /// short enough that a mistyped year is refused rather than filed.

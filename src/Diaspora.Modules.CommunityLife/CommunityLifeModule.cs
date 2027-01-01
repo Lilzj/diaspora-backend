@@ -135,6 +135,9 @@ public sealed class CommunityLifeModule : IPlatformModule
         services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource, Infrastructure.Promotion.CommunityEventPromotionSource>();
         services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource, Infrastructure.Promotion.OrganizationPromotionSource>();
 
+        // The entry that somebody pays to come to an event (1 Jan 2027).
+        services.AddScoped<Diaspora.Contracts.Financial.V1.Payments.IPayableSubjectSource, Infrastructure.Payments.CommunityEventPaymentSource>();
+
         // B23.x Wave 12. What an organization's people may automate, and who a broadcast reaches.
         //
         // Wave 11 shipped `notify.organization` working and granted to nobody, because the automation

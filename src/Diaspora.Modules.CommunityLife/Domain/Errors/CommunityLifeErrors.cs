@@ -239,6 +239,18 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.VenueNotPermitted,
         "An online-only event has no venue.");
 
+    public static readonly Error EntryPriceInvalid = Error.Validation(
+        CommunityLifeErrorCodes.EntryPriceInvalid,
+        "That entry price is not valid.");
+
+    public static readonly Error EntryPriceOnFreeEvent = Error.Validation(
+        CommunityLifeErrorCodes.EntryPriceOnFreeEvent,
+        "An event that is free has no entry price.");
+
+    public static readonly Error EntryCurrencyInvalid = Error.Validation(
+        CommunityLifeErrorCodes.EntryCurrencyInvalid,
+        "Say which currency the entry price is in.");
+
     public static readonly Error CapacityInvalid = Error.Validation(
         CommunityLifeErrorCodes.CapacityInvalid,
         "A capacity has to be at least one.");
