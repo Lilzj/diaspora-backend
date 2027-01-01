@@ -41,6 +41,7 @@ internal static class FinancialPrivacy
     public const string UnderReviewDataSet = "wallets under review";
     public const string StatementDataSet = "wallet statement";
     public const string PaymentsDataSet = "payments";
+    public const string PaymentsReceivedDataSet = "payments from other members";
     public const string InvoicesDataSet = "invoices";
     public const string RefundRequestsDataSet = "refund requests";
     public const string SubscriptionsDataSet = "subscriptions";
@@ -524,6 +525,10 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
 
             Payments = await Read<PaymentIntent>(tracking: false)
                 .CountAsync(payment => payment.PayerUserId == member, cancellationToken),
+            PaymentsReceived = await Read<PaymentIntent>(tracking: false)
+                .CountAsync(
+                    payment => payment.PayeeOwnerId == member && payment.PayeeOwnerType == FinancialAccountType.Personal,
+                    cancellationToken),
             Invoices = await Read<Invoice>(tracking: false)
                 .CountAsync(invoice => invoice.OwnerUserId == member, cancellationToken),
             RefundRequests = await Read<RefundRequest>(tracking: false)
@@ -614,7 +619,8 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
         + await Read<PaymentIntent>(tracking: false)
             .Where(payment => payment.PayerUserId != member)
             .SelectMany(payment => payment.Refunds)
-            .CountAsync(refund => refund.IssuedByUserId == member, cancellationToken)
+            .CountAsync(
+                refund => refund.IssuedByUserId == member && refund.Reason != RefundReason.GivenBack, cancellationToken)
         + await Read<RewardAccount>(tracking: false)
             .Where(points => points.MemberUserId != member)
             .SelectMany(points => points.Entries)
@@ -706,6 +712,7 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
             plan.StatementLines,
             last: plan.StatementNamesAnAddress ? FinancialPrivacy.AddressInStatement : null),
         Books(FinancialPrivacy.PaymentsDataSet, plan.Payments),
+        Books(FinancialPrivacy.PaymentsReceivedDataSet, plan.PaymentsReceived),
         Books(FinancialPrivacy.InvoicesDataSet, plan.Invoices),
         Books(FinancialPrivacy.RefundRequestsDataSet, plan.RefundRequests),
         Books(
@@ -828,6 +835,8 @@ public sealed class FinancialDataErasureProvider : IDataErasureProvider
         public required bool StatementNamesAnAddress { get; init; }
 
         public required int Payments { get; init; }
+
+        public required int PaymentsReceived { get; init; }
 
         public required int Invoices { get; init; }
 
@@ -1077,6 +1086,11 @@ public sealed partial class FinancialDataExportProvider : IDataExportProvider
             .Where(payment => payment.PayerUserId == userId)
             .OrderBy(payment => payment.CreatedAt)
             .ToListAsync(cancellationToken);
+        var received = await Rows<PaymentIntent>()
+            .AsSplitQuery()
+            .Where(payment => payment.PayeeOwnerId == userId && payment.PayeeOwnerType == FinancialAccountType.Personal)
+            .OrderBy(payment => payment.CreatedAt)
+            .ToListAsync(cancellationToken);
         var invoices = await Rows<Invoice>()
             .Where(invoice => invoice.OwnerUserId == userId)
             .OrderBy(invoice => invoice.IssuedAt)
@@ -1113,6 +1127,7 @@ public sealed partial class FinancialDataExportProvider : IDataExportProvider
         return
         [
             Section(FinancialPrivacy.PaymentsDataSet, payments.Select(Payment)),
+            Section(FinancialPrivacy.PaymentsReceivedDataSet, received.Select(Received)),
             Section(
                 FinancialPrivacy.InvoicesDataSet,
                 invoices.Select(invoice => Record(
@@ -1411,6 +1426,27 @@ public sealed partial class FinancialDataExportProvider : IDataExportProvider
                 .ToList()),
             ("startedAt", payment.CreatedAt),
             ("takenAt", payment.CapturedAt));
+
+    /// <summary>
+    /// What another member paid them. Who that was is that member's, and so is what staff wrote to them about it.
+    /// </summary>
+    private static Dictionary<string, object?> Received(PaymentIntent payment) =>
+        Record(
+            ("paymentId", payment.Id.Value),
+            ("description", payment.Description),
+            ("amount", payment.Captured.Amount),
+            ("givenBack", payment.Refunded.Amount),
+            ("currency", payment.Currency),
+            ("refunds", payment.Refunds
+                .OrderBy(refund => refund.IssuedAt)
+                .Select(refund => Record(
+                    ("amount", AmountOf(refund.AmountMinorUnits, payment.Currency, payment.Exponent)),
+                    ("reason", refund.Reason.ToString()),
+                    ("note", refund.Reason == RefundReason.GivenBack ? refund.Note : null),
+                    ("status", refund.Status.ToString()),
+                    ("issuedAt", refund.IssuedAt)))
+                .ToList()),
+            ("receivedAt", payment.CapturedAt));
 
     private static Dictionary<string, object?> Ad(AdCampaign ad) =>
         Record(

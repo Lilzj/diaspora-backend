@@ -32,5 +32,14 @@ public enum TransactionType
     /// money becomes money, and it is named so that it can never be mistaken for either a payment or
     /// an operator grant.
     /// </summary>
-    RewardConversion = 18
+    RewardConversion = 18,
+
+    /// <summary>
+    /// One member paid another from their wallet. Its own type, because <see cref="Payment"/> is what Diaspora takes in
+    /// and this is not.
+    /// </summary>
+    DirectPayment = 19,
+
+    /// <summary>A <see cref="DirectPayment"/> went back, in whole or in part.</summary>
+    DirectPaymentRefund = 20
 }

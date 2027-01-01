@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.DirectPayments;
 using Diaspora.Modules.Financial.Application.Mapping;
 using Diaspora.Modules.Financial.Application.Memberships;
 using Diaspora.Modules.Financial.Application.Services;
@@ -8,7 +9,6 @@ using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
-using Diaspora.Modules.Financial.Extensibility.Fraud;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -23,9 +23,11 @@ namespace Diaspora.Modules.Financial.Application.Payments;
 /// find.
 /// </para>
 /// <para>
-/// <b>Fraud assessment runs before the gateway and the strictest decision wins.</b> Assessors are
-/// additive so a future model runs alongside the shipped velocity rules rather than replacing them;
-/// a refusal is a 403 naming the fraud code, so support can tell it apart from a decline.
+/// <b>Fraud assessment runs before the gateway.</b> See <see cref="PaymentScreening"/>.
+/// </para>
+/// <para>
+/// <b>Something that a member sells is not paid for here</b> (1 Jan 2027). Its money goes to them and not to Diaspora,
+/// which <see cref="PayDirectlyCommand"/> sees to.
 /// </para>
 /// <para>
 /// <b>What a membership costs is asked of the module that owns it</b>, before anything is written
@@ -39,7 +41,8 @@ public sealed class CreatePaymentIntentCommandHandler
     private readonly FinancialIdentityService _identities;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
-    private readonly IEnumerable<IFraudAssessor> _fraud;
+    private readonly PaymentScreening _screening;
+    private readonly DirectPaymentTerms _direct;
     private readonly MembershipPaymentTerms _memberships;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -50,7 +53,8 @@ public sealed class CreatePaymentIntentCommandHandler
         FinancialIdentityService identities,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
-        IEnumerable<IFraudAssessor> fraud,
+        PaymentScreening screening,
+        DirectPaymentTerms direct,
         MembershipPaymentTerms memberships,
         IGuidGenerator guids,
         IClock clock,
@@ -60,7 +64,8 @@ public sealed class CreatePaymentIntentCommandHandler
         _identities = identities;
         _authorization = authorization;
         _currencies = currencies;
-        _fraud = fraud;
+        _screening = screening;
+        _direct = direct;
         _memberships = memberships;
         _guids = guids;
         _clock = clock;
@@ -110,6 +115,14 @@ public sealed class CreatePaymentIntentCommandHandler
         }
 
         var subject = resolved.Value;
+
+        if (subject is not null && _direct.IsFor(subject.SubjectType))
+        {
+            return Result.Failure<PaymentIntentResponse>(Error.Conflict(
+                FinancialErrorCodes.DirectPaymentRequired,
+                "This is paid for from your Diaspora wallet, straight to whoever offers it."));
+        }
+
         var terms = await _memberships.CheckAsync(subject, caller.Value, amount, cancellationToken);
 
         if (terms.IsFailure)
@@ -117,13 +130,12 @@ public sealed class CreatePaymentIntentCommandHandler
             return Result.Failure<PaymentIntentResponse>(terms.Error);
         }
 
-        var assessment = await AssessAsync(caller.Value, amount, methodKind, subject, command, cancellationToken);
+        var screened = await _screening.CheckAsync(
+            caller.Value, amount, methodKind, subject, command.CountryCode, cancellationToken);
 
-        if (assessment.Decision == FraudDecision.Refuse)
+        if (screened.IsFailure)
         {
-            return Result.Failure<PaymentIntentResponse>(Error.Forbidden(
-                FinancialErrorCodes.FraudRefused,
-                "This payment cannot be taken right now. Contact support if you think that is wrong."));
+            return Result.Failure<PaymentIntentResponse>(screened.Error);
         }
 
         var account = await _identities.GetOrCreateAsync(
@@ -157,48 +169,6 @@ public sealed class CreatePaymentIntentCommandHandler
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(FinancialMapper.ToResponse(intent, facts.Symbol));
-    }
-
-    private async Task<FraudAssessment> AssessAsync(
-        Guid payerUserId,
-        Money amount,
-        PaymentMethodKind methodKind,
-        SubjectReference? subject,
-        CreatePaymentIntentCommand command,
-        CancellationToken cancellationToken)
-    {
-        var recent = await _intents.ListByPayerAsync(payerUserId, null, 50, cancellationToken);
-        var hourAgo = _clock.UtcNow.AddHours(-1);
-        var dayAgo = _clock.UtcNow.AddDays(-1);
-
-        var context = new FraudContext
-        {
-            PayerUserId = payerUserId,
-            Amount = amount,
-            MethodKind = methodKind,
-            Subject = subject,
-            CountryCode = command.CountryCode,
-            RecentAttemptCount = recent.Count(intent => intent.CreatedAt >= hourAgo),
-            RecentVolumeMinorUnits = recent
-                .Where(intent => intent.CapturedAt >= dayAgo)
-                .Sum(intent => intent.CapturedMinorUnits),
-            IsVerified = _authorization.Has(FinancialPermissions.PaymentsManage),
-            AsOf = _clock.UtcNow
-        };
-
-        var worst = FraudAssessment.Allow();
-
-        foreach (var assessor in _fraud)
-        {
-            var assessment = await assessor.AssessAsync(context, cancellationToken);
-
-            if (assessment.Decision > worst.Decision)
-            {
-                worst = assessment;
-            }
-        }
-
-        return worst;
     }
 
     /// <summary>

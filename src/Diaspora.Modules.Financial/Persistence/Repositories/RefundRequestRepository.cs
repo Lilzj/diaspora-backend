@@ -81,6 +81,44 @@ public sealed class RefundRequestRepository : IRefundRequestRepository
             .OrderBy(request => request.RequestedAt)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<RefundRequest>> ListOpenAgainstAsync(
+        Guid payeeUserId, CancellationToken cancellationToken = default)
+    {
+        var received = _dbContext.Set<PaymentIntent>()
+            .Where(intent => intent.PayeeOwnerId == payeeUserId
+                && intent.PayeeOwnerType == FinancialAccountType.Personal)
+            .Select(intent => intent.Id);
+
+        return await Requests
+            .AsNoTracking()
+            .Where(request => request.Status == RefundRequestStatus.Requested
+                && received.Contains(request.PaymentIntentId))
+            .OrderBy(request => request.RequestedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, RefundRequest>> FindLatestAsync(
+        IReadOnlyCollection<PaymentIntentId> paymentIntentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paymentIntentIds);
+
+        if (paymentIntentIds.Count == 0)
+        {
+            return new Dictionary<Guid, RefundRequest>();
+        }
+
+        var wanted = paymentIntentIds.ToList();
+
+        var requests = await Requests
+            .AsNoTracking()
+            .Where(request => wanted.Contains(request.PaymentIntentId))
+            .ToListAsync(cancellationToken);
+
+        return requests
+            .GroupBy(request => request.PaymentIntentId.Value)
+            .ToDictionary(group => group.Key, group => group.MaxBy(request => request.RequestedAt)!);
+    }
+
     public async Task<IReadOnlyList<RefundRequest>> ListByStatusAsync(
         RefundRequestStatus status, int take, CancellationToken cancellationToken = default) =>
         await Requests

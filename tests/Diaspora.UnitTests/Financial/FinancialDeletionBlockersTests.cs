@@ -28,6 +28,7 @@ public sealed class FinancialDeletionBlockersTests
     private readonly Guid _member = Guid.NewGuid();
     private readonly List<Wallet> _wallets = [];
     private readonly List<RefundRequest> _refunds = [];
+    private readonly List<RefundRequest> _askedBack = [];
     private readonly List<Campaign> _campaigns = [];
     private readonly Dictionary<DonationCauseId, DonationCause> _causes = [];
     private readonly HashSet<Guid> _runByNobodyElse = [];
@@ -72,6 +73,29 @@ public sealed class FinancialDeletionBlockersTests
         _wallets.Add(Holding(WalletType.Primary, held: 0));
 
         (await FindAsync()).Should().BeEmpty("credit that can only be spent here cannot be withdrawn");
+    }
+
+    /// <summary>Without the account there is no wallet to take the money from (1 Jan 2027).</summary>
+    [Fact]
+    public async Task Somebody_who_waits_for_money_that_the_member_was_paid_refuses_the_deletion()
+    {
+        var payment = PaymentIntentId.From(Guid.NewGuid());
+        _askedBack.Add(RefundRequest.Raise(
+            RefundRequestId.From(Guid.NewGuid()),
+            payment,
+            Guid.NewGuid(),
+            Money.FromAmount(12.50m, "GBP"),
+            RefundReason.NotDelivered,
+            "It never came.",
+            Now));
+
+        var blocker = (await FindAsync()).Should().ContainSingle().Subject;
+
+        blocker.Kind.Should().Be(AccountDeletionBlockerKind.PendingRefund);
+        blocker.SubjectId.Should().Be(payment.Value, "that is where they give it back");
+        blocker.Amount.Should().Be(12.50m);
+        blocker.Description.Should().Be(
+            "Somebody who paid you asks for 12.50 GBP back. Give it back, or wait until Diaspora has decided.");
     }
 
     [Fact]
@@ -171,6 +195,7 @@ public sealed class FinancialDeletionBlockersTests
 
         var refunds = Substitute.For<IRefundRequestRepository>();
         refunds.ListUnsettledForUserAsync(_member, Arg.Any<CancellationToken>()).Returns(_refunds.ToList());
+        refunds.ListOpenAgainstAsync(_member, Arg.Any<CancellationToken>()).Returns(_askedBack.ToList());
 
         var campaigns = Substitute.For<ICampaignRepository>();
         campaigns.SearchAsync(default!, default).ReturnsForAnyArgs(call => Search(call.ArgAt<CampaignFilter>(0)));

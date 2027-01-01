@@ -107,7 +107,7 @@ public sealed class MembershipPaymentTermsTests : MembershipPaymentBindingTestBa
     {
         await MemberAsync();
 
-        (await StartPaymentAsync(Guid.NewGuid(), 25m, subjectType: "MarketplaceListing"))
+        (await StartPaymentAsync(Guid.NewGuid(), 25m, subjectType: "Job"))
             .StatusCode.Should().Be(HttpStatusCode.OK);
     }
 

@@ -1,5 +1,6 @@
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.ValueObjects;
 
 namespace Diaspora.Modules.Financial.Domain.Payments;
 
@@ -64,11 +65,35 @@ public interface IPaymentIntentRepository
     /// Captured payments that no provider has confirmed as settled, older than a moment.
     /// <para>
     /// The reconciliation sweep's input from this side: what the platform believes it has and has
-    /// not yet had confirmed.
+    /// not yet had confirmed. Payments from a wallet are not among them. That money never was with
+    /// a provider.
     /// </para>
     /// </summary>
     Task<IReadOnlyList<PaymentIntent>> ListUnsettledAsync(
         DateTimeOffset capturedBefore, int take, CancellationToken cancellationToken = default);
+
+    /// <summary>What a member was paid by others, newest first, cursor-paged like the payer's list.</summary>
+    Task<IReadOnlyList<PaymentIntent>> ListReceivedAsync(
+        Guid payeeUserId,
+        DateTimeOffset? before,
+        IReadOnlyList<Guid> excludeIds,
+        int take,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The last direct payment that a member made for something, unless all of it went back.
+    /// </summary>
+    /// <param name="since">Leaves out payments from before this moment.</param>
+    Task<PaymentIntent?> FindStandingDirectPaymentAsync(
+        Guid payerUserId,
+        SubjectReference subject,
+        DateTimeOffset? since,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>How many direct payments for something stand: made, and not gone back in full.</summary>
+    /// <param name="since">Leaves out payments from before this moment.</param>
+    Task<int> CountStandingDirectPaymentsAsync(
+        SubjectReference subject, DateTimeOffset? since, CancellationToken cancellationToken = default);
 
     /// <summary>Intents past their expiry that nothing has closed. The sweep's input.</summary>
     Task<IReadOnlyList<PaymentIntent>> ListExpiredAsync(

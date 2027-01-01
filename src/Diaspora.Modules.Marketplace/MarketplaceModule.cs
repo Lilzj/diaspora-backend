@@ -130,6 +130,9 @@ public sealed class MarketplaceModule : IPlatformModule
         // Who may pay to promote something for sale, and when (1 Jan 2027).
         services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource, Infrastructure.Promotion.MarketplaceListingPromotionSource>();
 
+        // What a buyer pays a seller for something, and handing it over (1 Jan 2027).
+        services.AddScoped<Diaspora.Contracts.Financial.V1.Payments.IPayableSubjectSource, Infrastructure.Payments.MarketplaceListingPaymentSource>();
+
         // A member's erasure and their export (22 Dec 2026, PR 5b).
         services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
             Infrastructure.Privacy.MarketplaceDataErasureProvider>();

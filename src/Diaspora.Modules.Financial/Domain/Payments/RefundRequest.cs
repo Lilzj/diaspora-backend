@@ -66,7 +66,9 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
 
     public RefundReason Reason { get; private set; }
 
-    /// <summary>What the member said. Shown to whoever decides, and to nobody else.</summary>
+    /// <summary>
+    /// What the member said. Shown to whoever decides, which for a direct payment is first of all whoever was paid.
+    /// </summary>
     public string Note { get; private set; } = string.Empty;
 
     /// <summary>
@@ -151,7 +153,9 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
             requestedAt);
     }
 
-    /// <summary>A staff member agreed, and the provider has made the refund.</summary>
+    /// <summary>
+    /// The money has gone back: a staff member agreed, or whoever a direct payment went to gave it back themselves.
+    /// </summary>
     public void Approve(Guid decidedByUserId, string? decisionNote, DateTimeOffset now)
     {
         Require(RefundRequestStatus.Requested);

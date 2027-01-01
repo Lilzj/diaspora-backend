@@ -130,6 +130,12 @@ public sealed class ListingSoldEventHandler : DomainEventHandler<ListingSoldDoma
 
         foreach (var conversation in open)
         {
+            // Whoever bought it still has to agree with the seller on when and where they get it (1 Jan 2027).
+            if (conversation.BuyerUserId == domainEvent.BuyerUserId)
+            {
+                continue;
+            }
+
             conversation.Close(domainEvent.SoldAt);
 
             // Best-effort, and only where a provider ever claimed the reference. On a deployment

@@ -84,6 +84,12 @@ public sealed class FinancialOptions
     public bool EnableDeposits { get; set; }
 
     /// <summary>
+    /// Whether members may pay each other from their wallets. On by default, and here to close it at once should
+    /// something be wrong with it. Giving money back stays possible.
+    /// </summary>
+    public bool EnableDirectPayments { get; set; } = true;
+
+    /// <summary>
     /// Whether members may ask for a refund.
     /// <para>
     /// On by default: a request costs nothing and moves nothing, and a platform where the only way to

@@ -83,6 +83,27 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
     /// </summary>
     public PaymentPurpose Purpose { get; private set; } = PaymentPurpose.Purchase;
 
+    /// <summary>The account that a direct payment goes to. Set once, like <see cref="Purpose"/>, and null for the rest.</summary>
+    public FinancialAccountId? PayeeAccountId { get; private set; }
+
+    public Guid? PayeeOwnerId { get; private set; }
+
+    public FinancialAccountType? PayeeOwnerType { get; private set; }
+
+    /// <summary>Whoever a direct payment goes to, or null for any other payment.</summary>
+    public PaymentPayee? Payee =>
+        PayeeAccountId is { } accountId && PayeeOwnerId is { } ownerId && PayeeOwnerType is { } ownerType
+            ? new PaymentPayee(accountId, ownerId, ownerType)
+            : null;
+
+    /// <summary>Whether this is a payment from one member to another, and this is one of the two.</summary>
+    public bool IsBetween(Guid userId) =>
+        Purpose == PaymentPurpose.DirectPayment && (PayerUserId == userId || WentTo(userId));
+
+    /// <summary>Whether this is a direct payment to one member.</summary>
+    public bool WentTo(Guid userId) =>
+        PayeeOwnerType == FinancialAccountType.Personal && PayeeOwnerId == userId;
+
     /// <summary>What the payment is for. Never resolved here.</summary>
     public MonetizationSubjectType? SubjectType { get; private set; }
 
@@ -198,7 +219,8 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
         string? idempotencyKey = null,
         string? countryCode = null,
         int lifetimeHours = FinancialLimits.PaymentIntentLifetimeHours,
-        PaymentPurpose purpose = PaymentPurpose.Purchase)
+        PaymentPurpose purpose = PaymentPurpose.Purchase,
+        PaymentPayee? payee = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(accountId);
@@ -212,11 +234,27 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
                 FinancialErrorCodes.AmountInvalid);
         }
 
+        if ((purpose == PaymentPurpose.DirectPayment) != (payee is not null))
+        {
+            throw new DomainException(
+                "A direct payment goes to somebody, and no other payment does.",
+                FinancialErrorCodes.DirectPaymentPayeeInvalid);
+        }
+
+        if (payee?.AccountId == accountId)
+        {
+            throw new DomainException(
+                "Nobody pays themselves.", FinancialErrorCodes.DirectPaymentPayeeInvalid);
+        }
+
         var intent = new PaymentIntent(
             id, payerUserId, accountId, amount, methodKind, description.Trim(),
             createdAt, createdAt.AddHours(lifetimeHours))
         {
             Purpose = purpose,
+            PayeeAccountId = payee?.AccountId,
+            PayeeOwnerId = payee?.OwnerId,
+            PayeeOwnerType = payee?.OwnerType,
             SubjectType = subject?.SubjectType,
             SubjectId = subject?.SubjectId,
             IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey)
@@ -387,7 +425,10 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
             ExternalReference = Gateway?.ExternalReference,
             CountryCode = CountryCode,
             CapturedAt = now,
-            EndedBefore = endedBefore
+            EndedBefore = endedBefore,
+            Exponent = Exponent,
+            Payee = Payee,
+            Description = Description
         });
     }
 
@@ -654,7 +695,11 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
             SubjectType = Subject?.SubjectType,
             SubjectId = Subject?.SubjectId,
             IssuedAt = now,
-            PayeeUserId = payeeUserId
+            PayeeUserId = payeeUserId,
+            Purpose = Purpose,
+            Exponent = Exponent,
+            Description = Description,
+            IssuedByUserId = record.IssuedByUserId
         });
     }
 

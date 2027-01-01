@@ -32,10 +32,34 @@ internal static class FinancialConsumerConstants
     /// rather than to guess per currency from a table that would go stale. Recorded in the ledger.
     /// </para>
     /// </summary>
-    public static string Money(long minorUnits, string currency) =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"{minorUnits / 100m:0.00} {currency}");
+    public static string Money(long minorUnits, string currency) => Money(minorUnits, currency, exponent: 2);
+
+    /// <summary>The same for a contract that does say how many digits are behind the point (1 Jan 2027).</summary>
+    public static string Money(long minorUnits, string currency, int? exponent) =>
+        Write(minorUnits, currency, exponent, "F");
+
+    /// <summary>
+    /// A sum in the middle of words that a consumer writes. The template cannot group its digits, so they are grouped
+    /// here, as an English sentence has them.
+    /// </summary>
+    public static string MoneyInWords(long minorUnits, string currency, int? exponent) =>
+        Write(minorUnits, currency, exponent, "N");
+
+    private static string Write(long minorUnits, string currency, int? exponent, string format)
+    {
+        var digits = Math.Clamp(exponent ?? 2, 0, 4);
+        var units = 1m;
+
+        for (var digit = 0; digit < digits; digit++)
+        {
+            units *= 10m;
+        }
+
+        return string.Concat(
+            (minorUnits / units).ToString(format + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture),
+            " ",
+            currency);
+    }
 
     /// <summary>
     /// The first value that is actually a value.

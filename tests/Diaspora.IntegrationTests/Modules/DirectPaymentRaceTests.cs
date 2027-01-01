@@ -1,0 +1,234 @@
+using System.Net;
+using System.Text.Json;
+using Diaspora.Domain.Abstractions;
+using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Financial;
+using Diaspora.Modules.Financial.Application.Services;
+using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Wallets;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using static Diaspora.IntegrationTests.Common.ListingsTestDriver;
+
+namespace Diaspora.IntegrationTests.Modules;
+
+/// <summary>
+/// Members who pay each other at the same moment, against real Postgres (1 Jan 2027). See
+/// <see cref="PostgresRaceTests"/> for why SQLite cannot show this.
+/// <para>
+/// Each test says what must be true however the two requests fall: the money is where the answers say it is, nobody is
+/// told of an error of ours, and whoever came second can send the same request again and get a real answer.
+/// </para>
+/// </summary>
+[Collection(PostgresCollection.Name)]
+public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplicationFactory>
+{
+    private const int Rounds = 5;
+
+    private const string Direct = "/api/v1/financial/direct-payments";
+
+    private const string Item = "MarketplaceListing";
+
+    private const decimal Price = 7_500m;
+
+    /// <summary>The one refusal after which the app sends a payment again, with the same key.</summary>
+    private const string LostRace = "Platform.Resource.ConcurrencyConflict";
+
+    public DirectPaymentRaceTests(PostgresWebApplicationFactory factory) : base(factory)
+    {
+        factory.EnsureDatabaseCreated();
+    }
+
+    [PostgresFact]
+    public async Task The_last_one_is_sold_to_one_of_two()
+    {
+        var seller = await SellerAsync();
+        var (one, two) = (await MemberAsync(Price * Rounds), await MemberAsync(Price * Rounds));
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var item = await seller.ItemAsync($"Bicycle {round}");
+
+            var answers = await AtOnceAsync(
+                again => PayAsync(one, Item, item, Price, again), again => PayAsync(two, Item, item, Price, again));
+
+            answers.Count(answer => answer.IsPaid).Should().Be(1, "there was one (round {0})", round);
+            answers.Single(answer => !answer.IsPaid).Code.Should().Be(FinancialErrorCodes.DirectPaymentSubjectOver);
+            (await Factory.RupeesAsync(seller.Id)).Should().Be(Price * (round + 1));
+        }
+
+        (await Factory.RupeesAsync(one.Id) + await Factory.RupeesAsync(two.Id)).Should().Be(Price * Rounds);
+    }
+
+    [PostgresFact]
+    public async Task A_home_takes_the_deposit_of_one_of_two()
+    {
+        var landlord = await MemberAsync(0);
+        await landlord.LandlordAsync("Amara");
+        var (one, two) = (await MemberAsync(9_000m * Rounds), await MemberAsync(9_000m * Rounds));
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var home = await landlord.HomeAsync($"Two rooms {round}", deposit: 9_000m);
+
+            var answers = await AtOnceAsync(
+                again => PayAsync(one, "HousingListing", home, 9_000m, again),
+                again => PayAsync(two, "HousingListing", home, 9_000m, again));
+
+            answers.Count(answer => answer.IsPaid).Should().Be(1, "it has one place (round {0})", round);
+            (await Factory.RupeesAsync(landlord.Id)).Should().Be(9_000m * (round + 1));
+        }
+    }
+
+    /// <summary>A phone that sends it again before the first answer came.</summary>
+    [PostgresFact]
+    public async Task One_payment_sent_twice_at_once_is_made_once()
+    {
+        var seller = await SellerAsync();
+        var buyer = await MemberAsync(Price * Rounds * 2);
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var item = await seller.ItemAsync($"Bicycle {round}", quantity: 2);
+            var key = Guid.NewGuid();
+
+            var answers = await AtOnceAsync(
+                _ => PayAsync(buyer, Item, item, Price, key), _ => PayAsync(buyer, Item, item, Price, key));
+
+            answers.Should().OnlyContain(answer => answer.IsPaid, "both are told of the one payment (round {0})", round);
+            answers.Select(answer => answer.Payment).Distinct().Should().ContainSingle();
+            (await Factory.RupeesAsync(seller.Id)).Should().Be(Price * (round + 1));
+        }
+    }
+
+    /// <summary>Both payments want to open the wallet of a seller who never had one.</summary>
+    [PostgresFact]
+    public async Task Two_who_pay_somebody_for_the_first_time_both_pay()
+    {
+        for (var round = 0; round < Rounds; round++)
+        {
+            var seller = await SellerAsync();
+            var (bicycle, lamp) = (await seller.ItemAsync("Bicycle"), await seller.ItemAsync("Lamp"));
+            var (one, two) = (await MemberAsync(Price), await MemberAsync(Price));
+            (await WalletsInRupeesAsync(seller.Id)).Should().Be(0, "the first payment opens it");
+
+            var answers = await AtOnceAsync(
+                again => PayAsync(one, Item, bicycle, Price, again), again => PayAsync(two, Item, lamp, Price, again));
+
+            answers.Should().OnlyContain(answer => answer.IsPaid, "they pay for two things (round {0})", round);
+            (await Factory.RupeesAsync(seller.Id)).Should().Be(Price * 2);
+            (await WalletsInRupeesAsync(seller.Id)).Should().Be(1);
+        }
+    }
+
+    /// <summary>The seller gives it back at the moment staff decide that they must.</summary>
+    [PostgresFact]
+    public async Task What_the_seller_and_staff_both_give_back_goes_back_once()
+    {
+        var seller = await SellerAsync();
+        var staff = Factory.Person((await SignInAsRoleAsync("Admin")).Auth);
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var item = await seller.ItemAsync($"Bicycle {round}");
+            var buyer = await MemberAsync(Price);
+            var payment = (await ReadAsync(await PayAsync(buyer, Item, item, Price, Guid.NewGuid()))).Payment;
+            var request = (await DataAsync(await buyer.PostAsync(
+                $"/api/v1/financial/payment-intents/{payment}/refund-requests",
+                new { reason = "NotDelivered", note = "Nobody was at the door." }))).GetProperty("refundRequestId").GetGuid();
+            await Factory.MoveIntoWalletAsync(seller.Id, Price);
+
+            var answers = await Task.WhenAll(
+                seller.PostAsync($"{Direct}/{payment}/give-back", new { idempotencyKey = Guid.NewGuid() }),
+                staff.PostAsync(
+                    $"/api/v1/financial/operations/refund-requests/{request}/decide",
+                    new { approve = true, decisionNote = "It never came." }));
+
+            answers.Should().OnlyContain(
+                answer => answer.StatusCode == HttpStatusCode.OK || answer.StatusCode == HttpStatusCode.Conflict,
+                "a lost race is a refusal, never an error of ours (round {0})", round);
+            answers.Should().Contain(answer => answer.StatusCode == HttpStatusCode.OK);
+
+            (await Factory.RupeesAsync(buyer.Id)).Should().Be(Price, "it went back once (round {0})", round);
+            (await Factory.RupeesAsync(seller.Id)).Should().Be(Price * (round + 1));
+        }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────────────────────
+
+    private sealed record Answer(HttpStatusCode Status, string? Code, Guid? Payment)
+    {
+        public bool IsPaid => Status == HttpStatusCode.OK;
+    }
+
+    /// <summary>Sends both at once. What is refused only because the other was quicker is sent again, as the app does.</summary>
+    private static async Task<Answer[]> AtOnceAsync(params Func<Guid, Task<HttpResponseMessage>>[] requests)
+    {
+        return await Task.WhenAll(requests.Select(async send =>
+        {
+            var key = Guid.NewGuid();
+            var answer = await ReadAsync(await send(key));
+
+            if (answer.Code == LostRace)
+            {
+                answer = await ReadAsync(await send(key));
+            }
+
+            answer.Status.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+
+            return answer;
+        }));
+    }
+
+    private static async Task<Answer> ReadAsync(HttpResponseMessage response)
+    {
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+
+        return response.IsSuccessStatusCode
+            ? new Answer(response.StatusCode, null, body.GetProperty("data").GetProperty("paymentIntentId").GetGuid())
+            : new Answer(response.StatusCode, body.TryGetProperty("code", out var code) ? code.GetString() : null, null);
+    }
+
+    private static Task<HttpResponseMessage> PayAsync(
+        ListingPerson buyer, string subjectType, Guid subjectId, decimal amount, Guid key) =>
+        buyer.PostAsync(
+            Direct, new { subjectType, subjectId, amount, currency = "MUR", idempotencyKey = key.ToString("N") });
+
+    private async Task<ListingPerson> SellerAsync()
+    {
+        var seller = await MemberAsync(0);
+        await seller.SellerAsync("Amara");
+
+        return seller;
+    }
+
+    private async Task<ListingPerson> MemberAsync(decimal rupees)
+    {
+        // Not the suite's counter. See PostgresRaceTests.
+        var (_, auth) = await RegisterVerifiedMemberAsync($"+23480{Random.Shared.Next(10_000_000, 100_000_000)}");
+        await Factory.DrainOutboxAsync();
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var identities = scope.ServiceProvider.GetRequiredService<FinancialIdentityService>();
+
+            await identities.ActivateAsync(
+                await identities.GetOrCreateAsync(auth.User.Id, FinancialAccountType.Personal, "USD"));
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        }
+
+        if (rupees > 0)
+        {
+            await Factory.MoveIntoWalletAsync(auth.User.Id, rupees);
+        }
+
+        return Factory.Person(auth);
+    }
+
+    private Task<int> WalletsInRupeesAsync(Guid owner) =>
+        Factory.ReadAsync(db => db.Set<Wallet>().AsNoTracking()
+            .CountAsync(wallet => wallet.OwnerId == owner
+                && wallet.WalletType == WalletType.Primary && wallet.Currency == "MUR"));
+}

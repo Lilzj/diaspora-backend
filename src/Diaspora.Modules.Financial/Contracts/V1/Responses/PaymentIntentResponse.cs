@@ -31,14 +31,19 @@ public sealed record PaymentIntentResponse
     public required string MethodKind { get; init; }
 
     /// <summary>
-    /// <c>Purchase</c> or <c>Deposit</c> — where the money lands.
+    /// <c>Purchase</c>, <c>Deposit</c> or <c>DirectPayment</c> — where the money lands.
     /// <para>
     /// On the wire because a client rendering a payment has to know whether the member is paying the
-    /// platform or paying themselves, and inferring it from a description would be inferring it from
-    /// a string somebody will translate.
+    /// platform, themselves or another member, and inferring it from a description would be
+    /// inferring it from a string somebody will translate.
     /// </para>
     /// </summary>
     public required string Purpose { get; init; }
+
+    public required Guid PayerUserId { get; init; }
+
+    /// <summary>The member a direct payment went to. Null for any other payment.</summary>
+    public Guid? PayeeUserId { get; init; }
 
     public required string Description { get; init; }
 

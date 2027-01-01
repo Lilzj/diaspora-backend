@@ -127,6 +127,9 @@ public sealed class HousingModule : IPlatformModule
         // Who may pay to promote a home, and when (1 Jan 2027).
         services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource, Infrastructure.Promotion.HousingListingPromotionSource>();
 
+        // The deposit that a tenant pays a landlord for a home (1 Jan 2027).
+        services.AddScoped<Diaspora.Contracts.Financial.V1.Payments.IPayableSubjectSource, Infrastructure.Payments.HousingListingPaymentSource>();
+
         // A member's erasure and their export (22 Dec 2026, PR 5b).
         services.AddScoped<Platform.Operations.Privacy.IDataErasureProvider,
             Infrastructure.Privacy.HousingDataErasureProvider>();

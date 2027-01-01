@@ -40,4 +40,19 @@ public sealed record RefundIssuedIntegrationEvent : IntegrationEvent
     /// </para>
     /// </summary>
     public Guid? PayeeUserId { get; init; }
+
+    /// <summary>
+    /// What the payment had been: <c>Purchase</c>, <c>Deposit</c> or <c>DirectPayment</c> (1 Jan 2027). Appended, like
+    /// the rest below, and null in an event from before.
+    /// </summary>
+    public string? Purpose { get; init; }
+
+    /// <summary>What had been paid for, as it reads on a statement.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>Whether whoever was paid gave it back themselves, and so knows about it.</summary>
+    public bool IsGivenBackByPayee { get; init; }
+
+    /// <summary>How many digits of the amount are behind the point. Null in an event from before, which meant two.</summary>
+    public int? Exponent { get; init; }
 }

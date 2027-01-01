@@ -23735,6 +23735,230 @@
         ]
       }
     },
+    "/api/v1/financial/direct-payments/quote": {
+      "get": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "What something costs, and whether the caller can pay for it from their wallet.",
+        "operationId": "GetDirectPaymentQuote",
+        "parameters": [
+          {
+            "name": "subjectType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subjectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfDirectPaymentQuoteResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/financial/direct-payments": {
+      "post": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "Pays another member for something, from the caller's wallet into theirs.",
+        "operationId": "PayDirectly",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayDirectlyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfPaymentIntentResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/financial/direct-payments/received": {
+      "get": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "What other members paid the caller. Cursor-paged.",
+        "operationId": "GetReceivedPayments",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "excludeIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfIReadOnlyListOfDirectPaymentResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/financial/direct-payments/{paymentIntentId}": {
+      "get": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "One payment between two members, for either of them.",
+        "operationId": "GetDirectPayment",
+        "parameters": [
+          {
+            "name": "paymentIntentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfDirectPaymentResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/financial/direct-payments/{paymentIntentId}/give-back": {
+      "post": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "Gives back what another member paid the caller, in whole or in part.",
+        "operationId": "GiveBackPayment",
+        "parameters": [
+          {
+            "name": "paymentIntentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GiveBackPaymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfPaymentIntentResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/financial/catalog": {
       "get": {
         "tags": [
@@ -59201,6 +59425,50 @@
           }
         }
       },
+      "ApiResponseOfDirectPaymentQuoteResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DirectPaymentQuoteResponse"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
+      "ApiResponseOfDirectPaymentResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DirectPaymentResponse"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
       "ApiResponseOfDistanceResponse": {
         "required": [
           "data",
@@ -61624,6 +61892,27 @@
             ],
             "items": {
               "$ref": "#/components/schemas/DeviceResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
+      "ApiResponseOfIReadOnlyListOfDirectPaymentResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DirectPaymentResponse"
             }
           },
           "meta": {
@@ -87006,6 +87295,118 @@
           }
         }
       },
+      "DirectPaymentQuoteResponse": {
+        "required": [
+          "subjectType",
+          "subjectId",
+          "description",
+          "payeeUserId",
+          "canPay"
+        ],
+        "type": "object",
+        "properties": {
+          "subjectType": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string"
+          },
+          "payeeUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Financial.MoneyResponse"
+              }
+            ]
+          },
+          "balance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Financial.MoneyResponse"
+              }
+            ]
+          },
+          "shortfall": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Financial.MoneyResponse"
+              }
+            ]
+          },
+          "canPay": {
+            "type": "boolean"
+          },
+          "refusalCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refusalMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "payment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaymentIntentResponse"
+              }
+            ]
+          }
+        }
+      },
+      "DirectPaymentResponse": {
+        "required": [
+          "payment"
+        ],
+        "type": "object",
+        "properties": {
+          "payment": {
+            "$ref": "#/components/schemas/PaymentIntentResponse"
+          },
+          "otherParty": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaymentPartyResponse"
+              }
+            ]
+          },
+          "refundRequest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RefundRequestResponse"
+              }
+            ]
+          }
+        }
+      },
       "DisableAccountRequest": {
         "required": [
           "reasonCode",
@@ -91273,6 +91674,33 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "GiveBackPaymentRequest": {
+        "required": [
+          "idempotencyKey"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -109222,6 +109650,39 @@
           }
         }
       },
+      "PayDirectlyRequest": {
+        "required": [
+          "subjectType",
+          "subjectId",
+          "amount",
+          "currency",
+          "idempotencyKey"
+        ],
+        "type": "object",
+        "properties": {
+          "subjectType": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          }
+        }
+      },
       "PaymentIntentResponse": {
         "required": [
           "paymentIntentId",
@@ -109232,6 +109693,7 @@
           "refundableRemaining",
           "methodKind",
           "purpose",
+          "payerUserId",
           "description",
           "attemptCount",
           "refunds",
@@ -109264,6 +109726,17 @@
           },
           "purpose": {
             "type": "string"
+          },
+          "payerUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payeeUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           },
           "description": {
             "type": "string"
@@ -109340,6 +109813,26 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PaymentPartyResponse": {
+        "required": [
+          "userId",
+          "name",
+          "isErased"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isErased": {
+            "type": "boolean"
           }
         }
       },
@@ -124227,6 +124720,12 @@
           "amount": {
             "$ref": "#/components/schemas/Financial.MoneyResponse"
           },
+          "direction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "description": {
             "type": "string"
           },
@@ -124240,6 +124739,13 @@
             ]
           },
           "subjectId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "paymentIntentId": {
             "type": [
               "null",
               "string"

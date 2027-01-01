@@ -63,7 +63,7 @@ public sealed class UndeliveredPayments
 
         _requests.Add(request);
 
-        await _relay.PublishAsync(request, isDecision: false, cancellationToken);
+        await _relay.PublishAsync(request, isDecision: false, cancellationToken: cancellationToken);
 
         return true;
     }

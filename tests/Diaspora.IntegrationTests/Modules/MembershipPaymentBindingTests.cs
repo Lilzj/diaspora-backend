@@ -425,8 +425,8 @@ public sealed class MembershipPaymentBindingTests
 
         var membership = await ApprovedMembershipAsync();
 
-        // A perfectly good captured payment — for a marketplace listing.
-        var intent = await CreateIntentAsync(Guid.NewGuid(), 25m, subjectType: "MarketplaceListing");
+        // A perfectly good captured payment — for a job.
+        var intent = await CreateIntentAsync(Guid.NewGuid(), 25m, subjectType: "Job");
 
         await AuthorizePaymentAsync(intent);
         await CapturePaymentAsync(intent);

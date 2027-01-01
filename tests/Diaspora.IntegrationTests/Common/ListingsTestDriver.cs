@@ -104,7 +104,8 @@ public static class ListingsTestDriver
         int units = 1,
         bool viewingFirst = false,
         string street = "14 Avenue des Capucines",
-        double latitude = -20.2653)
+        double latitude = -20.2653,
+        decimal? deposit = null)
     {
         ArgumentNullException.ThrowIfNull(landlord);
 
@@ -117,6 +118,7 @@ public static class ListingsTestDriver
             rentAmount = 15_000m,
             currencyCode = "MUR",
             rentPeriod = "PerMonth",
+            depositAmount = deposit,
             bedrooms = 2,
             bathrooms = 1m,
             totalUnits = units,

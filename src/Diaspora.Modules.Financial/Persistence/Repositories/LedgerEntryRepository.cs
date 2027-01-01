@@ -114,6 +114,27 @@ public sealed class LedgerEntryRepository : ILedgerEntryRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<LedgerEntry>> ListByTransactionsAsync(
+        IReadOnlyCollection<TransactionId> transactionIds,
+        IReadOnlyCollection<WalletId> walletIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transactionIds);
+        ArgumentNullException.ThrowIfNull(walletIds);
+
+        if (transactionIds.Count == 0 || walletIds.Count == 0)
+        {
+            return [];
+        }
+
+        var transactions = transactionIds.ToList();
+        var wallets = walletIds.ToList();
+
+        return await Entries
+            .Where(entry => transactions.Contains(entry.TransactionId) && wallets.Contains(entry.WalletId))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<long> CountForWalletAsync(
         WalletId walletId, CancellationToken cancellationToken = default)
     {

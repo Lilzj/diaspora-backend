@@ -1,5 +1,6 @@
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.SharedKernel.Primitives;
 
 namespace Diaspora.Modules.Financial.Domain.Events;
@@ -52,4 +53,13 @@ public sealed record PaymentCapturedDomainEvent : DomainEvent
     /// waiting for it any more.
     /// </summary>
     public bool EndedBefore { get; init; }
+
+    /// <summary>How many digits of the amount are behind the point.</summary>
+    public int Exponent { get; init; } = ValueObjects.Money.DefaultExponent;
+
+    /// <summary>Whoever a direct payment went to. Null for any other.</summary>
+    public PaymentPayee? Payee { get; init; }
+
+    /// <summary>What was paid for, as it reads on a statement.</summary>
+    public string? Description { get; init; }
 }

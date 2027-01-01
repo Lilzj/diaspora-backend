@@ -8,7 +8,7 @@ using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.Payments;
 
-/// <summary>Reads one payment.</summary>
+/// <summary>Reads one payment, for whoever made it, whoever it went to and staff.</summary>
 public sealed class GetPaymentIntentQueryHandler
     : IQueryHandler<GetPaymentIntentQuery, PaymentIntentResponse>
 {
@@ -43,6 +43,7 @@ public sealed class GetPaymentIntentQueryHandler
 
         if (intent is null
             || (intent.PayerUserId != caller.Value
+                && !intent.WentTo(caller.Value)
                 && !_authorization.Has(FinancialPermissions.PaymentsManageAny)))
         {
             return Result.Failure<PaymentIntentResponse>(Error.NotFound(
@@ -51,6 +52,8 @@ public sealed class GetPaymentIntentQueryHandler
 
         var symbol = await _currencies.SymbolAsync(intent.Currency, cancellationToken);
 
-        return Result.Success(FinancialMapper.ToResponse(intent, symbol));
+        return Result.Success(intent.WentTo(caller.Value)
+            ? FinancialMapper.ToPayeeResponse(intent, symbol)
+            : FinancialMapper.ToResponse(intent, symbol));
     }
 }

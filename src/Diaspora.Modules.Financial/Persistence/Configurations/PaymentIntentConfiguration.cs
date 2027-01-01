@@ -63,6 +63,13 @@ public sealed class PaymentIntentConfiguration : IEntityTypeConfiguration<Paymen
             .HasMaxLength(FinancialPersistenceConstants.EnumLength)
             .IsRequired();
 
+        builder.Property(intent => intent.PayeeAccountId)
+            .HasConversion(FinancialValueConverters.Id<FinancialAccountId>());
+
+        builder.Property(intent => intent.PayeeOwnerType)
+            .HasConversion<string>()
+            .HasMaxLength(FinancialPersistenceConstants.EnumLength);
+
         builder.Property(intent => intent.SubjectType)
             .HasConversion<string>()
             .HasMaxLength(FinancialPersistenceConstants.EnumLength);
@@ -156,6 +163,13 @@ public sealed class PaymentIntentConfiguration : IEntityTypeConfiguration<Paymen
         builder.HasIndex(intent => new { intent.PayerUserId, intent.CreatedAt })
             .HasDatabaseName("ix_financial_payment_intents_payer");
 
+        // What a member was paid, and what was paid for one thing. Both are asked for on a page that somebody opens.
+        builder.HasIndex(intent => new { intent.PayeeOwnerId, intent.CreatedAt })
+            .HasDatabaseName("ix_financial_payment_intents_payee");
+
+        builder.HasIndex(intent => new { intent.SubjectType, intent.SubjectId })
+            .HasDatabaseName("ix_financial_payment_intents_subject");
+
         builder.HasIndex(intent => new { intent.Status, intent.ExpiresAt })
             .HasDatabaseName("ix_financial_payment_intents_expiry");
 
@@ -167,6 +181,7 @@ public sealed class PaymentIntentConfiguration : IEntityTypeConfiguration<Paymen
         builder.Ignore(intent => intent.RefundUnderWay);
         builder.Ignore(intent => intent.Subject);
         builder.Ignore(intent => intent.Gateway);
+        builder.Ignore(intent => intent.Payee);
         builder.Ignore(intent => intent.IsTerminal);
     }
 }
