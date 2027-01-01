@@ -5,7 +5,6 @@ using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
-using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.Payments;
@@ -15,22 +14,22 @@ public sealed class CancelPaymentCommandHandler
     : ICommandHandler<CancelPaymentCommand, PaymentIntentResponse>
 {
     private readonly IPaymentIntentRepository _intents;
+    private readonly PaymentProcessor _processor;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
-    private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
 
     public CancelPaymentCommandHandler(
         IPaymentIntentRepository intents,
+        PaymentProcessor processor,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
-        IClock clock,
         IUnitOfWork unitOfWork)
     {
         _intents = intents;
+        _processor = processor;
         _authorization = authorization;
         _currencies = currencies;
-        _clock = clock;
         _unitOfWork = unitOfWork;
     }
 
@@ -57,19 +56,15 @@ public sealed class CancelPaymentCommandHandler
                 FinancialErrorCodes.PaymentIntentNotFound, "That payment does not exist."));
         }
 
-        try
-        {
-            intent.Cancel(_clock.UtcNow);
-        }
-        catch (DomainException exception)
-        {
-            return Result.Failure<PaymentIntentResponse>(
-                Error.Conflict(exception.Code, exception.Message));
-        }
+        var stopped = await _processor.StopAsync(intent, cancellationToken);
 
-        _intents.Update(intent);
-
+        // Also when it was not stopped: the provider may have said that it has the money.
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (stopped.IsFailure)
+        {
+            return Result.Failure<PaymentIntentResponse>(stopped.Error);
+        }
 
         var symbol = await _currencies.SymbolAsync(intent.Currency, cancellationToken);
 

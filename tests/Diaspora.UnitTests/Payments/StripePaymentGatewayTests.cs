@@ -120,23 +120,25 @@ public class StripePaymentGatewayTests
 
     // ── Idempotency ──────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Stripe replays the first response it saw for a key, also when that was an error of its own. So only what could
+    /// happen twice has one: a page, and a refund, which is tried below. What is held can be taken or let go of once.
+    /// </summary>
     [Fact]
-    public async Task Authorise_and_capture_never_share_an_idempotency_key()
+    public async Task Only_what_could_happen_twice_carries_a_key()
     {
-        // The defect this prevents: Stripe replays the first response it saw for a key, so a capture
-        // sent under the authorisation's key returns the authorisation's body — which reads as a
-        // success while capturing nothing at all.
-        var request = Request();
+        var opening = StripeStub.Checkout();
+        var taking = StripeStub.Always(Intent("succeeded"));
+        var lettingGo = StripeStub.Always(Intent("canceled"));
+        var closing = StripeStub.Always("""{"id":"cs_test_1","status":"open"}""");
 
-        var authorize = StripeStub.Checkout();
-        await Gateway(authorize).AuthorizeAsync(request);
+        await Gateway(opening).AuthorizeAsync(Request());
+        await Gateway(taking).CaptureAsync(Request() with { ExternalReference = "pi_123" });
+        await Gateway(lettingGo).CancelAsync(Request() with { ExternalReference = "pi_123" });
+        await Gateway(closing).CancelAsync(Request() with { ExternalReference = "cs_test_1" });
 
-        var capture = StripeStub.CompletedSessionThen(Intent("succeeded"));
-        await Gateway(capture).CaptureAsync(request with { ExternalReference = "cs_test_1" });
-
-        authorize.IdempotencyKey.Should().NotBeNullOrWhiteSpace();
-        capture.IdempotencyKey.Should().NotBeNullOrWhiteSpace();
-        capture.IdempotencyKey.Should().NotBe(authorize.IdempotencyKey);
+        opening.IdempotencyKey.Should().NotBeNullOrWhiteSpace();
+        new[] { taking, lettingGo, closing }.Should().OnlyContain(stripe => stripe.Writes == 1 && stripe.IdempotencyKey == null);
     }
 
     [Fact]
@@ -230,6 +232,102 @@ public class StripePaymentGatewayTests
 
         handler.LastPath.Should().Be("/v1/payment_intents/pi_123/cancel");
         result.Succeeded.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Stripe does not cancel the intent under a page that somebody can still pay on, and a declined card leaves one
+    /// there. So the page is closed instead.
+    /// </summary>
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"pi_declined\"")]
+    public async Task Cancelling_closes_a_page_that_is_still_open(string under)
+    {
+        var handler = new StripeStub((_, call) => (HttpStatusCode.OK, call == 0
+            ? $$"""{"id":"cs_test_1","status":"open","payment_intent":{{under}}}"""
+            : """{"id":"cs_test_1","status":"expired"}"""));
+
+        var result = await Gateway(handler).CancelAsync(Request() with { ExternalReference = "cs_test_1" });
+
+        handler.Paths.Should().Equal("/v1/checkout/sessions/cs_test_1", "/v1/checkout/sessions/cs_test_1/expire");
+        result.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task There_is_nothing_to_cancel_once_a_page_has_run_out()
+    {
+        var handler = StripeStub.Always("""{"id":"cs_test_1","status":"expired","payment_intent":null}""");
+
+        var result = await Gateway(handler).CancelAsync(Request() with { ExternalReference = "cs_test_1" });
+
+        result.Outcome.Should().Be(GatewayOutcome.Declined);
+        handler.Writes.Should().Be(0);
+    }
+
+    // ── Where the money is ───────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("succeeded", MoneyStanding.Taken)]
+    [InlineData("requires_capture", MoneyStanding.Held)]
+    [InlineData("canceled", MoneyStanding.WithPayer)]
+    [InlineData("requires_payment_method", MoneyStanding.WithPayer)]
+    [InlineData("requires_confirmation", MoneyStanding.WithPayer)]
+    [InlineData("requires_action", MoneyStanding.WithPayer)]
+    [InlineData("processing", MoneyStanding.Unknown)]
+    [InlineData("a_new_word", MoneyStanding.Unknown)]
+    public async Task It_says_where_the_money_is_and_changes_nothing(string status, MoneyStanding money)
+    {
+        var handler = StripeStub.Always(
+            $$"""{"id":"pi_123","status":"{{status}}","amount":1000,"amount_received":400}""");
+
+        var standing = await Gateway(handler).FindMoneyAsync(Request() with { ExternalReference = "pi_123" });
+
+        standing.Should().Be(new PaymentStanding(money, money is MoneyStanding.Taken ? 400 : null));
+        handler.Paths.Should().Equal("/v1/payment_intents/pi_123");
+        handler.Writes.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("null", MoneyStanding.WithPayer)]
+    [InlineData("\"pi_123\"", MoneyStanding.Held)]
+    public async Task It_finds_the_money_by_the_page_too(string under, MoneyStanding money)
+    {
+        var handler = new StripeStub((_, call) => (HttpStatusCode.OK, call == 0
+            ? $$"""{"id":"cs_test_1","payment_intent":{{under}}}"""
+            : Intent("requires_capture")));
+
+        var standing = await Gateway(handler).FindMoneyAsync(Request() with { ExternalReference = "cs_test_1" });
+
+        standing.Money.Should().Be(money);
+    }
+
+    /// <summary>A refusal to say is no answer either. Somebody would be told that their money is back.</summary>
+    [Theory]
+    [InlineData("pi_123", HttpStatusCode.NotFound)]
+    [InlineData("pi_123", HttpStatusCode.Unauthorized)]
+    [InlineData("pi_123", HttpStatusCode.InternalServerError)]
+    [InlineData("cs_test_1", HttpStatusCode.NotFound)]
+    [InlineData("cs_test_1", HttpStatusCode.InternalServerError)]
+    public async Task Nobody_can_tell_where_the_money_is_when_stripe_does_not_say(string reference, HttpStatusCode status)
+    {
+        var handler = new StripeStub((_, _) => (status, """{"error":{"message":"No."}}"""));
+
+        var standing = await Gateway(handler).FindMoneyAsync(Request() with { ExternalReference = reference });
+
+        standing.Should().Be(PaymentStanding.Unknown);
+    }
+
+    [Fact]
+    public async Task Nobody_can_tell_where_the_money_is_when_stripe_cannot_be_reached_or_there_is_no_reference()
+    {
+        var unreachable = new StripeStub((_, _) => (HttpStatusCode.OK, "{}")) { Throw = new HttpRequestException("down") };
+        var unasked = StripeStub.Always(Intent("succeeded"));
+
+        (await Gateway(unreachable).FindMoneyAsync(Request() with { ExternalReference = "pi_123" }))
+            .Should().Be(PaymentStanding.Unknown);
+        (await Gateway(unasked).FindMoneyAsync(Request())).Should().Be(PaymentStanding.Unknown);
+
+        unasked.Called.Should().BeFalse();
     }
 
     [Fact]
@@ -551,6 +649,9 @@ public class StripePaymentGatewayTests
 
         public string? IdempotencyKey { get; private set; }
 
+        /// <summary>How many requests asked Stripe to do something, and not only to say something.</summary>
+        public int Writes { get; private set; }
+
         /// <summary>The form of the LAST request, which is the one that acted.</summary>
         public Dictionary<string, string> Form { get; } = new(StringComparer.Ordinal);
 
@@ -578,6 +679,7 @@ public class StripePaymentGatewayTests
 
             var call = _calls++;
             Paths.Add(request.RequestUri?.AbsolutePath ?? string.Empty);
+            Writes += request.Method == HttpMethod.Get ? 0 : 1;
             LastQuery = request.RequestUri?.Query;
 
             if (request.Headers.TryGetValues("Idempotency-Key", out var key))

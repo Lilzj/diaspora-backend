@@ -103,6 +103,13 @@ public sealed class SimulatedPaymentGateway : IPaymentGateway
             Reference(request, "ref"), "refunded"));
     }
 
+    /// <summary>
+    /// It keeps no books, so there is nothing it could look up. Nobody has to ask it: it lets go whenever it is told to.
+    /// </summary>
+    public Task<PaymentStanding> FindMoneyAsync(
+        PaymentGatewayRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(PaymentStanding.Unknown);
+
     private PaymentGatewayResult Simulate(PaymentGatewayRequest request, string operation)
     {
         ArgumentNullException.ThrowIfNull(request);

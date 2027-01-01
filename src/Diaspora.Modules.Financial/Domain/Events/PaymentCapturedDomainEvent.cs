@@ -46,4 +46,10 @@ public sealed record PaymentCapturedDomainEvent : DomainEvent
     public string? CountryCode { get; init; }
 
     public required DateTimeOffset CapturedAt { get; init; }
+
+    /// <summary>
+    /// Whether the payment had failed, been stopped or run out before its money came. Whatever it was for may not be
+    /// waiting for it any more.
+    /// </summary>
+    public bool EndedBefore { get; init; }
 }

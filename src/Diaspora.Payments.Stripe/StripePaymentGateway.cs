@@ -28,10 +28,15 @@ namespace Diaspora.Payments.Stripe;
 /// does not by itself mean money moved.
 /// </para>
 /// <para>
-/// <b>Every operation carries its own idempotency key, and they must never be the same one.</b>
-/// Stripe replays the first response it saw for a key. Authorising and capturing the same intent
-/// under one key would make the capture return the <em>authorisation's</em> body, which reads as a
-/// success and captures nothing. The key is therefore the payment plus the operation.
+/// <b>What could happen twice carries an idempotency key of its own</b>: opening a page, and a refund.
+/// Stripe replays the first response it saw for a key. Two operations under one key would make the
+/// second return the <em>first</em> one's body, which reads as a success and does nothing. The key is
+/// therefore the payment plus the operation.
+/// </para>
+/// <para>
+/// <b>Taking what is held, letting go of it and closing a page carry none</b> (1 Jan 2027). Stripe's own
+/// state keeps each of them from happening twice, and under a key it would repeat an error of its own
+/// for a day, so that trying again could not help.
 /// </para>
 /// <para>
 /// <b>An unknown answer is retryable here, unlike a payout.</b> A transfer that may have been
@@ -50,6 +55,9 @@ public sealed class StripePaymentGateway : IPaymentGateway
 
     /// <summary>As many as Stripe gives at a time.</summary>
     private const int RefundsPerPage = 100;
+
+    /// <summary>A page that was opened and that nobody has paid on.</summary>
+    private const string NotCompleted = "stripe.checkout_not_completed";
 
     private static readonly HashSet<PaymentMethodKind> Methods = [PaymentMethodKind.Card];
 
@@ -204,7 +212,7 @@ public sealed class StripePaymentGateway : IPaymentGateway
         var attempt = await SendAsync(
             $"{settings.ApiBase.TrimEnd('/')}/v1/payment_intents/{Uri.EscapeDataString(intentId!)}/capture",
             form,
-            IdempotencyKey(request, "capture"),
+            idempotencyKey: null,
             settings,
             request.PaymentIntentId,
             "capture",
@@ -213,6 +221,10 @@ public sealed class StripePaymentGateway : IPaymentGateway
         return attempt.Failure ?? Interpret(attempt.Payload!, request.PaymentIntentId);
     }
 
+    /// <summary>
+    /// Closes the page while somebody can still pay on it, and lets go of the money after that. Stripe does not cancel
+    /// the Payment Intent of a page that is open.
+    /// </summary>
     public async Task<PaymentGatewayResult> CancelAsync(
         PaymentGatewayRequest request, CancellationToken cancellationToken = default)
     {
@@ -226,8 +238,22 @@ public sealed class StripePaymentGateway : IPaymentGateway
             return missing;
         }
 
-        var (intentId, unresolved) = await ResolveIntentAsync(
+        var (intentId, unresolved, isOpen) = await ResolveAsync(
             stored!, settings, request.PaymentIntentId, cancellationToken).ConfigureAwait(false);
+
+        if (isOpen)
+        {
+            var closing = await SendAsync(
+                $"{settings.ApiBase.TrimEnd('/')}/v1/checkout/sessions/{Uri.EscapeDataString(stored!)}/expire",
+                [],
+                idempotencyKey: null,
+                settings,
+                request.PaymentIntentId,
+                "close the page of",
+                cancellationToken).ConfigureAwait(false);
+
+            return closing.Failure ?? PaymentGatewayResult.Success(stored!, "expired");
+        }
 
         if (unresolved is not null)
         {
@@ -237,7 +263,7 @@ public sealed class StripePaymentGateway : IPaymentGateway
         var attempt = await SendAsync(
             $"{settings.ApiBase.TrimEnd('/')}/v1/payment_intents/{Uri.EscapeDataString(intentId!)}/cancel",
             [],
-            IdempotencyKey(request, "cancel"),
+            idempotencyKey: null,
             settings,
             request.PaymentIntentId,
             "cancel",
@@ -306,6 +332,48 @@ public sealed class StripePaymentGateway : IPaymentGateway
 
         return attempt.Failure ?? InterpretRefund(attempt.Payload!, request.PaymentIntentId);
     }
+
+    public async Task<PaymentStanding> FindMoneyAsync(
+        PaymentGatewayRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var settings = Settings();
+        var stored = RequireExternalReference(request, out var missing);
+
+        if (missing is not null)
+        {
+            return PaymentStanding.Unknown;
+        }
+
+        var (intentId, unresolved) = await ResolveIntentAsync(
+            stored!, settings, request.PaymentIntentId, cancellationToken).ConfigureAwait(false);
+
+        if (unresolved is not null)
+        {
+            return unresolved.FailureCode == NotCompleted ? PaymentStanding.WithPayer : PaymentStanding.Unknown;
+        }
+
+        var attempt = await ReadAsync(
+            $"{settings.ApiBase.TrimEnd('/')}/v1/payment_intents/{Uri.EscapeDataString(intentId!)}",
+            settings,
+            request.PaymentIntentId,
+            cancellationToken).ConfigureAwait(false);
+
+        return attempt.Payload is { } found ? StandingOf(found) : PaymentStanding.Unknown;
+    }
+
+    /// <summary>
+    /// Where the money is by the state of Stripe's Payment Intent. One that is still <c>processing</c> can go either way.
+    /// </summary>
+    private static PaymentStanding StandingOf(string payload) => ReadString(payload, "status") switch
+    {
+        "succeeded" => new PaymentStanding(MoneyStanding.Taken, ReadNumber(payload, "amount_received")),
+        "requires_capture" => new PaymentStanding(MoneyStanding.Held),
+        "canceled" or "requires_payment_method" or "requires_confirmation" or "requires_action" =>
+            PaymentStanding.WithPayer,
+        _ => PaymentStanding.Unknown
+    };
 
     /// <summary>
     /// Turns a refund's body into the platform's vocabulary.
@@ -465,7 +533,7 @@ public sealed class StripePaymentGateway : IPaymentGateway
     private async Task<Attempt> SendAsync(
         string url,
         IReadOnlyCollection<KeyValuePair<string, string>> form,
-        string idempotencyKey,
+        string? idempotencyKey,
         StripeOptions settings,
         Guid paymentIntentId,
         string operation,
@@ -477,7 +545,11 @@ public sealed class StripePaymentGateway : IPaymentGateway
         };
 
         StripeSettlementProvider.Authorize(request, settings);
-        request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+        }
 
         HttpResponseMessage response;
 
@@ -490,8 +562,7 @@ public sealed class StripePaymentGateway : IPaymentGateway
         {
             _logger.LogWarning(
                 exception,
-                "Stripe could not be reached to {Operation} payment {PaymentIntentId}. The same "
-                + "idempotency key makes a retry safe.",
+                "Stripe could not be reached to {Operation} payment {PaymentIntentId}. Asking again is safe.",
                 operation,
                 paymentIntentId);
 
@@ -514,7 +585,7 @@ public sealed class StripePaymentGateway : IPaymentGateway
             {
                 _logger.LogWarning(
                     "Stripe answered {Status} to {Operation} for payment {PaymentIntentId}: {Detail}. "
-                    + "Retrying under the same idempotency key replays rather than charges twice.",
+                    + "Asking again is safe.",
                     (int)response.StatusCode,
                     operation,
                     paymentIntentId,
@@ -576,9 +647,22 @@ public sealed class StripePaymentGateway : IPaymentGateway
         Guid paymentIntentId,
         CancellationToken cancellationToken)
     {
+        var (intentId, failure, _) = await ResolveAsync(
+            reference, settings, paymentIntentId, cancellationToken).ConfigureAwait(false);
+
+        return (intentId, failure);
+    }
+
+    /// <summary>The same, and whether somebody can still pay on the page. Then it can have a declined card under it.</summary>
+    private async Task<(string? IntentId, PaymentGatewayResult? Failure, bool IsOpen)> ResolveAsync(
+        string reference,
+        StripeOptions settings,
+        Guid paymentIntentId,
+        CancellationToken cancellationToken)
+    {
         if (!reference.StartsWith("cs_", StringComparison.Ordinal))
         {
-            return (reference, null);
+            return (reference, null, false);
         }
 
         var attempt = await ReadAsync(
@@ -589,9 +673,10 @@ public sealed class StripePaymentGateway : IPaymentGateway
 
         if (attempt.Failure is not null)
         {
-            return (null, attempt.Failure);
+            return (null, attempt.Failure, false);
         }
 
+        var isOpen = ReadString(attempt.Payload!, "status") == "open";
         var intentId = ReadString(attempt.Payload!, "payment_intent");
 
         if (string.IsNullOrWhiteSpace(intentId))
@@ -599,11 +684,11 @@ public sealed class StripePaymentGateway : IPaymentGateway
             // The member has not completed Checkout, so there is nothing to capture, cancel or
             // refund. A refusal with a reason, not an error.
             return (null, PaymentGatewayResult.Declined(
-                "stripe.checkout_not_completed",
-                "The member has not completed the Stripe Checkout for that payment."));
+                NotCompleted,
+                "The member has not completed the Stripe Checkout for that payment."), isOpen);
         }
 
-        return (intentId, null);
+        return (intentId, null, isOpen);
     }
 
     /// <summary>Reads something that Stripe has. Nothing is changed there, so it needs no key.</summary>
@@ -709,6 +794,24 @@ public sealed class StripePaymentGateway : IPaymentGateway
             return document.RootElement.TryGetProperty(property, out var value)
                 && value.ValueKind is JsonValueKind.String
                     ? value.GetString()
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static long? ReadNumber(string payload, string property)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+
+            return document.RootElement.TryGetProperty(property, out var value)
+                && value.ValueKind is JsonValueKind.Number
+                && value.TryGetInt64(out var number)
+                    ? number
                     : null;
         }
         catch (JsonException)

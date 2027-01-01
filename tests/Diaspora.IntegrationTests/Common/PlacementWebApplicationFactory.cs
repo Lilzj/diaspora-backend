@@ -1,5 +1,6 @@
 using Diaspora.Modules.Financial.Extensibility.Gateways;
 using Diaspora.Modules.Financial.Infrastructure.Gateways;
+using Diaspora.Payments.Stripe;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
@@ -15,6 +16,9 @@ namespace Diaspora.IntegrationTests.Common;
 /// </summary>
 public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
 {
+    /// <summary>What a report in Stripe's own words is signed with here.</summary>
+    public const string StripeSecret = "whsec_only_for_these_tests";
+
     public MovableClock Clock { get; } = new();
 
     public PlacementPaymentGateway Provider { get; } = new();
@@ -37,6 +41,10 @@ public sealed class PlacementWebApplicationFactory : CustomWebApplicationFactory
                 service.ServiceType == typeof(IPaymentGateway)
                 && service.ImplementationType == typeof(SimulatedPaymentGateway)));
             services.AddSingleton<IPaymentGateway>(Provider);
+
+            // Every provider has words of its own, and the ones that production hears are tried on the whole way through.
+            services.Configure<StripeOptions>(options => options.WebhookSecret = StripeSecret);
+            services.AddSingleton<IPaymentWebhookProcessor, StripePaymentWebhookProcessor>();
         });
     }
 }

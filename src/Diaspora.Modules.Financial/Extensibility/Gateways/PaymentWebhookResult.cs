@@ -40,9 +40,12 @@ public sealed record PaymentWebhookResult
     public string? ProviderReference { get; init; }
 
     /// <summary>
-    /// What happened. <c>authorized</c>, <c>captured</c>, <c>failed</c>, <c>cancelled</c>,
-    /// <c>refunded</c>, <c>settled</c>. A closed vocabulary the adapter maps onto.
+    /// The page that the callback is about, for a provider that sends whoever pays to one. A payment can be opened
+    /// again on another page, and then the end of the first says nothing about it.
     /// </summary>
+    public string? PageReference { get; init; }
+
+    /// <summary>What happened, in one of the words of <see cref="PaymentEventKinds"/>.</summary>
     public string? EventKind { get; init; }
 
     public long? AmountMinorUnits { get; init; }
