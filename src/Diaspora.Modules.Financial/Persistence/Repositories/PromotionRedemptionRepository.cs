@@ -1,5 +1,7 @@
+using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Promotions;
+using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,6 +23,22 @@ public sealed class PromotionRedemptionRepository : IPromotionRedemptionReposito
         Redemptions.Add(redemption);
     }
 
+    public void Remove(PromotionRedemption redemption)
+    {
+        ArgumentNullException.ThrowIfNull(redemption);
+
+        Redemptions.Remove(redemption);
+    }
+
+    public Task<PromotionRedemption?> FindForPurchaseAsync(
+        MonetizationPurchaseId purchaseId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(purchaseId);
+
+        return Redemptions.FirstOrDefaultAsync(
+            redemption => redemption.PurchaseId == purchaseId, cancellationToken);
+    }
+
     public async Task<PromotionRedemption?> FindAsync(
         PromotionRedemptionId redemptionId, CancellationToken cancellationToken = default)
     {
@@ -38,6 +56,19 @@ public sealed class PromotionRedemptionRepository : IPromotionRedemptionReposito
         return Redemptions.CountAsync(
             redemption => redemption.PromotionId == promotionId
                 && redemption.RedeemedByUserId == userId,
+            cancellationToken);
+    }
+
+    public Task<int> CountUnpaidForSubjectAsync(
+        PromotionId promotionId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(promotionId);
+
+        return Redemptions.CountAsync(
+            redemption => redemption.PromotionId == promotionId
+                && redemption.RedeemedByUserId == userId
+                && _dbContext.Set<MonetizationPurchase>().Any(purchase =>
+                    purchase.Id == redemption.PurchaseId && purchase.Status == PurchaseStatus.Pending),
             cancellationToken);
     }
 

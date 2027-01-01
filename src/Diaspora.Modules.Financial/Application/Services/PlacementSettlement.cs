@@ -29,6 +29,7 @@ public sealed class PlacementSettlement
     private readonly IPlacementFacts _facts;
     private readonly IPaymentIntentRepository _payments;
     private readonly UndeliveredPayments _undelivered;
+    private readonly DiscountCodes _codes;
     private readonly IClock _clock;
 
     public PlacementSettlement(
@@ -38,6 +39,7 @@ public sealed class PlacementSettlement
         IPlacementFacts facts,
         IPaymentIntentRepository payments,
         UndeliveredPayments undelivered,
+        DiscountCodes codes,
         IClock clock)
     {
         _purchases = purchases;
@@ -46,6 +48,7 @@ public sealed class PlacementSettlement
         _facts = facts;
         _payments = payments;
         _undelivered = undelivered;
+        _codes = codes;
         _clock = clock;
     }
 
@@ -59,7 +62,10 @@ public sealed class PlacementSettlement
 
         if (await _purchases.IsTooLateAsync(payment, cancellationToken))
         {
-            await AskForRefundAsync(payment, cancellationToken);
+            // The purchase stays closed: nothing was delivered, and whoever earns from a purchase must not earn from
+            // this one.
+            await AskForRefundAsync(
+                payment, "The payment arrived after the promotion it was for had ended.", cancellationToken);
             return;
         }
 
@@ -115,16 +121,7 @@ public sealed class PlacementSettlement
 
         var now = _clock.UtcNow;
 
-        if (failed)
-        {
-            purchase.Fail("The payment did not go through.", now);
-        }
-        else
-        {
-            purchase.Cancel(now);
-        }
-
-        _purchases.Update(purchase);
+        await CloseUnpaidAsync(purchase, failed, now, cancellationToken);
 
         if (await HeldUpByAsync(purchase, cancellationToken) is { } placement)
         {
@@ -202,13 +199,55 @@ public sealed class PlacementSettlement
     /// <summary>
     /// Ends every placement over a subject that has gone, whatever state it is in, and closes what is still unpaid. One
     /// that has used up its days has run out, and was not cut short.
+    /// <para>
+    /// <b>Staff are asked to return what was paid for one that had not begun</b> (owner, 1 Jan 2027). About one that had,
+    /// nobody is asked, and its buyer can ask. Nor is anybody while staff look into the subject: what becomes of the
+    /// money waits for what they decide.
+    /// </para>
     /// </summary>
     /// <returns>How many placements and unpaid purchases it closed.</returns>
     public async Task<int> RetireAsync(
         SubjectReference subject, string reason, CancellationToken cancellationToken)
     {
-        var now = _clock.UtcNow;
         var placements = await _schedule.ListRenewableForSubjectAsync(subject, cancellationToken);
+
+        if (!placements.Any(placement => placement.IsPausedForModeration))
+        {
+            var notBegun = placements.Where(placement =>
+                placement is { ActivatedAt: null, Status: not PlacementStatus.Expired });
+
+            foreach (var purchase in await _purchases.ListPaidAsync(
+                         [.. notBegun.Select(placement => placement.Id)], cancellationToken))
+            {
+                // One that cost nothing has no payment.
+                if (purchase.PaymentIntentId is { } payment)
+                {
+                    await AskForRefundAsync(
+                        payment, "What it was to promote went away before the promotion began.", cancellationToken);
+                }
+            }
+        }
+
+        return await EndAsync(placements, (placement, now) => placement.Cancel(reason, now), cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends every placement over a subject that staff took down, once that decision stands, and closes what is still
+    /// unpaid. What was paid is not returned (owner, 7 Nov 2026).
+    /// </summary>
+    /// <returns>How many placements and unpaid purchases it closed.</returns>
+    public async Task<int> ForfeitAsync(SubjectReference subject, CancellationToken cancellationToken) =>
+        await EndAsync(
+            await _schedule.ListRenewableForSubjectAsync(subject, cancellationToken),
+            (placement, now) => placement.Forfeit(now),
+            cancellationToken);
+
+    private async Task<int> EndAsync(
+        IReadOnlyList<Placement> placements,
+        Action<Placement, DateTimeOffset> cutShort,
+        CancellationToken cancellationToken)
+    {
+        var now = _clock.UtcNow;
         var closed = await CloseUnpaidAsync(placements, now, cancellationToken);
 
         foreach (var placement in placements.Where(placement => placement.Status != PlacementStatus.Expired))
@@ -219,7 +258,7 @@ public sealed class PlacementSettlement
             }
             else
             {
-                placement.Cancel(reason, now);
+                cutShort(placement, now);
             }
 
             _placements.Update(placement);
@@ -249,25 +288,36 @@ public sealed class PlacementSettlement
 
         foreach (var purchase in unpaid)
         {
-            purchase.Cancel(now);
-            _purchases.Update(purchase);
+            await CloseUnpaidAsync(purchase, failed: false, now, cancellationToken);
         }
 
         return unpaid.Count;
     }
 
-    /// <summary>
-    /// Puts money that arrived for something that had ended before staff, who can return it.
-    /// <para>
-    /// The purchase stays closed: nothing was delivered, and whoever earns from a purchase must not earn from this one.
-    /// </para>
-    /// </summary>
-    private async Task AskForRefundAsync(PaymentIntentId payment, CancellationToken cancellationToken)
+    /// <summary>Closes a purchase that will not be paid for. The discount code on it can be used again.</summary>
+    private async Task CloseUnpaidAsync(
+        MonetizationPurchase purchase, bool failed, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (failed)
+        {
+            purchase.Fail("The payment did not go through.", now);
+        }
+        else
+        {
+            purchase.Cancel(now);
+        }
+
+        _purchases.Update(purchase);
+
+        await _codes.GiveBackAsync(purchase, cancellationToken);
+    }
+
+    /// <summary>Puts money that bought nothing before staff, who can return it.</summary>
+    private async Task AskForRefundAsync(PaymentIntentId payment, string why, CancellationToken cancellationToken)
     {
         if (await _payments.FindAsync(payment, cancellationToken) is { } taken)
         {
-            await _undelivered.AskForRefundAsync(
-                taken, "The payment arrived after the promotion it was for had ended.", cancellationToken);
+            await _undelivered.AskForRefundAsync(taken, why, cancellationToken);
         }
     }
 }

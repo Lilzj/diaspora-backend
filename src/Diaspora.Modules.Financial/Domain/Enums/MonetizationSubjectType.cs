@@ -8,9 +8,11 @@ namespace Diaspora.Modules.Financial.Domain.Enums;
 /// enum is that decision made structural.
 /// </para>
 /// <para>
-/// A subject is a type plus an identifier and nothing else. This module never resolves one, never
-/// joins to one and never validates that it exists — doing any of those would need a reference to
-/// the module that owns it, which is the one thing the module graph forbids.
+/// A subject is a type plus an identifier and nothing else. This module never joins to one: that
+/// would need a reference to the module that owns it, which is the one thing the module graph
+/// forbids. What can be promoted is asked about through
+/// <see cref="Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource"/>, by the names of
+/// these members.
 /// </para>
 /// </summary>
 public enum MonetizationSubjectType

@@ -173,7 +173,10 @@ public static class FinancialMapper
         };
     }
 
-    public static PlacementResponse ToResponse(Placement placement, DateTimeOffset asOf)
+    /// <param name="placement">The placement.</param>
+    /// <param name="asOf">The moment that it is described at.</param>
+    /// <param name="isPaid">Whether it has been paid for, when its buyer is the one who reads this.</param>
+    public static PlacementResponse ToResponse(Placement placement, DateTimeOffset asOf, bool? isPaid = null)
     {
         ArgumentNullException.ThrowIfNull(placement);
 
@@ -184,6 +187,7 @@ public static class FinancialMapper
             SubjectId = placement.Subject.SubjectId,
             Kind = placement.Kind.ToString(),
             Status = placement.Status.ToString(),
+            IsPaid = isPaid,
             IsActive = placement.IsInForce(asOf),
             PriorityWeight = placement.PriorityWeight,
             ProductCode = placement.ProductCode,

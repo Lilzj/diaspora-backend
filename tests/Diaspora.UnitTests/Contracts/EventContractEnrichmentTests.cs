@@ -417,13 +417,15 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
-    /// What 24 Dec 2026 appended so that whoever is told that one paid placement started or ended can say what that
-    /// means for whoever paid: more of the same, or one that never ran. Recorded for the same reason as those above.
+    /// What 24 Dec 2026 and 1 Jan 2027 appended so that whoever is told that one paid placement started or ended can
+    /// say what that means for whoever paid: more of the same, one that never ran, or one that staff ended with what it
+    /// promoted. Recorded for the same reason as those above.
     /// </summary>
     public static readonly (Type Contract, string Property)[] PlacementEnrichments =
     [
         (typeof(PlacementActivatedIntegrationEvent), "IsRenewal"),
-        (typeof(PlacementEndedIntegrationEvent), "HasRun")
+        (typeof(PlacementEndedIntegrationEvent), "HasRun"),
+        (typeof(PlacementEndedIntegrationEvent), "IsForfeited")
     ];
 
     /// <summary>

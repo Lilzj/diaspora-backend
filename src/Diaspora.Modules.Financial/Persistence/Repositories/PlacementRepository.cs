@@ -203,6 +203,20 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
                 placement => placement.Id == placementId && placement.PurchaseId == null, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<PlacementId>> ListPaidForAsync(
+        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(placements);
+
+        var asked = placements.ToList();
+
+        return await Placements
+            .Where(placement => asked.Contains(placement.Id)
+                && (placement.PurchaseId == null || Paid.Any(purchase => purchase.PlacementId == placement.Id)))
+            .Select(placement => placement.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<int> CountActiveAsync(
         DateTimeOffset asOf, CancellationToken cancellationToken = default) =>
         Placements.CountAsync(
@@ -248,40 +262,4 @@ public sealed class PlacementRepository : IPlacementRepository, IPlacementSchedu
             .OrderBy(placement => placement.Window.EndsAt)
             .Take(Math.Max(1, take))
             .ToListAsync(cancellationToken);
-
-    public async Task<bool> HasOverlapAsync(
-        SubjectReference subject,
-        PlacementKind kind,
-        DateWindow window,
-        PlacementId? excluding,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(subject);
-        ArgumentNullException.ThrowIfNull(window);
-
-        var subjectType = subject.SubjectType;
-        var subjectId = subject.SubjectId;
-        var startsAt = window.StartsAt;
-        var endsAt = window.EndsAt;
-
-        var candidates = Placements.Where(placement =>
-            placement.Subject.SubjectType == subjectType
-            && placement.Subject.SubjectId == subjectId
-            && placement.Kind == kind
-            && (placement.Status == PlacementStatus.Active
-                || placement.Status == PlacementStatus.Scheduled
-                || placement.Status == PlacementStatus.Paused));
-
-        if (excluding is not null)
-        {
-            candidates = candidates.Where(placement => placement.Id != excluding);
-        }
-
-        // Two windows overlap unless one ends before the other starts. An open-ended window
-        // (EndsAt == null) overlaps everything after its start.
-        return await candidates.AnyAsync(
-            placement => (endsAt == null || placement.Window.StartsAt < endsAt)
-                && (placement.Window.EndsAt == null || placement.Window.EndsAt > startsAt),
-            cancellationToken);
-    }
 }

@@ -3,14 +3,8 @@ using System.Net.Http.Json;
 using Diaspora.Contracts.CommunityLife.V1.Events;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.IntegrationTests.Common;
-using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
-using Diaspora.Modules.CommunityLife.Domain.Identifiers;
-using Diaspora.Modules.CommunityLife.Infrastructure.Hosting;
 using Diaspora.Modules.Financial.Domain.Enums;
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Xunit;
 using static Diaspora.IntegrationTests.Common.ListingsTestDriver;
 
@@ -24,10 +18,8 @@ namespace Diaspora.IntegrationTests.Modules;
 /// </para>
 /// </summary>
 [Collection(PlacementCollection.Name)]
-public sealed class PlacementSubjectTests : PlacementTestBase
+public sealed class PlacementSubjectTests : PromotedThingsTestBase
 {
-    private const string CommunityLife = "/api/v1/community-life";
-
     public PlacementSubjectTests(PlacementWebApplicationFactory factory) : base(factory) { }
 
     [Theory]
@@ -139,24 +131,6 @@ public sealed class PlacementSubjectTests : PlacementTestBase
         (await StatusesAsync(seller, goes, stays)).Should().Equal("Expired", "Active");
     }
 
-    private static async Task<PromotedThing> PublishAsync(ListingPerson owner, string thing)
-    {
-        var words = PublishedThingsTestDriver.UniqueWords();
-
-        return thing switch
-        {
-            "job" => new PromotedThing(MonetizationSubjectType.Job, await owner.PublishJobAsync(words)),
-            "event" => new PromotedThing(MonetizationSubjectType.Event, await owner.PublishEventAsync(words)),
-            "home" => new PromotedThing(MonetizationSubjectType.HousingListing, await owner.PublishHomeAsync(words)),
-            "item" => new PromotedThing(MonetizationSubjectType.MarketplaceListing, await owner.PublishListingAsync(words)),
-            "business" => new PromotedThing(MonetizationSubjectType.Provider, await owner.PublishBusinessAsync(words)),
-            "organisation" => new PromotedThing(
-                MonetizationSubjectType.Organization, await owner.PublishOrganisationAsync(words)),
-            "guide" => new PromotedThing(MonetizationSubjectType.Guide, await owner.PublishGuideAsync(words)),
-            _ => throw new ArgumentOutOfRangeException(nameof(thing), thing, "Nobody can promote that.")
-        };
-    }
-
     /// <summary>One that runs, one for later, one that its buyer has paused, and one that is not paid for yet.</summary>
     private async Task<BoughtPlacement[]> PromoteAsync(ListingPerson buyer, PromotedThing thing)
     {
@@ -171,62 +145,10 @@ public sealed class PlacementSubjectTests : PlacementTestBase
         return [running, later, paused, await BuyAsync(buyer, thing)];
     }
 
-    private async Task LeaveAsync(ListingPerson owner, PromotedThing thing, string what)
-    {
-        var at = thing.Kind switch
-        {
-            MonetizationSubjectType.Job => $"/api/v1/jobs/{thing.Id}",
-            MonetizationSubjectType.Event => $"{CommunityLife}/events/{thing.Id}",
-            MonetizationSubjectType.HousingListing => $"{Housing}/listings/{thing.Id}",
-            MonetizationSubjectType.MarketplaceListing => $"{Marketplace}/listings/{thing.Id}",
-            MonetizationSubjectType.Provider => $"/api/v1/providers/{thing.Id}",
-            MonetizationSubjectType.Organization => $"{CommunityLife}/organizations/{thing.Id}",
-            MonetizationSubjectType.Guide => $"/api/v1/guides/{thing.Id}",
-            _ => throw new ArgumentOutOfRangeException(nameof(thing), thing.Kind, "Nobody can promote that.")
-        };
-
-        await (what switch
-        {
-            "is removed" => owner.SendAsync($"{at}/archive", new { }),
-            "is deleted" => DeleteAsync(owner, at),
-            "is called off" => owner.SendAsync($"{at}/cancel", new { reason = "The hall is flooded." }),
-            "is over" => TakePlaceAsync(thing.Id),
-            "is filled" => owner.SendAsync($"{at}/close", new { outcome = "filled" }),
-            "is let" => owner.SendAsync($"{at}/occupied", new { units = 1 }),
-            "is sold" => (await BuyerAsync()).BuyItemAsync(owner, thing.Id),
-            "is closed for good" => ChangeBusinessAsync(owner, thing, "Archived"),
-            _ => throw new ArgumentOutOfRangeException(nameof(what), what, "Not a way for that to go away.")
-        });
-    }
-
-    private static async Task DeleteAsync(ListingPerson owner, string at) =>
-        await DataAsync(await owner.Client.DeleteAsync(at));
-
-    private static async Task ChangeBusinessAsync(ListingPerson owner, PromotedThing business, string status) =>
-        await DataAsync(await owner.Client.PutAsJsonAsync(
-            $"/api/v1/providers/{business.Id}/status", new { status }, JsonOptions));
-
     private static async Task CloseAndOpenAgainAsync(ListingPerson owner, PromotedThing business)
     {
         await ChangeBusinessAsync(owner, business, "Closed");
         await ChangeBusinessAsync(owner, business, "Active");
-    }
-
-    /// <summary>An event was yesterday, and the platform has looked since.</summary>
-    private async Task TakePlaceAsync(Guid thing)
-    {
-        var id = CommunityEventId.From(thing);
-        var began = DateTimeOffset.UtcNow.AddDays(-1);
-
-        await Factory.ChangeAsync(async db =>
-        {
-            var held = await db.Set<CommunityEvent>().SingleAsync(row => row.Id == id);
-            var schedule = held.Schedule.Reschedule(began, began.AddHours(3));
-
-            held.Reschedule(schedule.Value, baseRevision: null, changedBy: null, began).IsSuccess.Should().BeTrue();
-        });
-
-        await Factory.Services.GetServices<IHostedService>().OfType<CommunityLifeLifecycleSweep>().Single().SweepAsync();
     }
 
     private async Task HideAndPutBackAsync(ListingPerson owner, PromotedThing thing)

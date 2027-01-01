@@ -318,10 +318,16 @@ public static class NotificationTemplateKeys
     public const string SubscriptionActivated = "billing.subscription.activated";
     public const string SubscriptionEnded = "billing.subscription.ended";
     public const string PlacementActivated = "billing.placement.activated";
+
+    /// <summary>A placement that ends in a few days (1 Jan 2027).</summary>
+    public const string PlacementEnding = "billing.placement.ending";
     public const string PlacementEnded = "billing.placement.ended";
 
     /// <summary>A placement that was paid for and ended before its first day (24 Dec 2026).</summary>
     public const string PlacementNotStarted = "billing.placement.not-started";
+
+    /// <summary>A placement that ended because staff took down what it promoted, and that stands (1 Jan 2027).</summary>
+    public const string PlacementForfeited = "billing.placement.forfeited";
     public const string DonationReceipt = "billing.donation.receipt";
     public const string ContributionReceipt = "billing.contribution.receipt";
     public const string WalletStatusChanged = "billing.wallet.status";

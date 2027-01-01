@@ -48,7 +48,10 @@ public sealed class GetMyPlacementsQueryHandler
         var placements = await _placements.ListByPurchaserAsync(
             caller.Value, status, query.Before, query.ExcludeIds, query.Take, cancellationToken);
 
+        var paid = await _placements.ListPaidForAsync(
+            [.. placements.Select(placement => placement.Id)], cancellationToken);
+
         return Result.Success<IReadOnlyList<PlacementResponse>>(
-            [.. placements.Select(placement => FinancialMapper.ToResponse(placement, now))]);
+            [.. placements.Select(placement => FinancialMapper.ToResponse(placement, now, paid.Contains(placement.Id)))]);
     }
 }

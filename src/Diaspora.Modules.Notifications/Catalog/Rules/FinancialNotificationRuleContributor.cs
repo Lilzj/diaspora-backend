@@ -161,6 +161,17 @@ public sealed class FinancialNotificationRuleContributor : INotificationRuleCont
 
         yield return new NotificationRuleSeed
         {
+            Key = "billing.placement.ending",
+            EventName = typeof(PlacementExpiringIntegrationEvent).FullName!,
+            Audience = "purchaser",
+            TemplateKey = NotificationTemplateKeys.PlacementEnding,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush
+        };
+
+        yield return new NotificationRuleSeed
+        {
             Key = "billing.placement.ended",
             EventName = typeof(PlacementEndedIntegrationEvent).FullName!,
             Audience = "purchaser",
@@ -176,6 +187,17 @@ public sealed class FinancialNotificationRuleContributor : INotificationRuleCont
             EventName = typeof(PlacementEndedIntegrationEvent).FullName!,
             Audience = "purchaser-before-start",
             TemplateKey = NotificationTemplateKeys.PlacementNotStarted,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = "billing.placement.forfeited",
+            EventName = typeof(PlacementEndedIntegrationEvent).FullName!,
+            Audience = "purchaser-forfeited",
+            TemplateKey = NotificationTemplateKeys.PlacementForfeited,
             CategoryKey = NotificationCategoryKeys.Billing,
             Priority = NotificationPriority.Normal,
             Channels = InAppAndPush

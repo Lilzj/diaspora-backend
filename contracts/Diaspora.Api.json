@@ -109854,6 +109854,12 @@
           "status": {
             "type": "string"
           },
+          "isPaid": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "isActive": {
             "type": "boolean"
           },

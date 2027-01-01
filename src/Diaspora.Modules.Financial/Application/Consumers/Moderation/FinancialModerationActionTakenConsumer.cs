@@ -19,8 +19,8 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Moderation;
 /// scheduled placements, banking the days they have left; a restore, or a case closed with no
 /// action, resumes the ones a decision paused, with those days. One that had not started goes back
 /// to waiting, unless it was paid for and its day came in the meantime. A placement the buyer paused
-/// themselves is never resumed by a moderator. Forfeiting a placement once a removal stands is a
-/// later stage's, and nothing here cancels or refunds anything.
+/// themselves is never resumed by a moderator. A placement is forfeited once the removal stands
+/// (<see cref="FinancialModerationDecisionStoodConsumer"/>), and nothing here cancels or refunds anything.
 /// </para>
 /// <para>
 /// <b>The module's one reaction to a moderation decision.</b> Financial takes no reports, so there

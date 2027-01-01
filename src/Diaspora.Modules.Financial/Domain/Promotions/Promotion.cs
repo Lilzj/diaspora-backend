@@ -16,10 +16,9 @@ namespace Diaspora.Modules.Financial.Domain.Promotions;
 /// action for the member.
 /// </para>
 /// <para>
-/// <b><see cref="RedeemedCount"/> is maintained here and reconciled from the redemption table.</b>
-/// A counter is the only way to enforce a usage limit without counting rows on the hot path, and it
-/// is also the only field on this aggregate that can drift. The drift is bounded, cosmetic and
-/// corrected by a sweep — B6 recorded the same trade for its own counters.
+/// <b><see cref="RedeemedCount"/> is maintained here.</b> A counter is the only way to enforce a usage
+/// limit without counting rows on the hot path. An order takes one use and gives it back when nobody
+/// pays for it (1 Jan 2027). Nothing recounts it from the redemption table.
 /// </para>
 /// </summary>
 public sealed class Promotion : AggregateRoot<PromotionId>, IAuditableEntity
@@ -199,7 +198,7 @@ public sealed class Promotion : AggregateRoot<PromotionId>, IAuditableEntity
             return FinancialErrorCodes.PromotionExpired;
         }
 
-        if (MaxRedemptions is { } total && RedeemedCount >= total)
+        if (IsUsedUp)
         {
             return FinancialErrorCodes.PromotionExhausted;
         }
@@ -240,7 +239,7 @@ public sealed class Promotion : AggregateRoot<PromotionId>, IAuditableEntity
     {
         RedeemedCount++;
 
-        if (MaxRedemptions is { } total && RedeemedCount >= total)
+        if (IsUsedUp)
         {
             Status = PromotionStatus.Exhausted;
         }
@@ -248,7 +247,28 @@ public sealed class Promotion : AggregateRoot<PromotionId>, IAuditableEntity
         Touch(now);
     }
 
-    /// <summary>Sets the counter from a reconciliation sweep. The only way it can go down.</summary>
+    /// <summary>
+    /// Takes one use back, because the order it was for closed unpaid (1 Jan 2027). A code that had run out can be used
+    /// again. One that was paused or whose time is over stays as it is.
+    /// </summary>
+    public void GiveBack(DateTimeOffset now)
+    {
+        if (RedeemedCount == 0)
+        {
+            return;
+        }
+
+        RedeemedCount--;
+
+        if (Status == PromotionStatus.Exhausted && !IsUsedUp)
+        {
+            Status = PromotionStatus.Active;
+        }
+
+        Touch(now);
+    }
+
+    /// <summary>Sets the counter to what the redemption table says, should the two ever differ.</summary>
     public void ReconcileRedemptionCount(int actual, DateTimeOffset now)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(actual);
@@ -273,6 +293,8 @@ public sealed class Promotion : AggregateRoot<PromotionId>, IAuditableEntity
         ModifiedAt = timestamp;
         ModifiedBy = userId;
     }
+
+    private bool IsUsedUp => MaxRedemptions is { } total && RedeemedCount >= total;
 
     private static bool ListContains(string list, string? candidate) =>
         !string.IsNullOrWhiteSpace(candidate)

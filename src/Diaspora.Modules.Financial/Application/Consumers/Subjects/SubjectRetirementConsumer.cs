@@ -22,10 +22,9 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Subjects;
 /// ended does not start again, so a subject that is only out of sight for a while is not retired.
 /// </para>
 /// <para>
-/// <b>The refund question is deliberately not asked here.</b> A seller whose item sold on day two of
-/// a seven-day boost got what they paid for; a refund is a decision a person makes against the
-/// payment. Ending the placement and refunding it are different operations and this is only the
-/// first.
+/// <b>Nothing is refunded here.</b> A seller whose item sold on day two of a seven-day boost got what
+/// they paid for, and can ask when they think otherwise. About one that had not begun staff are asked,
+/// who decide (<see cref="PlacementSettlement.RetireAsync"/>, 1 Jan 2027).
 /// </para>
 /// <para>
 /// <b>Idempotent by construction.</b> The aggregate ignores an end on an already-ended placement, so

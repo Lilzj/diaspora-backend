@@ -154,7 +154,10 @@ public sealed class RecommendationSurfacesPhaseBTests : PooledIdentityTestBase
         var userId = await MemberAsync();
         await ActivateFinancialIdentityAsync(userId);
 
-        var listingId = await ProjectOwnedAsync(userId, RecommendationTargetType.MarketplaceListing, "Armchair");
+        // The marketplace is asked about it before the order is taken, so this one is really there.
+        var armchair = await new ListingPerson(userId, "Ama", HttpClient).PublishListingAsync("Armchair");
+        var listingId = await ProjectOwnedAsync(
+            userId, RecommendationTargetType.MarketplaceListing, "Armchair", armchair);
 
         var offered = (await GetMonetizationAsync()).Single(entry => entry.SubjectId == listingId);
 
@@ -349,7 +352,8 @@ public sealed class RecommendationSurfacesPhaseBTests : PooledIdentityTestBase
     /// reads is the projection, so the projection is what is seeded.
     /// </para>
     /// </summary>
-    private async Task<Guid> ProjectOwnedAsync(Guid ownerId, RecommendationTargetType type, string title)
+    private async Task<Guid> ProjectOwnedAsync(
+        Guid ownerId, RecommendationTargetType type, string title, Guid? target = null)
     {
         using var scope = Factory.Services.CreateScope();
 
@@ -357,7 +361,7 @@ public sealed class RecommendationSurfacesPhaseBTests : PooledIdentityTestBase
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
-        var targetId = Guid.NewGuid();
+        var targetId = target ?? Guid.NewGuid();
 
         var candidate = await repository.GetOrProjectAsync(type, targetId, "Tests", title, CancellationToken.None);
 

@@ -153,7 +153,76 @@ public class PromotionTests
             .Should().BeNull();
     }
 
-    /// <summary>The maintained counter's only way down.</summary>
+    /// <summary>The last use went to somebody who never paid, and nobody else could have it (1 Jan 2027).</summary>
+    [Fact]
+    public void A_code_that_had_run_out_works_again_when_a_use_comes_back()
+    {
+        var promotion = Promotion_();
+
+        promotion.SetLimits(2, null, FinancialTestData.Now);
+        promotion.RecordRedemption(FinancialTestData.Now);
+        promotion.RecordRedemption(FinancialTestData.Now);
+        promotion.GiveBack(FinancialTestData.Now);
+
+        promotion.RedeemedCount.Should().Be(1);
+        promotion.Status.Should().Be(PromotionStatus.Active);
+        promotion.Evaluate(FinancialTestData.Gbp_(50m), null, null, 0, FinancialTestData.Now).Should().BeNull();
+    }
+
+    /// <summary>A use that comes back is no reason to offer something again that staff or its last day ended.</summary>
+    [Theory]
+    [InlineData(PromotionStatus.Paused)]
+    [InlineData(PromotionStatus.Expired)]
+    public void A_code_that_was_ended_stays_ended_when_a_use_comes_back(PromotionStatus status)
+    {
+        var promotion = Promotion_();
+
+        promotion.RecordRedemption(FinancialTestData.Now);
+
+        if (status is PromotionStatus.Paused)
+        {
+            promotion.Pause(FinancialTestData.Now);
+        }
+        else
+        {
+            promotion.Expire(FinancialTestData.Now);
+        }
+
+        promotion.GiveBack(FinancialTestData.Now);
+
+        promotion.RedeemedCount.Should().Be(0);
+        promotion.Status.Should().Be(status);
+    }
+
+    /// <summary>Staff made it fewer since. What is used is more than that, one use back or not.</summary>
+    [Fact]
+    public void A_code_whose_limit_was_lowered_stays_used_up_until_enough_uses_come_back()
+    {
+        var promotion = Promotion_();
+
+        promotion.SetLimits(3, null, FinancialTestData.Now);
+        promotion.RecordRedemption(FinancialTestData.Now);
+        promotion.RecordRedemption(FinancialTestData.Now);
+        promotion.RecordRedemption(FinancialTestData.Now);
+        promotion.SetLimits(2, null, FinancialTestData.Now);
+
+        promotion.GiveBack(FinancialTestData.Now);
+        promotion.Status.Should().Be(PromotionStatus.Exhausted);
+
+        promotion.GiveBack(FinancialTestData.Now);
+        promotion.Status.Should().Be(PromotionStatus.Active);
+    }
+
+    [Fact]
+    public void A_code_that_nobody_has_used_has_nothing_to_come_back()
+    {
+        var promotion = Promotion_();
+
+        promotion.GiveBack(FinancialTestData.Now);
+
+        promotion.RedeemedCount.Should().Be(0);
+    }
+
     [Fact]
     public void Reconciliation_can_correct_the_counter()
     {
