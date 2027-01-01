@@ -216,10 +216,30 @@ public sealed class CommunityLifeAuthorizationService
     /// organization, passed in because most callers need it for something else as well.
     /// </para>
     /// </summary>
-    public async Task<bool> AdministersAsync(
+    public Task<bool> AdministersAsync(
         Organization organization,
         OrganizationMembership? membership,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AdministersAsync(organization, _currentUser.UserId, membership, cancellationToken);
+
+    /// <summary>The same about any member, for a question that is not about whoever is asking.</summary>
+    public async Task<bool> IsAdministeredByAsync(
+        Organization organization, UserId member, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(organization);
+
+        return await AdministersAsync(
+            organization,
+            member,
+            await _memberships.FindCurrentAsync(organization.Id, member, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<bool> AdministersAsync(
+        Organization organization,
+        UserId? member,
+        OrganizationMembership? membership,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(organization);
 
@@ -228,9 +248,9 @@ public sealed class CommunityLifeAuthorizationService
             return membership.HasAtLeast(MembershipRole.Administrator);
         }
 
-        return _currentUser.UserId is { } caller
-            && organization.CreatedByUserId == caller
-            && await _memberships.FindAsync(organization.Id, caller, cancellationToken) is null;
+        return member is not null
+            && organization.CreatedByUserId == member
+            && await _memberships.FindAsync(organization.Id, member, cancellationToken) is null;
     }
 
     /// <summary>
@@ -351,22 +371,24 @@ public sealed class CommunityLifeAuthorizationService
             return caller;
         }
 
-        if (communityEvent.OrganizerUserId == caller.Value)
-        {
-            return caller;
-        }
-
-        if (communityEvent.OrganizationId is not { } organizationId)
-        {
-            return Result.Failure<UserId>(CommunityLifeErrors.NotEventOrganizer);
-        }
-
-        var membership = await _memberships.FindCurrentAsync(
-            organizationId, caller.Value, cancellationToken);
-
-        return membership?.CanOrganize == true
+        return await IsOrganizedByAsync(communityEvent, caller.Value, cancellationToken)
             ? caller
             : Result.Failure<UserId>(CommunityLifeErrors.NotEventOrganizer);
+    }
+
+    /// <summary>The same about any member, for a question that is not about whoever is asking.</summary>
+    public async Task<bool> IsOrganizedByAsync(
+        CommunityEvent communityEvent, UserId member, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(communityEvent);
+
+        if (communityEvent.OrganizerUserId == member)
+        {
+            return true;
+        }
+
+        return communityEvent.OrganizationId is { } organizationId
+            && (await _memberships.FindCurrentAsync(organizationId, member, cancellationToken))?.CanOrganize == true;
     }
 
     /// <summary>

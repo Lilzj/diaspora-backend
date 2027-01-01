@@ -339,6 +339,20 @@ public sealed class FinancialNotificationTests
                 IsRenewal = true
             }).Should().BeEmpty();
 
+    /// <summary>Whoever paid hears it while there is still time to add days (1 Jan 2027).</summary>
+    [Fact]
+    public void Whoever_paid_hears_ahead_that_a_placement_ends()
+    {
+        var told = Translate(dispatcher => new PlacementExpiringConsumer(dispatcher), Ending())
+            .Should().ContainSingle().Subject;
+
+        told.RecipientUserId.Value.Should().Be(Member);
+        new FinancialNotificationRuleContributor().GetRules()
+            .Should().ContainSingle(rule =>
+                rule.EventName == typeof(PlacementExpiringIntegrationEvent).FullName && rule.Audience == told.Audience)
+            .Which.TemplateKey.Should().Be(NotificationTemplateKeys.PlacementEnding);
+    }
+
     /// <summary>One that ended before its first day was never live, so it has not finished either (24 Dec 2026).</summary>
     [Theory]
     [InlineData("Expired", null, NotificationTemplateKeys.PlacementEnded)]
@@ -355,6 +369,23 @@ public sealed class FinancialNotificationTests
             .Should().ContainSingle(rule =>
                 rule.EventName == typeof(PlacementEndedIntegrationEvent).FullName && rule.Audience == told.Audience)
             .Which.TemplateKey.Should().Be(template);
+    }
+
+    /// <summary>One that staff ended with what it promoted says so, whether it had started or not (1 Jan 2027).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Whoever_paid_hears_that_a_placement_ended_with_what_it_promoted(bool hasRun)
+    {
+        var told = Translate(
+                dispatcher => new PlacementEndedConsumer(dispatcher), Ended("Cancelled", hasRun) with { IsForfeited = true })
+            .Should().ContainSingle().Subject;
+
+        told.RecipientUserId.Value.Should().Be(Member);
+        new FinancialNotificationRuleContributor().GetRules()
+            .Should().ContainSingle(rule =>
+                rule.EventName == typeof(PlacementEndedIntegrationEvent).FullName && rule.Audience == told.Audience)
+            .Which.TemplateKey.Should().Be(NotificationTemplateKeys.PlacementForfeited);
     }
 
     [Fact]
@@ -728,6 +759,8 @@ public sealed class FinancialNotificationTests
                 ActivatedAt = Now
             }));
 
+        Collect(Translate(dispatcher => new PlacementExpiringConsumer(dispatcher), Ending()));
+
         Collect(Translate(
             dispatcher => new PlacementEndedConsumer(dispatcher),
             new PlacementEndedIntegrationEvent
@@ -875,6 +908,21 @@ public sealed class FinancialNotificationTests
             Currency = "NGN",
             DecisionNote = note,
             DecidedAt = Now
+        };
+
+    private static PlacementExpiringIntegrationEvent Ending() =>
+        new()
+        {
+            PlacementId = Subject,
+            PurchasedByUserId = Member,
+            SubjectType = "MarketplaceListing",
+            SubjectId = Guid.NewGuid(),
+            Kind = "Boost",
+            ProductCode = "boost-7d",
+            AutoRenewEnabled = false,
+            EndsAt = Now.AddDays(3),
+            LeadDays = 3,
+            AnnouncedAt = Now
         };
 
     private static PlacementEndedIntegrationEvent Ended(string status, bool? hasRun) =>

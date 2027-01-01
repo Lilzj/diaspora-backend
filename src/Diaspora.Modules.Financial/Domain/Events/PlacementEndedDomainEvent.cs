@@ -31,4 +31,7 @@ public sealed record PlacementEndedDomainEvent : DomainEvent
 
     /// <summary>Whether it had ever started. One that starts later, or waits for its payment, can end too.</summary>
     public required bool HasRun { get; init; }
+
+    /// <summary>Whether it ended because staff took down what it promoted, and that decision stands.</summary>
+    public required bool IsForfeited { get; init; }
 }

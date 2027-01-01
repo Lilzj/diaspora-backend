@@ -278,7 +278,8 @@ public sealed class FinancialIntegrationEventRelay
                 Status = domainEvent.Status.ToString(),
                 PurchasedByUserId = domainEvent.PurchasedByUserId,
                 EndedAt = domainEvent.EndedAt,
-                HasRun = domainEvent.HasRun
+                HasRun = domainEvent.HasRun,
+                IsForfeited = domainEvent.IsForfeited
             },
             cancellationToken);
     }

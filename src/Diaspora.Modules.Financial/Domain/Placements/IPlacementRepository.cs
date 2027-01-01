@@ -79,7 +79,7 @@ public interface IPlacementSchedule
 
 /// <summary>
 /// What is live, for whom, and how much of it: the active placements for a subject or many, a
-/// purchaser's own, the active count, and the overlap check a new placement is tested against.
+/// purchaser's own, the active count, and which of them have been paid for.
 /// </summary>
 public interface IPlacementFacts
 {
@@ -106,6 +106,10 @@ public interface IPlacementFacts
         MonetizationPurchaseId? besides = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Which of these have been paid for, or were given away, so that a list needs one query.</summary>
+    Task<IReadOnlyList<PlacementId>> ListPaidForAsync(
+        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default);
+
     /// <summary>Active placements over many subjects at once, so a list page needs one query.</summary>
     Task<IReadOnlyList<Placement>> ListActiveForSubjectsAsync(
         MonetizationSubjectType subjectType,
@@ -129,18 +133,4 @@ public interface IPlacementFacts
     /// </para>
     /// </summary>
     Task<int> CountActiveAsync(DateTimeOffset asOf, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Whether a subject already has a placement of a kind overlapping a window.
-    /// <para>
-    /// Asked before a renewal extends one, because extending past another placement's start would
-    /// produce the overlap the purchase path refuses.
-    /// </para>
-    /// </summary>
-    Task<bool> HasOverlapAsync(
-        SubjectReference subject,
-        PlacementKind kind,
-        DateWindow window,
-        PlacementId? excluding,
-        CancellationToken cancellationToken = default);
 }

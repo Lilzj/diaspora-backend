@@ -19,11 +19,10 @@ namespace Diaspora.Modules.Financial.Domain.Placements;
 /// decision into a purchase.
 /// </para>
 /// <para>
-/// <b>The subject is never resolved.</b> A placement over a marketplace listing knows a type and a
-/// GUID; it cannot ask whether the listing exists, is published, or belongs to the buyer. That is
-/// deliberate — the alternative is a synchronous call into Marketplace on the payment path, which
-/// would make a marketplace outage a payment outage. The vertical validates the subject when it
-/// consumes the published contract, and a placement nobody claims expires on its own.
+/// <b>The subject is never resolved here.</b> A placement over a marketplace listing knows a type and a
+/// GUID. Whether the listing exists, can be found and belongs to the buyer is asked of the module that
+/// owns it before the order is taken (<c>PromotableSubjects</c>, 1 Jan 2027), and when it goes away
+/// that module says so and the placement ends.
 /// </para>
 /// <para>
 /// <b>It expires by sweep, not by read.</b> A placement whose window has closed is only <em>really</em>
@@ -460,6 +459,13 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
     public void Cancel(string reason, DateTimeOffset now) =>
         End(PlacementStatus.Cancelled, reason, now);
 
+    /// <summary>
+    /// Ends it because staff took down what it promotes and that decision stands. Its buyer loses the days that are
+    /// left, and hears why (owner, 7 Nov 2026).
+    /// </summary>
+    public void Forfeit(DateTimeOffset now) =>
+        End(PlacementStatus.Cancelled, "What it promoted was taken down, and that decision stands.", now, isForfeited: true);
+
     public void MarkRefunded(DateTimeOffset now) =>
         End(PlacementStatus.Refunded, "Refunded.", now);
 
@@ -487,7 +493,7 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
         ModifiedBy = userId;
     }
 
-    private void End(PlacementStatus status, string reason, DateTimeOffset now)
+    private void End(PlacementStatus status, string reason, DateTimeOffset now, bool isForfeited = false)
     {
         if (Status is PlacementStatus.Expired or PlacementStatus.Cancelled or PlacementStatus.Refunded)
         {
@@ -504,7 +510,7 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
         }
 
         Touch(now);
-        AnnounceEnd(now);
+        AnnounceEnd(now, isForfeited);
     }
 
     private void Announce(DateTimeOffset now, bool isRenewal = false) =>
@@ -524,7 +530,7 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
             IsRenewal = isRenewal
         });
 
-    private void AnnounceEnd(DateTimeOffset now) =>
+    private void AnnounceEnd(DateTimeOffset now, bool isForfeited = false) =>
         RaiseDomainEvent(new PlacementEndedDomainEvent
         {
             PlacementId = Id,
@@ -534,7 +540,8 @@ public sealed class Placement : AggregateRoot<PlacementId>, IAuditableEntity
             Status = Status,
             PurchasedByUserId = PurchasedByUserId,
             EndedAt = now,
-            HasRun = ActivatedAt is not null
+            HasRun = ActivatedAt is not null,
+            IsForfeited = isForfeited
         });
 
     private void Touch(DateTimeOffset now)

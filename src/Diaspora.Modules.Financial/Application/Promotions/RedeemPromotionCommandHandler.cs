@@ -4,9 +4,7 @@ using Diaspora.Modules.Financial.Application.Mapping;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Catalog;
-using Diaspora.Modules.Financial.Domain.Promotions;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
-using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.Promotions;
@@ -23,32 +21,26 @@ namespace Diaspora.Modules.Financial.Application.Promotions;
 public sealed class RedeemPromotionCommandHandler
     : ICommandHandler<RedeemPromotionCommand, PromotionQuoteResponse>
 {
-    private readonly IPromotionRepository _promotions;
-    private readonly IPromotionRedemptionRepository _redemptions;
+    private readonly DiscountCodes _codes;
     private readonly IMonetizationProductRepository _products;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
     private readonly MemberCurrency _memberCurrency;
-    private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
 
     public RedeemPromotionCommandHandler(
-        IPromotionRepository promotions,
-        IPromotionRedemptionRepository redemptions,
+        DiscountCodes codes,
         IMonetizationProductRepository products,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
         MemberCurrency memberCurrency,
-        IClock clock,
         IUnitOfWork unitOfWork)
     {
-        _promotions = promotions;
-        _redemptions = redemptions;
+        _codes = codes;
         _products = products;
         _authorization = authorization;
         _currencies = currencies;
         _memberCurrency = memberCurrency;
-        _clock = clock;
         _unitOfWork = unitOfWork;
     }
 
@@ -64,7 +56,7 @@ public sealed class RedeemPromotionCommandHandler
             return Result.Failure<PromotionQuoteResponse>(caller.Error);
         }
 
-        var promotion = await _promotions.FindByCodeAsync(command.Code, cancellationToken);
+        var promotion = await _codes.FindAsync(command.Code, cancellationToken);
 
         if (promotion is null)
         {
@@ -85,12 +77,13 @@ public sealed class RedeemPromotionCommandHandler
             ?? Money.Zero(promotion.Currency
                 ?? await _memberCurrency.ForMemberAsync(caller.Value, cancellationToken));
 
-        var used = await _redemptions.CountForSubjectAsync(
-            promotion.Id, caller.Value, cancellationToken);
-
-        var now = _clock.UtcNow;
-        var refusal = promotion.Evaluate(
-            listPrice, product?.Code ?? command.ProductCode, command.CountryCode, used, now);
+        var refusal = await _codes.RefusalAsync(
+            promotion,
+            listPrice,
+            product?.Code ?? command.ProductCode,
+            command.CountryCode,
+            caller.Value,
+            cancellationToken);
 
         var symbol = await _currencies.SymbolAsync(listPrice.Currency, cancellationToken);
 

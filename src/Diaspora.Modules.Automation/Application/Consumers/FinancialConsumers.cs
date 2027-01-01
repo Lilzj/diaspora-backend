@@ -220,9 +220,7 @@ public sealed class PlacementExpiringAutomationConsumer
 
         var owners = Owners(integrationEvent.PurchasedByUserId, integrationEvent.SubjectId);
 
-        var summary = integrationEvent.AutoRenewEnabled
-            ? "A featured placement of yours renews soon."
-            : "A featured placement of yours ends soon.";
+        const string summary = "A featured placement of yours ends soon.";
 
         yield return Context(
             "placement.ending",

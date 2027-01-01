@@ -17,6 +17,9 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Financial;
 /// that is paused can go on, so nothing is said about it: its buyer paused it, or hears from the moderation decision
 /// that did.
 /// </para>
+/// <para>
+/// <b>Nor did one that staff ended with what it promoted (1 Jan 2027).</b> Its buyer hears that, started or not.
+/// </para>
 /// </summary>
 public sealed class PlacementEndedConsumer : ModuleEventConsumer<PlacementEndedIntegrationEvent>
 {
@@ -41,7 +44,12 @@ public sealed class PlacementEndedConsumer : ModuleEventConsumer<PlacementEndedI
 
         yield return Trigger(
             UserId.From(integrationEvent.PurchasedByUserId),
-            integrationEvent.HasRun == false ? "purchaser-before-start" : "purchaser",
+            integrationEvent switch
+            {
+                { IsForfeited: true } => "purchaser-forfeited",
+                { HasRun: false } => "purchaser-before-start",
+                _ => "purchaser"
+            },
             integrationEvent.EndedAt,
             values,
             subjectType: "placement",

@@ -6,18 +6,14 @@ namespace Diaspora.Modules.Financial.Domain.ValueObjects;
 /// <summary>
 /// What a purchase, a placement or a contribution is about, named without knowing what it is.
 /// <para>
-/// <b>A type and an identifier, and deliberately nothing else.</b> This module never resolves a
-/// subject, never joins to one, never validates that it exists and never renders one — doing any of
-/// those would need a reference to the module that owns it, which is the single thing the module
-/// graph forbids and the reason the Financial Platform can be the sole owner of money without
-/// becoming a dependency of every vertical.
+/// <b>A type and an identifier, and deliberately nothing else.</b> This module never joins to a
+/// subject and never renders one — either would need a reference to the module that owns it, which is
+/// the single thing the module graph forbids and the reason the Financial Platform can be the sole
+/// owner of money without becoming a dependency of every vertical.
 /// </para>
 /// <para>
-/// The consequence is worth stating plainly: <b>buying a boost for a listing that does not exist
-/// will succeed.</b> That is correct. The alternative is a synchronous call into Marketplace on the
-/// payment path, which would make a marketplace outage a payment outage. The subject is validated
-/// by the vertical when it consumes the published placement contract, and a placement nobody claims
-/// expires on its own.
+/// What it has to know about one before it sells a promotion of it, it asks the module that owns it
+/// (<c>PromotableSubjects</c>, 1 Jan 2027). Nothing else that is bought for a subject asks.
 /// </para>
 /// </summary>
 public sealed class SubjectReference : ValueObject

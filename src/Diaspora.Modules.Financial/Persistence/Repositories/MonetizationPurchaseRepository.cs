@@ -100,8 +100,16 @@ public sealed class MonetizationPurchaseRepository : IMonetizationPurchaseReposi
             cancellationToken);
     }
 
-    public async Task<IReadOnlyList<MonetizationPurchase>> ListUnpaidAsync(
-        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<MonetizationPurchase>> ListUnpaidAsync(
+        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default) =>
+        ListForAsync(placements, PurchaseStatus.Pending, cancellationToken);
+
+    public Task<IReadOnlyList<MonetizationPurchase>> ListPaidAsync(
+        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default) =>
+        ListForAsync(placements, PurchaseStatus.Completed, cancellationToken);
+
+    private async Task<IReadOnlyList<MonetizationPurchase>> ListForAsync(
+        IReadOnlyCollection<PlacementId> placements, PurchaseStatus status, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(placements);
 
@@ -113,7 +121,7 @@ public sealed class MonetizationPurchaseRepository : IMonetizationPurchaseReposi
         var wanted = placements.ToList<PlacementId?>();
 
         return await Purchases
-            .Where(purchase => purchase.Status == PurchaseStatus.Pending && wanted.Contains(purchase.PlacementId))
+            .Where(purchase => purchase.Status == status && wanted.Contains(purchase.PlacementId))
             .ToListAsync(cancellationToken);
     }
 

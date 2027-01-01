@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Diaspora.Domain.Abstractions;
@@ -78,19 +79,44 @@ public abstract class PlacementTestBase : IdentityTestCore<PlacementWebApplicati
 
     /// <summary>A promotion that is not paid for yet, unless it costs nothing.</summary>
     protected static async Task<BoughtPlacement> BuyAsync(
-        ListingPerson buyer, PromotedThing thing, DateTimeOffset? startsAt = null, string? product = null)
+        ListingPerson buyer, PromotedThing thing, DateTimeOffset? startsAt = null, string? product = null, string? code = null) =>
+        await BoughtAsync(await OrderAsync(buyer, thing, startsAt, product, code));
+
+    /// <summary>The same, when it may be refused. An order that is sent twice has the same key both times.</summary>
+    protected static Task<HttpResponseMessage> OrderAsync(
+        ListingPerson buyer,
+        PromotedThing thing,
+        DateTimeOffset? startsAt = null,
+        string? product = null,
+        string? code = null,
+        string? key = null)
     {
         ArgumentNullException.ThrowIfNull(thing);
 
-        return Bought(await DataAsync(await buyer.PostAsync($"{Financial}/purchases", new
+        return buyer.PostAsync($"{Financial}/purchases", new
         {
             productCode = product ?? ShortestFor(thing.Kind),
             subjectType = thing.Kind.ToString(),
             subjectId = thing.Id,
             methodKind = "Card",
-            idempotencyKey = Guid.NewGuid().ToString("N"),
+            idempotencyKey = key ?? Guid.NewGuid().ToString("N"),
+            promotionCode = code,
             startsAt
-        })));
+        });
+    }
+
+    /// <summary>What an order that had to succeed answered.</summary>
+    protected static async Task<BoughtPlacement> BoughtAsync(HttpResponseMessage answer) => Bought(await DataAsync(answer));
+
+    /// <summary>An order that is in order answers with what was made, and one that is not says why.</summary>
+    protected static async Task ShouldBeRefusedAsync(HttpResponseMessage answer, HttpStatusCode status, string code)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+
+        var body = await answer.Content.ReadAsStringAsync();
+
+        answer.StatusCode.Should().Be(status, body);
+        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be(code);
     }
 
     protected async Task<BoughtPlacement> BuyAndPayAsync(
@@ -103,11 +129,18 @@ public abstract class PlacementTestBase : IdentityTestCore<PlacementWebApplicati
     }
 
     /// <summary>As many days again for a promotion that somebody has. They are not paid for yet.</summary>
-    protected static async Task<BoughtPlacement> RenewAsync(ListingPerson buyer, BoughtPlacement placement)
+    protected static async Task<BoughtPlacement> RenewAsync(ListingPerson buyer, BoughtPlacement placement) =>
+        await BoughtAsync(await OrderMoreDaysAsync(buyer, placement));
+
+    /// <summary>The same, when it may be refused, or with the days of another product.</summary>
+    protected static Task<HttpResponseMessage> OrderMoreDaysAsync(
+        ListingPerson buyer, BoughtPlacement placement, string? product = null, string? key = null)
     {
         ArgumentNullException.ThrowIfNull(placement);
 
-        return Bought(await DataAsync(await buyer.PostAsync($"{Financial}/placements/{placement.Id}/renew", ByCard())));
+        return buyer.PostAsync(
+            $"{Financial}/placements/{placement.Id}/renew",
+            new { productCode = product, methodKind = "Card", idempotencyKey = key ?? Guid.NewGuid().ToString("N") });
     }
 
     protected static object ByCard() => new { methodKind = "Card", idempotencyKey = Guid.NewGuid().ToString("N") };
@@ -117,6 +150,14 @@ public abstract class PlacementTestBase : IdentityTestCore<PlacementWebApplicati
     {
         (await ProviderReportsAsync("authorized", bought)).Should().Be("Applied");
         await Factory.DrainOutboxAsync();
+    }
+
+    protected static async Task CallOffAsync(ListingPerson buyer, BoughtPlacement bought)
+    {
+        ArgumentNullException.ThrowIfNull(buyer);
+        ArgumentNullException.ThrowIfNull(bought);
+
+        await DataAsync(await buyer.Client.DeleteAsync($"{Financial}/placements/{bought.Id}"));
     }
 
     /// <summary>What the provider says about a payment, signed as it signs, and what the platform made of it.</summary>

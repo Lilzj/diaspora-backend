@@ -31,6 +31,13 @@ public sealed record PlacementResponse
 
     public required string Status { get; init; }
 
+    /// <summary>
+    /// Whether it has been paid for, or was given away (1 Jan 2027). Its status cannot say: one that waits for its
+    /// payment and one that waits for its day are both <c>Scheduled</c>. Only whoever bought it is told, and only where
+    /// they read their promotions. Null everywhere else.
+    /// </summary>
+    public bool? IsPaid { get; init; }
+
     /// <summary>Whether it is in force right now.</summary>
     public required bool IsActive { get; init; }
 

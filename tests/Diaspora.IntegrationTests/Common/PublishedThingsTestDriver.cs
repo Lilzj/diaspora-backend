@@ -15,6 +15,10 @@ public static class PublishedThingsTestDriver
 {
     private const string Phone = "+447700900123";
     private const string Guides = "/api/v1/guides";
+    private const string Jobs = "/api/v1/jobs";
+    private const string Providers = "/api/v1/providers";
+    private const string Events = "/api/v1/community-life/events";
+    private const string Organisations = "/api/v1/community-life/organizations";
 
     /// <summary>Words that no other row has, so that a test can ask whether they are left anywhere.</summary>
     public static string UniqueWords() => $"kept{Guid.NewGuid():N}";
@@ -87,9 +91,17 @@ public static class PublishedThingsTestDriver
     /// <summary>With an employer that says the same.</summary>
     public static async Task<Guid> PublishJobAsync(this ListingPerson owner, string words)
     {
-        const string jobs = "/api/v1/jobs";
+        var id = await owner.DraftJobAsync(words);
+        await owner.SendAsync($"{Jobs}/{id}/publish", new { openImmediately = true });
+
+        return id;
+    }
+
+    /// <summary>With an employer that says the same. Nobody else can see it yet.</summary>
+    public static async Task<Guid> DraftJobAsync(this ListingPerson owner, string words)
+    {
         var employer = await owner.MakeAsync(
-            $"{jobs}/employers",
+            $"{Jobs}/employers",
             new
             {
                 displayName = words,
@@ -98,8 +110,9 @@ public static class PublishedThingsTestDriver
                 description = $"{words}, since 2019."
             },
             "employerId");
-        var id = await owner.MakeAsync(
-            $"{jobs}/",
+
+        return await owner.MakeAsync(
+            $"{Jobs}/",
             new
             {
                 employerId = employer,
@@ -112,18 +125,23 @@ public static class PublishedThingsTestDriver
                 cityName = "London"
             },
             "jobId");
-        await owner.SendAsync($"{jobs}/{id}/publish", new { openImmediately = true });
-
-        return id;
     }
 
     public static async Task<Guid> PublishBusinessAsync(this ListingPerson owner, string words)
     {
         ArgumentNullException.ThrowIfNull(owner);
 
-        const string providers = "/api/v1/providers";
-        var id = await owner.MakeAsync(
-            providers,
+        var id = await owner.DraftBusinessAsync(words);
+        await ListingsTestDriver.DataAsync(await owner.Client.PutAsJsonAsync(
+            $"{Providers}/{id}/status", new { status = "Active" }, ListingsTestDriver.JsonOptions));
+
+        return id;
+    }
+
+    /// <summary>One that is not open yet.</summary>
+    public static Task<Guid> DraftBusinessAsync(this ListingPerson owner, string words) =>
+        owner.MakeAsync(
+            Providers,
             new
             {
                 name = $"Kitchen {Guid.NewGuid():N}",
@@ -136,18 +154,22 @@ public static class PublishedThingsTestDriver
                 phone = Phone
             },
             "providerId");
-        await ListingsTestDriver.DataAsync(await owner.Client.PutAsJsonAsync(
-            $"{providers}/{id}/status", new { status = "Active" }, ListingsTestDriver.JsonOptions));
+
+    public static async Task<Guid> PublishEventAsync(this ListingPerson owner, string words, Guid? organisation = null)
+    {
+        var id = await owner.DraftEventAsync(words, organisation);
+        await owner.SendAsync($"{Events}/{id}/publish", new { });
 
         return id;
     }
 
-    public static async Task<Guid> PublishEventAsync(this ListingPerson owner, string words)
+    /// <summary>One that nobody else can see yet, their own or an organisation's.</summary>
+    public static Task<Guid> DraftEventAsync(this ListingPerson owner, string words, Guid? organisation = null)
     {
-        const string events = "/api/v1/community-life/events";
         var starts = DateTimeOffset.UtcNow.AddDays(14);
-        var id = await owner.MakeAsync(
-            events,
+
+        return owner.MakeAsync(
+            Events,
             new
             {
                 title = $"Supper {Guid.NewGuid():N}",
@@ -159,19 +181,24 @@ public static class PublishedThingsTestDriver
                 cityName = "London",
                 venue = new { name = "Community Hall", addressLine1 = "1 High Street" },
                 requiresRsvp = true,
-                contact = Contact(words)
+                contact = Contact(words),
+                organizationId = organisation
             },
             "eventId");
-        await owner.SendAsync($"{events}/{id}/publish", new { });
-
-        return id;
     }
 
     public static async Task<Guid> PublishOrganisationAsync(this ListingPerson owner, string words)
     {
-        const string organisations = "/api/v1/community-life/organizations";
-        var id = await owner.MakeAsync(
-            organisations,
+        var id = await owner.DraftOrganisationAsync(words);
+        await owner.SendAsync($"{Organisations}/{id}/publish", new { });
+
+        return id;
+    }
+
+    /// <summary>One whose page nobody else can see yet.</summary>
+    public static Task<Guid> DraftOrganisationAsync(this ListingPerson owner, string words) =>
+        owner.MakeAsync(
+            Organisations,
             new
             {
                 name = $"Association {Guid.NewGuid():N}",
@@ -183,10 +210,6 @@ public static class PublishedThingsTestDriver
                 contact = Contact(words)
             },
             "organizationId");
-        await owner.SendAsync($"{organisations}/{id}/publish", new { });
-
-        return id;
-    }
 
     /// <summary>Posts something that answers with what it made, and says which it was.</summary>
     public static async Task<Guid> MakeAsync(this ListingPerson person, string path, object body, string id) =>

@@ -33,6 +33,8 @@ public sealed class PlacementLifecycleHandlers
     private readonly IPlacementRepository _placements;
     private readonly IPlacementFacts _facts;
     private readonly PlacementSettlement _settlement;
+    private readonly RepeatedOrders _orders;
+    private readonly PromotableSubjects _promotable;
     private readonly IMonetizationProductRepository _products;
     private readonly IMonetizationPurchaseRepository _purchases;
     private readonly IPaymentIntentRepository _intents;
@@ -47,6 +49,8 @@ public sealed class PlacementLifecycleHandlers
         IPlacementRepository placements,
         IPlacementFacts facts,
         PlacementSettlement settlement,
+        RepeatedOrders orders,
+        PromotableSubjects promotable,
         IMonetizationProductRepository products,
         IMonetizationPurchaseRepository purchases,
         IPaymentIntentRepository intents,
@@ -60,6 +64,8 @@ public sealed class PlacementLifecycleHandlers
         _placements = placements;
         _facts = facts;
         _settlement = settlement;
+        _orders = orders;
+        _promotable = promotable;
         _products = products;
         _purchases = purchases;
         _intents = intents;
@@ -78,6 +84,10 @@ public sealed class PlacementLifecycleHandlers
     /// attached to the placement as a <em>renewal</em>, so capture extends the window instead of
     /// activating a second placement.
     /// </para>
+    /// <para>
+    /// <b>More days are days of the same promotion, for somebody who could buy it now</b> (1 Jan 2027).
+    /// What is promoted has to be there still, and its buyer has to look after it still.
+    /// </para>
     /// </summary>
     public async Task<Result<MonetizationPurchaseResponse>> Handle(
         RenewPlacementCommand command, CancellationToken cancellationToken)
@@ -93,6 +103,18 @@ public sealed class PlacementLifecycleHandlers
 
         var placement = owned.Value;
         var now = _clock.UtcNow;
+        var productCode = command.ProductCode ?? placement.ProductCode;
+
+        if (await _orders.FindAsync(
+                placement.PurchasedByUserId,
+                command.IdempotencyKey,
+                earlier => earlier.RenewalDays is not null
+                    && earlier.PlacementId == placement.Id
+                    && string.Equals(earlier.ProductCode, productCode.Trim(), StringComparison.OrdinalIgnoreCase),
+                cancellationToken) is { } earlier)
+        {
+            return earlier;
+        }
 
         if (placement.Status is PlacementStatus.Cancelled or PlacementStatus.Refunded)
         {
@@ -108,8 +130,7 @@ public sealed class PlacementLifecycleHandlers
                 "That placement is not paid for yet. More days can be added once it is."));
         }
 
-        var product = await _products.FindByCodeAsync(
-            command.ProductCode ?? placement.ProductCode, cancellationToken);
+        var product = await _products.FindByCodeAsync(productCode, cancellationToken);
 
         if (product is null || !product.IsOnSale(now))
         {
@@ -122,6 +143,21 @@ public sealed class PlacementLifecycleHandlers
         {
             return Result.Failure<MonetizationPurchaseResponse>(Error.Conflict(
                 FinancialErrorCodes.PlacementNotRenewable, "That product cannot be renewed."));
+        }
+
+        if (!DoesTheSame(product, placement))
+        {
+            return Result.Failure<MonetizationPurchaseResponse>(Error.Conflict(
+                FinancialErrorCodes.PlacementNotRenewable,
+                "That product does something else, so it cannot add days to this promotion. Buy it on its own."));
+        }
+
+        var promotable = await _promotable.CheckAsync(
+            placement.Subject, placement.PurchasedByUserId, cancellationToken);
+
+        if (promotable.IsFailure)
+        {
+            return Result.Failure<MonetizationPurchaseResponse>(promotable.Error);
         }
 
         if (product.DurationDays is not { } days)
@@ -271,6 +307,16 @@ public sealed class PlacementLifecycleHandlers
     }
 
     /// <summary>
+    /// Whether a product gives what a placement already gives. The one it was bought with does, whatever that has become
+    /// since: the placement keeps what it was sold with.
+    /// </summary>
+    private static bool DoesTheSame(MonetizationProduct product, Placement placement) =>
+        product.Code == placement.ProductCode
+            || (product.SubjectType == placement.Subject.SubjectType
+                && product.PlacementKind == placement.Kind
+                && product.PriorityWeight == placement.PriorityWeight);
+
+    /// <summary>
     /// The caller's placement, or a 404.
     /// <para>
     /// 404 rather than 403 on somebody else's: a 403 would confirm the placement exists, and a
@@ -310,15 +356,18 @@ public sealed class PlacementLifecycleHandlers
 public sealed class GetPlacementQueryHandler : IQueryHandler<GetPlacementQuery, PlacementResponse>
 {
     private readonly IPlacementRepository _placements;
+    private readonly IPlacementFacts _facts;
     private readonly FinancialAuthorizationService _authorization;
     private readonly IClock _clock;
 
     public GetPlacementQueryHandler(
         IPlacementRepository placements,
+        IPlacementFacts facts,
         FinancialAuthorizationService authorization,
         IClock clock)
     {
         _placements = placements;
+        _facts = facts;
         _authorization = authorization;
         _clock = clock;
     }
@@ -343,6 +392,9 @@ public sealed class GetPlacementQueryHandler : IQueryHandler<GetPlacementQuery, 
                 && !_authorization.Has(FinancialPermissions.CatalogManage))
             ? Result.Failure<PlacementResponse>(Error.NotFound(
                 FinancialErrorCodes.PlacementNotFound, "That placement does not exist."))
-            : Result.Success(FinancialMapper.ToResponse(placement, _clock.UtcNow));
+            : Result.Success(FinancialMapper.ToResponse(
+                placement,
+                _clock.UtcNow,
+                await _facts.IsPaidForAsync(placement.Id, cancellationToken: cancellationToken)));
     }
 }

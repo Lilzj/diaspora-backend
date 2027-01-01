@@ -166,6 +166,31 @@ public sealed class FinancialNotificationTemplateContributor : INotificationTemp
 
         yield return new NotificationTemplateSeed
         {
+            Key = NotificationTemplateKeys.PlacementEnding,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/wallet/placements/{placementid}",
+            Description = "A purchased placement ends in a few days.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "kind", Sample = "Boost" },
+                new TemplateVariableSeed { Name = "endsat", Format = TemplateVariable.DateFormat, Sample = "4 Jan 2027" },
+                new TemplateVariableSeed { Name = "placementid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your {kind} ends soon",
+                    Body = "Your {kind} ends on {endsat}. You can add more days before then.",
+                    ShortBody = "Your {kind} ends on {endsat}."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
             Key = NotificationTemplateKeys.PlacementEnded,
             CategoryKey = NotificationCategoryKeys.Billing,
             Priority = NotificationPriority.Normal,
@@ -208,6 +233,31 @@ public sealed class FinancialNotificationTemplateContributor : INotificationTemp
                     Title = "Your {kind} will not start",
                     Body = "Your {kind} was cancelled before its first day, so it will not start.",
                     ShortBody = "Your {kind} was cancelled before its first day."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.PlacementForfeited,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/wallet/placements/{placementid}",
+            Description = "A purchased placement ended because what it promoted was taken down, and that decision stands.",
+            Variables =
+            [
+                new TemplateVariableSeed { Name = "kind", Sample = "Boost" },
+                new TemplateVariableSeed { Name = "placementid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Your {kind} has ended",
+                    Body = "What it promoted was taken down, and that decision stands. Your {kind} ended with it, and what "
+                        + "you paid for it is not returned.",
+                    ShortBody = "What it promoted was taken down, and that decision stands."
                 }
             ]
         };

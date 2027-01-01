@@ -47,6 +47,10 @@ public interface IMonetizationPurchaseRepository
     Task<IReadOnlyList<MonetizationPurchase>> ListUnpaidAsync(
         IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default);
 
+    /// <summary>What was paid for over any of these placements: their own purchase, and more days.</summary>
+    Task<IReadOnlyList<MonetizationPurchase>> ListPaidAsync(
+        IReadOnlyCollection<PlacementId> placements, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Purchases that still wait for a payment that has failed, was called off or ran out, oldest first.
     /// Nothing closed a purchase with its payment before 24 Dec 2026.

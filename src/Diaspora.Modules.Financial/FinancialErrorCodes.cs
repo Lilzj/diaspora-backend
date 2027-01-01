@@ -238,13 +238,15 @@ public static class FinancialErrorCodes
     // ── Placements ───────────────────────────────────────────────────────────────────────────
 
     public const string PlacementNotFound = "financial.placement.not_found";
-    public const string PlacementOverlaps = "financial.placement.overlaps";
     public const string PlacementNotActive = "financial.placement.not_active";
     public const string PlacementDurationInvalid = "financial.placement.duration_invalid";
     public const string PlacementNotPausable = "financial.placement.not_pausable";
     public const string PlacementNotPaused = "financial.placement.not_paused";
     public const string PlacementHeldByModeration = "financial.placement.held_by_moderation";
     public const string PlacementNotRenewable = "financial.placement.not_renewable";
+    public const string PlacementSubjectNotYours = "financial.placement.subject_not_yours";
+    public const string PlacementSubjectNotLive = "financial.placement.subject_not_live";
+    public const string PlacementSubjectOver = "financial.placement.subject_over";
 
     // ── Subscriptions ────────────────────────────────────────────────────────────────────────
 
@@ -266,6 +268,7 @@ public static class FinancialErrorCodes
     public const string PromotionNotApplicable = "financial.promotion.not_applicable";
     public const string PromotionAlreadyRedeemed = "financial.promotion.already_redeemed";
     public const string PromotionCountryRestricted = "financial.promotion.country_restricted";
+    public const string PromotionOnAnotherOrder = "financial.promotion.on_another_order";
 
     // ── Credit ───────────────────────────────────────────────────────────────────────────────
 

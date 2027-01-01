@@ -136,6 +136,10 @@ public sealed class GuidesModule : IPlatformModule
         // 7 Nov 2026. Staff take a guide down only by deciding its Trust case; Trust carries the
         // decision out through this, in the same transaction.
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IModerationTarget, Infrastructure.Moderation.GuideModerationTarget>();
+
+        // Who may pay to promote a guide, and when (1 Jan 2027).
+        services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource, Infrastructure.Promotion.GuidePromotionSource>();
+
         services.AddScoped<IGuideVersionRepository, GuideVersionRepository>();
         services.AddScoped<IGuideCategoryRepository, GuideCategoryRepository>();
         services.AddScoped<IGuideSuggestionRepository, GuideSuggestionRepository>();

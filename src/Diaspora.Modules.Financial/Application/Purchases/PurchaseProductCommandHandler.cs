@@ -23,8 +23,9 @@ namespace Diaspora.Modules.Financial.Application.Purchases;
 /// <summary>
 /// The purchase flow, in one place.
 /// <para>
-/// Resolve the product, price it (from the row or from a policy), apply a coupon if one was given,
-/// check eligibility, record the purchase, create the placement it grants, and open a payment intent
+/// Resolve the product, answer an order that is sent again with the order it was, ask whether what is
+/// to be promoted can be, check eligibility, price it (from the row or from a policy), apply a coupon
+/// if one was given, record the purchase, create the placement it grants, and open a payment intent
 /// for what is owed. <b>Nothing is granted here</b> — the placement is created scheduled and
 /// activates when the payment captures, because a placement activated on creation is a placement
 /// somebody gets for free when the payment later fails.
@@ -40,8 +41,9 @@ public sealed class PurchaseProductCommandHandler
 {
     private readonly IMonetizationProductRepository _products;
     private readonly IMonetizationPurchaseRepository _purchases;
-    private readonly IPromotionRepository _promotions;
-    private readonly IPromotionRedemptionRepository _redemptions;
+    private readonly RepeatedOrders _orders;
+    private readonly PromotableSubjects _promotable;
+    private readonly DiscountCodes _codes;
     private readonly IPlacementRepository _placements;
     private readonly IPaymentIntentRepository _intents;
     private readonly ISubscriptionRepository _subscriptions;
@@ -58,8 +60,9 @@ public sealed class PurchaseProductCommandHandler
     public PurchaseProductCommandHandler(
         IMonetizationProductRepository products,
         IMonetizationPurchaseRepository purchases,
-        IPromotionRepository promotions,
-        IPromotionRedemptionRepository redemptions,
+        RepeatedOrders orders,
+        PromotableSubjects promotable,
+        DiscountCodes codes,
         IPlacementRepository placements,
         IPaymentIntentRepository intents,
         ISubscriptionRepository subscriptions,
@@ -75,8 +78,9 @@ public sealed class PurchaseProductCommandHandler
     {
         _products = products;
         _purchases = purchases;
-        _promotions = promotions;
-        _redemptions = redemptions;
+        _orders = orders;
+        _promotable = promotable;
+        _codes = codes;
         _placements = placements;
         _intents = intents;
         _subscriptions = subscriptions;
@@ -113,19 +117,38 @@ public sealed class PurchaseProductCommandHandler
                 FinancialErrorCodes.ProductNotFound, "There is no such product."));
         }
 
+        var subject = ResolveSubject(command, product, caller.Value);
+
+        if (await _orders.FindAsync(
+                caller.Value,
+                command.IdempotencyKey,
+                earlier => IsSameOrder(earlier, product, subject, command.PromotionCode),
+                cancellationToken) is { } earlier)
+        {
+            return earlier;
+        }
+
         if (!product.IsOnSale(now))
         {
             return Result.Failure<MonetizationPurchaseResponse>(Error.Conflict(
                 FinancialErrorCodes.ProductRetired, "That product is not on sale."));
         }
 
-        var subject = ResolveSubject(command, product, caller.Value);
-
         if (subject.SubjectType != product.SubjectType)
         {
             return Result.Failure<MonetizationPurchaseResponse>(Error.Validation(
                 FinancialErrorCodes.ProductSubjectMismatch,
                 $"'{product.Code}' is bought for a {product.SubjectType}, not a {subject.SubjectType}."));
+        }
+
+        if (product.PlacementKind is not null)
+        {
+            var promotable = await _promotable.CheckAsync(subject, caller.Value, cancellationToken);
+
+            if (promotable.IsFailure)
+            {
+                return Result.Failure<MonetizationPurchaseResponse>(promotable.Error);
+            }
         }
 
         var eligible = await CheckEligibilityAsync(product, subject, caller.Value, command, now, cancellationToken);
@@ -149,8 +172,7 @@ public sealed class PurchaseProductCommandHandler
         if (!string.IsNullOrWhiteSpace(command.PromotionCode))
         {
             var applied = await ApplyPromotionAsync(
-                command.PromotionCode, listPrice, product, caller.Value, command.CountryCode, now,
-                cancellationToken);
+                command.PromotionCode, listPrice, product, caller.Value, command.CountryCode, cancellationToken);
 
             if (applied.IsFailure)
             {
@@ -188,7 +210,7 @@ public sealed class PurchaseProductCommandHandler
 
         if (promotion is not null)
         {
-            RecordRedemption(promotion, purchase, discount, command.CountryCode, caller.Value, now);
+            _codes.Use(promotion, purchase, discount);
         }
 
         var placement = CreatePlacement(product, purchase, subject, command, caller.Value, now, priced.Value.PolicyVersion);
@@ -303,10 +325,9 @@ public sealed class PurchaseProductCommandHandler
         MonetizationProduct product,
         Guid buyerUserId,
         string? countryCode,
-        DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var promotion = await _promotions.FindByCodeAsync(code, cancellationToken);
+        var promotion = await _codes.FindAsync(code, cancellationToken);
 
         if (promotion is null)
         {
@@ -314,46 +335,21 @@ public sealed class PurchaseProductCommandHandler
                 FinancialErrorCodes.PromotionNotFound, "That code does not exist."));
         }
 
-        var used = await _redemptions.CountForSubjectAsync(
-            promotion.Id, buyerUserId, cancellationToken);
-
-        var refusal = promotion.Evaluate(listPrice, product.Code, countryCode, used, now);
+        var refusal = await _codes.RefusalAsync(
+            promotion, listPrice, product.Code, countryCode, buyerUserId, cancellationToken);
 
         if (refusal is not null)
         {
             return Result.Failure<AppliedPromotion>(Error.Conflict(
-                refusal, "That code cannot be used on this purchase."));
+                refusal,
+                refusal == FinancialErrorCodes.PromotionOnAnotherOrder
+                    ? "That code is on an order you have not paid for yet. Pay for that one, or cancel it and the "
+                        + "code is free again."
+                    : "That code cannot be used on this purchase."));
         }
 
         return Result.Success(
             new AppliedPromotion(promotion, promotion.Discount.AmountOff(listPrice)));
-    }
-
-    private void RecordRedemption(
-        Promotion promotion,
-        MonetizationPurchase purchase,
-        Money discount,
-        string? countryCode,
-        Guid buyerUserId,
-        DateTimeOffset now)
-    {
-        var redemption = PromotionRedemption.Record(
-            PromotionRedemptionId.From(_guids.NewSequentialGuid()),
-            promotion.Id,
-            promotion.Code,
-            buyerUserId,
-            discount,
-            now,
-            purchase.Id,
-            purchase.ProductCode,
-            countryCode);
-
-        _redemptions.Add(redemption);
-
-        promotion.RecordRedemption(now);
-        _promotions.Update(promotion);
-
-        purchase.AttachPromotion(promotion.Id, promotion.Code);
     }
 
     /// <summary>
@@ -428,6 +424,17 @@ public sealed class PurchaseProductCommandHandler
             command.IdempotencyKey ?? $"purchase:{purchase.Id.Value:N}",
             command.CountryCode);
     }
+
+    /// <summary>
+    /// The day is not compared: once a promotion has begun, nothing says any more which day was asked for.
+    /// </summary>
+    private static bool IsSameOrder(
+        MonetizationPurchase earlier, MonetizationProduct product, SubjectReference subject, string? code) =>
+        earlier.RenewalDays is null
+            && earlier.ProductId == product.Id
+            && earlier.Subject == subject
+            && string.Equals(
+                earlier.PromotionCode ?? string.Empty, code?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
     private static SubjectReference ResolveSubject(
         PurchaseProductCommand command, MonetizationProduct product, Guid buyerUserId) =>

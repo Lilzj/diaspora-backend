@@ -103,6 +103,10 @@ public sealed class ProvidersModule : IPlatformModule
         services.AddScoped<ProviderAuthorizationService>();
         // A provider as Trust's moderation cases see it: the only way staff act on one (7 Nov 2026).
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IModerationTarget, Infrastructure.Moderation.ProviderModerationTarget>();
+
+        // Who may pay to promote a business, and when (1 Jan 2027).
+        services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource, Infrastructure.Promotion.ProviderPromotionSource>();
+
         services.AddScoped<ServiceCategoryResolver>();
         services.AddScoped<ProviderSlugAllocator>();
         services.AddScoped<GeographicScopeAdapter>();

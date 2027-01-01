@@ -255,7 +255,32 @@ public class PlacementLifecycleTests
         placement.Cancel("Sold.", Start.AddDays(1));
 
         placement.DomainEvents.OfType<PlacementEndedDomainEvent>()
-            .Should().ContainSingle().Which.HasRun.Should().Be(started);
+            .Should().ContainSingle().Which.Should().Match<PlacementEndedDomainEvent>(
+                raised => raised.HasRun == started && !raised.IsForfeited);
+    }
+
+    /// <summary>Its buyer hears why, whether it had started or not (1 Jan 2027).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_end_says_when_it_came_from_a_decision_about_what_the_placement_promoted(bool started)
+    {
+        var placement = Purchase();
+
+        if (started)
+        {
+            placement.Activate(Start);
+        }
+
+        placement.PauseForModeration(Guid.NewGuid(), Start.AddDays(1));
+        placement.Forfeit(Start.AddDays(15));
+        placement.Forfeit(Start.AddDays(16));
+
+        placement.Status.Should().Be(PlacementStatus.Cancelled);
+        placement.EndedAt.Should().Be(Start.AddDays(15));
+        placement.DomainEvents.OfType<PlacementEndedDomainEvent>()
+            .Where(raised => raised.Status == PlacementStatus.Cancelled)
+            .Should().ContainSingle().Which.IsForfeited.Should().BeTrue();
     }
 
     private static Placement Purchase(int days = 30, TimeSpan startsIn = default) =>

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Financial.Domain.Enums;
@@ -159,6 +160,73 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await DaysForwardAsync(lamp)).Should().Be(7);
     }
 
+    /// <summary>
+    /// One that waits for its payment and one that waits for its day are both scheduled, and only one of them starts by
+    /// itself. Whoever bought them is told which is which, and nobody else.
+    /// </summary>
+    [Fact]
+    public async Task Whoever_bought_a_promotion_can_see_whether_it_is_paid_for()
+    {
+        var tomorrow = Factory.Clock.UtcNow + Day;
+        var (seller, bicycle, lamp) = await SellerOfTwoAsync();
+        var unpaid = await BuyAsync(seller, bicycle);
+        var later = await BuyAndPayAsync(seller, bicycle, startsAt: tomorrow);
+        var free = await BuyAsync(seller, lamp, startsAt: tomorrow, product: await FreeWeekAsync());
+        var running = await BuyAndPayAsync(seller, lamp);
+        await RenewAsync(seller, running);
+
+        (await StatusesAsync(seller, unpaid, later, free, running))
+            .Should().Equal("Scheduled", "Scheduled", "Scheduled", "Active");
+
+        var listed = (await seller.GetAsync($"{Financial}/placements/me")).EnumerateArray()
+            .ToDictionary(row => row.GetProperty("placementId").GetGuid(), IsPaid);
+
+        foreach (var (promotion, isPaid) in new[] { (unpaid, false), (later, true), (free, true), (running, true) })
+        {
+            listed[promotion.Id].Should().Be(isPaid);
+            IsPaid(await seller.GetAsync($"{Financial}/placements/{promotion.Id}")).Should().Be(isPaid);
+        }
+
+        var visitor = await BuyerAsync();
+        var seen = (await visitor.GetAsync($"{Financial}/placements/MarketplaceListing/{lamp.Id}")).EnumerateArray().ToList();
+
+        seen.Should().ContainSingle();
+        IsPaid(seen[0]).Should().BeNull();
+
+        static bool? IsPaid(JsonElement promotion) =>
+            promotion.TryGetProperty("isPaid", out var said) && said.ValueKind is not JsonValueKind.Null
+                ? said.GetBoolean()
+                : null;
+    }
+
+    /// <summary>They hear it while there is still time for more days, and once for every day it is to end on.</summary>
+    [Fact]
+    public async Task Whoever_bought_a_promotion_hears_a_few_days_ahead_that_it_ends()
+    {
+        var (seller, bicycle, lamp) = await SellerOfTwoAsync();
+        var (ending, _) = await AgoAsync(12 * Day, async () => (
+            await BuyAndPayAsync(seller, bicycle), await BuyAndPayAsync(seller, lamp, product: ItemMonth)));
+
+        var (told, toldWithMoreDays) = await AgoAsync(7 * Day, async () =>
+        {
+            await PlatformLooksAsync();
+            await PlatformLooksAsync();
+            var before = await ToldAsync(seller);
+
+            await PayAsync(await RenewAsync(seller, ending));
+            await PlatformLooksAsync();
+
+            return (before, await ToldAsync(seller));
+        });
+
+        told.Should().Equal("Your Boost is live", "Your Premium is live", "Your Boost ends soon");
+        toldWithMoreDays.Should().Equal(told);
+
+        await PlatformLooksAsync();
+
+        (await ToldAsync(seller)).Should().Equal([.. told, "Your Boost ends soon"]);
+    }
+
     /// <summary>One that still runs goes on for longer, and one that is over runs again from today.</summary>
     [Theory]
     [InlineData(3, 4 + 7)]
@@ -272,13 +340,12 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await PurchasesAsync(seller, wanted, calledOff)).Should().Equal("Completed", "Cancelled");
 
         var staff = await StaffAsync("Admin");
-        var request = (await staff.GetAsync($"{Financial}/operations/refund-requests")).EnumerateArray()
-            .Single(row => new[] { wanted.Payment, calledOff.Payment }.Contains(row.GetProperty("paymentIntentId").GetGuid()));
-        request.GetProperty("paymentIntentId").GetGuid().Should().Be(calledOff.Payment);
-        request.GetProperty("reason").GetString().Should().Be("NotDelivered");
+        var request = (await Factory.RefundsAskedForAsync(wanted.Payment, calledOff.Payment)).Should().ContainSingle().Subject;
+        request.PaymentIntentId.Value.Should().Be(calledOff.Payment);
+        request.Reason.Should().Be(RefundReason.NotDelivered);
 
         await staff.SendAsync(
-            $"{Financial}/operations/refund-requests/{request.GetProperty("refundRequestId").GetGuid()}/decide",
+            $"{Financial}/operations/refund-requests/{request.Id.Value}/decide",
             new { approve = true });
 
         (await PaymentsAsync(seller, wanted, calledOff)).Should().Equal("Captured", "Refunded");
@@ -336,9 +403,6 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await DaysForwardAsync(bicycle)).Should().Be(7);
         (await DaysForwardAsync(lamp)).Should().Be(0);
     }
-
-    private static async Task CallOffAsync(ListingPerson buyer, BoughtPlacement bought) =>
-        await DataAsync(await buyer.Client.DeleteAsync($"{Financial}/placements/{bought.Id}"));
 
     private static async Task CancelPaymentAsync(ListingPerson buyer, BoughtPlacement bought) =>
         await buyer.SendAsync($"{Financial}/payment-intents/{bought.Payment}/cancel", new { });

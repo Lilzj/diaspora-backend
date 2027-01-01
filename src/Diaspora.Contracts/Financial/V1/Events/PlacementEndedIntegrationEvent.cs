@@ -42,4 +42,10 @@ public sealed record PlacementEndedIntegrationEvent : IntegrationEvent
     /// published before 24 Dec 2026.
     /// </summary>
     public bool? HasRun { get; init; }
+
+    /// <summary>
+    /// Whether it ended because staff took down what it promoted, and that decision stands. None did on messages
+    /// published before 1 Jan 2027.
+    /// </summary>
+    public bool IsForfeited { get; init; }
 }

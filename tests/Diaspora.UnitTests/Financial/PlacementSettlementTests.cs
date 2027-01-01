@@ -4,6 +4,7 @@ using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.Placements;
+using Diaspora.Modules.Financial.Domain.Promotions;
 using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Platform.Messaging;
@@ -79,6 +80,11 @@ public sealed class PlacementSettlementTests
                 requests,
                 new FinancialIntegrationEventRelay(
                     Substitute.For<IIntegrationEventPublisher>(), NullLogger<FinancialIntegrationEventRelay>.Instance),
+                guids,
+                new FakeClock(Now)),
+            new DiscountCodes(
+                Substitute.For<IPromotionRepository>(),
+                Substitute.For<IPromotionRedemptionRepository>(),
                 guids,
                 new FakeClock(Now)),
             new FakeClock(Now));

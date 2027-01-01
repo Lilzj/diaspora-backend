@@ -115,6 +115,9 @@ public sealed class JobsModule : IPlatformModule
         // A job advert as Trust's moderation cases see it: the only way staff act on one (7 Nov 2026).
         services.AddScoped<Diaspora.Contracts.Moderation.V1.IModerationTarget, Infrastructure.Moderation.JobModerationTarget>();
 
+        // Who may pay to promote a job advert, and when (1 Jan 2027).
+        services.AddScoped<Diaspora.Contracts.Financial.V1.Placements.IPromotableSubjectSource, Infrastructure.Promotion.JobPromotionSource>();
+
         // Cross-module content seams in Diaspora.Contracts: the platform overview's counts and
         // a sponsored item's title. Resolved as collections by Analytics and Creator.
         services.AddScoped<Diaspora.Contracts.Content.V1.IPlatformInventorySource, Persistence.JobPublishedContentSource>();
