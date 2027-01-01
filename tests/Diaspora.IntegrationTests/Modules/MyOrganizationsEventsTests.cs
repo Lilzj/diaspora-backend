@@ -159,8 +159,10 @@ public sealed class MyOrganizationsEventsTests : PooledIdentityTestBase
         var (poll, openPoll) = (await PollAsync(publish: false), await PollAsync(publish: true));
         var (shift, openShift) = (await OpportunityAsync(publish: false), await OpportunityAsync(publish: true));
         var (fundraiser, openFundraiser) = (await IdAsync("campaignId", MakeFundraiserAsync), await IdAsync("campaignId", MakeFundraiserAsync));
+        var waiting = await IdAsync("campaignId", MakeFundraiserAsync);
         await DoneAsync($"campaigns/{openFundraiser}/submit");
         await DoneAsync($"campaigns/{openFundraiser}/publish");
+        await DoneAsync($"campaigns/{waiting}/submit");
 
         (await owner.PostAsJsonAsync($"{CommunityLife}/organizations/{organizationId}/archive", new { }))
             .EnsureSuccessStatusCode();
@@ -168,6 +170,7 @@ public sealed class MyOrganizationsEventsTests : PooledIdentityTestBase
         await RefusedAsync($"polls/{poll}/publish");
         await RefusedAsync($"volunteer/opportunities/{shift}/publish");
         await RefusedAsync($"campaigns/{fundraiser}/submit");
+        await RefusedAsync($"campaigns/{waiting}/publish");
 
         await DoneAsync($"polls/{openPoll}/close");
         await DoneAsync($"polls/{openPoll}/publish-results");

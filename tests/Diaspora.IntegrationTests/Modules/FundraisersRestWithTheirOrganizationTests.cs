@@ -60,6 +60,26 @@ public sealed class FundraisersRestWithTheirOrganizationTests : CampaignTestBase
         await DonateAsync(fundraiser.Cause, 10m);
     }
 
+    /// <summary>A gift can be paid days after it was offered, and the fundraiser can have paused since.</summary>
+    [Fact]
+    public async Task A_gift_waits_for_any_fundraiser_that_paused_before_it_was_paid()
+    {
+        var fundraiser = await FundraiserAsync(organization: null);
+        var runsIt = HttpClient.DefaultRequestHeaders.Authorization!.Parameter!;
+        var supporter = await SignedInMemberAsync();
+        var promised = await GiftAsync(fundraiser);
+
+        ActAs(runsIt);
+        await OkAsync(await TransitionAsync(fundraiser.Id, "pause"));
+        ActAs(supporter.Token);
+        await ShouldBeRefusedAsync(await PayAsync(promised));
+
+        ActAs(runsIt);
+        await OkAsync(await TransitionAsync(fundraiser.Id, "resume"));
+        ActAs(supporter.Token);
+        (await PayAsync(promised)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Everybody_elses_go_on()
     {

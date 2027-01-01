@@ -98,7 +98,7 @@ public sealed class AggregateSurfaceArchitectureTests
         // until 24 Dec 2026, when its badge began to last as long as one approved check on it stands
         // (ApplyStandingVerification); 1,456 until 31 Dec 2026, when whether it may take money became a question of its
         // own (AcceptsPayments).
-        ("Organization", 1466),
+        ("Organization", 1482),
         ("OfficialNotice", 1209),
         // 1,042 until 23 Dec 2026 (PR 6), when an erasure needed to take a member's name off a report they had
         // made and leave the report, and to put a case whose appeal they withdrew back where it stood
