@@ -100,8 +100,7 @@ public sealed class DirectPaymentTerms
 
         return offer.Subject.Standing switch
         {
-            PayableStanding.Over => Error.Conflict(
-                FinancialErrorCodes.DirectPaymentSubjectOver, "This is not on offer any more."),
+            PayableStanding.Over => SubjectOver,
             PayableStanding.Open => await WhyNotPayerAsync(payerUserId, price, cancellationToken)
                 ?? await WhyNotPayeeAsync(offer.Subject.PayeeUserId, price, cancellationToken),
             _ => Error.Conflict(
@@ -181,6 +180,10 @@ public sealed class DirectPaymentTerms
             ? PayeeUnavailable
             : null;
     }
+
+    /// <summary>It is sold, let or taken down.</summary>
+    public static Error SubjectOver => Error.Conflict(
+        FinancialErrorCodes.DirectPaymentSubjectOver, "This is not on offer any more.");
 
     /// <summary>Says nothing about why, which is between them and Diaspora.</summary>
     public static Error PayeeUnavailable => Error.Conflict(

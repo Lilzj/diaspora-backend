@@ -81,8 +81,8 @@ public sealed class MarketplaceListingPaymentSource : IPayableSubjectSource
             payment.Price.Currency,
             cancellationToken);
 
-        // One is held in the database by now, so only an exception lets go of it.
-        return sold.IsSuccess ? sold : throw new DomainException(sold.Error.Description, sold.Error.Code);
+        // One is held in the database by now, so only an exception lets go of it. It changed between the two.
+        return sold.IsSuccess ? sold : throw new ConcurrencyConflictException(sold.Error.Description);
     }
 
     /// <summary>

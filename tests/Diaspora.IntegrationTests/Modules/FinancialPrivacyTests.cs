@@ -98,6 +98,7 @@ public sealed class FinancialPrivacyTests : PooledIdentityTestBase
             ("wallets that still hold money", ErasureOutcome.NothingHeld, 0),
             ("wallet statement", ErasureOutcome.Retained, 1),
             ("payments", ErasureOutcome.Retained, 2),
+            ("payments from other members", ErasureOutcome.Retained, 1),
             ("invoices", ErasureOutcome.Retained, 1),
             ("refund requests", ErasureOutcome.Retained, 1),
             ("subscriptions", ErasureOutcome.Retained, 1),
@@ -745,6 +746,7 @@ public sealed class FinancialPrivacyTests : PooledIdentityTestBase
                 ("platform credit", 1),
                 ("requests to give you credit", 1),
                 ("payments", 2),
+                ("payments from other members", 1),
                 ("invoices", 1),
                 ("refund requests", 1),
                 ("subscriptions", 1),
@@ -977,6 +979,7 @@ public sealed class FinancialPrivacyTests : PooledIdentityTestBase
             asked.Reject(Granter, "It ran for its full seven days.", now);
             db.AddRange(
                 payment,
+                Received(supporter, account, 900, "A used lamp"),
                 purchase,
                 asked,
                 Invoice.Issue(
@@ -1467,6 +1470,23 @@ public sealed class FinancialPrivacyTests : PooledIdentityTestBase
             description, now);
         payment.Submit(Guid.NewGuid(), now, "simulated");
         payment.Authorize(Guid.NewGuid(), GatewayReference.Create("simulated", $"ref-{Guid.NewGuid():N}"), now);
+        payment.Capture(Pounds(minorUnits), now);
+
+        return payment;
+    }
+
+    /// <summary>What another member paid this one, from wallet to wallet.</summary>
+    private static PaymentIntent Received(Guid payer, FinancialAccount to, long minorUnits, string description)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var payment = PaymentIntent.Create(
+            PaymentIntentId.From(Guid.NewGuid()), payer, FinancialAccountId.From(Guid.NewGuid()), Pounds(minorUnits),
+            PaymentMethodKind.Wallet, description, now,
+            SubjectReference.Create(MonetizationSubjectType.MarketplaceListing, Guid.NewGuid()),
+            purpose: PaymentPurpose.DirectPayment,
+            payee: new PaymentPayee(to.Id, to.OwnerId, to.AccountType));
+        payment.Submit(Guid.NewGuid(), now, "wallet");
+        payment.Authorize(Guid.NewGuid(), GatewayReference.Create("wallet", $"ref-{Guid.NewGuid():N}"), now);
         payment.Capture(Pounds(minorUnits), now);
 
         return payment;

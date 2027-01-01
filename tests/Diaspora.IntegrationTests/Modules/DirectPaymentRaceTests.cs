@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.Financial;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Wallets;
@@ -48,13 +49,13 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
 
         for (var round = 0; round < Rounds; round++)
         {
-            var item = await seller.ItemAsync("Bicycle");
+            var item = await seller.ItemAsync($"Bicycle {round}");
 
             var answers = await AtOnceAsync(
                 again => PayAsync(one, Item, item, Price, again), again => PayAsync(two, Item, item, Price, again));
 
             answers.Count(answer => answer.IsPaid).Should().Be(1, "there was one (round {0})", round);
-            answers.Single(answer => !answer.IsPaid).Code.Should().StartWith("financial.direct_payment.");
+            answers.Single(answer => !answer.IsPaid).Code.Should().Be(FinancialErrorCodes.DirectPaymentSubjectOver);
             (await Factory.RupeesAsync(seller.Id)).Should().Be(Price * (round + 1));
         }
 
@@ -70,7 +71,7 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
 
         for (var round = 0; round < Rounds; round++)
         {
-            var home = await landlord.HomeAsync("Two rooms", deposit: 9_000m);
+            var home = await landlord.HomeAsync($"Two rooms {round}", deposit: 9_000m);
 
             var answers = await AtOnceAsync(
                 again => PayAsync(one, "HousingListing", home, 9_000m, again),
@@ -90,7 +91,7 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
 
         for (var round = 0; round < Rounds; round++)
         {
-            var item = await seller.ItemAsync("Bicycle", quantity: 2);
+            var item = await seller.ItemAsync($"Bicycle {round}", quantity: 2);
             var key = Guid.NewGuid();
 
             var answers = await AtOnceAsync(
@@ -131,7 +132,7 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
 
         for (var round = 0; round < Rounds; round++)
         {
-            var item = await seller.ItemAsync("Bicycle");
+            var item = await seller.ItemAsync($"Bicycle {round}");
             var buyer = await MemberAsync(Price);
             var payment = (await ReadAsync(await PayAsync(buyer, Item, item, Price, Guid.NewGuid()))).Payment;
             var request = (await DataAsync(await buyer.PostAsync(

@@ -166,9 +166,11 @@ public sealed class PayDirectlyCommandHandler : ICommandHandler<PayDirectlyComma
                 _clock.UtcNow),
             cancellationToken);
 
+        // It was there when this began, so somebody else has it now. They read what everybody after them reads, and not
+        // how the module that sells it says so.
         if (settled.IsFailure)
         {
-            return Result.Failure<PaymentIntentResponse>(settled.Error);
+            return Result.Failure<PaymentIntentResponse>(DirectPaymentTerms.SubjectOver);
         }
 
         try
