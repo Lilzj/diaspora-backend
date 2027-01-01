@@ -20505,6 +20505,16 @@ namespace Diaspora.Persistence.Migrations
                                 .HasColumnType("character varying(200)")
                                 .HasColumnName("dress_code");
 
+                            b1.Property<string>("EntryCurrency")
+                                .HasMaxLength(3)
+                                .HasColumnType("character varying(3)")
+                                .HasColumnName("entry_currency");
+
+                            b1.Property<decimal?>("EntryPrice")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("numeric(18,4)")
+                                .HasColumnName("entry_price");
+
                             b1.Property<bool>("IsChildFriendly")
                                 .HasColumnType("boolean")
                                 .HasColumnName("child_friendly");
@@ -21790,6 +21800,16 @@ namespace Diaspora.Persistence.Migrations
                                 .HasMaxLength(200)
                                 .HasColumnType("character varying(200)")
                                 .HasColumnName("dress_code");
+
+                            b1.Property<string>("EntryCurrency")
+                                .HasMaxLength(3)
+                                .HasColumnType("character varying(3)")
+                                .HasColumnName("entry_currency");
+
+                            b1.Property<decimal?>("EntryPrice")
+                                .HasPrecision(18, 4)
+                                .HasColumnType("numeric(18,4)")
+                                .HasColumnName("entry_price");
 
                             b1.Property<bool>("IsChildFriendly")
                                 .HasColumnType("boolean")

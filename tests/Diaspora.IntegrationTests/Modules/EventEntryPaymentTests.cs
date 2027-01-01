@@ -4,13 +4,14 @@ using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife;
 using Diaspora.Modules.Financial;
 using FluentAssertions;
+using Xunit;
 using static Diaspora.IntegrationTests.Common.EventSeriesTestDriver;
 using static Diaspora.IntegrationTests.Common.ListingsTestDriver;
 
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>What an event costs, and paying the organizer for it from the wallet, over HTTP (1 Jan 2027).</summary>
-[Collection(nameof(PlacementCollection))]
+[Collection(PlacementCollection.Name)]
 public sealed class EventEntryPaymentTests : DirectPaymentTestBase
 {
     private const string Event = "Event";
