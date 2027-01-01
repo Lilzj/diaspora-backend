@@ -165,32 +165,118 @@ public sealed class CreatorEarningTests
         earning.AttachToPayout(Guid.NewGuid()).IsFailure.Should().BeTrue();
     }
 
-    [Fact]
-    public void A_refund_lands_even_after_the_payout_settled()
-    {
-        // Deliberately allowed from any state. A refund can arrive after a payout has settled, and
-        // refusing to record it would leave the dashboard showing an earning the platform knows is
-        // gone.
-        var earning = Record(share: 100, gross: 100).Value;
+    // ── When the payment goes back ──────────────────────────────────────────
 
+    /// <summary>
+    /// What is left of the payment is what counts, so a figure that is told again, or an older one that comes late,
+    /// changes nothing.
+    /// </summary>
+    [Fact]
+    public void The_share_goes_down_in_step_with_what_is_left_of_the_payment()
+    {
+        var earning = Record(share: 700, gross: 1_000).Value;
+
+        earning.TakeBack(600, "Some of it went back.").Should().BeTrue();
+        (earning.AmountMinorUnits, earning.GrossMinorUnits, earning.State).Should().Be(
+            (420, 600, CreatorEarningState.Pending));
+
+        earning.TakeBack(600, "Told again.").Should().BeFalse();
+        earning.TakeBack(900, "An older one.").Should().BeFalse();
+        (earning.AmountMinorUnits, earning.GrossMinorUnits, earning.StateReason).Should().Be(
+            (420, 600, "Some of it went back."));
+    }
+
+    [Fact]
+    public void A_share_of_what_is_left_rounds_down()
+    {
+        var earning = Record(share: 333, gross: 1_000).Value;
+
+        earning.TakeBack(500, "Some of it went back.");
+
+        earning.AmountMinorUnits.Should().Be(166);
+    }
+
+    /// <summary>The two sums are multiplied on the way, which does not fit in a long.</summary>
+    [Fact]
+    public void A_very_large_share_goes_down_as_exactly_as_a_small_one()
+    {
+        var earning = Record(share: 8_000_000_000_000, gross: 10_000_000_000_000).Value;
+
+        earning.TakeBack(5_000_000_000_000, "Half of it went back.");
+
+        earning.AmountMinorUnits.Should().Be(4_000_000_000_000);
+    }
+
+    [Fact]
+    public void An_earning_whose_payment_is_all_gone_says_how_much_it_was()
+    {
+        var earning = Record(share: 700, gross: 1_000).Value;
+
+        earning.TakeBack(0, "All of it went back.").Should().BeTrue();
+        earning.TakeBack(0, "Told again.").Should().BeFalse();
+
+        (earning.AmountMinorUnits, earning.GrossMinorUnits, earning.State, earning.StateReason).Should().Be(
+            (700, 1_000, CreatorEarningState.Refunded, "All of it went back."));
+        earning.MakeAvailable(Now).IsFailure.Should().BeTrue();
+    }
+
+    /// <summary>What has reached a creator is theirs. The owner decided that on 1 Jan 2027.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void An_earning_that_was_paid_out_stays_as_it_is(int steps)
+    {
+        var earning = Record(share: 700, gross: 1_000).Value;
         earning.MakeAvailable(Now);
-        earning.AttachToPayout(Guid.NewGuid());
-        earning.MarkPaid(Now);
 
-        earning.Reverse(CreatorEarningState.Refunded, "The donor charged back.")
-            .IsSuccess.Should().BeTrue();
+        if (steps > 1)
+        {
+            earning.AttachToPayout(Guid.NewGuid());
+        }
 
-        earning.State.Should().Be(CreatorEarningState.Refunded);
-        earning.StateReason.Should().Be("The donor charged back.");
+        if (steps > 2)
+        {
+            earning.MarkPaid(Now);
+        }
+
+        var state = earning.State;
+
+        earning.TakeBack(0, "All of it went back.").Should().BeFalse();
+
+        (earning.AmountMinorUnits, earning.State, earning.StateReason).Should().Be((700, state, null));
     }
 
     [Fact]
-    public void A_reversal_must_be_a_terminal_state()
+    public void An_earning_that_was_paid_out_still_says_why_it_was_less()
     {
-        var earning = Record(share: 100, gross: 100).Value;
+        var earning = Record(share: 1_000, gross: 1_000).Value;
 
-        earning.Reverse(CreatorEarningState.Available, null).IsFailure.Should().BeTrue();
+        earning.TakeBack(600, "Some of it went back.");
+        earning.MakeAvailable(Now);
+
+        CreatorEarningMapper.ToResponse(earning).StateReason.Should().Be("Some of it went back.");
     }
+
+    // ── What it came from ───────────────────────────────────────────────────
+
+    [Fact]
+    public void What_an_earning_came_from_can_be_read_back()
+    {
+        var id = Guid.NewGuid();
+
+        CreatorEarningReference.PaidFor(CreatorEarningReference.ForGift(id)).Should().Be(id);
+        CreatorEarningReference.PaidFor(CreatorEarningReference.ForPurchase(id)).Should().Be(id);
+        CreatorEarningReference.ForGift(id).Should().Be($"donation.completed:{id:N}", "earnings are kept under it");
+        CreatorEarningReference.ForPurchase(id).Should().Be($"purchase.completed:{id:N}");
+    }
+
+    [Theory]
+    [InlineData("referral.rewarded:0d9f3f8e7c3b4f6e9a3e0c5b7f1d2a44")]
+    [InlineData("donation.completed:abc")]
+    [InlineData("")]
+    public void An_earning_that_nobody_paid_for_names_no_payment(string reference) =>
+        CreatorEarningReference.PaidFor(reference).Should().BeNull();
 
     // -- What a window may and may not narrow ---------------------------------
 

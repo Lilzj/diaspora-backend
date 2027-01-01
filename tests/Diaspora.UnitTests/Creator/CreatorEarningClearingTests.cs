@@ -5,6 +5,7 @@ using Diaspora.Modules.Creator.Domain.Identifiers;
 using Diaspora.Modules.Creator.Domain.Repositories;
 using Diaspora.Modules.Creator.Options;
 using Diaspora.Modules.Financial.Extensibility.Disbursements;
+using Diaspora.Modules.Financial.Extensibility.Refunds;
 using Diaspora.SharedKernel.Results;
 using Diaspora.UnitTests.Common;
 using FluentAssertions;
@@ -46,6 +47,7 @@ public sealed class CreatorEarningClearingTests
 
     private readonly ICreatorEarningRepository _earnings = Substitute.For<ICreatorEarningRepository>();
     private readonly IPlatformDisbursement _disbursements = Substitute.For<IPlatformDisbursement>();
+    private readonly IPaymentRemainders _payments = Substitute.For<IPaymentRemainders>();
     private readonly FakeErasedMembers _erased = new();
 
     // ── The step that was missing ───────────────────────────────────────────────────────────
@@ -192,6 +194,61 @@ public sealed class CreatorEarningClearingTests
             Arg.Any<CancellationToken>());
     }
 
+    // ── What is left of the payment ─────────────────────────────────────────────────────────
+
+    /// <summary>A gift each: untouched, given back in part, given back whole, and one that may be on its way.</summary>
+    [Fact]
+    public async Task Each_is_paid_what_is_left_of_its_own_payment()
+    {
+        var (whole, part, none, waits) = (Pending(50_000), Pending(70_000), Pending(60_000), Pending(40_000));
+        GivenClearable(whole, part, none, waits);
+        GivenPaymentSucceeds();
+        GivenLeft((whole, 100_000, false), (part, 50_000, false), (none, 0, false), (waits, 100_000, true));
+
+        (await Clearing().ClearAsync(Now, batchSize: 50)).Should().Be(2);
+
+        Paid().Should().Equal(50_000, 35_000);
+        new[] { whole, part, none, waits }.Select(earning => earning.State).Should().Equal(
+            CreatorEarningState.Available,
+            CreatorEarningState.Available,
+            CreatorEarningState.Refunded,
+            CreatorEarningState.Pending);
+        await _payments.Received(1).ForAsync(
+            Arg.Is<IReadOnlyCollection<Guid>>(asked => asked.Count == 4), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A bonus came from no payment, so there is none that could have gone back.</summary>
+    [Fact]
+    public async Task An_earning_that_nobody_paid_for_is_paid_as_it_is()
+    {
+        var bonus = CreatorEarning.Record(
+            CreatorId.New(), Member, CreatorEarningSource.Referral, 500, 500, "GBP", 2,
+            $"referral.rewarded:{Guid.NewGuid():N}", null, null, null, Now.AddDays(-31)).Value;
+        GivenClearable(bonus);
+        GivenPaymentSucceeds();
+
+        await Clearing().ClearAsync(Now, batchSize: 50);
+
+        Paid().Should().Equal(500);
+        bonus.State.Should().Be(CreatorEarningState.Available);
+    }
+
+    /// <summary>Some currencies have no smaller unit, so what reads as cents elsewhere is the whole sum there.</summary>
+    [Theory]
+    [InlineData("USD", 2, "The person who paid got 500.00 USD back.")]
+    [InlineData("XAF", 0, "The person who paid got 50,000 XAF back.")]
+    public async Task What_went_back_is_written_in_the_currency_it_was_paid_in(string currency, int exponent, string says)
+    {
+        var earning = Pending(100_000);
+        GivenClearable(earning);
+        GivenPaymentSucceeds();
+        GivenLeft(currency, exponent, (earning, 50_000, false));
+
+        await Clearing().ClearAsync(Now, batchSize: 50);
+
+        earning.StateReason.Should().Be(says);
+    }
+
     // ── The clearing period ─────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -235,6 +292,7 @@ public sealed class CreatorEarningClearingTests
 
     private CreatorEarningClearing Clearing(int clearingDays = 30) =>
         new(_earnings,
+            new CreatorEarningReturns(_earnings, _payments),
             _disbursements,
             _erased,
             Options.Create(new CreatorRevenueShareOptions { ClearingDays = clearingDays }),
@@ -266,6 +324,29 @@ public sealed class CreatorEarningClearingTests
                 .Where(earning => !asked.Arg<IReadOnlyCollection<Guid>>().Contains(earning.UserId))
                 .Take(asked.Arg<int>())
                 .ToList());
+
+    private void GivenLeft(params (CreatorEarning Earning, long Left, bool UnderWay)[] payments) =>
+        GivenLeft("GBP", 2, payments);
+
+    private void GivenLeft(
+        string currency, int exponent, params (CreatorEarning Earning, long Left, bool UnderWay)[] payments) =>
+        _payments
+            .ForAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(payments
+                .Select(one => new PaymentRemainder(
+                    CreatorEarningReference.PaidFor(one.Earning.SourceReference)!.Value,
+                    one.Left,
+                    100_000 - one.Left,
+                    currency,
+                    exponent,
+                    one.UnderWay))
+                .ToDictionary(one => one.PaidFor));
+
+    private IEnumerable<long> Paid() =>
+        _disbursements.ReceivedCalls()
+            .Select(call => call.GetArguments()[0])
+            .OfType<PlatformDisbursementRequest>()
+            .Select(request => request.AmountMinorUnits);
 
     private void GivenPaymentSucceeds() =>
         _disbursements

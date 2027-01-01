@@ -35,10 +35,15 @@ namespace Diaspora.Modules.Creator.Application.Earnings;
 /// whoever it names, and this one would be in the name of nobody the platform knows. What had not cleared when they
 /// went stays pending, as the record of it.
 /// </para>
+/// <para>
+/// <b>Never more than is left of the payment (1 Jan 2027).</b> What went back to whoever paid is taken off first. See
+/// <see cref="CreatorEarningReturns"/>.
+/// </para>
 /// </summary>
 public sealed class CreatorEarningClearing
 {
     private readonly ICreatorEarningRepository _earnings;
+    private readonly CreatorEarningReturns _returns;
     private readonly IPlatformDisbursement _disbursements;
     private readonly IErasedMemberCheck _erased;
     private readonly CreatorRevenueShareOptions _shares;
@@ -46,6 +51,7 @@ public sealed class CreatorEarningClearing
 
     public CreatorEarningClearing(
         ICreatorEarningRepository earnings,
+        CreatorEarningReturns returns,
         IPlatformDisbursement disbursements,
         IErasedMemberCheck erased,
         IOptions<CreatorRevenueShareOptions> shares,
@@ -54,6 +60,7 @@ public sealed class CreatorEarningClearing
         ArgumentNullException.ThrowIfNull(shares);
 
         _earnings = earnings;
+        _returns = returns;
         _disbursements = disbursements;
         _erased = erased;
         _shares = shares.Value;
@@ -81,7 +88,9 @@ public sealed class CreatorEarningClearing
 
         var cleared = 0;
 
-        foreach (var earning in await PayableAsync(clearedBefore, batchSize, cancellationToken))
+        var due = await DueAsync(clearedBefore, batchSize, cancellationToken);
+
+        foreach (var earning in await _returns.PayableAsync(due, cancellationToken))
         {
             // The creator's share, not the gross. The gross is what the donor gave; the platform's
             // cut, where it takes one, never belonged to the creator and must not be paid out.
@@ -113,8 +122,8 @@ public sealed class CreatorEarningClearing
 
             if (available.IsFailure)
             {
-                // Not pending any more — reversed by a refund between the query and here. The money
-                // has moved, so this is worth seeing rather than swallowing.
+                // Not pending any more, though it was when it was read. The money has moved, so this is
+                // worth seeing rather than swallowing.
                 _logger.LogWarning(
                     "Creator earning {EarningId} was paid but is {State} and cannot be marked available",
                     earning.Id.Value,
@@ -133,7 +142,7 @@ public sealed class CreatorEarningClearing
     /// The next batch, without anybody who has been erased. Asked for again without them rather than thinned out:
     /// theirs are never paid, so they would collect at the front of the queue and in time fill every batch.
     /// </summary>
-    private async Task<IReadOnlyList<CreatorEarning>> PayableAsync(
+    private async Task<IReadOnlyList<CreatorEarning>> DueAsync(
         DateTimeOffset clearedBefore, int batchSize, CancellationToken cancellationToken)
     {
         var gone = new List<Guid>();

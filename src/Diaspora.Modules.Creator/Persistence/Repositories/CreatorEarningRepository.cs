@@ -39,6 +39,11 @@ public sealed class CreatorEarningRepository : ICreatorEarningRepository
         Earnings.AsNoTracking()
             .AnyAsync(earning => earning.SourceReference == sourceReference, cancellationToken);
 
+    public Task<CreatorEarning?> FindBySourceAsync(
+        IReadOnlyCollection<string> sourceReferences, CancellationToken cancellationToken = default) =>
+        Earnings.SingleOrDefaultAsync(
+            earning => sourceReferences.Contains(earning.SourceReference), cancellationToken);
+
     public async Task<CreatorEarningPage> ListForCreatorAsync(
         CreatorId creatorId,
         CreatorEarningState? state,
@@ -149,7 +154,11 @@ public sealed class CreatorEarningRepository : ICreatorEarningRepository
         SumBySourceAsync(
             CreatorId creatorId, DateTimeOffset? since, CancellationToken cancellationToken = default)
     {
-        var query = Earnings.AsNoTracking().Where(earning => earning.CreatorId == creatorId);
+        var query = Earnings.AsNoTracking()
+            .Where(earning => earning.CreatorId == creatorId)
+            .Where(earning => earning.State != CreatorEarningState.Reversed
+                && earning.State != CreatorEarningState.Refunded
+                && earning.State != CreatorEarningState.Cancelled);
 
         if (since is { } from)
         {

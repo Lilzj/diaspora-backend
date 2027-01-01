@@ -215,6 +215,7 @@ public sealed class CreatorModule : IPlatformModule
         // DEBT-049's lesson, applied on the module's first day rather than four phases in.
         // The sweep resolves this per pass. Scoped, because it writes through the same change
         // tracker the pass's unit of work saves.
+        services.AddScoped<CreatorEarningReturns>();
         services.AddScoped<CreatorEarningClearing>();
 
         services.AddHostedService<CreatorLifecycleSweep>();

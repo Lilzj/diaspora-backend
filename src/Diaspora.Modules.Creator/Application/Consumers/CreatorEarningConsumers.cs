@@ -1,6 +1,7 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Financial.V1.Events;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Creator.Application.Earnings;
 using Diaspora.Modules.Creator.Domain.Creators;
 using Diaspora.Modules.Creator.Domain.Earnings;
 using Diaspora.Modules.Creator.Domain.Enums;
@@ -157,7 +158,7 @@ public sealed class DonationCompletedEarningConsumer
             // any seeded currency uses; a wrong guess here would misplace a decimal point on
             // somebody's income, so it is stated rather than inferred.
             exponent: 2,
-            $"donation.completed:{integrationEvent.DonationId:N}",
+            CreatorEarningReference.ForGift(integrationEvent.DonationId),
             integrationEvent.CompletedAt,
             cancellationToken,
 
@@ -261,11 +262,38 @@ public sealed class MonetizationPurchaseEarningConsumer
             integrationEvent.PaidMinorUnits,
             integrationEvent.Currency,
             exponent: 2,
-            $"purchase.completed:{integrationEvent.PurchaseId:N}",
+            CreatorEarningReference.ForPurchase(integrationEvent.PurchaseId),
             integrationEvent.PurchasedAt,
             cancellationToken,
             ledgerSubject,
             integrationEvent.SubjectId,
             integrationEvent.TransactionId);
+    }
+}
+
+/// <summary>
+/// Money went back to whoever gave or paid it, so what a creator earned from it goes back too, if it has not been paid
+/// out (1 Jan 2027).
+/// </summary>
+public sealed class RefundIssuedEarningConsumer : IntegrationEventHandler<RefundIssuedIntegrationEvent>
+{
+    private readonly CreatorEarningReturns _returns;
+    private readonly IUnitOfWork _unitOfWork;
+
+    public RefundIssuedEarningConsumer(CreatorEarningReturns returns, IUnitOfWork unitOfWork)
+    {
+        _returns = returns;
+        _unitOfWork = unitOfWork;
+    }
+
+    protected override async Task HandleAsync(
+        RefundIssuedIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationEvent);
+
+        if (await _returns.RefundedAsync(integrationEvent.PaymentIntentId, cancellationToken))
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
     }
 }
