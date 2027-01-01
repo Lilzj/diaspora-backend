@@ -122,8 +122,9 @@ public sealed class LedgerPostingService : ILedgerPostingService
         var projected = new Dictionary<(Guid Wallet, LedgerBucket Bucket), long>();
         var sequences = new Dictionary<Guid, long>();
         var planned = new List<(Wallet Wallet, LedgerEntry Entry)>(request.Legs.Count);
+        var ids = IdsFor(request.Legs);
 
-        foreach (var leg in request.Legs)
+        foreach (var (leg, id) in request.Legs.Zip(ids))
         {
             var walletResult = await ResolveAsync(leg, loaded, cancellationToken);
 
@@ -151,7 +152,7 @@ public sealed class LedgerPostingService : ILedgerPostingService
                 : wallet.NextSequence;
 
             var entry = LedgerEntry.Append(
-                LedgerEntryId.From(_guids.NewSequentialGuid()),
+                LedgerEntryId.From(id),
                 wallet.Id,
                 transaction.Id,
                 sequence,
@@ -225,6 +226,22 @@ public sealed class LedgerPostingService : ILedgerPostingService
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// An id for each leg, growing from one wallet to the next. So two postings over the same wallets write their entries
+    /// in the same order, whichever way the money goes, and the second waits for the first. See
+    /// <see cref="GuidGeneratorExtensions.NewSequentialGuids"/>.
+    /// </summary>
+    private Guid[] IdsFor(IReadOnlyList<LedgerPostingLeg> legs)
+    {
+        var ids = _guids.NewSequentialGuids(legs.Count);
+        var places = Enumerable.Range(0, legs.Count).OrderBy(place => legs[place].WalletId.Value).ToArray();
+
+        // The first id is for the leg at places[0]. Sorted back together, each id stands where its leg does.
+        Array.Sort(places, ids);
+
+        return ids;
     }
 
     private async Task<Result<Wallet>> ResolveAsync(

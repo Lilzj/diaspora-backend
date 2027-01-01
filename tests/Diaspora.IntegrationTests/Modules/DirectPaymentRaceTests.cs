@@ -4,8 +4,15 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Financial;
 using Diaspora.Modules.Financial.Application.Services;
+using Diaspora.Modules.Financial.Domain.Accounts;
 using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Ledgers;
+using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
+using Diaspora.Modules.Financial.Infrastructure.Ledger;
+using Diaspora.Persistence;
+using Diaspora.Platform.Services.Abstractions;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -123,6 +130,73 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
         }
     }
 
+    /// <summary>
+    /// Two that write the same rows in opposite orders wait for each other, until the database ends one of them. The
+    /// other is not done by then, so whoever sends theirs again at once loses a second time. The ids decide on the order.
+    /// By chance two of one millisecond come the wrong way round, and here every other request gets them so.
+    /// </summary>
+    [PostgresFact]
+    public async Task Whoever_opens_the_same_wallets_waits_in_one_line()
+    {
+        var seller = await MemberAsync(0);
+
+        foreach (var currency in new[] { "KES", "NGN", "ZAR" })
+        {
+            await OneIsWrittenAsync(async (services, ids, token) =>
+            {
+                var account = await services.GetRequiredService<IFinancialAccountRepository>()
+                    .FindByOwnerAsync(seller.Id, FinancialAccountType.Personal, token);
+
+                await ActivatorUtilities.CreateInstance<FinancialIdentityService>(services, ids)
+                    .EnsureWalletsAsync(account!, currency, token);
+            });
+        }
+    }
+
+    /// <summary>The same for the entries that a payment leaves in two wallets. Every third goes the other way.</summary>
+    [PostgresFact]
+    public async Task Whoever_moves_money_between_the_same_wallets_waits_in_one_line()
+    {
+        var (one, two) = (await MemberAsync(Price), await MemberAsync(Price));
+        var wallets = await Factory.ReadAsync(db => db.Set<Wallet>().AsNoTracking()
+            .Where(wallet => (wallet.OwnerId == one.Id || wallet.OwnerId == two.Id)
+                && wallet.WalletType == WalletType.Primary && wallet.Currency == "MUR")
+            .Select(wallet => wallet.Id)
+            .ToListAsync());
+        var moved = 0;
+
+        for (var round = 0; round < 3; round++)
+        {
+            await OneIsWrittenAsync(async (services, ids, token) =>
+            {
+                var (from, to) = Interlocked.Increment(ref moved) % 3 == 0
+                    ? (wallets[1], wallets[0])
+                    : (wallets[0], wallets[1]);
+                var posted = await ActivatorUtilities.CreateInstance<LedgerPostingService>(services, ids).PostAsync(
+                    new LedgerPostingRequest
+                    {
+                        TransactionType = TransactionType.Adjustment,
+                        Amount = Money.FromAmount(1, "MUR"),
+                        Description = "Money for a test",
+                        Audit = AuditStamp.Create(FinancialActor.System("tests"), FinancialSource.System, "A test."),
+                        Reference = $"test:{Guid.NewGuid():N}",
+                        Legs = [Leg(from, LedgerDirection.Debit), Leg(to, LedgerDirection.Credit)]
+                    },
+                    token);
+
+                posted.IsSuccess.Should().BeTrue();
+            });
+        }
+
+        static LedgerPostingLeg Leg(WalletId wallet, LedgerDirection direction) => new()
+        {
+            WalletId = wallet,
+            Direction = direction,
+            Amount = Money.FromAmount(1, "MUR"),
+            EntryType = LedgerEntryType.Adjustment
+        };
+    }
+
     /// <summary>The seller gives it back at the moment staff decide that they must.</summary>
     [PostgresFact]
     public async Task What_the_seller_and_staff_both_give_back_goes_back_once()
@@ -211,6 +285,72 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
     }
 
     /// <summary>Sends both at once. What is refused only because the other was quicker is sent again, as the app does.</summary>
+    /// <summary>
+    /// Lets several requests write the same rows, all from the same moment. One of them is written, and every other
+    /// finds that out from the row that is there. None is ended by the database.
+    /// </summary>
+    private async Task OneIsWrittenAsync(Func<IServiceProvider, IGuidGenerator, CancellationToken, Task> write)
+    {
+        const int Many = 6;
+
+        using var scope = Factory.Services.CreateScope();
+        var door = scope.ServiceProvider.GetRequiredService<DiasporaDbContext>();
+
+        // Nobody writes to these tables until all of them stand at the door.
+        var all = await door.ExecuteTransactionalAsync(
+            async token =>
+            {
+                await door.Database.ExecuteSqlAsync(
+                    $"LOCK TABLE financial.financial_wallets, financial.financial_ledger_entries IN SHARE MODE", token);
+
+                var requests = Task.WhenAll(Enumerable.Range(0, Many).Select(turn => WriteAsync(turn % 2 == 1)));
+                var patience = DateTimeOffset.UtcNow.AddSeconds(30);
+
+                while (await door.Database.SqlQuery<int>(
+                    $"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync(token) < Many)
+                {
+                    DateTimeOffset.UtcNow.Should().BeBefore(patience, "all of them come to the door");
+                    await Task.Delay(50, token);
+                }
+
+                return requests;
+            });
+
+        var outcomes = await all;
+
+        outcomes.Should().ContainSingle(outcome => outcome == null);
+        outcomes.Where(outcome => outcome is not null).Should().AllBeOfType<DuplicateRecordException>();
+
+        async Task<Exception?> WriteAsync(bool backwards)
+        {
+            using var own = Factory.Services.CreateScope();
+            var context = own.ServiceProvider.GetRequiredService<DiasporaDbContext>();
+
+            return await Record.ExceptionAsync(() => context.ExecuteTransactionalAsync(async token =>
+            {
+                await write(own.ServiceProvider, new Ids(backwards), token);
+
+                return await context.SaveChangesAsync(token);
+            }));
+        }
+    }
+
+    /// <summary>Each id is higher than the one before it, or each is lower.</summary>
+    private sealed class Ids(bool backwards) : IGuidGenerator
+    {
+        private readonly DateTimeOffset _start = DateTimeOffset.UtcNow;
+        private int _made;
+
+        public Guid NewGuid() => Guid.NewGuid();
+
+        public Guid NewSequentialGuid()
+        {
+            _made++;
+
+            return Guid.CreateVersion7(_start.AddSeconds(backwards ? -_made : _made));
+        }
+    }
+
     private static async Task<Answer[]> AtOnceAsync(params Func<Guid, Task<HttpResponseMessage>>[] requests)
     {
         return await Task.WhenAll(requests.Select(async send =>
