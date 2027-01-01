@@ -227,6 +227,27 @@ public sealed class EventEntryPaymentTests : DirectPaymentTestBase
         (await BalanceAsync(organiser)).Should().Be(0m);
     }
 
+    /// <summary>It is over once its time is, whether or not the organiser says so.</summary>
+    [Fact]
+    public async Task Nobody_pays_for_an_event_whose_time_is_over()
+    {
+        var guest = await WithMoneyAsync(Entry);
+        var host = await BuyerAsync();
+        var supper = await AgoAsync(TimeSpan.FromDays(2), async () =>
+        {
+            var (_, yesterdays) = await SupperAsync(organiser: host, startsAt: DateTimeOffset.UtcNow.AddDays(-1));
+            await guest.AnswerAsync(yesterdays);
+
+            return yesterdays;
+        });
+
+        (await QuoteAsync(guest, supper)).GetProperty("refusalCode").GetString()
+            .Should().Be(FinancialErrorCodes.DirectPaymentSubjectOver);
+        await ShouldBeRefusedAsync(
+            await PayForAsync(guest, Event, supper, Entry), HttpStatusCode.Conflict, FinancialErrorCodes.DirectPaymentSubjectOver);
+        (await BalanceAsync(guest)).Should().Be(Entry);
+    }
+
     [Fact]
     public async Task The_organiser_has_nobody_to_pay_and_a_draft_is_nobody_elses()
     {
@@ -239,6 +260,23 @@ public sealed class EventEntryPaymentTests : DirectPaymentTestBase
         var guest = await WithMoneyAsync(Entry);
         (await PayForAsync(guest, Event, draft, Entry)).IsSuccessStatusCode.Should().BeFalse();
         (await BalanceAsync(guest)).Should().Be(Entry);
+    }
+
+    /// <summary>Whoever cannot open an event is not told its name or its price by what there is to pay.</summary>
+    [Fact]
+    public async Task A_private_event_is_not_there_for_whoever_cannot_open_it()
+    {
+        var (organiser, supper) = await SupperAsync();
+        await organiser.SaveEventAsync(HttpMethod.Patch, $"{supper}", new { visibility = "Private" });
+        var stranger = await WithMoneyAsync(Entry);
+
+        await ShouldBeRefusedAsync(
+            await stranger.Client.GetAsync($"{Direct}/quote?subjectType={Event}&subjectId={supper}"),
+            HttpStatusCode.NotFound,
+            FinancialErrorCodes.DirectPaymentSubjectNotFound);
+        await ShouldBeRefusedAsync(
+            await PayForAsync(stranger, Event, supper, Entry), HttpStatusCode.NotFound, FinancialErrorCodes.DirectPaymentSubjectNotFound);
+        (await BalanceAsync(stranger)).Should().Be(Entry);
     }
 
     /// <summary>Every event is paid for from the wallet, with the price on its page.</summary>
@@ -275,9 +313,14 @@ public sealed class EventEntryPaymentTests : DirectPaymentTestBase
     // ── What the tests are made of ──────────────────────────────────────────────────────────────
 
     private static object New(
-        bool isFree, decimal? price, string? currency, int? capacity = null, bool requiresRsvp = true)
+        bool isFree,
+        decimal? price,
+        string? currency,
+        int? capacity = null,
+        bool requiresRsvp = true,
+        DateTimeOffset? startsAt = null)
     {
-        var starts = DateTimeOffset.UtcNow.AddDays(14);
+        var starts = startsAt ?? DateTimeOffset.UtcNow.AddDays(14);
 
         return new
         {
@@ -298,11 +341,16 @@ public sealed class EventEntryPaymentTests : DirectPaymentTestBase
     }
 
     private async Task<(ListingPerson Organiser, Guid Supper)> SupperAsync(
-        decimal? price = Entry, bool isFree = false, int? capacity = null, bool requiresRsvp = true)
+        decimal? price = Entry,
+        bool isFree = false,
+        int? capacity = null,
+        bool requiresRsvp = true,
+        ListingPerson? organiser = null,
+        DateTimeOffset? startsAt = null)
     {
-        var organiser = await BuyerAsync();
+        organiser ??= await BuyerAsync();
         var supper = (await DataAsync(await organiser.PostAsync(
-            Events, New(isFree, price, price is null ? null : "MUR", capacity, requiresRsvp)))).GetProperty("eventId").GetGuid();
+            Events, New(isFree, price, price is null ? null : "MUR", capacity, requiresRsvp, startsAt)))).GetProperty("eventId").GetGuid();
         await DataAsync(await organiser.PostAsync($"{Events}/{supper}/publish", new { }));
 
         return (organiser, supper);

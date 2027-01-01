@@ -4,12 +4,15 @@ using System.Text.Json;
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Trust.V1.Events;
 using Diaspora.IntegrationTests.Common;
+using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
 using Diaspora.Modules.Financial;
 using Diaspora.Modules.Financial.Application.Consumers.Appeals;
 using Diaspora.Modules.Financial.Application.Privacy;
+using Diaspora.Modules.Financial.Domain.Accounts;
+using Diaspora.Modules.Financial.Domain.Enums;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +77,24 @@ public sealed class OrganizationWalletTests : DirectPaymentTestBase
 
         (await Factory.RupeesAsync(club.Id)).Should().Be(Entry);
         (await HeardAsync(club.Administrator)).Should().ContainSingle();
+    }
+
+    /// <summary>The people who run it still see an event that staff have hidden, and nobody is paid for it until it is back.</summary>
+    [Fact]
+    public async Task An_event_that_staff_have_hidden_is_not_paid_for()
+    {
+        var club = await ClubAsync();
+        await FillWalletAsync(club.Administrator, Entry);
+        await club.Administrator.AnswerAsync(club.Supper);
+        var supper = CommunityEventId.From(club.Supper);
+        await Factory.ReadAsync(db => db.Set<CommunityEvent>().Where(row => row.Id == supper).ExecuteUpdateAsync(
+            row => row.SetProperty(found => found.ModerationState, CommunityLifeModerationState.Hidden)));
+
+        await ShouldBeRefusedAsync(
+            await PayForAsync(club.Administrator, Event, club.Supper, Entry),
+            HttpStatusCode.Conflict,
+            FinancialErrorCodes.DirectPaymentNotNow);
+        (await BalanceAsync(club.Administrator)).Should().Be(Entry);
     }
 
     [Fact]
@@ -242,6 +263,30 @@ public sealed class OrganizationWalletTests : DirectPaymentTestBase
             HttpStatusCode.Conflict,
             FinancialErrorCodes.OrganizationWalletKeyReused);
         (await Factory.RupeesAsync(other.Id)).Should().Be(Entry);
+
+        // And it says nothing of what was taken out to somebody else who sends it.
+        await ShouldBeRefusedAsync(
+            await TakeOutAsync(club.Administrator, club.Id, 200m, key),
+            HttpStatusCode.Conflict,
+            FinancialErrorCodes.OrganizationWalletKeyReused);
+    }
+
+    [Fact]
+    public async Task An_owner_whose_money_staff_have_restricted_takes_nothing_out()
+    {
+        var club = await ClubAsync();
+        await PaidForAsync(await GoingAsync(club), Event, club.Supper, Entry);
+        await FillWalletAsync(club.Owner, 1m);
+        await Factory.ChangeAsync(async db =>
+            (await db.Set<FinancialAccount>().SingleAsync(account =>
+                account.OwnerId == club.Owner.Id && account.AccountType == FinancialAccountType.Personal))
+            .Restrict("Somebody looks into it.", DateTimeOffset.UtcNow));
+
+        await ShouldBeRefusedAsync(
+            await TakeOutAsync(club.Owner, club.Id, 200m), HttpStatusCode.Conflict, FinancialErrorCodes.AccountRestricted);
+
+        (await Factory.RupeesAsync(club.Id)).Should().Be(Entry);
+        (await BalanceAsync(club.Owner)).Should().Be(1m);
     }
 
     // ── Giving it back ──────────────────────────────────────────────────────────────────────────

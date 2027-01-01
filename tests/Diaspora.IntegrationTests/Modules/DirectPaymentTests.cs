@@ -344,6 +344,25 @@ public sealed class DirectPaymentTests : DirectPaymentTestBase
     }
 
     [Fact]
+    public async Task Nothing_is_paid_for_what_somebody_else_bought_in_the_meantime()
+    {
+        var seller = await BuyerAsync();
+        await FillWalletAsync(seller, 1m);
+        var buyer = await WithMoneyAsync(10_000m);
+        Factory.SoldMeanwhile.Seller = seller.Id;
+
+        await ShouldBeRefusedAsync(
+            await PayForAsync(buyer, SoldMeanwhileSource.Kind, Guid.NewGuid(), Price),
+            HttpStatusCode.Conflict,
+            FinancialErrorCodes.DirectPaymentSubjectOver);
+
+        (await BalanceAsync(buyer)).Should().Be(10_000m);
+        (await BalanceAsync(seller)).Should().Be(1m);
+        (await Factory.ReadAsync(db => db.Set<PaymentIntent>().CountAsync(payment => payment.PayerUserId == buyer.Id)))
+            .Should().Be(0);
+    }
+
+    [Fact]
     public async Task Nobody_pays_a_seller_whom_staff_have_suspended()
     {
         var (seller, item) = await SellerWithItemAsync();
