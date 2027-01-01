@@ -11,10 +11,10 @@ namespace Diaspora.Modules.Financial.Extensibility.Gateways;
 /// an adapter by registering an implementation, and nothing in this module changes.
 /// </para>
 /// <para>
-/// <b>Four operations, because that is what a payment lifecycle needs and no more.</b> Authorize,
-/// capture, cancel, refund. Tokenisation, customer records, saved instruments, payment sheets and
-/// hosted pages are all things an adapter does with its own SDK on its own side; putting them here
-/// would mean the platform having an opinion about how a provider works.
+/// <b>Four operations and one question, because that is what a payment lifecycle needs and no more.</b>
+/// Authorize, capture, cancel, refund, and where the money is now. Tokenisation, customer records, saved
+/// instruments, payment sheets and hosted pages are all things an adapter does with its own SDK on its own
+/// side; putting them here would mean the platform having an opinion about how a provider works.
 /// </para>
 /// <para>
 /// <b>An adapter declares what it supports.</b> A mobile-money provider that cannot authorise
@@ -45,9 +45,24 @@ public interface IPaymentGateway
     Task<PaymentGatewayResult> CaptureAsync(
         PaymentGatewayRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Lets go of a payment: nothing more can be paid for it, and what is held goes back to the payer. Declined when
+    /// there is nothing to let go of, which <see cref="FindMoneyAsync"/> can explain.
+    /// </summary>
     Task<PaymentGatewayResult> CancelAsync(
         PaymentGatewayRequest request, CancellationToken cancellationToken = default);
 
     Task<PaymentGatewayResult> RefundAsync(
+        PaymentGatewayRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Where the money for a payment is now. Changes nothing at the provider.
+    /// <para>
+    /// For when something was asked of the provider and its answer does not settle that: it refuses to let go of the
+    /// money, or nothing was heard of it. Asking for the same again is no way to find out, because a provider
+    /// forgets what it was asked before.
+    /// </para>
+    /// </summary>
+    Task<PaymentStanding> FindMoneyAsync(
         PaymentGatewayRequest request, CancellationToken cancellationToken = default);
 }

@@ -2,6 +2,9 @@ using Diaspora.Application.Abstractions;
 using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Modules.Financial.Domain.Purchases;
+using Diaspora.Modules.Financial.Domain.Subscriptions;
 using Diaspora.Modules.Financial.Domain.Transactions;
 using Diaspora.Platform.Services.Abstractions;
 
@@ -36,6 +39,10 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
     private readonly ICampaignRepository _campaigns;
     private readonly ICommunityContributionRepository _contributions;
     private readonly IContributionFundRepository _funds;
+    private readonly IMonetizationPurchaseRepository _purchases;
+    private readonly ISubscriptionRepository _subscriptions;
+    private readonly IPaymentIntentRepository _intents;
+    private readonly Services.UndeliveredPayments _undelivered;
     private readonly IFinancialTransactionRepository _transactions;
     private readonly FinancialIntegrationEventRelay _relay;
     private readonly Services.FinancialIdentityService _identities;
@@ -48,6 +55,10 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         ICampaignRepository campaigns,
         ICommunityContributionRepository contributions,
         IContributionFundRepository funds,
+        IMonetizationPurchaseRepository purchases,
+        ISubscriptionRepository subscriptions,
+        IPaymentIntentRepository intents,
+        Services.UndeliveredPayments undelivered,
         IFinancialTransactionRepository transactions,
         FinancialIntegrationEventRelay relay,
         Services.FinancialIdentityService identities,
@@ -59,6 +70,10 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         _campaigns = campaigns;
         _contributions = contributions;
         _funds = funds;
+        _purchases = purchases;
+        _subscriptions = subscriptions;
+        _intents = intents;
+        _undelivered = undelivered;
         _transactions = transactions;
         _relay = relay;
         _identities = identities;
@@ -82,8 +97,39 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         await SettleDonationAsync(intentId, transactionId, now, cancellationToken);
         await SettleContributionAsync(intentId, now, cancellationToken);
 
+        if (domainEvent.EndedBefore && !await IsNeededAsync(domainEvent, cancellationToken))
+        {
+            await ReturnAsync(intentId, cancellationToken);
+        }
+
         await _relay.PublishAsync(domainEvent, cancellationToken);
         await AnnounceDepositAsync(domainEvent, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether anything has a use for money that came after its payment had ended (1 Jan 2027). A deposit is in its payer's
+    /// own balance, a gift is still to be given, and a subscription that goes on has been paid for. A purchase that is over
+    /// has put its money before staff itself.
+    /// </summary>
+    private async Task<bool> IsNeededAsync(
+        PaymentCapturedDomainEvent domainEvent, CancellationToken cancellationToken)
+    {
+        var intentId = domainEvent.PaymentIntentId;
+
+        return domainEvent.Purpose == Domain.Enums.PaymentPurpose.Deposit
+            || await _purchases.FindByPaymentIntentAsync(intentId, cancellationToken) is not null
+            || await _donations.FindByPaymentIntentAsync(intentId, cancellationToken) is not null
+            || await _contributions.FindByPaymentIntentAsync(intentId, cancellationToken) is not null
+            || await _subscriptions.FindByLastPaymentIntentAsync(intentId, cancellationToken) is { GrantsAccess: true };
+    }
+
+    private async Task ReturnAsync(PaymentIntentId intentId, CancellationToken cancellationToken)
+    {
+        if (await _intents.FindAsync(intentId, cancellationToken) is { } taken)
+        {
+            await _undelivered.AskForRefundAsync(
+                taken, "The money came after this payment had ended, and nothing was waiting for it.", cancellationToken);
+        }
     }
 
     /// <summary>

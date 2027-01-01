@@ -41,8 +41,9 @@ namespace Diaspora.Modules.Financial.Application.Webhooks;
 /// the signature — because a signature that does not verify should be loud.
 /// </para>
 /// <para>
-/// <b>One callback is sent back to come again:</b> news of a refund while a refund of ours waits for its answer.
-/// Nothing of it is recorded, or it would be a duplicate when it returns.
+/// <b>Two callbacks are sent back to come again:</b> news of a refund while a refund of ours waits for its answer, and
+/// news of money that its provider then could not be reached about. Nothing of either is recorded, or it would be a
+/// duplicate when it returns.
 /// </para>
 /// </summary>
 public sealed class ProcessPaymentWebhookCommandHandler
@@ -226,6 +227,13 @@ public sealed class ProcessPaymentWebhookCommandHandler
             return Record(WebhookOutcome.Refused, intent.Id, "The callback's currency is not the payment's.");
         }
 
+        if (result.PageReference is { } page
+            && KindOf(result) == PaymentEventKinds.Cancelled
+            && !intent.WaitsOn(page))
+        {
+            return Record(WebhookOutcome.Ignored, intent.Id, "This payment does not wait for that page.");
+        }
+
         try
         {
             var changed = await TransitionAsync(provider, intent, result, cancellationToken);
@@ -235,8 +243,9 @@ public sealed class ProcessPaymentWebhookCommandHandler
                 return Record(WebhookOutcome.Applied, intent.Id, result.EventKind);
             }
 
-            // Nothing has been changed, and nothing is written down.
-            if (changed.Error.Code == FinancialErrorCodes.RefundUnderWay)
+            // Nothing is written down, and it comes again.
+            if (changed.Error.Code is FinancialErrorCodes.RefundUnderWay
+                or FinancialErrorCodes.PaymentGatewayUnavailable)
             {
                 return Result.Failure<ProcessedWebhookEvent>(changed.Error);
             }
@@ -312,9 +321,21 @@ public sealed class ProcessPaymentWebhookCommandHandler
             result.ProviderReference ?? intent.GatewayExternalReference ?? result.ExternalReference!,
             result.ExternalStatus);
 
-        switch (result.EventKind?.Trim().ToLowerInvariant())
+        switch (KindOf(result))
         {
-            case "authorized":
+            // Nothing waits for that money: the payment has ended, or has its money already.
+            case PaymentEventKinds.Authorized
+                when intent.Status is not (PaymentIntentStatus.Draft or PaymentIntentStatus.Pending):
+            {
+                var turnedDown = await _payments.TurnDownAsync(
+                    intent, gateway, await AmountAsync(intent, result, cancellationToken), cancellationToken);
+
+                return turnedDown.IsFailure && turnedDown.Error.Code == FinancialErrorCodes.PaymentCaptureFailed
+                    ? NeedsSomebody(provider, intent, turnedDown.Error)
+                    : turnedDown;
+            }
+
+            case PaymentEventKinds.Authorized:
             {
                 intent.Authorize(_guids.NewSequentialGuid(), gateway, now);
                 _intents.Update(intent);
@@ -345,6 +366,12 @@ public sealed class ProcessPaymentWebhookCommandHandler
                     return Result.Success();
                 }
 
+                // It may have been taken, or not. The authorisation is not kept either, so that all of it is done again.
+                if (taken.Error.Code == FinancialErrorCodes.PaymentGatewayUnavailable)
+                {
+                    return taken;
+                }
+
                 // **The authorisation stays.** It happened: the provider is holding the member's
                 // money whether or not this platform managed to take it, and `Fail` is terminal —
                 // telling a member their payment failed while their money is reserved is the one
@@ -353,37 +380,22 @@ public sealed class ProcessPaymentWebhookCommandHandler
                 // What must not stay is the silence. This returned the capture's error like any
                 // other refusal, so it was filed as `Refused` beside replays and wrong currencies
                 // — outcomes where nothing was owed and nothing was taken. Here the payment stops
-                // at `Authorized` and nothing on this platform ever moves it again: expiry covers
+                // at `Authorized` until the provider tells that the money has gone back: expiry covers
                 // `Draft` and `Pending` only, reconciliation is deliberately passive, and no sweep
                 // retries a capture.
-                FinancialTelemetry.CapturesRefused.Add(
-                    1, new KeyValuePair<string, object?>("provider", provider));
-
-                _logger.LogError(
-                    "Capture refused for payment {PaymentIntentId} after a {Provider} authorisation: "
-                    + "{Code} {Description}. The authorisation stands and the money is held at the "
-                    + "provider; this platform has not taken it.",
-                    intent.Id.Value,
-                    provider,
-                    taken.Error.Code,
-                    taken.Error.Description);
-
-                // Re-coded rather than passed through, so the outcome below is decided by what
-                // happened and not by whichever code a particular adapter happened to return.
-                return Result.Failure(Error.Unexpected(
-                    FinancialErrorCodes.PaymentCaptureFailed, taken.Error.Description));
+                return NeedsSomebody(provider, intent, taken.Error);
             }
 
-            case "captured":
+            case PaymentEventKinds.Captured:
             {
                 var amount = await AmountAsync(intent, result, cancellationToken);
                 var captured = await _payments.ConfirmCaptureAsync(
                     intent, amount, gateway, cancellationToken);
 
-                return captured.IsSuccess ? Result.Success() : Result.Failure(captured.Error);
+                return captured.IsSuccess ? captured : NeedsSomebody(provider, intent, captured.Error);
             }
 
-            case "failed":
+            case PaymentEventKinds.Failed:
                 intent.Fail(
                     _guids.NewSequentialGuid(),
                     result.FailureCode,
@@ -395,19 +407,19 @@ public sealed class ProcessPaymentWebhookCommandHandler
 
                 return Result.Success();
 
-            case "cancelled":
+            case PaymentEventKinds.Cancelled:
                 intent.Cancel(now);
                 _intents.Update(intent);
 
                 return Result.Success();
 
-            case "settled":
+            case PaymentEventKinds.Settled:
                 intent.Settle(now, result.ExternalStatus);
                 _intents.Update(intent);
 
                 return Result.Success();
 
-            case "refunded":
+            case PaymentEventKinds.Refunded:
                 return await _refunds.HearAsync(
                     intent,
                     await AmountAsync(intent, result, cancellationToken),
@@ -420,6 +432,28 @@ public sealed class ProcessPaymentWebhookCommandHandler
                     FinancialErrorCodes.WebhookUnrecognized,
                     "That event kind is not one this platform acts on."));
         }
+    }
+
+    private static string? KindOf(PaymentWebhookResult result) => result.EventKind?.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// The provider has money for a payment, and the platform could not take it or could not write it down.
+    /// </summary>
+    private Result NeedsSomebody(string provider, PaymentIntent intent, Error error)
+    {
+        FinancialTelemetry.CapturesRefused.Add(1, new KeyValuePair<string, object?>("provider", provider));
+
+        _logger.LogError(
+            "{Provider} has money for payment {PaymentIntentId} that is not in the books: {Code} {Description}. "
+            + "Somebody has to look at it.",
+            provider,
+            intent.Id.Value,
+            error.Code,
+            error.Description);
+
+        // Re-coded rather than passed through, so the outcome is decided by what happened and not by whichever code a
+        // particular adapter happened to return.
+        return Result.Failure(Error.Unexpected(FinancialErrorCodes.PaymentCaptureFailed, error.Description));
     }
 
     /// <summary>

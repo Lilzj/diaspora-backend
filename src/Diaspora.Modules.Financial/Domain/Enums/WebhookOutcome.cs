@@ -38,10 +38,12 @@ public enum WebhookOutcome
     /// <b>Money is held at the provider and this platform does not have it.</b> An authorisation
     /// callback authorises the intent and then asks the provider to take the money; when that second
     /// call is refused the authorisation is real, the capture never happened, and the payment stops
-    /// there — <c>Authorized</c> for ever. Nothing expires it: <c>ListExpiredAsync</c> covers
-    /// <c>Draft</c> and <c>Pending</c> only, so no sweep cancels it and no sweep retries it. The
-    /// member's money stays reserved until the provider's own authorisation lapses, and the platform
-    /// never learns that it did.
+    /// there. Nothing expires it: <c>ListExpiredAsync</c> covers <c>Draft</c> and <c>Pending</c> only,
+    /// so no sweep cancels it and no sweep retries it. The member's money stays reserved until the
+    /// provider's own authorisation lapses, and then the provider tells so.
+    /// </para>
+    /// <para>
+    /// The same for money that the provider has taken and that no balance here can receive (1 Jan 2027).
     /// </para>
     /// <para>
     /// It was recorded as <see cref="Refused"/>, which reads as "the platform rejected this

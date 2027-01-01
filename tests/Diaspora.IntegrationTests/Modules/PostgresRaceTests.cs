@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Guides.V1.Events;
 using Diaspora.Domain.Abstractions;
@@ -12,8 +14,10 @@ using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Ledgers;
 using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.Modules.Financial.Domain.Rewards;
+using Diaspora.Modules.Financial.Domain.Transactions;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
+using Diaspora.Modules.Financial.Infrastructure.Gateways;
 using Diaspora.Modules.Trust.Application.Consumers;
 using Diaspora.Modules.Trust.Application.Services;
 using Diaspora.Modules.Trust.Domain;
@@ -44,6 +48,7 @@ namespace Diaspora.IntegrationTests.Modules;
 ///   never a 500 from a transaction the unique violation aborted.</item>
 ///   <item>Two deliveries of one removal (D-9): the award is reversed once.</item>
 ///   <item>Two that wait for each other: one of them is a lost race, and neither is run again.</item>
+///   <item>A provider that answers and reports the same payment at the same moment: it is booked once.</item>
 /// </list>
 /// </summary>
 [Collection(PostgresCollection.Name)]
@@ -242,7 +247,89 @@ public sealed class PostgresRaceTests : IdentityTestBase<PostgresWebApplicationF
         }
     }
 
+    /// <summary>
+    /// A provider tells everybody at once: whoever asked it to take the money, and the address for its reports
+    /// (1 Jan 2027). Both are about the same money, and whichever is written down first is the one that counts.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_payment_that_is_answered_and_reported_at_once_is_booked_once()
+    {
+        var (_, token) = await RegisterMemberAsync();
+        using var client = ClientFor(token);
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            var deposit = await DataAsync(await client.PostAsJsonAsync(
+                new Uri("/api/v1/financial/wallets/me/deposits", UriKind.Relative),
+                new { amount = 25m, currency = "GBP", methodKind = "Card" }));
+            var payment = deposit.GetProperty("paymentIntentId").GetGuid();
+            await DataAsync(await client.PostAsJsonAsync(PaymentUri(payment, "authorize"), new { }));
+
+            var report = JsonSerializer.Serialize(new
+            {
+                eventKind = "captured",
+                externalReference = payment.ToString(),
+                eventId = Guid.NewGuid().ToString("N"),
+                amountMinorUnits = 2_500,
+                currency = "GBP"
+            });
+
+            var answers = await Task.WhenAll(
+                client.PostAsJsonAsync(PaymentUri(payment, "capture"), new { }), ReportAsync(report));
+
+            answers.Should().OnlyContain(
+                answer => answer.StatusCode == HttpStatusCode.OK || answer.StatusCode == HttpStatusCode.Conflict,
+                "a lost race is a refusal, never a 500 (round {0})", round);
+            answers.Should().Contain(answer => answer.StatusCode == HttpStatusCode.OK);
+
+            // A provider tells it again until it is heard.
+            (await ReportAsync(report)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            (await DataAsync(await client.GetAsync(PaymentUri(payment))))
+                .GetProperty("status").GetString().Should().Be("Captured");
+            (await BookedAsync(payment)).Should().Equal([2_500L], "the money came once (round {0})", round);
+        }
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
+
+    private static Uri PaymentUri(Guid payment, string? what = null) =>
+        new($"/api/v1/financial/payment-intents/{payment}{(what is null ? null : $"/{what}")}", UriKind.Relative);
+
+    private async Task<HttpResponseMessage> ReportAsync(string body)
+    {
+        using var provider = Factory.CreateClient();
+        using var report = new HttpRequestMessage(
+            HttpMethod.Post,
+            new Uri($"/api/v1/financial/webhooks/{SimulatedPaymentGateway.ProviderName}", UriKind.Relative))
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+
+        report.Headers.Add(
+            SimulatedPaymentWebhookProcessor.SignatureHeader, SimulatedPaymentWebhookProcessor.Sign(body));
+
+        return await provider.SendAsync(report);
+    }
+
+    private static async Task<JsonElement> DataAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+    }
+
+    /// <summary>What the ledger says arrived for a payment.</summary>
+    private async Task<List<long>> BookedAsync(Guid payment)
+    {
+        using var scope = Factory.Services.CreateScope();
+
+        return await scope.ServiceProvider.GetRequiredService<DiasporaDbContext>()
+            .Set<FinancialTransaction>().AsNoTracking()
+            .Where(one => one.Reference == $"capture:{payment:N}")
+            .Select(one => one.AmountMinorUnits)
+            .ToListAsync();
+    }
 
     private async Task<(Guid UserId, string Token)> RegisterMemberAsync()
     {

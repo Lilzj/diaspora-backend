@@ -138,7 +138,8 @@ public sealed class PaymentProcessor
                     _guids.NewSequentialGuid(),
                     result.NextActionPayload ?? string.Empty,
                     now,
-                    gateway.Provider);
+                    gateway.Provider,
+                    result.ExternalReference);
                 break;
 
             case GatewayOutcome.Succeeded when gateway.SupportsSeparateAuthorization:
@@ -238,7 +239,7 @@ public sealed class PaymentProcessor
         if (gateway.SupportsSeparateAuthorization
             && await NoLongerWantedAsync(intent, cancellationToken) is { } reason)
         {
-            return await CallOffAsync(gateway, intent, toCapture, reason, cancellationToken);
+            return await CallOffAsync(gateway, intent, reason, cancellationToken);
         }
 
         // **Asked before the money is taken, not after.**
@@ -262,8 +263,8 @@ public sealed class PaymentProcessor
         // again would take it twice.
         if (gateway.SupportsSeparateAuthorization)
         {
-            var result = await gateway.CaptureAsync(
-                Request(intent, null) with { Amount = toCapture }, cancellationToken);
+            var request = Request(intent, null) with { Amount = toCapture };
+            var result = await gateway.CaptureAsync(request, cancellationToken);
 
             if (!result.Succeeded)
             {
@@ -275,25 +276,27 @@ public sealed class PaymentProcessor
                 // hold stayed until the provider's own authorisation lapsed, typically days later,
                 // with the member's balance short and this platform believing the matter closed.
                 //
-                // `CancelAsync` has been on the gateway contract since the module shipped and had
-                // no caller anywhere in it. Every adapter implements it.
-                var released =
-                    await ReleaseHoldAsync(gateway, intent, cancellationToken) == GatewayOutcome.Succeeded;
+                // No clear answer is no refusal: the money may have been taken. So then nothing is let go of, and the
+                // provider is asked where it is.
+                var standing = result.Outcome == GatewayOutcome.Declined
+                    ? await LetGoAsync(gateway, request, cancellationToken)
+                    : await FindMoneyAsync(gateway, request, cancellationToken);
+
+                if (standing.Money == MoneyStanding.Taken)
+                {
+                    return await ConfirmCaptureAsync(
+                        intent, TakenFrom(intent, standing), cancellationToken: cancellationToken);
+                }
 
                 FinancialTelemetry.CapturesRefused.Add(
                     1,
                     new KeyValuePair<string, object?>("provider", gateway.Provider),
-                    new KeyValuePair<string, object?>("hold_released", released));
+                    new KeyValuePair<string, object?>("hold_released", standing.Money == MoneyStanding.WithPayer));
 
-                if (!released)
+                // A payment that has failed is over for good, so it does not fail before the money is known to be back.
+                if (standing.Money != MoneyStanding.WithPayer)
                 {
-                    // The capture failed and the hold is still there. This is the one that needs a
-                    // person: the member is short the money and nothing here will try again.
-                    _logger.LogError(
-                        "Capture refused for payment {PaymentIntentId} at {Provider} and the "
-                        + "authorisation could not be voided. The member's funds are still held.",
-                        intent.Id.Value,
-                        gateway.Provider);
+                    return Result.Failure<PaymentIntent>(NoAnswer(intent, gateway.Provider));
                 }
 
                 intent.Fail(
@@ -343,47 +346,139 @@ public sealed class PaymentProcessor
     }
 
     /// <summary>
-    /// Has the provider let go of the money for something that has ended, and calls the payment off.
-    /// <para>
-    /// <b>A provider that refuses does not hold the money.</b> It lapsed, nobody paid, or it was taken before and the
-    /// save that wrote it down here was lost. The same capture under the same key tells these apart and takes nothing
-    /// twice, so money that was taken is written down like any other, and staff are asked to return it.
-    /// </para>
-    /// <para>One that does not answer leaves the payment as it is, for somebody to look at.</para>
+    /// Has the provider let go of the money for something that has ended, and calls the payment off. Money that was taken
+    /// before is written down like any other, and staff are asked to return it.
     /// </summary>
     private async Task<Result<PaymentIntent>> CallOffAsync(
-        IPaymentGateway gateway,
-        PaymentIntent intent,
-        Money amount,
-        Error reason,
-        CancellationToken cancellationToken)
+        IPaymentGateway gateway, PaymentIntent intent, Error reason, CancellationToken cancellationToken)
     {
-        var outcome = await ReleaseHoldAsync(gateway, intent, cancellationToken);
+        var standing = await LetGoAsync(gateway, Request(intent, null), cancellationToken);
 
-        if (outcome == GatewayOutcome.Declined)
+        switch (standing.Money)
         {
-            var taken = await gateway.CaptureAsync(
-                Request(intent, null) with { Amount = amount }, cancellationToken);
+            case MoneyStanding.WithPayer:
+                intent.Cancel(_clock.UtcNow);
+                _intents.Update(intent);
 
-            if (taken.Succeeded)
+                return Result.Failure<PaymentIntent>(reason);
+
+            case MoneyStanding.Taken:
+                return await ConfirmCaptureAsync(
+                    intent, TakenFrom(intent, standing), cancellationToken: cancellationToken);
+
+            default:
+                return Result.Failure<PaymentIntent>(NoAnswer(intent, gateway.Provider));
+        }
+    }
+
+    /// <summary>
+    /// Stops a payment for whoever is making it, and has the provider let go of it (1 Jan 2027).
+    /// <para>
+    /// <b>One whose money is held is stopped once the money has gone back.</b> It used to be stopped here only, and the
+    /// provider went on holding the money for days. Money that turns out to have been taken is written down, and then
+    /// the payment cannot be stopped any more.
+    /// </para>
+    /// <para>
+    /// One that waits for somebody to pay is stopped whatever the provider says. If they pay after all, the provider
+    /// tells about it, and <see cref="TurnDownAsync"/> gives the money back.
+    /// </para>
+    /// <para>Whoever calls saves, also when it could not be stopped.</para>
+    /// </summary>
+    public async Task<Result<PaymentIntent>> StopAsync(
+        PaymentIntent intent, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+
+        var isHeld = intent.Status == PaymentIntentStatus.Authorized;
+
+        if (isHeld || (intent.Status == PaymentIntentStatus.Pending && intent.GatewayExternalReference is not null))
+        {
+            var standing = _gateways.Find(intent.GatewayProvider ?? string.Empty) is { } gateway
+                ? await LetGoAsync(gateway, Request(intent, null), cancellationToken)
+                : PaymentStanding.Unknown;
+
+            if (standing.Money == MoneyStanding.Taken)
             {
-                return await ConfirmCaptureAsync(intent, amount, cancellationToken: cancellationToken);
+                var written = await ConfirmCaptureAsync(
+                    intent, TakenFrom(intent, standing), cancellationToken: cancellationToken);
+
+                if (written.IsFailure)
+                {
+                    return written;
+                }
             }
-
-            outcome = taken.Outcome;
+            else if (isHeld && standing.Money != MoneyStanding.WithPayer)
+            {
+                return Result.Failure<PaymentIntent>(NoAnswer(intent, intent.GatewayProvider));
+            }
         }
 
-        if (outcome is not (GatewayOutcome.Succeeded or GatewayOutcome.Declined))
+        try
         {
-            return Result.Failure<PaymentIntent>(Error.ServiceUnavailable(
-                FinancialErrorCodes.PaymentGatewayUnavailable,
-                "What this payment was for is no longer on offer. Its provider could not be reached to call it off."));
+            intent.Cancel(_clock.UtcNow);
+        }
+        catch (DomainException exception)
+        {
+            return Result.Failure<PaymentIntent>(Error.Conflict(exception.Code, exception.Message));
         }
 
-        intent.Cancel(_clock.UtcNow);
         _intents.Update(intent);
 
-        return Result.Failure<PaymentIntent>(reason);
+        return Result.Success(intent);
+    }
+
+    /// <summary>
+    /// Has the provider let go of money that it holds for a payment which has no use for it (1 Jan 2027).
+    /// <para>
+    /// Somebody can pay on a page that was still open after their payment had ended, or on two pages for the same one.
+    /// Nobody let go of that money, and it was held until the provider tired of it.
+    /// </para>
+    /// <para>
+    /// Money that turns out to have been taken is written down for a payment that had ended, and staff are asked to
+    /// return it. A payment that was made already has no place for it, and somebody has to look.
+    /// </para>
+    /// </summary>
+    /// <param name="intent">A payment that is not waiting for money.</param>
+    /// <param name="hold">What the provider calls the money that it holds.</param>
+    /// <param name="amount">How much that is.</param>
+    /// <param name="cancellationToken">Cancels the calls.</param>
+    public async Task<Result<PaymentIntent>> TurnDownAsync(
+        PaymentIntent intent, GatewayReference hold, Money amount, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        ArgumentNullException.ThrowIfNull(hold);
+        ArgumentNullException.ThrowIfNull(amount);
+
+        // Told again about the money that this payment was made with. It is not let go of.
+        if (!intent.EndedUnpaid
+            && string.Equals(hold.ExternalReference, intent.GatewayExternalReference, StringComparison.Ordinal))
+        {
+            return Result.Failure<PaymentIntent>(Error.Conflict(
+                FinancialErrorCodes.PaymentTransitionInvalid, "This payment was made with that money."));
+        }
+
+        var standing = _gateways.Find(hold.Provider) is { } gateway
+            ? await LetGoAsync(
+                gateway,
+                Request(intent, null) with { Amount = amount, ExternalReference = hold.ExternalReference },
+                cancellationToken)
+            : PaymentStanding.Unknown;
+
+        switch (standing.Money)
+        {
+            case MoneyStanding.WithPayer:
+                return Result.Success(intent);
+
+            case MoneyStanding.Taken when intent.EndedUnpaid:
+                return await ConfirmCaptureAsync(intent, TakenFrom(intent, standing), hold, cancellationToken);
+
+            case MoneyStanding.Taken:
+                return Result.Failure<PaymentIntent>(Error.Unexpected(
+                    FinancialErrorCodes.PaymentCaptureFailed, "The provider has taken money twice for this payment."));
+
+            default:
+                return Result.Failure<PaymentIntent>(NoAnswer(intent, hold.Provider));
+        }
     }
 
     private static Error TooLate() => Error.Conflict(
@@ -399,9 +494,14 @@ public sealed class PaymentProcessor
     /// worst a second capture against a provider whose capture is not idempotent.
     /// </para>
     /// <para>
-    /// The aggregate still decides. A callback for an intent that is already captured, already
-    /// failed or never authorised is refused by the state machine exactly as a client call would be —
-    /// which is what stops a provider driving an intent somewhere the platform forbids.
+    /// The aggregate still decides. A callback for an intent that is already captured is refused by the
+    /// state machine exactly as a client call would be — which is what stops a provider driving an
+    /// intent somewhere the platform forbids. One for a payment that had ended is written down, because
+    /// the money is there. See <see cref="PaymentIntent.ConfirmCapture"/>.
+    /// </para>
+    /// <para>
+    /// <b>It is written down with its entry in the ledger, or not at all</b> (1 Jan 2027). A payment that says it was
+    /// made looks finished to everybody, and nobody would find that its money is missing from the books.
     /// </para>
     /// </summary>
     public async Task<Result<PaymentIntent>> ConfirmCaptureAsync(
@@ -413,7 +513,16 @@ public sealed class PaymentProcessor
         ArgumentNullException.ThrowIfNull(intent);
         ArgumentNullException.ThrowIfNull(amount);
 
-        intent.Capture(amount, _clock.UtcNow, gateway);
+        // Not asked about a payment that was made before. That one is refused below, whatever its balance can take by now.
+        if (intent.IsUnpaid
+            && await CanPostAsync(intent, amount, cancellationToken) is { IsFailure: true } refused)
+        {
+            return Result.Failure<PaymentIntent>(Error.Conflict(
+                FinancialErrorCodes.PaymentCaptureFailed,
+                $"The provider has taken this money, and it could not be written down here: {refused.Error.Code}."));
+        }
+
+        intent.ConfirmCapture(amount, _clock.UtcNow, gateway);
 
         var posted = await PostCaptureAsync(intent, amount, cancellationToken);
 
@@ -950,33 +1059,78 @@ public sealed class PaymentProcessor
     }
 
     /// <summary>
-    /// Asks the provider to let the member's money go, and says what it answered.
+    /// Has the provider let go of a payment, and says where its money is then: with whoever pays, or taken before. Unknown
+    /// when nobody can tell, and also when the provider still holds it and does not let go.
     /// <para>
-    /// Never throws. This runs on a path that is already failing, and a provider that cannot be
-    /// reached to void a hold must not also lose the record of the capture that was refused.
+    /// A provider that refuses has nothing to let go of. Either the money went back by itself, or nobody paid, or it was
+    /// taken and the answer was lost. Only the provider can tell these apart.
     /// </para>
+    /// <para>Never throws: that is an answer nobody has.</para>
     /// </summary>
-    private async Task<GatewayOutcome> ReleaseHoldAsync(
-        IPaymentGateway gateway, PaymentIntent intent, CancellationToken cancellationToken)
+    private async Task<PaymentStanding> LetGoAsync(
+        IPaymentGateway gateway, PaymentGatewayRequest request, CancellationToken cancellationToken)
     {
         try
         {
-            var voided = await gateway.CancelAsync(Request(intent, null), cancellationToken);
-
-            return voided.Outcome;
+            if ((await gateway.CancelAsync(request, cancellationToken)).Succeeded)
+            {
+                return PaymentStanding.WithPayer;
+            }
         }
-#pragma warning disable CA1031 // The capture failure is the news; this is the attempt to soften it.
-        catch (Exception exception)
+#pragma warning disable CA1031 // Whatever went wrong, the provider may have let go. It is asked next.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+#pragma warning restore CA1031
         {
             _logger.LogError(
                 exception,
-                "Voiding the authorisation for payment {PaymentIntentId} at {Provider} threw.",
-                intent.Id.Value,
-                gateway.Provider);
-
-            return GatewayOutcome.Unavailable;
+                "Asking {Provider} to let go of payment {PaymentIntentId} threw.",
+                gateway.Provider,
+                request.PaymentIntentId);
         }
+
+        var standing = await FindMoneyAsync(gateway, request, cancellationToken);
+
+        return standing.Money == MoneyStanding.Held ? PaymentStanding.Unknown : standing;
+    }
+
+    /// <summary>Asks the provider where the money for a payment is. Never throws: that is an answer nobody has.</summary>
+    private async Task<PaymentStanding> FindMoneyAsync(
+        IPaymentGateway gateway, PaymentGatewayRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await gateway.FindMoneyAsync(request, cancellationToken);
+        }
+#pragma warning disable CA1031 // Whatever went wrong, nobody can tell where the money is.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
 #pragma warning restore CA1031
+        {
+            _logger.LogError(
+                exception,
+                "Asking {Provider} where the money for payment {PaymentIntentId} is threw.",
+                gateway.Provider,
+                request.PaymentIntentId);
+
+            return PaymentStanding.Unknown;
+        }
+    }
+
+    private static Money TakenFrom(PaymentIntent intent, PaymentStanding standing) =>
+        standing.TakenMinorUnits is { } taken
+            ? Money.FromMinorUnits(taken, intent.Currency, intent.Exponent)
+            : intent.Amount;
+
+    /// <summary>For when nobody can tell where the money is. Nothing is changed then, so that it can be tried again.</summary>
+    private Error NoAnswer(PaymentIntent intent, string? provider)
+    {
+        _logger.LogError(
+            "{Provider} did not say where the money for payment {PaymentIntentId} is, so nothing was changed.",
+            provider,
+            intent.Id.Value);
+
+        return Error.ServiceUnavailable(
+            FinancialErrorCodes.PaymentGatewayUnavailable,
+            "The provider of this payment could not be reached, so nothing was changed. Try again in a while.");
     }
 
     private static PaymentGatewayRequest Request(PaymentIntent intent, string? clientContext) =>

@@ -1,3 +1,4 @@
+using Diaspora.Modules.Financial.Extensibility.Gateways;
 using Diaspora.Payments.Stripe;
 using FluentAssertions;
 using Xunit;
@@ -149,8 +150,44 @@ public class StripePaymentWebhookTests
         }
         """);
 
-        result.EventKind.Should().Be("canceled");
+        result.EventKind.Should().Be("cancelled");
         result.ExternalReference.Should().Be(PlatformPaymentId);
+        result.PageReference.Should().Be("cs_test_1", "the payment can have been opened on another page since");
+    }
+
+    /// <summary>
+    /// The platform acts on its own words and on no others. Two of Stripe's reached it untranslated, and an order waited
+    /// for a week when somebody had left the page it was to be paid on (1 Jan 2027).
+    /// </summary>
+    [Theory]
+    [InlineData("payment_intent.succeeded", PaymentEventKinds.Captured)]
+    [InlineData("payment_intent.canceled", PaymentEventKinds.Cancelled)]
+    [InlineData("payment_intent.payment_failed", PaymentEventKinds.Failed)]
+    [InlineData("payment_intent.amount_capturable_updated", PaymentEventKinds.Authorized)]
+    [InlineData("checkout.session.completed", PaymentEventKinds.Authorized)]
+    [InlineData("checkout.session.expired", PaymentEventKinds.Cancelled)]
+    [InlineData("charge.refunded", PaymentEventKinds.Refunded)]
+    public void Each_report_is_in_the_platforms_words(string type, string kind)
+    {
+        var result = StripePaymentWebhookProcessor.Translate(
+            $$"""{ "id": "evt_1", "type": "{{type}}", "data": { "object": { "id": "one_1", "amount": 1000 } } }""");
+
+        result.EventKind.Should().Be(kind);
+        result.PageReference.Should().Be(type.StartsWith("checkout.", StringComparison.Ordinal) ? "one_1" : null);
+    }
+
+    [Fact]
+    public void A_payment_that_was_made_reports_what_was_taken()
+    {
+        var result = StripePaymentWebhookProcessor.Translate("""
+        {
+          "id": "evt_8",
+          "type": "payment_intent.succeeded",
+          "data": { "object": { "id": "pi_123", "amount": 5000, "amount_received": 4000, "currency": "gbp" } }
+        }
+        """);
+
+        result.AmountMinorUnits.Should().Be(4000);
     }
 
     [Fact]

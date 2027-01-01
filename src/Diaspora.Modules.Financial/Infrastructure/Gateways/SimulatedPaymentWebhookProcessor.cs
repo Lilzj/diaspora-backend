@@ -60,6 +60,8 @@ public sealed class SimulatedPaymentWebhookProcessor : IPaymentWebhookProcessor
                 IsRecognized = true,
                 EventKind = eventKind,
                 ExternalReference = externalReference,
+                ProviderReference = Text(root, "providerReference"),
+                PageReference = Text(root, "pageReference"),
                 EventId = Text(root, "eventId"),
                 ExternalStatus = Text(root, "status"),
                 Currency = Text(root, "currency"),

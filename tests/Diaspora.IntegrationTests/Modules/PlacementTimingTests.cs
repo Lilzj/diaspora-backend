@@ -208,14 +208,12 @@ public sealed class PlacementTimingTests : PlacementTestBase
 
     /// <summary>
     /// The page it is paid on may still be open, so its provider can hold the money after that, and is asked to let go
-    /// of it. When the provider does not answer, the payment stays open for somebody to look at.
+    /// of it. <see cref="PaymentEndingTests"/> has what happens when the provider does not answer.
     /// </summary>
     [Theory]
-    [InlineData(MoneyAtProvider.Held, "Applied", "Cancelled")]
-    [InlineData(MoneyAtProvider.Lapsed, "Applied", "Cancelled")]
-    [InlineData(MoneyAtProvider.Unknown, "CaptureFailed", "Authorized")]
-    public async Task Nobody_is_charged_for_a_promotion_that_has_ended(
-        MoneyAtProvider money, string outcome, string payment)
+    [InlineData(MoneyAtProvider.Held)]
+    [InlineData(MoneyAtProvider.Lapsed)]
+    public async Task Nobody_is_charged_for_a_promotion_that_has_ended(MoneyAtProvider money)
     {
         var (seller, bicycle, lamp) = await SellerOfTwoAsync();
         var wanted = await BuyAsync(seller, bicycle);
@@ -228,10 +226,10 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await opened.Content.ReadAsStringAsync()).Should().Contain("You have not been charged");
 
         (await ProviderReportsAsync("authorized", wanted)).Should().Be("Applied");
-        (await ProviderReportsAsync("authorized", calledOff)).Should().Be(outcome);
+        (await ProviderReportsAsync("authorized", calledOff)).Should().Be("Applied");
 
         (await StatusesAsync(seller, wanted, calledOff)).Should().Equal("Active", "Cancelled");
-        (await PaymentsAsync(seller, wanted, calledOff)).Should().Equal("Captured", payment);
+        (await PaymentsAsync(seller, wanted, calledOff)).Should().Equal("Captured", "Cancelled");
         (await PurchasesAsync(seller, wanted, calledOff)).Should().Equal("Completed", "Cancelled");
         SimulatedPaymentGateway.Voided.Should().NotContain(wanted.Payment);
         SimulatedPaymentGateway.Voided.Contains(calledOff.Payment).Should().Be(money is MoneyAtProvider.Held);
@@ -272,13 +270,12 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await PurchasesAsync(seller, wanted, calledOff)).Should().Equal("Completed", "Cancelled");
 
         var staff = await StaffAsync("Admin");
-        var request = (await staff.GetAsync($"{Financial}/operations/refund-requests")).EnumerateArray()
-            .Single(row => new[] { wanted.Payment, calledOff.Payment }.Contains(row.GetProperty("paymentIntentId").GetGuid()));
-        request.GetProperty("paymentIntentId").GetGuid().Should().Be(calledOff.Payment);
-        request.GetProperty("reason").GetString().Should().Be("NotDelivered");
+        var request = (await Factory.RefundsAskedForAsync(wanted.Payment, calledOff.Payment)).Should().ContainSingle().Subject;
+        request.PaymentIntentId.Value.Should().Be(calledOff.Payment);
+        request.Reason.Should().Be(RefundReason.NotDelivered);
 
         await staff.SendAsync(
-            $"{Financial}/operations/refund-requests/{request.GetProperty("refundRequestId").GetGuid()}/decide",
+            $"{Financial}/operations/refund-requests/{request.Id.Value}/decide",
             new { approve = true });
 
         (await PaymentsAsync(seller, wanted, calledOff)).Should().Equal("Captured", "Refunded");

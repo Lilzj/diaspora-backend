@@ -5,6 +5,7 @@ using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.Payments;
@@ -17,6 +18,7 @@ public sealed class AuthorizePaymentCommandHandler
     private readonly PaymentProcessor _processor;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
+    private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
 
     public AuthorizePaymentCommandHandler(
@@ -24,12 +26,14 @@ public sealed class AuthorizePaymentCommandHandler
         PaymentProcessor processor,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
+        IClock clock,
         IUnitOfWork unitOfWork)
     {
         _intents = intents;
         _processor = processor;
         _authorization = authorization;
         _currencies = currencies;
+        _clock = clock;
         _unitOfWork = unitOfWork;
     }
 
@@ -54,7 +58,7 @@ public sealed class AuthorizePaymentCommandHandler
                 FinancialErrorCodes.PaymentIntentNotFound, "That payment does not exist."));
         }
 
-        if (intent.HasExpired(DateTimeOffset.MinValue))
+        if (intent.HasExpired(_clock.UtcNow))
         {
             return Result.Failure<PaymentIntentResponse>(Error.Conflict(
                 FinancialErrorCodes.PaymentIntentExpired, "That payment has expired. Start again."));

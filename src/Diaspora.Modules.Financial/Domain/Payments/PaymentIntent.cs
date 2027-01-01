@@ -97,7 +97,9 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
     /// <summary>Whatever the registered adapter calls itself. Null until one has seen the intent.</summary>
     public string? GatewayProvider { get; private set; }
 
-    /// <summary>The provider's own identifier. The reconciliation key.</summary>
+    /// <summary>
+    /// The provider's own identifier. The reconciliation key. While somebody is at a page of the provider, it is that page.
+    /// </summary>
     public string? GatewayExternalReference { get; private set; }
 
     /// <summary>The provider's own status string, kept unmapped for support.</summary>
@@ -176,6 +178,14 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
         or PaymentIntentStatus.Expired
         or PaymentIntentStatus.Refunded;
 
+    /// <summary>Whether no money has come for it, so far or for good.</summary>
+    public bool IsUnpaid => Status is not (PaymentIntentStatus.Captured
+        or PaymentIntentStatus.Settled
+        or PaymentIntentStatus.Refunded);
+
+    /// <summary>Whether it ended without any money: it failed, was stopped, or ran out.</summary>
+    public bool EndedUnpaid => IsTerminal && IsUnpaid;
+
     public static PaymentIntent Create(
         PaymentIntentId id,
         Guid payerUserId,
@@ -249,17 +259,31 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
     /// The issuer wants the payer to do something. Stays pending; records the attempt and the
     /// payload the client must act on.
     /// </summary>
+    /// <param name="page">Where the payer was sent, by the name that its provider has for it. See <see cref="WaitsOn"/>.</param>
     public void RequireAction(
-        Guid attemptId, string payload, DateTimeOffset now, string? provider = null)
+        Guid attemptId, string payload, DateTimeOffset now, string? provider = null, string? page = null)
     {
         Require(PaymentIntentStatus.Draft, PaymentIntentStatus.Pending);
 
         Status = PaymentIntentStatus.Pending;
         NextActionPayload = string.IsNullOrWhiteSpace(payload) ? null : payload.Trim();
         _attempts.Add(PaymentAttempt.Record(
-            attemptId, _attempts.Count + 1, PaymentAttemptStatus.RequiresAction, now, provider));
+            attemptId, _attempts.Count + 1, PaymentAttemptStatus.RequiresAction, now, provider, page));
+
+        if (!string.IsNullOrWhiteSpace(provider) && !string.IsNullOrWhiteSpace(page))
+        {
+            SetGateway(GatewayReference.Create(provider, page));
+        }
+
         Touch(now);
     }
+
+    /// <summary>
+    /// Whether this payment waits for somebody to pay on a page. One that was opened again waits on the page it was
+    /// opened on last, so the end of an earlier one is not the end of the payment.
+    /// </summary>
+    public bool WaitsOn(string page) =>
+        Status == PaymentIntentStatus.Pending && string.Equals(GatewayExternalReference, page, StringComparison.Ordinal);
 
     public void Authorize(
         Guid attemptId, GatewayReference gateway, DateTimeOffset now)
@@ -304,7 +328,38 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
     public void Capture(Money amount, DateTimeOffset now, GatewayReference? gateway = null)
     {
         EnsureCanCapture(amount);
+        Take(amount, now, gateway, endedBefore: false);
+    }
 
+    /// <summary>
+    /// Writes down money that the provider says it has taken, also for a payment that had failed, been stopped or run
+    /// out here (1 Jan 2027).
+    /// <para>
+    /// Somebody can pay on a page that was still open, and the provider has their money then, whatever this says. Only a
+    /// payment that says so as well can be given back.
+    /// </para>
+    /// </summary>
+    public void ConfirmCapture(Money amount, DateTimeOffset now, GatewayReference? gateway = null)
+    {
+        var endedBefore = EndedUnpaid;
+
+        if (endedBefore)
+        {
+            EnsureCovers(amount);
+            TerminatedAt = null;
+            FailureCode = null;
+            FailureMessage = null;
+        }
+        else
+        {
+            EnsureCanCapture(amount);
+        }
+
+        Take(amount, now, gateway, endedBefore);
+    }
+
+    private void Take(Money amount, DateTimeOffset now, GatewayReference? gateway, bool endedBefore)
+    {
         Status = PaymentIntentStatus.Captured;
         CapturedMinorUnits = amount.MinorUnits;
         CapturedAt = now;
@@ -331,7 +386,8 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
             Provider = Gateway?.Provider,
             ExternalReference = Gateway?.ExternalReference,
             CountryCode = CountryCode,
-            CapturedAt = now
+            CapturedAt = now,
+            EndedBefore = endedBefore
         });
     }
 
@@ -341,8 +397,13 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
     /// </summary>
     public void EnsureCanCapture(Money amount)
     {
-        ArgumentNullException.ThrowIfNull(amount);
         Require(PaymentIntentStatus.Authorized, PaymentIntentStatus.Pending);
+        EnsureCovers(amount);
+    }
+
+    private void EnsureCovers(Money amount)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
 
         if (!string.Equals(amount.Currency, Currency, StringComparison.Ordinal))
         {
@@ -382,6 +443,10 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
         Touch(now);
     }
 
+    /// <summary>
+    /// Ends a payment that did not go through. Refuses once captured: a card can be declined before another one pays, and
+    /// the news of the first can come last.
+    /// </summary>
     public void Fail(
         Guid attemptId,
         string? failureCode,
@@ -393,6 +458,13 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
         if (IsTerminal)
         {
             return;
+        }
+
+        if (Status is PaymentIntentStatus.Captured or PaymentIntentStatus.Settled)
+        {
+            throw new DomainException(
+                "A payment that was made does not fail afterwards.",
+                FinancialErrorCodes.PaymentTransitionInvalid);
         }
 
         Status = PaymentIntentStatus.Failed;

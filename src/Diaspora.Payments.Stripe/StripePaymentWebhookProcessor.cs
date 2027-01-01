@@ -118,16 +118,19 @@ public sealed class StripePaymentWebhookProcessor : IPaymentWebhookProcessor
 
         var kind = type switch
         {
-            "payment_intent.succeeded" => "succeeded",
-            "payment_intent.payment_failed" => "failed",
-            "payment_intent.canceled" => "canceled",
+            "payment_intent.succeeded" => PaymentEventKinds.Captured,
+            "payment_intent.payment_failed" => PaymentEventKinds.Failed,
+
+            // Held money that went back: because the platform let go of it, or because Stripe holds none for longer
+            // than a week.
+            "payment_intent.canceled" => PaymentEventKinds.Cancelled,
 
             // The authorisation landed and the amount is now capturable. This is the event that
             // turns a manual-capture intent into money the platform may take, and without it an
             // authorise-then-capture flow has no signal between the two halves.
-            "payment_intent.amount_capturable_updated" => "authorized",
+            "payment_intent.amount_capturable_updated" => PaymentEventKinds.Authorized,
 
-            "charge.refunded" => "refunded",
+            "charge.refunded" => PaymentEventKinds.Refunded,
             "charge.dispute.created" => "disputed",
 
             // The Checkout events, and they are the ones that correlate. A session has no Stripe
@@ -139,8 +142,8 @@ public sealed class StripePaymentWebhookProcessor : IPaymentWebhookProcessor
             // Completed means authorised, not paid: the session was created with
             // capture_method=manual, so the money is held and payment_status stays unpaid until the
             // platform captures.
-            "checkout.session.completed" => "authorized",
-            "checkout.session.expired" => "canceled",
+            "checkout.session.completed" => PaymentEventKinds.Authorized,
+            "checkout.session.expired" => PaymentEventKinds.Cancelled,
 
             _ => null,
         };
@@ -196,12 +199,17 @@ public sealed class StripePaymentWebhookProcessor : IPaymentWebhookProcessor
             IsRecognized = true,
             ExternalReference = reference,
             ProviderReference = providerReference,
+            PageReference = type!.StartsWith("checkout.session.", StringComparison.Ordinal)
+                && subject.TryGetProperty("id", out var page)
+                && page.ValueKind is JsonValueKind.String
+                    ? page.GetString()
+                    : null,
             EventKind = kind,
             AmountMinorUnits = ReadAmount(subject, kind),
 
             // A charge carries amount_refunded, which grows with every refund of it. The event does not say how much
             // of that is new.
-            AmountIsTotalSoFar = kind == "refunded",
+            AmountIsTotalSoFar = kind == PaymentEventKinds.Refunded,
             Currency = subject.TryGetProperty("currency", out var currency)
                 && currency.ValueKind is JsonValueKind.String
                     ? currency.GetString()?.ToUpperInvariant()
@@ -221,23 +229,25 @@ public sealed class StripePaymentWebhookProcessor : IPaymentWebhookProcessor
     /// <para>
     /// A refund is for <c>amount_refunded</c>, everything that has gone back so far, and reporting the original
     /// charge there would tell the platform a partial refund was a full one. A capturable update is for
-    /// <c>amount_capturable</c>, which is what may actually be taken.
+    /// <c>amount_capturable</c>, which is what may actually be taken, and a payment that was made is for
+    /// <c>amount_received</c>, which is what was.
     /// </para>
     /// </summary>
     private static long? ReadAmount(JsonElement subject, string kind)
     {
         var property = kind switch
         {
-            "refunded" => "amount_refunded",
+            PaymentEventKinds.Refunded => "amount_refunded",
+            PaymentEventKinds.Captured => "amount_received",
 
             // A completed Checkout session reports amount_total and has no amount_capturable; a
             // payment_intent.amount_capturable_updated has the latter and no amount_total. Trying
             // both is what lets one branch serve the two shapes that mean the same thing.
-            "authorized" => subject.TryGetProperty("amount_capturable", out _)
+            PaymentEventKinds.Authorized => subject.TryGetProperty("amount_capturable", out _)
                 ? "amount_capturable"
                 : "amount_total",
 
-            "canceled" => subject.TryGetProperty("amount_total", out _) ? "amount_total" : "amount",
+            PaymentEventKinds.Cancelled => subject.TryGetProperty("amount_total", out _) ? "amount_total" : "amount",
             _ => "amount",
         };
 

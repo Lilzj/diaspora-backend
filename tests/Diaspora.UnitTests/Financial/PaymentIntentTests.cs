@@ -328,6 +328,131 @@ public class PaymentIntentTests
         intent.HasExpired(FinancialTestData.Now.AddDays(8)).Should().BeTrue();
     }
 
+    // ── Money that comes at another time than expected ───────────────────────────────────────
+
+    /// <summary>Somebody can pay on a page that was still open. The money is there then, and can be given back.</summary>
+    [Theory]
+    [InlineData(PaymentIntentStatus.Failed)]
+    [InlineData(PaymentIntentStatus.Cancelled)]
+    [InlineData(PaymentIntentStatus.Expired)]
+    public void Money_that_came_after_the_end_is_written_down(PaymentIntentStatus ended)
+    {
+        var intent = Ended(ended);
+        intent.EndedUnpaid.Should().BeTrue();
+
+        intent.ConfirmCapture(intent.Amount, FinancialTestData.Now, GatewayReference.Create("simulated", "hold"));
+
+        intent.Status.Should().Be(PaymentIntentStatus.Captured);
+        intent.EndedUnpaid.Should().BeFalse();
+        intent.RefundableRemaining.Should().Be(intent.Amount);
+        intent.GatewayExternalReference.Should().Be("hold");
+        (intent.TerminatedAt, intent.FailureCode, intent.FailureMessage).Should().Be((null, null, null));
+        intent.DomainEvents.OfType<PaymentCapturedDomainEvent>().Should().ContainSingle()
+            .Which.EndedBefore.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(PaymentIntentStatus.Failed)]
+    [InlineData(PaymentIntentStatus.Cancelled)]
+    [InlineData(PaymentIntentStatus.Expired)]
+    public void Nobody_takes_money_for_a_payment_that_has_ended(PaymentIntentStatus ended)
+    {
+        var intent = Ended(ended);
+
+        var take = () => intent.Capture(intent.Amount, FinancialTestData.Now);
+
+        take.Should().Throw<DomainException>().Which.Code.Should().Be(FinancialErrorCodes.PaymentTransitionInvalid);
+    }
+
+    [Fact]
+    public void A_payment_that_was_waiting_says_that_it_had_not_ended()
+    {
+        var intent = Intent();
+        intent.Submit(Guid.NewGuid(), FinancialTestData.Now);
+
+        intent.ConfirmCapture(intent.Amount, FinancialTestData.Now);
+
+        intent.DomainEvents.OfType<PaymentCapturedDomainEvent>().Should().ContainSingle()
+            .Which.EndedBefore.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Money_is_written_down_once()
+    {
+        var intent = Captured(25m);
+
+        var again = () => intent.ConfirmCapture(intent.Amount, FinancialTestData.Now);
+
+        again.Should().Throw<DomainException>().Which.Code.Should().Be(FinancialErrorCodes.PaymentTransitionInvalid);
+
+        intent.Refund(Guid.NewGuid(), intent.Amount, RefundReason.Goodwill, FinancialTestData.Now);
+
+        intent.EndedUnpaid.Should().BeFalse();
+        again.Should().Throw<DomainException>().Which.Code.Should().Be(FinancialErrorCodes.PaymentTransitionInvalid);
+    }
+
+    [Fact]
+    public void More_than_was_asked_for_is_not_written_down_after_the_end_either()
+    {
+        var intent = Ended(PaymentIntentStatus.Cancelled);
+
+        var tooMuch = () => intent.ConfirmCapture(FinancialTestData.Gbp_(26m), FinancialTestData.Now);
+
+        tooMuch.Should().Throw<DomainException>().Which.Code.Should().Be(FinancialErrorCodes.PaymentCaptureFailed);
+        intent.Status.Should().Be(PaymentIntentStatus.Cancelled);
+        intent.TerminatedAt.Should().NotBeNull();
+    }
+
+    /// <summary>A card can be declined before another one pays, and the news of the first can come last.</summary>
+    [Fact]
+    public void A_payment_that_was_made_does_not_fail_afterwards()
+    {
+        var intent = Captured(25m);
+
+        var fail = () => intent.Fail(Guid.NewGuid(), "card_declined", "Declined.", false, FinancialTestData.Now);
+
+        fail.Should().Throw<DomainException>().Which.Code.Should().Be(FinancialErrorCodes.PaymentTransitionInvalid);
+
+        intent.Settle(FinancialTestData.Now);
+
+        fail.Should().Throw<DomainException>().Which.Code.Should().Be(FinancialErrorCodes.PaymentTransitionInvalid);
+    }
+
+    [Fact]
+    public void A_payment_waits_on_the_page_it_was_opened_on_last()
+    {
+        var intent = Intent();
+        intent.WaitsOn("first").Should().BeFalse();
+
+        intent.RequireAction(Guid.NewGuid(), "https://pay.example/first", FinancialTestData.Now, "simulated", "first");
+        intent.WaitsOn("first").Should().BeTrue();
+
+        intent.RequireAction(Guid.NewGuid(), "https://pay.example/second", FinancialTestData.Now, "simulated", "second");
+        (intent.WaitsOn("first"), intent.WaitsOn("second")).Should().Be((false, true));
+        intent.Attempts.Select(attempt => attempt.ExternalReference).Should().Equal("first", "second");
+
+        intent.Cancel(FinancialTestData.Now);
+        intent.WaitsOn("second").Should().BeFalse();
+    }
+
+    private static PaymentIntent Ended(PaymentIntentStatus how)
+    {
+        var intent = Intent();
+
+        if (how == PaymentIntentStatus.Failed)
+        {
+            intent.Fail(Guid.NewGuid(), "card_declined", "Declined.", false, FinancialTestData.Now);
+        }
+        else
+        {
+            intent.Cancel(FinancialTestData.Now, expired: how == PaymentIntentStatus.Expired);
+        }
+
+        intent.Status.Should().Be(how);
+
+        return intent;
+    }
+
     [Fact]
     public void A_cancelled_intent_stays_cancelled()
     {

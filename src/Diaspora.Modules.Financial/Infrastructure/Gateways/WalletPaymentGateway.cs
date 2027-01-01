@@ -122,4 +122,9 @@ public sealed class WalletPaymentGateway : IPaymentGateway
         return Task.FromResult(
             PaymentGatewayResult.Success(request.PaymentIntentId.ToString(), "refunded"));
     }
+
+    /// <summary>Nothing leaves the balance before the ledger entry, which is written here and not by this adapter.</summary>
+    public Task<PaymentStanding> FindMoneyAsync(
+        PaymentGatewayRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(PaymentStanding.WithPayer);
 }
