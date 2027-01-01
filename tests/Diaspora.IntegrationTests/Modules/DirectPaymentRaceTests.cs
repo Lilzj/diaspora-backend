@@ -156,7 +156,54 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
         }
     }
 
+    /// <summary>An owner who presses it on two phones takes out what is there, and not twice that.</summary>
+    [PostgresFact]
+    public async Task What_an_organisation_has_is_taken_out_once()
+    {
+        var owner = await MemberAsync(0);
+        var organization = await owner.PublishOrganisationAsync("Supper club");
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            await Factory.MoveIntoWalletAsync(organization, Price, FinancialAccountType.Organization);
+
+            var answers = await AtOnceAsync(
+                again => TakeOutAsync(owner, organization, again), again => TakeOutAsync(owner, organization, again));
+
+            answers.Count(answer => answer.IsPaid).Should().Be(1, "there was so much (round {0})", round);
+            answers.Single(answer => !answer.IsPaid).Code.Should().Be(FinancialErrorCodes.InsufficientFunds);
+            (await Factory.RupeesAsync(organization)).Should().Be(0m);
+            (await Factory.RupeesAsync(owner.Id)).Should().Be(Price * (round + 1));
+        }
+    }
+
+    [PostgresFact]
+    public async Task One_taking_out_sent_twice_at_once_is_made_once()
+    {
+        var owner = await MemberAsync(0);
+        var organization = await owner.PublishOrganisationAsync("Supper club");
+
+        for (var round = 0; round < Rounds; round++)
+        {
+            await Factory.MoveIntoWalletAsync(organization, Price * 2, FinancialAccountType.Organization);
+            var key = Guid.NewGuid();
+
+            var answers = await AtOnceAsync(
+                _ => TakeOutAsync(owner, organization, key), _ => TakeOutAsync(owner, organization, key));
+
+            answers.Should().OnlyContain(answer => answer.IsPaid, "both are told of the one (round {0})", round);
+            answers.Select(answer => answer.Payment).Distinct().Should().ContainSingle();
+            (await Factory.RupeesAsync(organization)).Should().Be(Price * (round + 1));
+            (await Factory.RupeesAsync(owner.Id)).Should().Be(Price * (round + 1));
+        }
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
+
+    private static Task<HttpResponseMessage> TakeOutAsync(ListingPerson owner, Guid organization, Guid key) =>
+        owner.PostAsync(
+            $"/api/v1/financial/organizations/{organization}/wallet/take-out",
+            new { amount = Price, currency = "MUR", idempotencyKey = key });
 
     private sealed record Answer(HttpStatusCode Status, string? Code, Guid? Payment)
     {
@@ -187,9 +234,13 @@ public sealed class DirectPaymentRaceTests : IdentityTestBase<PostgresWebApplica
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
 
         return response.IsSuccessStatusCode
-            ? new Answer(response.StatusCode, null, body.GetProperty("data").GetProperty("paymentIntentId").GetGuid())
+            ? new Answer(response.StatusCode, null, MadeBy(body.GetProperty("data")))
             : new Answer(response.StatusCode, body.TryGetProperty("code", out var code) ? code.GetString() : null, null);
     }
+
+    /// <summary>The payment that was made, or the transaction when it was no payment.</summary>
+    private static Guid MadeBy(JsonElement made) =>
+        (made.TryGetProperty("transactionId", out var transaction) ? transaction : made.GetProperty("paymentIntentId")).GetGuid();
 
     private static Task<HttpResponseMessage> PayAsync(
         ListingPerson buyer, string subjectType, Guid subjectId, decimal amount, Guid key) =>

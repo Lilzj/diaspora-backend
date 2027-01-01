@@ -31,13 +31,16 @@ public interface IPayableSubjectSource
 }
 
 /// <summary>Something that can be paid for.</summary>
-/// <param name="PayeeUserId">The member who gets the money.</param>
+/// <param name="PayeeUserId">The member who offers it. They get the money, unless an organization does.</param>
 /// <param name="Description">What is paid for, as it reads on a statement: "Road bike".</param>
 /// <param name="Price">What one payment for it is, or null when there is nothing to pay here.</param>
 /// <param name="Standing">Whether it can be had.</param>
 public sealed record PayableSubject(
     Guid PayeeUserId, string Description, PayablePrice? Price, PayableStanding Standing)
 {
+    /// <summary>The organization that gets the money, for something that is offered in its name. Null for a member's own.</summary>
+    public Guid? PayeeOrganizationId { get; init; }
+
     /// <summary>
     /// How many payments for it may stand at a time, for something that does not count by itself what was paid for. Null
     /// when it does. A payment that has gone back in full does not stand any more.

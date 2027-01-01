@@ -4,13 +4,14 @@ using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.CommunityLife;
 using Diaspora.Modules.Financial;
 using FluentAssertions;
+using Xunit;
 using static Diaspora.IntegrationTests.Common.EventSeriesTestDriver;
 using static Diaspora.IntegrationTests.Common.ListingsTestDriver;
 
 namespace Diaspora.IntegrationTests.Modules;
 
 /// <summary>What an event costs, and paying the organizer for it from the wallet, over HTTP (1 Jan 2027).</summary>
-[Collection(nameof(PlacementCollection))]
+[Collection(PlacementCollection.Name)]
 public sealed class EventEntryPaymentTests : DirectPaymentTestBase
 {
     private const string Event = "Event";
@@ -240,20 +241,6 @@ public sealed class EventEntryPaymentTests : DirectPaymentTestBase
         (await BalanceAsync(guest)).Should().Be(Entry);
     }
 
-    [Fact]
-    public async Task An_organisations_event_is_not_paid_into_the_wallet_of_whoever_made_it()
-    {
-        var organiser = await BuyerAsync();
-        var body = await organiser.PublishOrganisationAsync("1 High Street");
-        var (_, supper) = await SupperAsync(organiser: organiser, organisation: body);
-        var guest = await WithMoneyAsync(Entry);
-        await guest.AnswerAsync(supper);
-
-        await ShouldBeRefusedAsync(
-            await PayForAsync(guest, Event, supper, Entry), HttpStatusCode.Conflict, FinancialErrorCodes.DirectPaymentNoPrice);
-        (await BalanceAsync(organiser)).Should().Be(0m);
-    }
-
     /// <summary>Every event is paid for from the wallet, with the price on its page.</summary>
     [Fact]
     public async Task An_event_is_paid_for_in_this_one_way()
@@ -288,7 +275,7 @@ public sealed class EventEntryPaymentTests : DirectPaymentTestBase
     // ── What the tests are made of ──────────────────────────────────────────────────────────────
 
     private static object New(
-        bool isFree, decimal? price, string? currency, int? capacity = null, bool requiresRsvp = true, Guid? organisation = null)
+        bool isFree, decimal? price, string? currency, int? capacity = null, bool requiresRsvp = true)
     {
         var starts = DateTimeOffset.UtcNow.AddDays(14);
 
@@ -306,18 +293,16 @@ public sealed class EventEntryPaymentTests : DirectPaymentTestBase
             capacity,
             isFree,
             entryPrice = price,
-            entryCurrency = currency,
-            organizationId = organisation
+            entryCurrency = currency
         };
     }
 
     private async Task<(ListingPerson Organiser, Guid Supper)> SupperAsync(
-        decimal? price = Entry, bool isFree = false, int? capacity = null, bool requiresRsvp = true,
-        ListingPerson? organiser = null, Guid? organisation = null)
+        decimal? price = Entry, bool isFree = false, int? capacity = null, bool requiresRsvp = true)
     {
-        organiser ??= await BuyerAsync();
+        var organiser = await BuyerAsync();
         var supper = (await DataAsync(await organiser.PostAsync(
-            Events, New(isFree, price, price is null ? null : "MUR", capacity, requiresRsvp, organisation)))).GetProperty("eventId").GetGuid();
+            Events, New(isFree, price, price is null ? null : "MUR", capacity, requiresRsvp)))).GetProperty("eventId").GetGuid();
         await DataAsync(await organiser.PostAsync($"{Events}/{supper}/publish", new { }));
 
         return (organiser, supper);

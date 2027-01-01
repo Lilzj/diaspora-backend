@@ -94,7 +94,7 @@ public sealed class OrganizationOwnershipBlockersTests
         Owned(activeMembers: 4, role: MembershipRole.Administrator);
 
         var (memberships, organizations) = Repositories();
-        var owned = await new OrganizationDirectory(organizations, memberships).FindSolelyOwnedAsync(_member.Value);
+        var owned = await new OrganizationDirectory(organizations, memberships, Substitute.For<IOrganizationMembershipAudience>()).FindSolelyOwnedAsync(_member.Value);
 
         owned.Should().ContainSingle();
         owned[mine.Id.Value].Should().Be("Yaba Nigerian Association");
@@ -107,7 +107,7 @@ public sealed class OrganizationOwnershipBlockersTests
 
         var (memberships, organizations) = Repositories();
 
-        (await new OrganizationDirectory(organizations, memberships).FindSolelyOwnedAsync(Guid.Empty))
+        (await new OrganizationDirectory(organizations, memberships, Substitute.For<IOrganizationMembershipAudience>()).FindSolelyOwnedAsync(Guid.Empty))
             .Should().BeEmpty();
     }
 

@@ -96,6 +96,10 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
             ? new PaymentPayee(accountId, ownerId, ownerType)
             : null;
 
+    /// <summary>The organization that a direct payment goes to, or null when it goes to a member or to nobody.</summary>
+    public Guid? PayeeOrganizationId =>
+        PayeeOwnerType == FinancialAccountType.Organization ? PayeeOwnerId : null;
+
     /// <summary>Whether this is a payment from one member to another, and this is one of the two.</summary>
     public bool IsBetween(Guid userId) =>
         Purpose == PaymentPurpose.DirectPayment && (PayerUserId == userId || WentTo(userId));
@@ -696,6 +700,7 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
             SubjectId = Subject?.SubjectId,
             IssuedAt = now,
             PayeeUserId = payeeUserId,
+            PayeeOrganizationId = PayeeOrganizationId,
             Purpose = Purpose,
             Exponent = Exponent,
             Description = Description,

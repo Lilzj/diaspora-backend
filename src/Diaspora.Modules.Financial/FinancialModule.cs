@@ -23,6 +23,7 @@ using Diaspora.Modules.Financial.Domain.Withdrawals;
 using Diaspora.Modules.Financial.Extensibility.Entitlements;
 using Diaspora.Modules.Financial.Extensibility.Caching;
 using Diaspora.Modules.Financial.Extensibility.Campaigns;
+using Diaspora.Modules.Financial.Extensibility.Organizations;
 using Diaspora.Modules.Financial.Extensibility.Catalog;
 using Diaspora.Modules.Financial.Extensibility.Eligibility;
 using Diaspora.Modules.Financial.Extensibility.Fraud;
@@ -241,6 +242,7 @@ public sealed class FinancialModule : IPlatformModule
         // What one member pays another for something, which the module that owns it answers, and what every payment is
         // looked at for before it is made.
         services.AddScoped<DirectPaymentTerms>();
+        services.AddScoped<PaymentParties>();
         services.AddScoped<PaymentScreening>();
 
         // Drives a payment through a gateway and writes what happened into the ledger.
@@ -462,6 +464,7 @@ public sealed class FinancialModule : IPlatformModule
         // said no. A null object must never be in the same scanned set as the thing it stands in
         // for.
         services.AddScoped<ICampaignOrganizerAuthority, DenyingCampaignOrganizerAuthority>();
+        services.AddScoped<IOrganizationMoneyAuthority, DenyingOrganizationMoneyAuthority>();
         services.AddScoped<
             Extensibility.Memberships.IMembershipSubjectAuthority,
             Infrastructure.Memberships.UnknownMembershipSubjectAuthority>();

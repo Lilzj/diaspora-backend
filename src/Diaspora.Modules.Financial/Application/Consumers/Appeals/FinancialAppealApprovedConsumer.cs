@@ -7,6 +7,7 @@ using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.Rewards;
 using Diaspora.Modules.Financial.Domain.Wallets;
+using Diaspora.Modules.Financial.Extensibility.Organizations;
 using Diaspora.Platform.Services.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -27,7 +28,7 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Appeals;
 /// </list>
 /// <para>
 /// <b>Trust cannot see wallets or refund requests, so it does not check a Money target.</b> This does:
-/// the wallet must be the appellant's own personal wallet and frozen; the refund request must be the
+/// the wallet must be frozen, and the appellant's own or that of an organization they run; the refund request must be the
 /// appellant's and refused. Anything else is ignored. An appeal approved against somebody else's wallet
 /// changes nothing, which is the only safe answer to a target nobody verified.
 /// </para>
@@ -54,6 +55,7 @@ public sealed class FinancialAppealApprovedConsumer
     private readonly IRewardAccountRepository _accounts;
     private readonly IWalletRepository _wallets;
     private readonly IRefundRequestRepository _refundRequests;
+    private readonly IOrganizationMoneyAuthority _organizations;
     private readonly FinancialIntegrationEventRelay _relay;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -64,6 +66,7 @@ public sealed class FinancialAppealApprovedConsumer
         IRewardAccountRepository accounts,
         IWalletRepository wallets,
         IRefundRequestRepository refundRequests,
+        IOrganizationMoneyAuthority organizations,
         FinancialIntegrationEventRelay relay,
         IGuidGenerator guids,
         IClock clock,
@@ -73,6 +76,7 @@ public sealed class FinancialAppealApprovedConsumer
         _accounts = accounts;
         _wallets = wallets;
         _refundRequests = refundRequests;
+        _organizations = organizations;
         _relay = relay;
         _guids = guids;
         _clock = clock;
@@ -115,6 +119,15 @@ public sealed class FinancialAppealApprovedConsumer
         await _unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
+    private async Task<bool> IsTheirsAsync(Wallet wallet, Guid userId, CancellationToken cancellationToken) =>
+        wallet.OwnerType switch
+        {
+            FinancialAccountType.Personal => wallet.OwnerId == userId,
+            FinancialAccountType.Organization =>
+                await _organizations.FindAsync(wallet.OwnerId, userId, cancellationToken) is not null,
+            _ => false
+        };
+
     /// <summary>
     /// The target is a wallet id or a refund request id; the two cannot collide, so the wallet is
     /// looked for first and the request second.
@@ -138,9 +151,8 @@ public sealed class FinancialAppealApprovedConsumer
 
         if (wallet is not null)
         {
-            if (wallet.OwnerType != FinancialAccountType.Personal
-                || wallet.OwnerId != integrationEvent.UserId
-                || wallet.Status != WalletStatus.Frozen)
+            if (wallet.Status != WalletStatus.Frozen
+                || !await IsTheirsAsync(wallet, integrationEvent.UserId, cancellationToken))
             {
                 _logger.LogWarning(
                     "Money appeal {AppealId} was upheld against wallet {WalletId}, which is not a frozen "

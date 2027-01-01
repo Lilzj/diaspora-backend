@@ -89,6 +89,13 @@ public sealed class FinancialTransactionRepository : IFinancialTransactionReposi
                     || _dbContext.Set<LedgerEntry>().Any(entry =>
                         entry.TransactionId == transaction.Id && wallets.Contains(entry.WalletId)));
         }
+        else if (query.WalletIds.Count > 0)
+        {
+            var wallets = query.WalletIds.ToList();
+
+            transactions = transactions.Where(transaction => _dbContext.Set<LedgerEntry>().Any(entry =>
+                entry.TransactionId == transaction.Id && wallets.Contains(entry.WalletId)));
+        }
 
         if (query.TransactionType is { } transactionType)
         {

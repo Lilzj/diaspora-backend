@@ -82,11 +82,10 @@ public sealed class RefundRequestRepository : IRefundRequestRepository
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<RefundRequest>> ListOpenAgainstAsync(
-        Guid payeeUserId, CancellationToken cancellationToken = default)
+        Guid payeeId, FinancialAccountType payeeType, CancellationToken cancellationToken = default)
     {
         var received = _dbContext.Set<PaymentIntent>()
-            .Where(intent => intent.PayeeOwnerId == payeeUserId
-                && intent.PayeeOwnerType == FinancialAccountType.Personal)
+            .Where(intent => intent.PayeeOwnerId == payeeId && intent.PayeeOwnerType == payeeType)
             .Select(intent => intent.Id);
 
         return await Requests

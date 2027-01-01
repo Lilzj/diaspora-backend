@@ -90,6 +90,8 @@ public static class FinancialErrorCodes
 
     /// <summary>It cannot be had for now.</summary>
     public const string DirectPaymentNotNow = "financial.direct_payment.not_now";
+
+    /// <summary>It is for people who have a place, and the caller has none yet.</summary>
     public const string DirectPaymentPlaceFirst = "financial.direct_payment.place_first";
 
     /// <summary>It is over: sold, let, held or taken away.</summary>
@@ -112,6 +114,20 @@ public static class FinancialErrorCodes
 
     /// <summary>The same key came with a payment for something else.</summary>
     public const string DirectPaymentKeyReused = "financial.direct_payment.key_reused";
+
+    // ── What an organization has (1 Jan 2027) ────────────────────────────────────────────────
+
+    /// <summary>There is no such organization, or its money is not the caller's to see.</summary>
+    public const string OrganizationWalletNotFound = "financial.organization_wallet.not_found";
+
+    /// <summary>The caller may see it, and only an owner takes money out.</summary>
+    public const string OrganizationWalletOwnerOnly = "financial.organization_wallet.owner_only";
+
+    /// <summary>Staff have suspended the organization, and its money stays where it is for now.</summary>
+    public const string OrganizationWalletSuspended = "financial.organization_wallet.suspended";
+
+    /// <summary>The same key came with something else.</summary>
+    public const string OrganizationWalletKeyReused = "financial.organization_wallet.key_reused";
 
     /// <summary>The method is real, and wrong for what is being paid for.</summary>
     public const string PaymentMethodNotSupported = "financial.payment.method_not_supported";

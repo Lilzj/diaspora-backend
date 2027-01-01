@@ -1,4 +1,5 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Financial.V1.Events;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Application.EventHandlers;
@@ -45,6 +46,7 @@ public sealed class RefundRequestHandlers
     private readonly IPaymentIntentRepository _intents;
     private readonly RefundIssuer _refunds;
     private readonly PaymentProcessor _payments;
+    private readonly PaymentParties _parties;
     private readonly FinancialAuthorizationService _authorization;
     private readonly FinancialIntegrationEventRelay _relay;
     private readonly CurrencyCatalog _currencies;
@@ -58,6 +60,7 @@ public sealed class RefundRequestHandlers
         IPaymentIntentRepository intents,
         RefundIssuer refunds,
         PaymentProcessor payments,
+        PaymentParties parties,
         FinancialAuthorizationService authorization,
         FinancialIntegrationEventRelay relay,
         CurrencyCatalog currencies,
@@ -72,6 +75,7 @@ public sealed class RefundRequestHandlers
         _intents = intents;
         _refunds = refunds;
         _payments = payments;
+        _parties = parties;
         _authorization = authorization;
         _relay = relay;
         _currencies = currencies;
@@ -170,6 +174,7 @@ public sealed class RefundRequestHandlers
 
         // Staged before the save, so that both are written together.
         await _relay.PublishAsync(request, isDecision: false, intent, cancellationToken: cancellationToken);
+        await TellOrganizationAsync(intent, request, OrganizationWalletNoticeKinds.AskedBack, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(FinancialMapperExtensions.ToResponse(request, facts.Symbol));
@@ -260,7 +265,7 @@ public sealed class RefundRequestHandlers
 
         var intent = await _intents.FindAsync(request.PaymentIntentId, cancellationToken);
 
-        if (intent?.IsBetween(caller.Value) == true)
+        if (intent is not null && await _parties.IsBetweenAsync(intent, caller.Value, cancellationToken))
         {
             return Result.Failure<RefundRequestResponse>(Error.Forbidden(
                 FinancialErrorCodes.RefundOfOwnPayment,
@@ -295,6 +300,7 @@ public sealed class RefundRequestHandlers
             _requests.Update(request);
 
             await _relay.PublishAsync(request, isDecision: true, intent, cancellationToken: cancellationToken);
+            await TellOrganizationAsync(intent, request, OrganizationWalletNoticeKinds.Kept, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return Result.Success(FinancialMapperExtensions.ToResponse(request, symbol));
@@ -342,6 +348,20 @@ public sealed class RefundRequestHandlers
 
         return Result.Success(FinancialMapperExtensions.ToResponse(request, symbol));
     }
+
+    /// <summary>A payment to an organization has no one person to tell, so everybody who runs it hears about it.</summary>
+    private Task TellOrganizationAsync(
+        PaymentIntent? intent, RefundRequest request, string kind, CancellationToken cancellationToken) =>
+        intent?.PayeeOrganizationId is { } organization
+            ? _parties.TellOrganizationAsync(
+                organization,
+                new OrganizationMoneyNews(
+                    kind, request.Id.Value, request.Amount, intent.Description, _clock.UtcNow, request.RequestedByUserId)
+                {
+                    PaymentIntentId = intent.Id.Value
+                },
+                cancellationToken)
+            : Task.CompletedTask;
 
     /// <summary>
     /// The refund that a request is about. One that somebody asked the provider for before is asked for again, and

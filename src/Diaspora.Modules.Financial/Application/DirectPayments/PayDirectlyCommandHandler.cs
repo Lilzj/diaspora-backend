@@ -220,8 +220,8 @@ public sealed class PayDirectlyCommandHandler : ICommandHandler<PayDirectlyComma
         DirectPaymentOffer offer, Money price, CancellationToken cancellationToken)
     {
         var account = await _identities.TryGetOrCreateAsync(
-            offer.Subject.PayeeUserId,
-            FinancialAccountType.Personal,
+            offer.PayeeId,
+            offer.PayeeType,
             price.Currency,
             cancellationToken: cancellationToken);
 

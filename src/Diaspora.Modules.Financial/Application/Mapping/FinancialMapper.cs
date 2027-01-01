@@ -163,6 +163,7 @@ public static class FinancialMapper
             Purpose = intent.Purpose.ToString(),
             PayerUserId = intent.PayerUserId,
             PayeeUserId = intent.PayeeOwnerType == FinancialAccountType.Personal ? intent.PayeeOwnerId : null,
+            PayeeOrganizationId = intent.PayeeOrganizationId,
             Description = intent.Description,
             SubjectType = intent.SubjectType?.ToString(),
             SubjectId = intent.SubjectId,

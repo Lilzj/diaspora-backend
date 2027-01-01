@@ -194,6 +194,11 @@ public sealed class FinancialIntegrationEventRelay
             cancellationToken);
     }
 
+    /// <summary>Tells one of the people who run an organization what happened to its money.</summary>
+    public Task PublishAsync(
+        OrganizationWalletNoticeIntegrationEvent notice, CancellationToken cancellationToken = default) =>
+        PublishSafelyAsync(notice, cancellationToken);
+
     private static Guid? PayeeOf(Domain.Payments.PaymentIntent? payment) =>
         payment?.Payee is { OwnerType: Domain.Enums.FinancialAccountType.Personal } payee ? payee.OwnerId : null;
 

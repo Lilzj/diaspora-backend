@@ -27,13 +27,16 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
 {
     private readonly IOrganizationRepository _organizations;
     private readonly IOrganizationMembershipRepository _memberships;
+    private readonly IOrganizationMembershipAudience _audience;
 
     public OrganizationDirectory(
         IOrganizationRepository organizations,
-        IOrganizationMembershipRepository memberships)
+        IOrganizationMembershipRepository memberships,
+        IOrganizationMembershipAudience audience)
     {
         _organizations = organizations;
         _memberships = memberships;
+        _audience = audience;
     }
 
     public async Task<OrganizationSummary?> FindAsync(
@@ -157,6 +160,13 @@ public sealed class OrganizationDirectory : IOrganizationDirectory
 
         return [.. memberships.Select(ToSummary)];
     }
+
+    public async Task<IReadOnlyList<Guid>> FindPeopleWhoRunAsync(
+        Guid organizationId, CancellationToken cancellationToken = default) =>
+        organizationId == Guid.Empty
+            ? []
+            : await _audience.ListByRoleAsync(
+                OrganizationId.From(organizationId), MembershipRole.Administrator, cancellationToken);
 
     public async Task<IReadOnlyDictionary<Guid, string>> FindSolelyOwnedAsync(
         Guid userId, CancellationToken cancellationToken = default)

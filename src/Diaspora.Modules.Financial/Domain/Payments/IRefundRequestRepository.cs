@@ -33,11 +33,11 @@ public interface IRefundRequestRepository
         Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Requests for money that went to this member, which nobody has answered. Every one, unpaged, like
+    /// Requests for money that went to this member or organization, which nobody has answered. Every one, unpaged, like
     /// <see cref="ListUnsettledForUserAsync"/>.
     /// </summary>
     Task<IReadOnlyList<RefundRequest>> ListOpenAgainstAsync(
-        Guid payeeUserId, CancellationToken cancellationToken = default);
+        Guid payeeId, FinancialAccountType payeeType, CancellationToken cancellationToken = default);
 
     /// <summary>The last request for each of these payments that has one.</summary>
     Task<IReadOnlyDictionary<Guid, RefundRequest>> FindLatestAsync(

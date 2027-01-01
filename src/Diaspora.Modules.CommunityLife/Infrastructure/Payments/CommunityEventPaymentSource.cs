@@ -5,6 +5,7 @@ using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
+using Diaspora.Modules.CommunityLife.Integration;
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.SharedKernel.Results;
 
@@ -17,22 +18,28 @@ namespace Diaspora.Modules.CommunityLife.Infrastructure.Payments;
 /// <b>A place comes first.</b> Whoever is going has one, and the event counts them, so nobody pays for a place that is not
 /// there. An event that takes no answers has no places to count.
 /// </para>
+/// <para>
+/// <b>An organization's event is paid to the organization</b>, whoever made the event for it, and while it may take money.
+/// </para>
 /// </summary>
 public sealed class CommunityEventPaymentSource : IPayableSubjectSource
 {
     private readonly ICommunityEventRepository _events;
     private readonly IEventRsvpRepository _rsvps;
+    private readonly IOrganizationDirectory _organizations;
     private readonly CommunityLifeAuthorizationService _authorization;
     private readonly IClock _clock;
 
     public CommunityEventPaymentSource(
         ICommunityEventRepository events,
         IEventRsvpRepository rsvps,
+        IOrganizationDirectory organizations,
         CommunityLifeAuthorizationService authorization,
         IClock clock)
     {
         _events = events;
         _rsvps = rsvps;
+        _organizations = organizations;
         _authorization = authorization;
         _clock = clock;
     }
@@ -51,14 +58,18 @@ public sealed class CommunityEventPaymentSource : IPayableSubjectSource
             ? await _rsvps.FindAsync(found.Id, caller, cancellationToken)
             : null;
 
+        var mayBePaid = found.OrganizationId is not { } organization
+            || await _organizations.FindAsync(organization.Value, cancellationToken) is { AcceptsPayments: true };
+
         var people = answer is { HoldsCapacity: true } ? answer.PartySize : 1;
 
         return new PayableSubject(
             found.OrganizerUserId.Value,
             people == 1 ? $"Entry to {found.Title.Value}" : $"Entry to {found.Title.Value} for {people}",
             PriceOf(found, people),
-            StandingOf(found, answer))
+            StandingOf(found, answer, mayBePaid))
         {
+            PayeeOrganizationId = found.OrganizationId?.Value,
             OncePerPayer = true
         };
     }
@@ -66,14 +77,12 @@ public sealed class CommunityEventPaymentSource : IPayableSubjectSource
     public Task<Result> SettleAsync(SubjectPayment payment, CancellationToken cancellationToken = default) =>
         Task.FromResult(Result.Success());
 
-    /// <summary>An organisation has no wallet, so its events are paid for at the door.</summary>
     private static PayablePrice? PriceOf(CommunityEvent found, int people) =>
-        found.OrganizationId is null
-        && found.Audience is { EntryPrice: { } price, EntryCurrency: { } currency }
+        found.Audience is { EntryPrice: { } price, EntryCurrency: { } currency }
             ? new PayablePrice(price * people, currency)
             : null;
 
-    private PayableStanding StandingOf(CommunityEvent found, EventRsvp? answer)
+    private PayableStanding StandingOf(CommunityEvent found, EventRsvp? answer, bool mayBePaid)
     {
         if (found.Status is EventStatus.Completed or EventStatus.Cancelled or EventStatus.Archived
             || found.Schedule.HasEnded(_clock.UtcNow))
@@ -82,7 +91,8 @@ public sealed class CommunityEventPaymentSource : IPayableSubjectSource
         }
 
         if (!EventStatusTransitions.IsDiscoverable(found.Status)
-            || found.ModerationState is not (CommunityLifeModerationState.Clear or CommunityLifeModerationState.Flagged))
+            || found.ModerationState is not (CommunityLifeModerationState.Clear or CommunityLifeModerationState.Flagged)
+            || !mayBePaid)
         {
             return PayableStanding.NotNow;
         }

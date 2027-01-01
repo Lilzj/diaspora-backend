@@ -20,7 +20,10 @@ public static class WalletTestDriver
     /// takes it out.
     /// </summary>
     public static async Task MoveIntoWalletAsync(
-        this WebApplicationFactory<Api.Program> factory, Guid owner, decimal rupees)
+        this WebApplicationFactory<Api.Program> factory,
+        Guid owner,
+        decimal rupees,
+        FinancialAccountType type = FinancialAccountType.Personal)
     {
         ArgumentNullException.ThrowIfNull(factory);
 
@@ -28,7 +31,7 @@ public static class WalletTestDriver
         var services = scope.ServiceProvider;
         var identities = services.GetRequiredService<FinancialIdentityService>();
 
-        var account = await identities.GetOrCreateAsync(owner, FinancialAccountType.Personal, "MUR");
+        var account = await identities.GetOrCreateAsync(owner, type, "MUR");
         var theirs = await identities.PrimaryWalletAsync(account, "MUR");
         var clearing = await identities.PlatformWalletAsync(WalletType.Clearing, "MUR");
         theirs.Should().NotBeNull();

@@ -1,3 +1,4 @@
+using Diaspora.Contracts.Financial.V1.Events;
 using System.Reflection;
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.CommunityLife.V1.Events;
@@ -129,6 +130,18 @@ public sealed class DomainEventSafetyArchitectureTests
                 .Should().Equal(["Diaspora.Modules.Notifications"], "{0} is for one person", contract.Name);
         }
     }
+
+    /// <summary>
+    /// <b>The same for what happens to an organization's money</b> (1 Jan 2027). Each of these goes to one of the people who
+    /// run it, so a second listener would learn who they are.
+    /// </summary>
+    [Fact]
+    public void Only_notifications_hears_what_is_said_to_one_person_about_an_organizations_money() =>
+        Handlers
+            .Where(handler => HandledEvents(handler, typeof(IntegrationEventNotification<>))
+                .Contains(typeof(OrganizationWalletNoticeIntegrationEvent)))
+            .Select(handler => handler.Assembly.GetName().Name)
+            .Should().Equal("Diaspora.Modules.Notifications");
 
     /// <summary>
     /// <b>The two pipelines make opposite promises, so no type may serve both.</b> A domain event

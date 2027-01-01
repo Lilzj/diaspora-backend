@@ -13,8 +13,11 @@ public sealed record DirectPaymentQuoteResponse
     /// <summary>What is paid for, as it will read on both statements.</summary>
     public required string Description { get; init; }
 
-    /// <summary>The member who would get the money.</summary>
-    public required Guid PayeeUserId { get; init; }
+    /// <summary>The member who would get the money. Null when an organization would.</summary>
+    public Guid? PayeeUserId { get; init; }
+
+    /// <summary>The organization that would get the money. Null when a member would.</summary>
+    public Guid? PayeeOrganizationId { get; init; }
 
     /// <summary>What it costs, or null when it has no price that is paid here.</summary>
     public MoneyResponse? Price { get; init; }

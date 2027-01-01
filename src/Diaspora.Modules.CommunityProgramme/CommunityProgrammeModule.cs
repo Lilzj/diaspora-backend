@@ -161,6 +161,10 @@ public sealed class CommunityProgrammeModule : IPlatformModule
             Modules.Financial.Extensibility.Campaigns.ICampaignOrganizerAuthority,
             Application.Financial.CampaignOrganizerAuthority>();
 
+        services.AddScoped<
+            Modules.Financial.Extensibility.Organizations.IOrganizationMoneyAuthority,
+            Application.Financial.OrganizationMoneyAuthority>();
+
         // The single translation point where a domain fact becomes a published contract. Registered
         // explicitly rather than scanned because it is a collaborator of the event handlers, not a
         // seam — MediatR finds the handlers, and the handlers ask for this.

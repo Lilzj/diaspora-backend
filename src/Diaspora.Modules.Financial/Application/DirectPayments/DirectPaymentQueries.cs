@@ -5,8 +5,6 @@ using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
-using Diaspora.Platform.Services.Abstractions;
-using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.DirectPayments;
@@ -37,20 +35,20 @@ public sealed class DirectPaymentQueryHandlers
     private readonly IRefundRequestRepository _requests;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
-    private readonly IMemberProfileService _members;
+    private readonly PaymentParties _parties;
 
     public DirectPaymentQueryHandlers(
         IPaymentIntentRepository intents,
         IRefundRequestRepository requests,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
-        IMemberProfileService members)
+        PaymentParties parties)
     {
         _intents = intents;
         _requests = requests;
         _authorization = authorization;
         _currencies = currencies;
-        _members = members;
+        _parties = parties;
     }
 
     public async Task<Result<DirectPaymentResponse>> Handle(
@@ -68,7 +66,7 @@ public sealed class DirectPaymentQueryHandlers
         var intent = await _intents.FindAsync(PaymentIntentId.From(query.PaymentIntentId), cancellationToken);
 
         if (intent is not { Purpose: PaymentPurpose.DirectPayment }
-            || (intent.PayerUserId != caller.Value && !intent.WentTo(caller.Value)))
+            || !await _parties.IsBetweenAsync(intent, caller.Value, cancellationToken))
         {
             return Result.Failure<DirectPaymentResponse>(Error.NotFound(
                 FinancialErrorCodes.PaymentIntentNotFound, "That payment does not exist."));
@@ -101,9 +99,7 @@ public sealed class DirectPaymentQueryHandlers
         var requests = await _requests.FindLatestAsync([.. intents.Select(intent => intent.Id)], cancellationToken);
         var currencies = await _currencies.AllAsync(cancellationToken);
 
-        var members = await _members.ResolveAsync(
-            [.. intents.Select(intent => OtherOf(intent, reader)).OfType<Guid>().Distinct().Select(UserId.From)],
-            cancellationToken);
+        var others = await _parties.FindOthersAsync(intents, reader, cancellationToken);
 
         return
         [
@@ -120,27 +116,12 @@ public sealed class DirectPaymentQueryHandlers
                     Payment = intent.PayerUserId == reader
                         ? FinancialMapper.ToResponse(intent, symbol)
                         : FinancialMapper.ToPayeeResponse(intent, symbol),
-                    OtherParty = OtherOf(intent, reader) is { } other && members.TryGetValue(other, out var member)
-                        ? new PaymentPartyResponse
-                        {
-                            UserId = other, Name = member.DisplayName, IsErased = member.IsErased
-                        }
-                        : null,
+                    OtherParty = others.GetValueOrDefault(intent.Id.Value),
                     RefundRequest = intent.PayerUserId == reader || request is null
                         ? request
                         : request with { DecisionNote = null }
                 };
             })
         ];
-    }
-
-    private static Guid? OtherOf(PaymentIntent intent, Guid reader)
-    {
-        if (intent.PayerUserId != reader)
-        {
-            return intent.PayerUserId;
-        }
-
-        return intent.Payee is { OwnerType: FinancialAccountType.Personal } payee ? payee.OwnerId : null;
     }
 }
