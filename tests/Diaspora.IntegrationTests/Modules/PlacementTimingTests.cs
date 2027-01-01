@@ -340,13 +340,12 @@ public sealed class PlacementTimingTests : PlacementTestBase
         (await PurchasesAsync(seller, wanted, calledOff)).Should().Equal("Completed", "Cancelled");
 
         var staff = await StaffAsync("Admin");
-        var request = (await staff.GetAsync($"{Financial}/operations/refund-requests")).EnumerateArray()
-            .Single(row => new[] { wanted.Payment, calledOff.Payment }.Contains(row.GetProperty("paymentIntentId").GetGuid()));
-        request.GetProperty("paymentIntentId").GetGuid().Should().Be(calledOff.Payment);
-        request.GetProperty("reason").GetString().Should().Be("NotDelivered");
+        var request = (await Factory.RefundsAskedForAsync(wanted.Payment, calledOff.Payment)).Should().ContainSingle().Subject;
+        request.PaymentIntentId.Value.Should().Be(calledOff.Payment);
+        request.Reason.Should().Be(RefundReason.NotDelivered);
 
         await staff.SendAsync(
-            $"{Financial}/operations/refund-requests/{request.GetProperty("refundRequestId").GetGuid()}/decide",
+            $"{Financial}/operations/refund-requests/{request.Id.Value}/decide",
             new { approve = true });
 
         (await PaymentsAsync(seller, wanted, calledOff)).Should().Equal("Captured", "Refunded");

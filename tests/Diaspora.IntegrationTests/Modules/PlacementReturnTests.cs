@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Diaspora.Contracts.Moderation.V1;
 using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Financial.Domain.Enums;
@@ -74,6 +73,26 @@ public sealed class PlacementReturnTests : PromotedThingsTestBase
         await Factory.DrainOutboxAsync();
 
         (await AskedBackAsync(later)).Should().ContainSingle();
+    }
+
+    /// <summary>Their list is a short one, so nobody who has waited longer may be missing from it.</summary>
+    [Fact]
+    public async Task Staff_see_first_whoever_has_waited_longest()
+    {
+        var seller = await BuyerAsync();
+        var bicycle = await PublishAsync(seller, "item");
+        await BuyAndPayAsync(seller, bicycle, startsAt: DateTimeOffset.UtcNow.AddDays(3));
+        await BuyAndPayAsync(seller, bicycle, startsAt: DateTimeOffset.UtcNow.AddDays(5));
+        await LeaveAsync(seller, bicycle, "is removed");
+        await Factory.DrainOutboxAsync();
+
+        var waiting = (await Factory.ReadAsync(db => db.Set<RefundRequest>().AsNoTracking()
+                .Where(request => request.Status == RefundRequestStatus.Requested).ToListAsync()))
+            .OrderBy(request => request.RequestedAt).Select(request => request.RequestedAt).ToList();
+        var shown = (await (await StaffAsync("Admin")).GetAsync($"{Financial}/operations/refund-requests?take=2"))
+            .EnumerateArray().Select(row => row.GetProperty("requestedAt").GetDateTimeOffset());
+
+        shown.Should().Equal(waiting.Take(2));
     }
 
     [Fact]
@@ -199,28 +218,22 @@ public sealed class PlacementReturnTests : PromotedThingsTestBase
     }
 
     /// <summary>What staff are asked to return of some payments, and why.</summary>
-    private async Task<List<(Guid Payment, long MinorUnits, string? Reason)>> AskedBackAsync(params BoughtPlacement[] bought) =>
+    private async Task<List<(Guid Payment, long MinorUnits, string Reason)>> AskedBackAsync(params BoughtPlacement[] bought) =>
     [
-        .. (await RequestsAsync()).Where(row => bought.Any(one => one.Payment == row.GetProperty("paymentIntentId").GetGuid()))
-            .Select(row => (
-                row.GetProperty("paymentIntentId").GetGuid(),
-                row.GetProperty("amount").GetProperty("minorUnits").GetInt64(),
-                row.GetProperty("reason").GetString()))
+        .. (await Factory.RefundsAskedForAsync([.. bought.Select(one => one.Payment)]))
+            .Select(request => (request.PaymentIntentId.Value, request.AmountMinorUnits, request.Reason.ToString()))
     ];
 
     private async Task AgreeAsync(Guid payment)
     {
         var staff = await StaffAsync("Admin");
-        var request = (await RequestsAsync()).Single(row => row.GetProperty("paymentIntentId").GetGuid() == payment);
+        var request = (await Factory.RefundsAskedForAsync(payment)).Should().ContainSingle().Subject;
 
         await staff.SendAsync(
-            $"{Financial}/operations/refund-requests/{request.GetProperty("refundRequestId").GetGuid()}/decide",
+            $"{Financial}/operations/refund-requests/{request.Id.Value}/decide",
             new { approve = true });
         await Factory.DrainOutboxAsync();
     }
-
-    private async Task<List<JsonElement>> RequestsAsync() =>
-        [.. (await (await StaffAsync("Admin")).GetAsync($"{Financial}/operations/refund-requests")).EnumerateArray()];
 
     /// <summary>One of the staff proposes it and another confirms it. Whoever it belongs to can appeal.</summary>
     private async Task<Guid> TakeDownAsync(PromotedThing thing)
