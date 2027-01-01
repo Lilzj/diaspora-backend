@@ -23959,6 +23959,158 @@
         ]
       }
     },
+    "/api/v1/financial/organizations/{organizationId}/wallet": {
+      "get": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "What an organization has, for the people who run it.",
+        "operationId": "GetOrganizationWallet",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfOrganizationWalletResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/financial/organizations/{organizationId}/wallet/transactions": {
+      "get": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "What changed an organization's wallet, newest first. Cursor-paged.",
+        "operationId": "GetOrganizationWalletTransactions",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "excludeIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfIReadOnlyListOfOrganizationTransactionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/v1/financial/organizations/{organizationId}/wallet/take-out": {
+      "post": {
+        "tags": [
+          "Financial"
+        ],
+        "summary": "Moves money from an organization's wallet into the caller's own. For its owners.",
+        "operationId": "TakeOutOfOrganizationWallet",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOutOfOrganizationWalletRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOfTransactionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/v1/financial/catalog": {
       "get": {
         "tags": [
@@ -62865,6 +63017,27 @@
           }
         }
       },
+      "ApiResponseOfIReadOnlyListOfOrganizationTransactionResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/OrganizationTransactionResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
       "ApiResponseOfIReadOnlyListOfOutboxDeadLetterResponse": {
         "required": [
           "data",
@@ -65531,6 +65704,28 @@
           }
         }
       },
+      "ApiResponseOfOrganizationWalletResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OrganizationWalletResponse"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
       "ApiResponseOfOtpChallengeResponse": {
         "required": [
           "data",
@@ -67393,6 +67588,28 @@
               },
               {
                 "$ref": "#/components/schemas/TransactionDetailResponse"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ApiMeta"
+          }
+        }
+      },
+      "ApiResponseOfTransactionResponse": {
+        "required": [
+          "data",
+          "meta"
+        ],
+        "type": "object",
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TransactionResponse"
               }
             ]
           },
@@ -80950,6 +81167,21 @@
           "isFree": {
             "type": "boolean"
           },
+          "entryPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entryCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "dressCode": {
             "type": [
               "null",
@@ -81133,6 +81365,21 @@
           },
           "isFree": {
             "type": "boolean"
+          },
+          "entryPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entryCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "dressCode": {
             "type": [
@@ -87300,7 +87547,6 @@
           "subjectType",
           "subjectId",
           "description",
-          "payeeUserId",
           "canPay"
         ],
         "type": "object",
@@ -87316,7 +87562,17 @@
             "type": "string"
           },
           "payeeUserId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "payeeOrganizationId": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "price": {
@@ -89272,6 +89528,7 @@
           "eventStatus",
           "location",
           "capacity",
+          "isFree",
           "isNext",
           "revision"
         ],
@@ -89344,6 +89601,24 @@
           },
           "capacity": {
             "$ref": "#/components/schemas/EventCapacityResponse"
+          },
+          "isFree": {
+            "type": "boolean"
+          },
+          "entryPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entryCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "viewerRsvpStatus": {
             "type": [
@@ -89554,6 +89829,21 @@
           },
           "isFree": {
             "type": "boolean"
+          },
+          "entryPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entryCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "isFamilyFriendly": {
             "type": "boolean"
@@ -89918,6 +90208,21 @@
           "isFree": {
             "type": "boolean"
           },
+          "entryPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entryCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isFamilyFriendly": {
             "type": "boolean"
           },
@@ -90202,6 +90507,21 @@
           },
           "isFree": {
             "type": "boolean"
+          },
+          "entryPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entryCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "isFamilyFriendly": {
             "type": "boolean"
@@ -108524,6 +108844,27 @@
           }
         }
       },
+      "OrganizationTransactionResponse": {
+        "required": [
+          "transaction"
+        ],
+        "type": "object",
+        "properties": {
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionResponse"
+          },
+          "by": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaymentPartyResponse"
+              }
+            ]
+          }
+        }
+      },
       "OrganizationTypeResponse": {
         "required": [
           "key",
@@ -108576,6 +108917,39 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "OrganizationWalletResponse": {
+        "required": [
+          "organizationId",
+          "name",
+          "wallets",
+          "canTakeOut"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "wallets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WalletResponse"
+            }
+          },
+          "canTakeOut": {
+            "type": "boolean"
+          },
+          "refusalMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -109738,6 +110112,13 @@
             ],
             "format": "uuid"
           },
+          "payeeOrganizationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "description": {
             "type": "string"
           },
@@ -109818,14 +110199,23 @@
       },
       "PaymentPartyResponse": {
         "required": [
-          "userId",
           "name",
           "isErased"
         ],
         "type": "object",
         "properties": {
           "userId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "name": {
@@ -124261,6 +124651,31 @@
           }
         }
       },
+      "TakeOutOfOrganizationWalletRequest": {
+        "required": [
+          "amount",
+          "currency",
+          "idempotencyKey"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "TelemetryBatchRequest": {
         "type": "object",
         "properties": {
@@ -126444,6 +126859,21 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "entryPrice": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "entryCurrency": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "dressCode": {
