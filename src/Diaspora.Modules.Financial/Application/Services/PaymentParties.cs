@@ -132,7 +132,9 @@ public sealed class PaymentParties
             return;
         }
 
-        foreach (var person in await _organizations.FindPeopleAsync(organizationId, cancellationToken))
+        var people = await _organizations.FindPeopleAsync(organizationId, cancellationToken);
+
+        foreach (var person in people)
         {
             if (person == news.DoneBy)
             {
