@@ -526,7 +526,8 @@ public sealed class FinancialNotificationTests
         {
             ["billing.wallet.status"] = TimeSpan.Zero,
             ["billing.refund.issued"] = TimeSpan.Zero,
-            ["billing.refund-request.decided"] = TimeSpan.FromMinutes(1)
+            ["billing.refund-request.decided"] = TimeSpan.FromMinutes(1),
+            ["billing.direct-payment.kept"] = TimeSpan.FromMinutes(1)
         });
     }
 
@@ -681,8 +682,187 @@ public sealed class FinancialNotificationTests
     [InlineData("billing.wallet.status")]
     [InlineData("billing.refund.payee")]
     [InlineData("billing.refund-request.decided")]
+    [InlineData("billing.direct-payment.asked-back")]
     public void Money_decisions_are_account_mail(string ruleKey) =>
         Diaspora.Modules.Notifications.Application.Dispatch.AccountMail.Covers(ruleKey).Should().BeTrue();
+
+    // ── From one member's wallet into another's (1 Jan 2027) ─────────────
+
+    [Fact]
+    public void A_payment_between_two_members_tells_both()
+    {
+        var payee = Guid.NewGuid();
+
+        var triggers = Translate(dispatcher => new DirectPaymentMadeConsumer(dispatcher), Paid(payee));
+
+        triggers.Select(trigger => (trigger.Audience, trigger.RecipientUserId.Value))
+            .Should().BeEquivalentTo([("payee", payee), ("payer", Member)]);
+        triggers.Should().OnlyContain(trigger => (string)trigger.Values["amount"]! == "1200.00 NGN"
+            && (string)trigger.Values["description"]! == "Bicycle");
+    }
+
+    /// <summary>An organisation has no inbox of its own.</summary>
+    [Fact]
+    public void A_payment_to_nobody_in_particular_is_a_receipt_and_no_more() =>
+        Translate(dispatcher => new DirectPaymentMadeConsumer(dispatcher), Paid(payee: null))
+            .Should().ContainSingle().Which.Audience.Should().Be("payer");
+
+    [Theory]
+    [InlineData(0, 5_000, "5000 XOF")]
+    [InlineData(3, 5_000, "5.000 TND")]
+    [InlineData(2, 5, "0.05 MUR")]
+    public void A_sum_has_as_many_digits_behind_the_point_as_its_currency(int exponent, long minorUnits, string shown)
+    {
+        var paid = Paid(payee: null) with
+        {
+            AmountMinorUnits = minorUnits, Exponent = exponent, Currency = shown.Split(' ')[1]
+        };
+
+        Translate(dispatcher => new DirectPaymentMadeConsumer(dispatcher), paid)
+            .Single().Values["amount"].Should().Be(shown);
+    }
+
+    [Theory]
+    [InlineData("NotDelivered", "They say that they did not get what they paid for. ")]
+    [InlineData("Duplicate", "They say that they paid twice. ")]
+    [InlineData("RequestedByPayer", "")]
+    public void Whoever_was_paid_hears_that_it_is_asked_back_and_why(string reason, string words)
+    {
+        var payee = Guid.NewGuid();
+
+        var told = Translate(dispatcher => new RefundRequestedConsumer(dispatcher), AskedBack(payee, reason))
+            .Should().ContainSingle().Subject;
+
+        told.RecipientUserId.Value.Should().Be(payee);
+        told.Audience.Should().Be("payee");
+        told.Values["reasontext"].Should().Be(words);
+    }
+
+    /// <summary>Any other payment went to Diaspora, and staff have a list of their own.</summary>
+    [Fact]
+    public void A_request_about_any_other_payment_tells_nobody() =>
+        Translate(dispatcher => new RefundRequestedConsumer(dispatcher), AskedBack(payee: null, "Duplicate"))
+            .Should().BeEmpty();
+
+    /// <summary>It is in the wallet, and not on its way to a card.</summary>
+    [Fact]
+    public void What_comes_back_into_the_wallet_is_told_once_when_the_payee_did_it()
+    {
+        var told = Translate(
+                dispatcher => new RefundIssuedConsumer(dispatcher),
+                Refund(payeeUserId: Guid.NewGuid(), reason: "GivenBack") with
+                {
+                    Purpose = "DirectPayment", Description = "Bicycle", IsGivenBackByPayee = true
+                })
+            .Should().ContainSingle().Subject;
+
+        told.Audience.Should().Be("payer-wallet");
+        told.RecipientUserId.Value.Should().Be(Member);
+        told.Values["whotext"].Should().Be("Whoever you paid gave it back to you.");
+    }
+
+    [Fact]
+    public void What_staff_took_back_is_told_to_both()
+    {
+        var payee = Guid.NewGuid();
+
+        var triggers = Translate(
+            dispatcher => new RefundIssuedConsumer(dispatcher),
+            Refund(payeeUserId: payee, reason: "NotDelivered") with { Purpose = "DirectPayment", Description = "Bicycle" });
+
+        triggers.Select(trigger => (trigger.Audience, trigger.RecipientUserId.Value))
+            .Should().BeEquivalentTo([("payer-wallet", Member), ("payee", payee)]);
+        triggers.Single(trigger => trigger.Audience == "payer-wallet").Values["whotext"]
+            .Should().Be("Diaspora had it given back to you.");
+        triggers.Select(trigger => trigger.SubjectId).Should().NotContain(
+            Subject.ToString(), "two parts of one payment are two things to hear of");
+    }
+
+    [Theory]
+    [InlineData(120_000, "The money is back in your wallet.")]
+    [InlineData(100_050, "1,000.50 NGN is back in your wallet. There was no more left in the wallet that you had paid it into.")]
+    public void An_approval_says_how_much_is_back(long refunded, string words) =>
+        Translate(
+                dispatcher => new RefundRequestDecidedConsumer(dispatcher),
+                Decision("Approved", null) with
+                {
+                    Purpose = "DirectPayment", RefundedMinorUnits = refunded, Exponent = 2, PayeeUserId = Guid.NewGuid()
+                })
+            .Should().ContainSingle("the refund itself tells whoever was paid").Which.Values["nexttext"].Should().Be(words);
+
+    [Fact]
+    public void A_refusal_tells_whoever_was_paid_that_they_keep_it()
+    {
+        var payee = Guid.NewGuid();
+
+        var triggers = Translate(
+            dispatcher => new RefundRequestDecidedConsumer(dispatcher),
+            Decision("Rejected", "They have shown that it was handed over.") with
+            {
+                Purpose = "DirectPayment", PayeeUserId = payee, Description = "Bicycle"
+            });
+
+        var told = triggers.Single(trigger => trigger.Audience == "payee");
+        told.RecipientUserId.Value.Should().Be(payee);
+        told.Values.Values.Should().NotContain(
+            value => value is string && ((string)value).Contains("handed over"), "the note is for whoever asked");
+        triggers.Should().HaveCount(2);
+    }
+
+    /// <summary>A rule that no consumer ever addresses is a notice that nobody gets.</summary>
+    [Fact]
+    public void Every_rule_about_a_direct_payment_has_somebody_to_tell()
+    {
+        var payee = Guid.NewGuid();
+
+        var addressed = Translate(dispatcher => new DirectPaymentMadeConsumer(dispatcher), Paid(payee))
+            .Concat(Translate(dispatcher => new RefundRequestedConsumer(dispatcher), AskedBack(payee, "Duplicate")))
+            .Concat(Translate(
+                dispatcher => new RefundIssuedConsumer(dispatcher),
+                Refund(payee, "GivenBack") with { Purpose = "DirectPayment", IsGivenBackByPayee = true }))
+            .Concat(Translate(
+                dispatcher => new RefundRequestDecidedConsumer(dispatcher),
+                Decision("Rejected", "They have shown that it was handed over.") with { PayeeUserId = payee }))
+            .Select(trigger => (trigger.EventName, trigger.Audience))
+            .ToHashSet();
+
+        var rules = new FinancialNotificationRuleContributor().GetRules()
+            .Where(rule => rule.Key.StartsWith("billing.direct-payment.", StringComparison.Ordinal))
+            .ToList();
+
+        rules.Should().HaveCount(5);
+        rules.Should().OnlyContain(rule => addressed.Contains(ValueTuple.Create(rule.EventName, rule.Audience)));
+    }
+
+    private static DirectPaymentMadeIntegrationEvent Paid(Guid? payee) =>
+        new()
+        {
+            PaymentIntentId = Subject,
+            PayerUserId = Member,
+            PayeeUserId = payee,
+            AmountMinorUnits = 120_000,
+            Currency = "NGN",
+            Exponent = 2,
+            SubjectType = "MarketplaceListing",
+            SubjectId = Guid.NewGuid(),
+            Description = "Bicycle",
+            PaidAt = Now
+        };
+
+    private static RefundRequestedIntegrationEvent AskedBack(Guid? payee, string reason) =>
+        new()
+        {
+            RefundRequestId = Guid.NewGuid(),
+            PaymentIntentId = Subject,
+            RequestedByUserId = Member,
+            AmountMinorUnits = 120_000,
+            Currency = "NGN",
+            Exponent = 2,
+            Reason = reason,
+            RequestedAt = Now,
+            PayeeUserId = payee,
+            Description = "Bicycle"
+        };
 
     // ── Harness ──────────────────────────────────────────────────────────
 
@@ -727,6 +907,15 @@ public sealed class FinancialNotificationTests
         Collect(Translate(
             dispatcher => new RefundRequestDecidedConsumer(dispatcher),
             Decision("Rejected", "The boost ran for its full seven days.")));
+
+        Collect(Translate(dispatcher => new DirectPaymentMadeConsumer(dispatcher), Paid(Guid.NewGuid())));
+
+        Collect(Translate(
+            dispatcher => new RefundRequestedConsumer(dispatcher), AskedBack(Guid.NewGuid(), "Duplicate")));
+
+        Collect(Translate(
+            dispatcher => new RefundIssuedConsumer(dispatcher),
+            Refund(Guid.NewGuid(), "GivenBack") with { Purpose = "DirectPayment", Description = "Bicycle" }));
 
         Collect(Translate(
             dispatcher => new SubscriptionActivatedConsumer(dispatcher),

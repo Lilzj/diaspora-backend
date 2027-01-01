@@ -52,6 +52,8 @@ public sealed class GetPaymentIntentQueryHandler
 
         var symbol = await _currencies.SymbolAsync(intent.Currency, cancellationToken);
 
-        return Result.Success(FinancialMapper.ToResponse(intent, symbol));
+        return Result.Success(intent.WentTo(caller.Value)
+            ? FinancialMapper.ToPayeeResponse(intent, symbol)
+            : FinancialMapper.ToResponse(intent, symbol));
     }
 }

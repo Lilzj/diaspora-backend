@@ -346,6 +346,23 @@ public static class NotificationTemplateKeys
     /// <summary>A staff answer to a member's refund request, with the note. Nobody was told before.</summary>
     public const string RefundRequestDecided = "billing.refund-request.decided";
 
+    // ── From one member's wallet into another's (1 Jan 2027) ─────────────
+
+    /// <summary>Another member paid, and the money is in the wallet.</summary>
+    public const string DirectPaymentReceived = "billing.direct-payment.received";
+
+    /// <summary>The receipt for paying another member.</summary>
+    public const string DirectPaymentSent = "billing.direct-payment.sent";
+
+    /// <summary>What was paid to another member is back in the wallet, whole or in part.</summary>
+    public const string DirectPaymentReturned = "billing.direct-payment.returned";
+
+    /// <summary>Somebody who paid this member asks for the money back.</summary>
+    public const string DirectPaymentAskedBack = "billing.direct-payment.asked-back";
+
+    /// <summary>Staff turned down a request for money that this member was paid.</summary>
+    public const string DirectPaymentKept = "billing.direct-payment.kept";
+
     // ── Money security (BSEC-007, 10 Nov 2026) ───────────────────────────
     //
     // Filed under security, not billing, and that is the point of them. Billing can be muted; these

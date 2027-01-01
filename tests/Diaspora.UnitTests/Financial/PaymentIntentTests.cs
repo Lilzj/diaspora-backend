@@ -55,6 +55,84 @@ public class PaymentIntentTests
         intent.Status.Should().Be(PaymentIntentStatus.Settled);
     }
 
+    // ── To another member (1 Jan 2027) ───────────────────────────────────
+
+    [Fact]
+    public void A_direct_payment_knows_whom_it_goes_to()
+    {
+        var payee = Payee();
+        var intent = Direct(payee);
+
+        intent.Payee.Should().Be(payee);
+        intent.WentTo(payee.OwnerId).Should().BeTrue();
+        intent.WentTo(intent.PayerUserId).Should().BeFalse();
+        intent.IsBetween(payee.OwnerId).Should().BeTrue();
+        intent.IsBetween(intent.PayerUserId).Should().BeTrue();
+        intent.IsBetween(Guid.NewGuid()).Should().BeFalse();
+    }
+
+    /// <summary>An organisation's identifier is not a member's, whatever it happens to be.</summary>
+    [Fact]
+    public void Money_that_went_to_an_organisation_went_to_no_member()
+    {
+        var organisation = Payee() with { OwnerType = FinancialAccountType.Organization };
+
+        Direct(organisation).WentTo(organisation.OwnerId).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(PaymentPurpose.DirectPayment, false)]
+    [InlineData(PaymentPurpose.Purchase, true)]
+    [InlineData(PaymentPurpose.Deposit, true)]
+    public void Only_a_direct_payment_goes_to_somebody(PaymentPurpose purpose, bool toSomebody)
+    {
+        var create = () => Direct(toSomebody ? Payee() : null, purpose);
+
+        create.Should().Throw<DomainException>()
+            .Which.Code.Should().Be(FinancialErrorCodes.DirectPaymentPayeeInvalid);
+    }
+
+    [Fact]
+    public void Nobody_pays_themselves()
+    {
+        var account = FinancialAccountId.From(Guid.NewGuid());
+        var create = () => Direct(Payee() with { AccountId = account }, account: account);
+
+        create.Should().Throw<DomainException>().WithMessage("Nobody pays themselves.");
+    }
+
+    [Fact]
+    public void Taking_the_money_tells_who_got_it_and_for_what()
+    {
+        var payee = Payee();
+        var intent = Direct(payee);
+        intent.Submit(Guid.NewGuid(), FinancialTestData.Now);
+
+        intent.Capture(intent.Amount, FinancialTestData.Now);
+
+        var told = intent.DomainEvents.OfType<PaymentCapturedDomainEvent>().Single();
+        told.Payee.Should().Be(payee);
+        told.Description.Should().Be("Bicycle");
+    }
+
+    private static PaymentPayee Payee() =>
+        new(FinancialAccountId.From(Guid.NewGuid()), Guid.NewGuid(), FinancialAccountType.Personal);
+
+    private static PaymentIntent Direct(
+        PaymentPayee? payee,
+        PaymentPurpose purpose = PaymentPurpose.DirectPayment,
+        FinancialAccountId? account = null) =>
+        PaymentIntent.Create(
+            PaymentIntentId.From(Guid.NewGuid()),
+            Guid.NewGuid(),
+            account ?? FinancialAccountId.From(Guid.NewGuid()),
+            Money.FromAmount(25m, "GBP"),
+            PaymentMethodKind.Wallet,
+            "Bicycle",
+            FinancialTestData.Now,
+            purpose: purpose,
+            payee: payee);
+
     /// <summary>
     /// Several real methods have no separate authorisation step at all: a bank transfer and a
     /// mobile-money push either happened or did not.

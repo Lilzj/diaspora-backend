@@ -258,6 +258,15 @@ public sealed class RefundRequestHandlers
                 + "Another member of staff has to decide it."));
         }
 
+        var intent = await _intents.FindAsync(request.PaymentIntentId, cancellationToken);
+
+        if (intent?.IsBetween(caller.Value) == true)
+        {
+            return Result.Failure<RefundRequestResponse>(Error.Forbidden(
+                FinancialErrorCodes.RefundOfOwnPayment,
+                "You made this payment or were paid by it, so another member of staff has to decide about it."));
+        }
+
         // A refusal says why, in words the member reads (7 Nov 2026). It reaches them in the notice.
         var note = command.DecisionNote?.Trim();
 
@@ -285,7 +294,7 @@ public sealed class RefundRequestHandlers
 
             _requests.Update(request);
 
-            await _relay.PublishAsync(request, isDecision: true, cancellationToken: cancellationToken);
+            await _relay.PublishAsync(request, isDecision: true, intent, cancellationToken: cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return Result.Success(FinancialMapperExtensions.ToResponse(request, symbol));
@@ -298,8 +307,6 @@ public sealed class RefundRequestHandlers
                 FinancialErrorCodes.RefundRequestNotDecidable,
                 $"A refund request in '{request.Status}' has already been answered."));
         }
-
-        var intent = await _intents.FindAsync(request.PaymentIntentId, cancellationToken);
 
         if (intent is null)
         {

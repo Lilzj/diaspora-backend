@@ -167,6 +167,9 @@ public static class FinancialErrorCodes
     /// </summary>
     public const string RefundRequestSameDecider = "financial.refund_request.same_decider";
 
+    /// <summary>Staff do not decide about a payment between two members when they are one of the two.</summary>
+    public const string RefundOfOwnPayment = "financial.refund.own_payment";
+
     // ── Promotional credit (7 Nov 2026) ──────────────────────────────────────────────────────
 
     /// <summary>A staff member granting, asking for or approving credit for their own account.</summary>

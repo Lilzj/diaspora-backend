@@ -171,7 +171,18 @@ public sealed class PayDirectlyCommandHandler : ICommandHandler<PayDirectlyComma
             return Result.Failure<PaymentIntentResponse>(settled.Error);
         }
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        // Another request wrote one of these rows first: this same payment, sent twice, or somebody else's that opened
+        // the wallet of a seller who had none. Neither is a duplicate to whoever pays. Nothing was done for them, and
+        // the same request works the next time.
+        catch (DuplicateRecordException exception)
+        {
+            throw new ConcurrencyConflictException("Another payment was quicker. Try again.", exception);
+        }
 
         FinancialTelemetry.WalletMovements.Add(
             1,

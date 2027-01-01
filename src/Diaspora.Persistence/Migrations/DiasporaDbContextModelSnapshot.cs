@@ -9020,6 +9020,16 @@ namespace Diaspora.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<Guid?>("PayeeAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PayeeOwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PayeeOwnerType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid>("PayerUserId")
                         .HasColumnType("uuid");
 
@@ -9062,11 +9072,17 @@ namespace Diaspora.Persistence.Migrations
                     b.HasIndex("GatewayProvider", "GatewayExternalReference")
                         .HasDatabaseName("ix_financial_payment_intents_external");
 
+                    b.HasIndex("PayeeOwnerId", "CreatedAt")
+                        .HasDatabaseName("ix_financial_payment_intents_payee");
+
                     b.HasIndex("PayerUserId", "CreatedAt")
                         .HasDatabaseName("ix_financial_payment_intents_payer");
 
                     b.HasIndex("Status", "ExpiresAt")
                         .HasDatabaseName("ix_financial_payment_intents_expiry");
+
+                    b.HasIndex("SubjectType", "SubjectId")
+                        .HasDatabaseName("ix_financial_payment_intents_subject");
 
                     b.ToTable("financial_payment_intents", "financial");
                 });

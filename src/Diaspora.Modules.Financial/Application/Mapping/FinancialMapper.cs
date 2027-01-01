@@ -179,6 +179,24 @@ public static class FinancialMapper
         };
     }
 
+    /// <summary>
+    /// A payment as whoever it went to reads it. What staff wrote when they gave some of it back was meant for whoever
+    /// paid, so only what they wrote themselves is in it.
+    /// </summary>
+    public static PaymentIntentResponse ToPayeeResponse(PaymentIntent intent, string? symbol = null)
+    {
+        var response = ToResponse(intent, symbol);
+
+        return response with
+        {
+            Refunds =
+            [
+                .. response.Refunds.Select(refund =>
+                    refund.Reason == nameof(RefundReason.GivenBack) ? refund : refund with { Note = null })
+            ]
+        };
+    }
+
     public static RefundResponse ToResponse(
         RefundRecord refund, PaymentIntent intent, string? symbol = null)
     {

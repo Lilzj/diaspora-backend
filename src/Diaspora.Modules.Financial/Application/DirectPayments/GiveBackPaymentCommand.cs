@@ -96,17 +96,26 @@ public sealed class GiveBackPaymentCommandHandler : ICommandHandler<GiveBackPaym
         if (!intent.Refunds.Any(refund =>
             refund.RefundId == command.IdempotencyKey && refund.Status == RefundStatus.Succeeded))
         {
-            var given = await GiveBackAsync(intent, command, caller.Value, cancellationToken);
-
-            if (given.IsFailure)
+            try
             {
-                return Result.Failure<PaymentIntentResponse>(given.Error);
+                var given = await GiveBackAsync(intent, command, caller.Value, cancellationToken);
+
+                if (given.IsFailure)
+                {
+                    return Result.Failure<PaymentIntentResponse>(given.Error);
+                }
+
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
             }
 
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            // Sent twice at once, and the other one was quicker. Sent again, this one finds it made.
+            catch (DuplicateRecordException exception)
+            {
+                throw new ConcurrencyConflictException("This is being given back already. Try again.", exception);
+            }
         }
 
-        return Result.Success(FinancialMapper.ToResponse(
+        return Result.Success(FinancialMapper.ToPayeeResponse(
             intent, await _currencies.SymbolAsync(intent.Currency, cancellationToken)));
     }
 

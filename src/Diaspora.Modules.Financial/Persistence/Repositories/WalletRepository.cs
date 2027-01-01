@@ -37,12 +37,19 @@ public sealed class WalletRepository : IWalletRepository
         FinancialAggregateUpdater.MarkDirty(_dbContext, wallet);
     }
 
+    /// <summary>
+    /// A wallet by its id, staged or saved.
+    /// <para>
+    /// For the reason <see cref="FindByAccountAsync"/> gives. Somebody paid for the first time in a currency has
+    /// their wallet opened by that payment, and the ledger asks for it before anything is saved.
+    /// </para>
+    /// </summary>
     public async Task<Wallet?> FindAsync(
         WalletId walletId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(walletId);
 
-        return await Wallets.FirstOrDefaultAsync(wallet => wallet.Id == walletId, cancellationToken);
+        return await Wallets.FindAsync([walletId], cancellationToken);
     }
 
     /// <summary>

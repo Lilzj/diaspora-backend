@@ -238,8 +238,7 @@ public sealed class FinancialIntegrationEventRelay
                 PayeeUserId = domainEvent.PayeeUserId,
                 Purpose = domainEvent.Purpose.ToString(),
                 Description = domainEvent.Description,
-                IsGivenBackByPayee = domainEvent.PayeeUserId is not null
-                    && domainEvent.PayeeUserId == domainEvent.IssuedByUserId,
+                IsGivenBackByPayee = domainEvent.Reason == Domain.Enums.RefundReason.GivenBack,
                 Exponent = domainEvent.Exponent
             },
             cancellationToken);
@@ -615,7 +614,9 @@ public sealed class FinancialIntegrationEventRelay
                 DecidedAt = request.DecidedAt ?? request.RequestedAt,
                 Purpose = payment?.Purpose.ToString(),
                 RefundedMinorUnits = refunded?.MinorUnits,
-                Exponent = refunded?.Exponent
+                Exponent = request.Exponent,
+                PayeeUserId = PayeeOf(payment),
+                Description = PayeeOf(payment) is null ? null : payment!.Description
             },
             cancellationToken);
     }

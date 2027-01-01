@@ -447,6 +447,154 @@ public sealed class FinancialNotificationTemplateContributor : INotificationTemp
             ]
         };
 
+        // ── From one member's wallet into another's (1 Jan 2027) ─────────
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentReceived,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/wallet/payments/{paymentintentid}",
+            Description = "Another member paid this one from their wallet.",
+            Variables =
+            [
+                new TemplateVariableSeed
+                {
+                    Name = "amount", Format = TemplateVariable.CurrencyFormat, Sample = "25.00 GBP"
+                },
+                new TemplateVariableSeed { Name = "description", Sample = "Bicycle" },
+                new TemplateVariableSeed { Name = "paymentintentid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "You were paid {amount}",
+                    Body = "{description}: another member paid you {amount}, and it is in your wallet now. "
+                        + "If you cannot go through with it, open the payment and give the money back.",
+                    ShortBody = "{amount} is in your wallet: {description}."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentSent,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/wallet/payments/{paymentintentid}",
+            Description = "The receipt for paying another member from the wallet.",
+            Variables =
+            [
+                new TemplateVariableSeed
+                {
+                    Name = "amount", Format = TemplateVariable.CurrencyFormat, Sample = "25.00 GBP"
+                },
+                new TemplateVariableSeed { Name = "description", Sample = "Bicycle" },
+                new TemplateVariableSeed { Name = "paymentintentid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "You paid {amount}",
+                    Body = "{description}: {amount} went from your wallet straight into the wallet of whoever offered it. "
+                        + "Diaspora does not hold it in between. If something is wrong, open the payment and ask for it back.",
+                    ShortBody = "You paid {amount}: {description}."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentReturned,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/wallet/payments/{paymentintentid}",
+            Description = "Money paid to another member came back into the wallet.",
+            Variables =
+            [
+                new TemplateVariableSeed
+                {
+                    Name = "amount", Format = TemplateVariable.CurrencyFormat, Sample = "25.00 GBP"
+                },
+                new TemplateVariableSeed { Name = "description", Sample = "Bicycle" },
+                new TemplateVariableSeed { Name = "whotext", Sample = "Whoever you paid gave it back to you." },
+                new TemplateVariableSeed { Name = "paymentintentid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "{amount} is back in your wallet",
+                    Body = "{description}: {amount} that you paid is back in your wallet. {whotext}",
+                    ShortBody = "{amount} is back in your wallet: {description}."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentAskedBack,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.High,
+            RouteTemplate = "/wallet/payments/{paymentintentid}",
+            Description = "Somebody who paid this member asks for the money back.",
+            Variables =
+            [
+                new TemplateVariableSeed
+                {
+                    Name = "amount", Format = TemplateVariable.CurrencyFormat, Sample = "25.00 GBP"
+                },
+                new TemplateVariableSeed { Name = "description", Sample = "Bicycle" },
+                new TemplateVariableSeed { Name = "reasontext", IsRequired = false, Sample = "They say that they paid twice. " },
+                new TemplateVariableSeed { Name = "paymentintentid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "Somebody asks for {amount} back",
+                    Body = "{description}: whoever paid you asks for {amount} back. {reasontext}"
+                        + "You can give it back yourself. If you do not, Diaspora looks at it and decides.",
+                    ShortBody = "Whoever paid you asks for {amount} back: {description}."
+                }
+            ]
+        };
+
+        yield return new NotificationTemplateSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentKept,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            RouteTemplate = "/wallet/payments/{paymentintentid}",
+            Description = "Staff turned down a request for money that this member was paid.",
+            Variables =
+            [
+                new TemplateVariableSeed
+                {
+                    Name = "amount", Format = TemplateVariable.CurrencyFormat, Sample = "25.00 GBP"
+                },
+                new TemplateVariableSeed { Name = "description", Sample = "Bicycle" },
+                new TemplateVariableSeed { Name = "paymentintentid", Sample = "8f2c" }
+            ],
+            Localizations =
+            [
+                new TemplateLocalizationSeed
+                {
+                    Language = "en",
+                    Title = "You keep the {amount}",
+                    Body = "{description}: Diaspora turned down the request to give {amount} back. The money stays yours, "
+                        + "unless they appeal and Diaspora decides otherwise.",
+                    ShortBody = "The request to give {amount} back was turned down: {description}."
+                }
+            ]
+        };
+
         // ── Money security (BSEC-007, 10 Nov 2026) ───────────────────────
         //
         // Two templates in the security category rather than billing. Both are written to be read

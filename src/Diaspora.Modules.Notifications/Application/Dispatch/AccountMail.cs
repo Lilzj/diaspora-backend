@@ -42,6 +42,8 @@ public static class AccountMail
         "billing.wallet.status",
         "billing.refund.payee",
         "billing.refund-request.decided",
+        // Somebody wants back what they paid this member (1 Jan 2027). Diaspora decides if the member does nothing.
+        "billing.direct-payment.asked-back",
         // Being asked to take over an organisation (22 Dec 2026) or a community (23 Dec 2026). The offer
         // runs out, and whoever made it may be unable to leave until somebody says yes.
         "organizations.ownership.offered",

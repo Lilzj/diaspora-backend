@@ -21,6 +21,9 @@ using MarketplaceReservationCancelled = Diaspora.Contracts.Marketplace.V1.Events
 using OfferRejectedIntegrationEvent = Diaspora.Contracts.Marketplace.V1.Events.OfferRejectedIntegrationEvent;
 using PlacementActivatedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.PlacementActivatedIntegrationEvent;
 using PlacementEndedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.PlacementEndedIntegrationEvent;
+using RefundIssuedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.RefundIssuedIntegrationEvent;
+using RefundRequestDecidedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.RefundRequestDecidedIntegrationEvent;
+using RefundRequestedIntegrationEvent = Diaspora.Contracts.Financial.V1.Events.RefundRequestedIntegrationEvent;
 
 namespace Diaspora.UnitTests.Contracts;
 
@@ -429,6 +432,26 @@ public sealed class EventContractEnrichmentTests
     ];
 
     /// <summary>
+    /// What 1 Jan 2027 appended for payments from one member to another: who was paid and for what, how much of a request
+    /// came back, and how many digits of a sum are behind the point. Recorded for the same reason as those above.
+    /// </summary>
+    public static readonly (Type Contract, string Property)[] DirectPaymentEnrichments =
+    [
+        (typeof(RefundIssuedIntegrationEvent), "Purpose"),
+        (typeof(RefundIssuedIntegrationEvent), "Description"),
+        (typeof(RefundIssuedIntegrationEvent), "IsGivenBackByPayee"),
+        (typeof(RefundIssuedIntegrationEvent), "Exponent"),
+        (typeof(RefundRequestedIntegrationEvent), "PayeeUserId"),
+        (typeof(RefundRequestedIntegrationEvent), "Description"),
+        (typeof(RefundRequestedIntegrationEvent), "Exponent"),
+        (typeof(RefundRequestDecidedIntegrationEvent), "Purpose"),
+        (typeof(RefundRequestDecidedIntegrationEvent), "RefundedMinorUnits"),
+        (typeof(RefundRequestDecidedIntegrationEvent), "Exponent"),
+        (typeof(RefundRequestDecidedIntegrationEvent), "PayeeUserId"),
+        (typeof(RefundRequestDecidedIntegrationEvent), "Description")
+    ];
+
+    /// <summary>
     /// What 24 Dec 2026 appended for the automations that look for something new: what a home or a listing that has
     /// gone is called, where it is and whether anybody could find it, and that a message is about something an
     /// automation looked for. Recorded for the same reason as those above.
@@ -477,6 +500,7 @@ public sealed class EventContractEnrichmentTests
                      .Concat(FreeAgainEnrichments)
                      .Concat(NoSaleEnrichments)
                      .Concat(PlacementEnrichments)
+                     .Concat(DirectPaymentEnrichments)
                      .Concat(LookedForEnrichments)
                      .Concat(SearchedForEnrichments)
                      .GroupBy(entry => entry.Contract))

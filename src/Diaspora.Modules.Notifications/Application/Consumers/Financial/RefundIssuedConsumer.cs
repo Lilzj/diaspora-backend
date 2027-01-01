@@ -13,9 +13,10 @@ namespace Diaspora.Modules.Notifications.Application.Consumers.Financial;
 /// </para>
 /// <para>
 /// <b>And the payee, since 7 Nov 2026:</b> the member the money was taken back from, who lost a
-/// balance and was told nothing. Today that is only ever the payer of a deposit, whose own wallet the
-/// deposit credited. Then one notice says both things (taken out of the wallet, returned to the card)
+/// balance and was told nothing. For a deposit that is the payer, whose own wallet the deposit credited.
+/// Then one notice says both things (taken out of the wallet, returned to the card)
 /// rather than two notices about one refund; the payer receipt goes only when payer and payee differ.
+/// For a payment between two members it is whoever was paid, unless they gave it back themselves.
 /// </para>
 /// </summary>
 public sealed class RefundIssuedConsumer : ModuleEventConsumer<RefundIssuedIntegrationEvent>
@@ -29,7 +30,7 @@ public sealed class RefundIssuedConsumer : ModuleEventConsumer<RefundIssuedInteg
     {
         var values = Values();
         values["amount"] = FinancialConsumerConstants.Money(
-            integrationEvent.AmountMinorUnits, integrationEvent.Currency);
+            integrationEvent.AmountMinorUnits, integrationEvent.Currency, integrationEvent.Exponent);
 
         values["reason"] = integrationEvent.Reason;
         values["isFullRefund"] = integrationEvent.IsFullRefund;
@@ -39,7 +40,30 @@ public sealed class RefundIssuedConsumer : ModuleEventConsumer<RefundIssuedInteg
         var payee = integrationEvent.PayeeUserId is { } id && id != Guid.Empty ? id : (Guid?)null;
         var payeeIsPayer = payee == integrationEvent.PayerUserId;
 
-        if (!payeeIsPayer)
+        // From one member's wallet into another's (1 Jan 2027). It is there by now, and not on its way anywhere.
+        if (integrationEvent.Purpose == "DirectPayment")
+        {
+            var returned = Values();
+
+            returned["amount"] = values["amount"];
+            returned["description"] = FinancialConsumerConstants.FirstNonEmpty(integrationEvent.Description, "A payment");
+            returned["whotext"] = integrationEvent.IsGivenBackByPayee
+                ? "Whoever you paid gave it back to you."
+                : "Diaspora had it given back to you.";
+            returned["paymentIntentId"] = integrationEvent.PaymentIntentId;
+            returned["refundId"] = integrationEvent.RefundId;
+
+            yield return Trigger(
+                UserId.From(integrationEvent.PayerUserId),
+                "payer-wallet",
+                integrationEvent.IssuedAt,
+                returned,
+
+                // The refund, for the reason that the other side's is, below.
+                subjectType: "refund",
+                subjectId: integrationEvent.RefundId.ToString());
+        }
+        else if (!payeeIsPayer)
         {
             yield return Trigger(
                 UserId.From(integrationEvent.PayerUserId),
@@ -50,7 +74,8 @@ public sealed class RefundIssuedConsumer : ModuleEventConsumer<RefundIssuedInteg
                 subjectId: integrationEvent.PaymentIntentId.ToString());
         }
 
-        if (payee is not { } payeeUserId)
+        // Nobody has to be told what they did themselves.
+        if (payee is not { } payeeUserId || integrationEvent.IsGivenBackByPayee)
         {
             yield break;
         }

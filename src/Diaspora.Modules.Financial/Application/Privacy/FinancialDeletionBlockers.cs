@@ -277,9 +277,9 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
             : null;
     }
 
-    /// <summary>"25.00 GBP": the amount in the currency's own decimal places, and its code.</summary>
+    /// <summary>"7,500.00 GBP": the amount in the currency's own decimal places, and its code.</summary>
     private static string Words(Money money) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{money.Amount.ToString("F" + money.Exponent.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)} {money.Currency}");
+            $"{money.Amount.ToString("N" + money.Exponent.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)} {money.Currency}");
 }

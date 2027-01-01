@@ -118,6 +118,66 @@ public sealed class FinancialNotificationRuleContributor : INotificationRuleCont
             DeduplicationWindow = TimeSpan.FromMinutes(1)
         };
 
+        // ── From one member's wallet into another's (1 Jan 2027) ─────────
+
+        yield return new NotificationRuleSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentReceived,
+            EventName = typeof(DirectPaymentMadeIntegrationEvent).FullName!,
+            Audience = "payee",
+            TemplateKey = NotificationTemplateKeys.DirectPaymentReceived,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.High,
+            Channels = Everywhere
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentSent,
+            EventName = typeof(DirectPaymentMadeIntegrationEvent).FullName!,
+            Audience = "payer",
+            TemplateKey = NotificationTemplateKeys.DirectPaymentSent,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            Channels = Receipt
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentReturned,
+            EventName = typeof(RefundIssuedIntegrationEvent).FullName!,
+            Audience = "payer-wallet",
+            TemplateKey = NotificationTemplateKeys.DirectPaymentReturned,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.High,
+            Channels = Everywhere
+        };
+
+        yield return new NotificationRuleSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentAskedBack,
+            EventName = typeof(RefundRequestedIntegrationEvent).FullName!,
+            Audience = "payee",
+            TemplateKey = NotificationTemplateKeys.DirectPaymentAskedBack,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.High,
+            Channels = Everywhere
+        };
+
+        // The minute of the answer that the other member gets, for the same reason: an appeal can have the same request
+        // turned down a second time.
+        yield return new NotificationRuleSeed
+        {
+            Key = NotificationTemplateKeys.DirectPaymentKept,
+            EventName = typeof(RefundRequestDecidedIntegrationEvent).FullName!,
+            Audience = "payee",
+            TemplateKey = NotificationTemplateKeys.DirectPaymentKept,
+            CategoryKey = NotificationCategoryKeys.Billing,
+            Priority = NotificationPriority.Normal,
+            Channels = InAppAndPush,
+            DeduplicationWindow = TimeSpan.FromMinutes(1)
+        };
+
         // ── Subscriptions ────────────────────────────────────────────────
 
         yield return new NotificationRuleSeed

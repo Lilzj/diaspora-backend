@@ -36,7 +36,7 @@ public sealed class RefundRequestDecidedConsumer : ModuleEventConsumer<RefundReq
 
         var values = Values();
         values["amount"] = FinancialConsumerConstants.Money(
-            integrationEvent.AmountMinorUnits, integrationEvent.Currency);
+            integrationEvent.AmountMinorUnits, integrationEvent.Currency, integrationEvent.Exponent);
 
         values["outcome"] = approved ? "approved" : "turned down";
 
@@ -45,7 +45,7 @@ public sealed class RefundRequestDecidedConsumer : ModuleEventConsumer<RefundReq
             : $"Diaspora's note: {integrationEvent.DecisionNote.Trim().TrimEnd('.')}. ";
 
         values["nexttext"] = approved
-            ? "The refund is on its way back to you."
+            ? WhereItIs(integrationEvent)
             : "If you think this is wrong, you can appeal from Profile, Appeals.";
 
         values["paymentIntentId"] = integrationEvent.PaymentIntentId;
@@ -59,5 +59,41 @@ public sealed class RefundRequestDecidedConsumer : ModuleEventConsumer<RefundReq
             values,
             subjectType: "refund-request",
             subjectId: integrationEvent.RefundRequestId.ToString());
+
+        // Whoever was paid heard that the money was asked for, and waits for the end of it. Of an approval they hear
+        // from the refund itself, which took the money out of their wallet.
+        if (rejected && integrationEvent.PayeeUserId is { } payee)
+        {
+            var payeeValues = Values();
+
+            payeeValues["amount"] = values["amount"];
+            payeeValues["description"] = FinancialConsumerConstants.FirstNonEmpty(integrationEvent.Description, "A payment");
+            payeeValues["paymentIntentId"] = integrationEvent.PaymentIntentId;
+
+            yield return Trigger(
+                UserId.From(payee),
+                "payee",
+                integrationEvent.DecidedAt,
+                payeeValues,
+                subjectType: "refund-request",
+                subjectId: integrationEvent.RefundRequestId.ToString());
+        }
+    }
+
+    /// <summary>
+    /// A payment between two members goes from wallet to wallet, so it is there already. It can be less than was asked
+    /// for: no more comes back than is left in the other wallet.
+    /// </summary>
+    private static string WhereItIs(RefundRequestDecidedIntegrationEvent integrationEvent)
+    {
+        if (integrationEvent.Purpose != "DirectPayment")
+        {
+            return "The refund is on its way back to you.";
+        }
+
+        return integrationEvent.RefundedMinorUnits is { } refunded && refunded < integrationEvent.AmountMinorUnits
+            ? $"{FinancialConsumerConstants.MoneyInWords(refunded, integrationEvent.Currency, integrationEvent.Exponent)} "
+                + "is back in your wallet. There was no more left in the wallet that you had paid it into."
+            : "The money is back in your wallet.";
     }
 }

@@ -5,6 +5,8 @@ using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Platform.Services.Abstractions;
+using Diaspora.SharedKernel.Identity;
 using Diaspora.SharedKernel.Results;
 
 namespace Diaspora.Modules.Financial.Application.DirectPayments;
@@ -35,17 +37,20 @@ public sealed class DirectPaymentQueryHandlers
     private readonly IRefundRequestRepository _requests;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
+    private readonly IMemberProfileService _members;
 
     public DirectPaymentQueryHandlers(
         IPaymentIntentRepository intents,
         IRefundRequestRepository requests,
         FinancialAuthorizationService authorization,
-        CurrencyCatalog currencies)
+        CurrencyCatalog currencies,
+        IMemberProfileService members)
     {
         _intents = intents;
         _requests = requests;
         _authorization = authorization;
         _currencies = currencies;
+        _members = members;
     }
 
     public async Task<Result<DirectPaymentResponse>> Handle(
@@ -96,6 +101,10 @@ public sealed class DirectPaymentQueryHandlers
         var requests = await _requests.FindLatestAsync([.. intents.Select(intent => intent.Id)], cancellationToken);
         var currencies = await _currencies.AllAsync(cancellationToken);
 
+        var members = await _members.ResolveAsync(
+            [.. intents.Select(intent => OtherOf(intent, reader)).OfType<Guid>().Distinct().Select(UserId.From)],
+            cancellationToken);
+
         return
         [
             .. intents.Select(intent =>
@@ -108,10 +117,30 @@ public sealed class DirectPaymentQueryHandlers
 
                 return new DirectPaymentResponse
                 {
-                    Payment = FinancialMapper.ToResponse(intent, symbol),
-                    RefundRequest = intent.PayerUserId == reader ? request : request is null ? null : request with { DecisionNote = null }
+                    Payment = intent.PayerUserId == reader
+                        ? FinancialMapper.ToResponse(intent, symbol)
+                        : FinancialMapper.ToPayeeResponse(intent, symbol),
+                    OtherParty = OtherOf(intent, reader) is { } other && members.TryGetValue(other, out var member)
+                        ? new PaymentPartyResponse
+                        {
+                            UserId = other, Name = member.DisplayName, IsErased = member.IsErased
+                        }
+                        : null,
+                    RefundRequest = intent.PayerUserId == reader || request is null
+                        ? request
+                        : request with { DecisionNote = null }
                 };
             })
         ];
+    }
+
+    private static Guid? OtherOf(PaymentIntent intent, Guid reader)
+    {
+        if (intent.PayerUserId != reader)
+        {
+            return intent.PayerUserId;
+        }
+
+        return intent.Payee is { OwnerType: FinancialAccountType.Personal } payee ? payee.OwnerId : null;
     }
 }

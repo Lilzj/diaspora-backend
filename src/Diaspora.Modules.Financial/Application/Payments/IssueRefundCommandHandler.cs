@@ -51,7 +51,15 @@ public sealed class IssueRefundCommandHandler
                 FinancialErrorCodes.PaymentIntentNotFound, "That payment does not exist."));
         }
 
-        if (!Enum.TryParse<RefundReason>(command.Reason, true, out var reason))
+        if (_authorization.UserIdOrNull() is { } staff && intent.IsBetween(staff))
+        {
+            return Result.Failure<PaymentIntentResponse>(Error.Forbidden(
+                FinancialErrorCodes.RefundOfOwnPayment,
+                "You made this payment or were paid by it, so another member of staff has to decide about it."));
+        }
+
+        // What somebody was paid they give back themselves, and only they can say that they did.
+        if (!Enum.TryParse<RefundReason>(command.Reason, true, out var reason) || reason == RefundReason.GivenBack)
         {
             return Result.Failure<PaymentIntentResponse>(Error.Validation(
                 FinancialErrorCodes.RefundNotAllowed,
