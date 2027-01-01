@@ -1,4 +1,4 @@
-﻿-- What it costs to come to an event (1 Jan 2027).
+-- What it costs to come to an event (1 Jan 2027).
 --
 -- Run this before the backend that goes with it is deployed. Without it no event can be read, because the new backend
 -- asks for columns that are not there yet. The backend that is running now goes on as before.
