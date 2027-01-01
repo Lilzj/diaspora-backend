@@ -1,4 +1,5 @@
 using System.Reflection;
+using Diaspora.Contracts.Financial.V1.Payments;
 using Diaspora.Modules.Financial;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.Rewards;
@@ -213,6 +214,7 @@ public class FinancialMovementArchitectureTests
         var offenders = typeof(Diaspora.Contracts.Events.IIntegrationEvent).Assembly.GetTypes()
             .Where(type => type.Namespace?.StartsWith(
                 "Diaspora.Contracts.Financial", StringComparison.Ordinal) == true)
+            .Where(type => type != typeof(PayablePrice))
             .SelectMany(type => type.GetProperties()
                 .Where(property => property.PropertyType == typeof(decimal))
                 .Where(property => !property.Name.Contains("Rate", StringComparison.Ordinal))
@@ -223,5 +225,23 @@ public class FinancialMovementArchitectureTests
         offenders.Should().BeEmpty(
             "an amount on the bus is minor units and a currency. A rate is not an amount. "
             + "Offenders: " + string.Join(", ", offenders));
+    }
+
+    /// <summary>
+    /// The one exception above, and why it may stand (1 Jan 2027). A module that sells something keeps its price in whole
+    /// units and knows no exponents, so that is how it answers the module that moves the money, within one process.
+    /// </summary>
+    [Fact]
+    public void The_price_of_something_for_sale_is_never_published()
+    {
+        var types = typeof(Diaspora.Contracts.Events.IIntegrationEvent).Assembly.GetTypes();
+        var published = types.Where(type => typeof(Diaspora.Contracts.Events.IIntegrationEvent).IsAssignableFrom(type)).ToList();
+
+        published.Should().NotBeEmpty();
+        published.SelectMany(type => type.GetProperties())
+            .Where(property => property.PropertyType.ToString().Contains(nameof(PayablePrice), StringComparison.Ordinal)
+                || property.PropertyType.ToString().Contains(nameof(PayableSubject), StringComparison.Ordinal))
+            .Select(property => $"{property.DeclaringType!.Name}.{property.Name}")
+            .Should().BeEmpty("an amount on the bus is minor units and a currency");
     }
 }
