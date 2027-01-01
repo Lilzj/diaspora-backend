@@ -22,7 +22,7 @@ public sealed class GetCampaignQueryHandler : IQueryHandler<GetCampaignQuery, Ca
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
     private readonly CampaignAccessService _access;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
     private readonly CurrencyCatalog _currencies;
     private readonly IClock _clock;
 
@@ -30,14 +30,14 @@ public sealed class GetCampaignQueryHandler : IQueryHandler<GetCampaignQuery, Ca
         ICampaignRepository campaigns,
         IDonationCauseRepository causes,
         CampaignAccessService access,
-        LeavingFundraisers leaving,
+        RestingFundraisers resting,
         CurrencyCatalog currencies,
         IClock clock)
     {
         _campaigns = campaigns;
         _causes = causes;
         _access = access;
-        _leaving = leaving;
+        _resting = resting;
         _currencies = currencies;
         _clock = clock;
     }
@@ -77,7 +77,7 @@ public sealed class GetCampaignQueryHandler : IQueryHandler<GetCampaignQuery, Ca
             await CampaignMapper.SymbolAsync(_currencies, campaign.Currency, cancellationToken),
             _access.CanDecideReview());
 
-        return Result.Success(await _leaving.ShowAsync(campaign, response, cancellationToken));
+        return Result.Success(await _resting.ShowAsync(campaign, response, cancellationToken));
     }
 }
 
@@ -94,7 +94,7 @@ public sealed class SearchCampaignsQueryHandler
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
     private readonly CampaignAccessService _access;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
     private readonly CurrencyCatalog _currencies;
     private readonly IClock _clock;
 
@@ -102,14 +102,14 @@ public sealed class SearchCampaignsQueryHandler
         ICampaignRepository campaigns,
         IDonationCauseRepository causes,
         CampaignAccessService access,
-        LeavingFundraisers leaving,
+        RestingFundraisers resting,
         CurrencyCatalog currencies,
         IClock clock)
     {
         _campaigns = campaigns;
         _causes = causes;
         _access = access;
-        _leaving = leaving;
+        _resting = resting;
         _currencies = currencies;
         _clock = clock;
     }
@@ -159,7 +159,7 @@ public sealed class SearchCampaignsQueryHandler
 
         var symbols = await _currencies.AllAsync(cancellationToken);
         var now = _clock.UtcNow;
-        var items = new List<CampaignResponse>(page.Count);
+        var rowsToShow = new List<(Campaign Campaign, CampaignResponse Response)>(page.Count);
 
         foreach (var campaign in page)
         {
@@ -175,12 +175,12 @@ public sealed class SearchCampaignsQueryHandler
                 symbols.TryGetValue(campaign.Currency, out var facts) ? facts.Symbol : null,
                 _access.CanDecideReview());
 
-            items.Add(await _leaving.ShowAsync(campaign, response, cancellationToken));
+            rowsToShow.Add((campaign, response));
         }
 
         return Result.Success(new GivingPageResponse<CampaignResponse>
         {
-            Items = items,
+            Items = await _resting.ShowAsync(rowsToShow, cancellationToken),
             HasMore = hasMore,
             NextCursor = hasMore && page.Count > 0
                 ? GivingCursor.Encode(

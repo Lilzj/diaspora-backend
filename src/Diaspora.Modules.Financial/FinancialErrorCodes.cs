@@ -374,6 +374,9 @@ public static class FinancialErrorCodes
     /// <summary>The campaign is suspended by moderation, and its organiser cannot move it.</summary>
     public const string CampaignSuspended = "financial.campaign.suspended";
 
+    /// <summary>The organization it is for is suspended, archived or gone, so nothing new starts for it.</summary>
+    public const string CampaignOrganizationClosed = "financial.campaign.organization_closed";
+
     // ── B15.1 Giving: recurring donations ────────────────────────────────────────────────────
 
     public const string RecurringDonationNotFound = "financial.recurring_donation.not_found";

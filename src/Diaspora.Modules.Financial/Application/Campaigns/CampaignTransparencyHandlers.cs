@@ -128,18 +128,18 @@ public sealed class GetCampaignUpdatesQueryHandler
     private readonly ICampaignRepository _campaigns;
     private readonly ICampaignUpdateRepository _updates;
     private readonly CampaignAccessService _access;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
 
     public GetCampaignUpdatesQueryHandler(
         ICampaignRepository campaigns,
         ICampaignUpdateRepository updates,
         CampaignAccessService access,
-        LeavingFundraisers leaving)
+        RestingFundraisers resting)
     {
         _campaigns = campaigns;
         _updates = updates;
         _access = access;
-        _leaving = leaving;
+        _resting = resting;
     }
 
     public async Task<Result<GivingPageResponse<CampaignUpdateResponse>>> Handle(
@@ -181,7 +181,7 @@ public sealed class GetCampaignUpdatesQueryHandler
 
         return Result.Success(new GivingPageResponse<CampaignUpdateResponse>
         {
-            Items = await _leaving.ShowAsync(
+            Items = await _resting.ShowAsync(
                 campaign, page.ConvertAll(CampaignMapper.ToResponse), cancellationToken),
             HasMore = hasMore,
             NextCursor = hasMore && page.Count > 0
@@ -358,20 +358,20 @@ public sealed class GetCampaignSupportersQueryHandler
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationRepository _donations;
     private readonly CampaignAccessService _access;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
     private readonly CurrencyCatalog _currencies;
 
     public GetCampaignSupportersQueryHandler(
         ICampaignRepository campaigns,
         IDonationRepository donations,
         CampaignAccessService access,
-        LeavingFundraisers leaving,
+        RestingFundraisers resting,
         CurrencyCatalog currencies)
     {
         _campaigns = campaigns;
         _donations = donations;
         _access = access;
-        _leaving = leaving;
+        _resting = resting;
         _currencies = currencies;
     }
 
@@ -424,7 +424,7 @@ public sealed class GetCampaignSupportersQueryHandler
 
         return Result.Success(new GivingPageResponse<CampaignSupporterResponse>
         {
-            Items = await _leaving.ShowAsync(
+            Items = await _resting.ShowAsync(
                 page.ConvertAll(donation => CampaignMapper.ToSupporter(
                     donation,
                     symbols.TryGetValue(donation.Currency, out var facts) ? facts.Symbol : null)),

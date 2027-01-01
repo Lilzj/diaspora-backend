@@ -42,6 +42,17 @@ public interface ICampaignOrganizerAuthority
     /// </summary>
     Task<IReadOnlySet<Guid>> FindRunByNobodyElseAsync(
         Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Those of these organizations that take no money for now (1 Jan 2027): closed by whoever runs them, taken down by
+    /// moderators, or gone. One that nobody knows is among them.
+    /// <para>
+    /// Asked each time somebody could give, and kept nowhere. So their fundraisers start again with them, and nothing
+    /// has to be switched back.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlySet<Guid>> FindTakingNoMoneyAsync(
+        IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -66,4 +77,9 @@ public sealed class DenyingCampaignOrganizerAuthority : ICampaignOrganizerAuthor
     public Task<IReadOnlySet<Guid>> FindRunByNobodyElseAsync(
         Guid userId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
+    /// <summary>All of them: nobody vouches for one.</summary>
+    public Task<IReadOnlySet<Guid>> FindTakingNoMoneyAsync(
+        IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlySet<Guid>>(organizationIds.ToHashSet());
 }

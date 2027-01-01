@@ -144,8 +144,11 @@ public sealed class FundraiserAudienceTests
         var audience = new FundraiserAudience(
             fundraisers,
             access,
-            new LeavingFundraisers(
-                fundraisers, new FakeLeavingMembers(leaving is null ? [] : [leaving]), authorization));
+            new RestingFundraisers(
+                fundraisers,
+                organizations,
+                new FakeLeavingMembers(leaving is null ? [] : [leaving]),
+                authorization));
 
         IFileAudience asked = update is null
             ? audience

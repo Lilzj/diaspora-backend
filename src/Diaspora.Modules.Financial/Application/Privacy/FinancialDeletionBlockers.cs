@@ -269,7 +269,12 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
             return null;
         }
 
-        var cause = await _causes.FindAsync(causeId, cancellationToken);
+        return StillIn(campaign, await _causes.FindAsync(causeId, cancellationToken));
+    }
+
+    /// <summary>What a fundraiser raised and nobody has recorded as spent, or null when that is nothing.</summary>
+    internal static Money? StillIn(Campaign campaign, DonationCause? cause)
+    {
         var remaining = (cause?.RaisedMinorUnits ?? 0) - campaign.DisbursedMinorUnits;
 
         return remaining > 0
@@ -278,7 +283,7 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
     }
 
     /// <summary>"7,500.00 GBP": the amount in the currency's own decimal places, and its code.</summary>
-    private static string Words(Money money) =>
+    internal static string Words(Money money) =>
         string.Create(
             CultureInfo.InvariantCulture,
             $"{money.Amount.ToString("N" + money.Exponent.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)} {money.Currency}");

@@ -10,12 +10,12 @@ namespace Diaspora.Modules.Financial.Application.Services;
 public sealed class DonationCauseDirectory : IDonationCauseDirectory
 {
     private readonly IDonationCauseRepository _causes;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
 
-    public DonationCauseDirectory(IDonationCauseRepository causes, LeavingFundraisers leaving)
+    public DonationCauseDirectory(IDonationCauseRepository causes, RestingFundraisers resting)
     {
         _causes = causes;
-        _leaving = leaving;
+        _resting = resting;
     }
 
     public async Task<DonationCauseSnapshot?> FindAsync(
@@ -28,7 +28,7 @@ public sealed class DonationCauseDirectory : IDonationCauseDirectory
             : new DonationCauseSnapshot(
                 cause.Id.Value,
                 cause.Title,
-                cause.IsActive && !await _leaving.RestsAsync(cause, cancellationToken),
+                cause.IsActive && !await _resting.RestsAsync(cause, cancellationToken),
                 cause.Accepts(ContributionKind.Goods) || cause.Accepts(ContributionKind.Supplies),
                 cause.CountryCode);
     }

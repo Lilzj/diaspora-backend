@@ -143,6 +143,16 @@ public sealed class CampaignOrganizerAuthority : ICampaignOrganizerAuthority
 
         return run;
     }
+
+    public async Task<IReadOnlySet<Guid>> FindTakingNoMoneyAsync(
+        IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken = default)
+    {
+        var known = await _organizations.FindManyAsync(organizationIds, cancellationToken);
+
+        return organizationIds
+            .Where(id => !known.TryGetValue(id, out var organization) || !organization.AcceptsPayments)
+            .ToHashSet();
+    }
 }
 
 /// <summary>

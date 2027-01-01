@@ -207,7 +207,7 @@ public sealed class PublishAnnouncementCommandHandler
             return Result.Failure<Guid?>(CommunityProgrammeErrors.AnnouncementScopeInvalid);
         }
 
-        var permitted = await _access.RequireCapabilityAsync(
+        var permitted = await _access.RequireCapabilityForNewAsync(
             organizationId, OrganizationCapability.PublishAnnouncements, cancellationToken);
 
         return permitted.IsFailure

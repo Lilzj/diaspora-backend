@@ -22,14 +22,14 @@ public sealed class FundraiserAudience : IFileAudience
 {
     private readonly ICampaignRepository _fundraisers;
     private readonly CampaignAccessService _access;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
 
     public FundraiserAudience(
-        ICampaignRepository fundraisers, CampaignAccessService access, LeavingFundraisers leaving)
+        ICampaignRepository fundraisers, CampaignAccessService access, RestingFundraisers resting)
     {
         _fundraisers = fundraisers;
         _access = access;
-        _leaving = leaving;
+        _resting = resting;
     }
 
     public MediaOwnerType OwnerType => MediaOwnerType.Fundraiser;
@@ -43,7 +43,7 @@ public sealed class FundraiserAudience : IFileAudience
     /// <summary>Whether whoever is asking reads this fundraiser, and with its pictures.</summary>
     public async Task<bool> SeesPicturesAsync(Campaign fundraiser, CancellationToken cancellationToken) =>
         await _access.CanSeeAsync(fundraiser, cancellationToken)
-        && !await _leaving.HidesPicturesAsync(fundraiser, cancellationToken);
+        && !await _resting.HidesPicturesAsync(fundraiser, cancellationToken);
 }
 
 /// <summary>

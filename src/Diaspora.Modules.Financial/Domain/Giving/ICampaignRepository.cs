@@ -65,6 +65,20 @@ public interface ICampaignRepository
         IReadOnlyCollection<Guid> organizerUserIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The organization each of these causes collects for, by cause (1 Jan 2027). One that a member or the platform
+    /// runs is not in it.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> FindOrganizationsOfAsync(
+        IReadOnlyCollection<DonationCauseId> causes, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every campaign of an organization that opened a cause and has not ended, whoever may see it (1 Jan 2027): one
+    /// that was suspended can hold money like any other.
+    /// </summary>
+    Task<IReadOnlyList<Campaign>> ListUnfinishedOfAsync(
+        Guid organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Published campaigns whose deadline has passed and which nothing has moved on yet. The sweep's
     /// input.
     /// </summary>

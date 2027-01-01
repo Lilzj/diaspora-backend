@@ -168,6 +168,29 @@ public sealed class FinancialHiddenWhileWaitingTests : HiddenWhileWaitingTestBas
         (await OfferAsync(supporter, fundraiser)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>With nobody else in it, the organization closes with them, and its fundraiser takes no gifts either.</summary>
+    [Fact]
+    public async Task One_of_an_organization_that_closes_with_them_waits_too()
+    {
+        var owner = await PayingMemberAsync();
+        var supporter = await PayingMemberAsync();
+
+        var fundraiser = await FundraiserAsync(
+            owner, Words("picture-"), await OrganizationAsync(owner, Words("lifeboat"), Street));
+
+        (await OfferAsync(supporter, fundraiser)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await AskToBeDeletedAsync(owner);
+
+        (await GetAsync(supporter.Client, $"{Fundraisers}/{fundraiser}")).GetProperty("status").GetString()
+            .Should().Be("Paused");
+        (await OfferAsync(supporter, fundraiser)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        await SignInAgainAsync(owner);
+
+        (await OfferAsync(supporter, fundraiser)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     /// <summary>The gift is the fundraiser's record. What somebody wrote with it is theirs.</summary>
     [Fact]
     public async Task What_a_supporter_wrote_goes_with_them_and_their_gift_stays()

@@ -30,7 +30,7 @@ public sealed class CreateDonationCommandHandler
     private readonly IDonationCauseRepository _causes;
     private readonly IPaymentIntentRepository _intents;
     private readonly IRecurringDonationRepository _schedules;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
     private readonly IReceiptReferenceGenerator _receipts;
     private readonly FinancialIdentityService _identities;
     private readonly FinancialAuthorizationService _authorization;
@@ -45,7 +45,7 @@ public sealed class CreateDonationCommandHandler
         IDonationCauseRepository causes,
         IPaymentIntentRepository intents,
         IRecurringDonationRepository schedules,
-        LeavingFundraisers leaving,
+        RestingFundraisers resting,
         IReceiptReferenceGenerator receipts,
         FinancialIdentityService identities,
         FinancialAuthorizationService authorization,
@@ -61,7 +61,7 @@ public sealed class CreateDonationCommandHandler
         _causes = causes;
         _intents = intents;
         _schedules = schedules;
-        _leaving = leaving;
+        _resting = resting;
         _receipts = receipts;
         _identities = identities;
         _authorization = authorization;
@@ -112,7 +112,7 @@ public sealed class CreateDonationCommandHandler
                     FinancialErrorCodes.CauseNotFound, "There is no such cause."));
             }
 
-            if (!cause.IsActive || await _leaving.RestsAsync(cause, cancellationToken))
+            if (!cause.IsActive || await _resting.RestsAsync(cause, cancellationToken))
             {
                 return Result.Failure<DonationResponse>(Error.Conflict(
                     FinancialErrorCodes.CauseInactive, "That cause is no longer taking support."));

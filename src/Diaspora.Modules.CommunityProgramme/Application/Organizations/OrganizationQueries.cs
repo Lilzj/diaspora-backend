@@ -89,13 +89,21 @@ public sealed class ListMyOrganizationsQueryHandler
                 Role = membership.Role,
                 MembershipId = membership.MembershipId,
                 IsVerified = organization.IsVerified,
-                EventsBlockedBy = capabilities.CanManageEvents ? organization.EventsBlockedBy : null,
+                EventsBlockedBy = MakesThings(capabilities) ? organization.EventsBlockedBy : null,
                 Capabilities = CommunityProgrammeMapper.ToResponse(capabilities)
             });
         }
 
         return Result.Success<IReadOnlyList<MyOrganizationResponse>>(rows);
     }
+
+    /// <summary>Whoever may make none of these has no use for why, and its page does not tell them either.</summary>
+    private static bool MakesThings(OrganizationCapabilities capabilities) =>
+        capabilities.CanManageEvents
+        || capabilities.CanManageCampaigns
+        || capabilities.CanManageVolunteers
+        || capabilities.CanManagePolls
+        || capabilities.CanPublishAnnouncements;
 }
 
 /// <summary>

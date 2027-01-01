@@ -15,14 +15,14 @@ public sealed class GetDonationCausesQueryHandler
 {
     private readonly IDonationCauseRepository _causes;
     private readonly CurrencyCatalog _currencies;
-    private readonly LeavingFundraisers _leaving;
+    private readonly RestingFundraisers _resting;
 
     public GetDonationCausesQueryHandler(
-        IDonationCauseRepository causes, CurrencyCatalog currencies, LeavingFundraisers leaving)
+        IDonationCauseRepository causes, CurrencyCatalog currencies, RestingFundraisers resting)
     {
         _causes = causes;
         _currencies = currencies;
-        _leaving = leaving;
+        _resting = resting;
     }
 
     public async Task<Result<IReadOnlyList<DonationCauseResponse>>> Handle(
@@ -30,7 +30,7 @@ public sealed class GetDonationCausesQueryHandler
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        var causes = await _leaving.ListOpenAsync(
+        var causes = await _resting.ListOpenAsync(
             await _causes.ListActiveAsync(query.CountryCode, cancellationToken), cancellationToken);
         var facts = await _currencies.AllAsync(cancellationToken);
 

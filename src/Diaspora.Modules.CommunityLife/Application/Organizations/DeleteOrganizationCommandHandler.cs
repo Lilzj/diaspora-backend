@@ -17,6 +17,10 @@ namespace Diaspora.Modules.CommunityLife.Application.Organizations;
 /// showing it. The two together are one transaction, so there is no window in which a page is gone
 /// here and present everywhere else.
 /// </para>
+/// <para>
+/// <b>Not while it holds somebody's money (1 Jan 2027).</b> Whoever runs it settles that first, because nobody can open
+/// a deleted organization to do it afterwards. Archiving takes the page away as well, and refuses nothing.
+/// </para>
 /// </summary>
 public sealed class DeleteOrganizationCommandHandler
     : ICommandHandler<DeleteOrganizationCommand>
@@ -24,17 +28,20 @@ public sealed class DeleteOrganizationCommandHandler
     private readonly IOrganizationRepository _organizations;
     private readonly IUnitOfWork _unitOfWork;
     private readonly CommunityLifeAuthorizationService _authorization;
+    private readonly IEnumerable<IOrganizationDeletionHold> _holds;
     private readonly IClock _clock;
 
     public DeleteOrganizationCommandHandler(
         IOrganizationRepository organizations,
         IUnitOfWork unitOfWork,
         CommunityLifeAuthorizationService authorization,
+        IEnumerable<IOrganizationDeletionHold> holds,
         IClock clock)
     {
         _organizations = organizations;
         _unitOfWork = unitOfWork;
         _authorization = authorization;
+        _holds = holds;
         _clock = clock;
     }
 
@@ -57,6 +64,14 @@ public sealed class DeleteOrganizationCommandHandler
         if (caller.IsFailure)
         {
             return Result.Failure(caller.Error);
+        }
+
+        foreach (var hold in _holds)
+        {
+            if (await hold.FindAsync(command.OrganizationId, cancellationToken) is { } unsettled)
+            {
+                return Result.Failure(CommunityLifeErrors.OrganizationUnsettled(unsettled));
+            }
         }
 
         var now = _clock.UtcNow;

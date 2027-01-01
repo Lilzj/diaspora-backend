@@ -105,11 +105,23 @@ public sealed class CampaignAccessService
             await _organizations.CanManageCampaignsAsync(body, callerUserId, cancellationToken);
 
         return permitted
-            ? Result.Success()
+            ? await RequireOpenAsync(body, cancellationToken)
             : Result.Failure(Error.Forbidden(
                 FinancialErrorCodes.CampaignOrganizerForbidden,
                 "You do not manage fundraising for that organisation."));
     }
+
+    /// <summary>
+    /// Refuses to start anything for an organization that takes no money for now (1 Jan 2027). Asked when a campaign is
+    /// created, submitted, published or resumed, whoever does it. Pausing, closing and settling one never asks.
+    /// </summary>
+    public async Task<Result> RequireOpenAsync(Guid? organizationId, CancellationToken cancellationToken) =>
+        organizationId is not { } body
+        || (await _organizations.FindTakingNoMoneyAsync([body], cancellationToken)).Count == 0
+            ? Result.Success()
+            : Result.Failure(Error.Conflict(
+                FinancialErrorCodes.CampaignOrganizationClosed,
+                "That organisation is suspended or archived, so no fundraiser can start for it."));
 
     /// <summary>
     /// Whether the caller may drive an existing campaign.

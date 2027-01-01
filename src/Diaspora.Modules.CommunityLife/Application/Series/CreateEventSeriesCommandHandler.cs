@@ -203,16 +203,17 @@ public sealed class CreateEventSeriesCommandHandler
             return Result.Failure<Organization?>(CommunityLifeErrors.OrganizationNotFound);
         }
 
-        if (!organization.AcceptsEvents)
-        {
-            return Result.Failure<Organization?>(CommunityLifeErrors.OrganizationSuspended);
-        }
-
+        // Who is asking comes first: why an organization takes no events is for the people who run them.
         var permitted = await _authorization.RequireRoleAsync(
             organization.Id, MembershipRole.Organizer, cancellationToken);
 
-        return permitted.IsFailure
-            ? Result.Failure<Organization?>(permitted.Error)
+        if (permitted.IsFailure)
+        {
+            return Result.Failure<Organization?>(permitted.Error);
+        }
+
+        return organization.WhyNoEvents() is { } why
+            ? Result.Failure<Organization?>(CommunityLifeErrors.NoEventsFor(why))
             : Result.Success<Organization?>(organization);
     }
 

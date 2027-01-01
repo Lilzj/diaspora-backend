@@ -15,6 +15,8 @@ public static class CommunityProgrammeErrorCodes
     // ── Existence ───────────────────────────────────────────────────────────────────────────
 
     public const string OrganizationNotFound = Prefix + ".organization.not-found";
+    public const string OrganizationSuspended = Prefix + ".organization.suspended";
+    public const string OrganizationArchived = Prefix + ".organization.archived";
     public const string ProgrammeNotFound = Prefix + ".membership-programme.not-found";
     public const string TierNotFound = Prefix + ".membership-tier.not-found";
     public const string MembershipNotFound = Prefix + ".membership.not-found";

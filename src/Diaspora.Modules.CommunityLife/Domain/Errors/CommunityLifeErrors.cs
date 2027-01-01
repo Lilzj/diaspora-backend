@@ -135,6 +135,26 @@ public static class CommunityLifeErrors
         CommunityLifeErrorCodes.OrganizationArchivedImmutable,
         "Restore that organization before editing it.");
 
+    /// <summary>It cannot be deleted yet. <paramref name="what"/> says what has to be settled, and how.</summary>
+    public static Error OrganizationUnsettled(string what) =>
+        Error.Conflict(CommunityLifeErrorCodes.OrganizationUnsettled, what);
+
+    public static readonly Error OrganizationNotPublished = Error.Conflict(
+        CommunityLifeErrorCodes.OrganizationNotPublished,
+        "You can add an event to that organization once it is published.");
+
+    public static readonly Error OrganizationArchived = Error.Conflict(
+        CommunityLifeErrorCodes.OrganizationArchived,
+        "Restore that organization before you add an event to it.");
+
+    /// <summary>Why no event can be made for an organization (<c>Organization.WhyNoEvents</c>), to whoever may make them.</summary>
+    public static Error NoEventsFor(Enums.OrganizationStatus why) => why switch
+    {
+        Enums.OrganizationStatus.Draft or Enums.OrganizationStatus.Submitted => OrganizationNotPublished,
+        Enums.OrganizationStatus.Archived => OrganizationArchived,
+        _ => OrganizationSuspended
+    };
+
     public static readonly Error OrganizationSuspended = Error.Forbidden(
         CommunityLifeErrorCodes.OrganizationSuspended,
         "That organization is suspended.");
