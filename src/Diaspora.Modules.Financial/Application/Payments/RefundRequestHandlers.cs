@@ -44,6 +44,7 @@ public sealed class RefundRequestHandlers
     private readonly IRefundRequestRepository _requests;
     private readonly IPaymentIntentRepository _intents;
     private readonly RefundIssuer _refunds;
+    private readonly PaymentProcessor _payments;
     private readonly FinancialAuthorizationService _authorization;
     private readonly FinancialIntegrationEventRelay _relay;
     private readonly CurrencyCatalog _currencies;
@@ -56,6 +57,7 @@ public sealed class RefundRequestHandlers
         IRefundRequestRepository requests,
         IPaymentIntentRepository intents,
         RefundIssuer refunds,
+        PaymentProcessor payments,
         FinancialAuthorizationService authorization,
         FinancialIntegrationEventRelay relay,
         CurrencyCatalog currencies,
@@ -69,6 +71,7 @@ public sealed class RefundRequestHandlers
         _requests = requests;
         _intents = intents;
         _refunds = refunds;
+        _payments = payments;
         _authorization = authorization;
         _relay = relay;
         _currencies = currencies;
@@ -165,8 +168,9 @@ public sealed class RefundRequestHandlers
 
         _requests.Add(request);
 
+        // Staged before the save, so that both are written together.
+        await _relay.PublishAsync(request, isDecision: false, intent, cancellationToken: cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await _relay.PublishAsync(request, isDecision: false, cancellationToken);
 
         return Result.Success(FinancialMapperExtensions.ToResponse(request, facts.Symbol));
     }
@@ -281,7 +285,7 @@ public sealed class RefundRequestHandlers
 
             _requests.Update(request);
 
-            await _relay.PublishAsync(request, isDecision: true, cancellationToken);
+            await _relay.PublishAsync(request, isDecision: true, cancellationToken: cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return Result.Success(FinancialMapperExtensions.ToResponse(request, symbol));
@@ -304,6 +308,8 @@ public sealed class RefundRequestHandlers
                 "The payment behind that request no longer exists."));
         }
 
+        Money given;
+
         try
         {
             var refunded = await RefundAsync(intent, request, caller.Value, command.DecisionNote, cancellationToken);
@@ -313,6 +319,7 @@ public sealed class RefundRequestHandlers
                 return Result.Failure<RefundRequestResponse>(refunded.Error);
             }
 
+            given = Money.FromMinorUnits(refunded.Value.AmountMinorUnits, intent.Currency, intent.Exponent);
             request.Approve(caller.Value, command.DecisionNote, _clock.UtcNow);
         }
         catch (DomainException exception)
@@ -323,7 +330,7 @@ public sealed class RefundRequestHandlers
 
         _requests.Update(request);
 
-        await _relay.PublishAsync(request, isDecision: true, cancellationToken);
+        await _relay.PublishAsync(request, isDecision: true, intent, given, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(FinancialMapperExtensions.ToResponse(request, symbol));
@@ -332,6 +339,10 @@ public sealed class RefundRequestHandlers
     /// <summary>
     /// The refund that a request is about. One that somebody asked the provider for before is asked for again, and
     /// one that the provider has told of meanwhile is made already.
+    /// <para>
+    /// <b>Another member's wallet gives back what it still has</b> (owner, 1 Jan 2027). They were paid, and may have
+    /// spent it. Diaspora kept none of it and adds none.
+    /// </para>
     /// </summary>
     private async Task<Result<RefundRecord>> RefundAsync(
         PaymentIntent intent,
@@ -342,13 +353,27 @@ public sealed class RefundRequestHandlers
     {
         var asked = intent.Refunds.FirstOrDefault(refund => refund.RefundId == request.RefundId);
 
-        return asked?.Status switch
+        if (asked?.Status == RefundStatus.Succeeded)
         {
-            RefundStatus.Succeeded => Result.Success(asked),
-            RefundStatus.Pending => await _refunds.AskAgainAsync(intent, asked, cancellationToken),
-            _ => await _refunds.IssueAsync(
-                intent, request.Amount, request.Reason, approvedBy, note, request, cancellationToken)
-        };
+            return Result.Success(asked);
+        }
+
+        if (asked?.Status == RefundStatus.Pending)
+        {
+            return await _refunds.AskAgainAsync(intent, asked, cancellationToken);
+        }
+
+        var amount = intent.Purpose == PaymentPurpose.DirectPayment
+            ? await _payments.ReturnableAsync(intent, request.Amount, cancellationToken)
+            : request.Amount;
+
+        return amount.IsZero
+            ? Result.Failure<RefundRecord>(Error.Conflict(
+                FinancialErrorCodes.InsufficientFunds,
+                "There is nothing left in the wallet that this payment went into, so nothing can be given back. "
+                + "Turn the request down and say so, or wait until there is."))
+            : await _refunds.IssueAsync(
+                intent, amount, request.Reason, approvedBy, note, request, cancellationToken: cancellationToken);
     }
 }
 

@@ -104,6 +104,11 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
 
         await _relay.PublishAsync(domainEvent, cancellationToken);
         await AnnounceDepositAsync(domainEvent, cancellationToken);
+
+        if (domainEvent.Purpose == Domain.Enums.PaymentPurpose.DirectPayment)
+        {
+            await _relay.PublishDirectPaymentAsync(domainEvent, cancellationToken);
+        }
     }
 
     /// <summary>

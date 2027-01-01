@@ -1,3 +1,4 @@
+using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
 using Diaspora.Modules.Financial.Domain.Catalog;
 using Diaspora.Modules.Financial.Domain.Credits;
@@ -101,7 +102,9 @@ public static class FinancialMapper
         };
     }
 
-    public static TransactionResponse ToResponse(FinancialTransaction transaction, string? symbol = null)
+    /// <param name="mine">What it did to the reader's own wallets, as far as that was looked up.</param>
+    public static TransactionResponse ToResponse(
+        FinancialTransaction transaction, string? symbol = null, IEnumerable<LedgerEntry>? mine = null)
     {
         ArgumentNullException.ThrowIfNull(transaction);
 
@@ -111,10 +114,12 @@ public static class FinancialMapper
             TransactionType = transaction.TransactionType.ToString(),
             Status = transaction.Status.ToString(),
             Amount = ToResponse(transaction.Amount, symbol),
+            Direction = DirectionOf(mine ?? []),
             Description = transaction.Description,
             Reason = transaction.Audit.Reason,
             SubjectType = transaction.SubjectType?.ToString(),
             SubjectId = transaction.SubjectId,
+            PaymentIntentId = PaymentOf(transaction.Reference),
             CountryCode = transaction.CountryCode,
             PolicyVersion = transaction.Audit.PolicyVersion,
             EntryCount = transaction.EntryCount,
@@ -123,6 +128,24 @@ public static class FinancialMapper
             CompletedAt = transaction.CompletedAt
         };
     }
+
+    private static string? DirectionOf(IEnumerable<LedgerEntry> mine) =>
+        mine.Sum(entry => entry.Direction == LedgerDirection.Credit
+            ? entry.AmountMinorUnits
+            : -entry.AmountMinorUnits) switch
+        {
+            > 0 => nameof(LedgerDirection.Credit),
+            < 0 => nameof(LedgerDirection.Debit),
+            _ => null
+        };
+
+    /// <summary>The processor names the taking of a payment after the payment.</summary>
+    private static Guid? PaymentOf(string? reference) =>
+        reference is not null
+        && reference.StartsWith(PaymentProcessor.CaptureReference, StringComparison.Ordinal)
+        && Guid.TryParseExact(reference[PaymentProcessor.CaptureReference.Length..], "N", out var id)
+            ? id
+            : null;
 
     public static PaymentIntentResponse ToResponse(PaymentIntent intent, string? symbol = null)
     {
@@ -138,6 +161,8 @@ public static class FinancialMapper
             RefundableRemaining = ToResponse(intent.RefundableRemaining, symbol),
             MethodKind = intent.MethodKind.ToString(),
             Purpose = intent.Purpose.ToString(),
+            PayerUserId = intent.PayerUserId,
+            PayeeUserId = intent.PayeeOwnerType == FinancialAccountType.Personal ? intent.PayeeOwnerId : null,
             Description = intent.Description,
             SubjectType = intent.SubjectType?.ToString(),
             SubjectId = intent.SubjectId,

@@ -26,4 +26,16 @@ public sealed record RefundRequestedIntegrationEvent : IntegrationEvent
     public required string Reason { get; init; }
 
     public required DateTimeOffset RequestedAt { get; init; }
+
+    /// <summary>
+    /// The member who was paid, for a payment from one member to another (1 Jan 2027). They can give it back before staff
+    /// look at it. Null for any other payment.
+    /// </summary>
+    public Guid? PayeeUserId { get; init; }
+
+    /// <summary>What had been paid for, as it reads on a statement. Only with <see cref="PayeeUserId"/>.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>How many digits of the amount are behind the point. Only with <see cref="PayeeUserId"/>.</summary>
+    public int? Exponent { get; init; }
 }

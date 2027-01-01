@@ -34,5 +34,8 @@ public enum LedgerEntryType
     Deposit = 19,
 
     /// <summary>Credit produced by converting reward points. Never a payment and never a grant.</summary>
-    RewardConversion = 20
+    RewardConversion = 20,
+
+    /// <summary>One member paid another from their wallet. Both sides of it have this type.</summary>
+    DirectPayment = 21
 }

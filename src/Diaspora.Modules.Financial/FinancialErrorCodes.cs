@@ -74,6 +74,44 @@ public static class FinancialErrorCodes
     /// <summary>What was bought is handed over whole, so part of its price cannot be taken. The message names the price.</summary>
     public const string PaymentTakenInFull = "financial.payment.taken_in_full";
 
+    // ── One member paying another from their wallet (1 Jan 2027) ─────────────────────────────
+
+    /// <summary>A direct payment without anybody to go to, or to whoever makes it.</summary>
+    public const string DirectPaymentPayeeInvalid = "financial.direct_payment.payee_invalid";
+
+    /// <summary>There is no such thing to pay for, or none that the caller can see.</summary>
+    public const string DirectPaymentSubjectNotFound = "financial.direct_payment.subject_not_found";
+
+    /// <summary>It is the caller's own.</summary>
+    public const string DirectPaymentOwnSubject = "financial.direct_payment.own_subject";
+
+    /// <summary>It has no price that is paid here.</summary>
+    public const string DirectPaymentNoPrice = "financial.direct_payment.no_price";
+
+    /// <summary>It cannot be had for now.</summary>
+    public const string DirectPaymentNotNow = "financial.direct_payment.not_now";
+
+    /// <summary>It is over: sold, let, held or taken away.</summary>
+    public const string DirectPaymentSubjectOver = "financial.direct_payment.subject_over";
+
+    /// <summary>As many people have paid for it as it has places for.</summary>
+    public const string DirectPaymentNoPlacesLeft = "financial.direct_payment.no_places_left";
+
+    /// <summary>The caller has paid for it, and one payment is all it takes.</summary>
+    public const string DirectPaymentAlreadyPaid = "financial.direct_payment.already_paid";
+
+    /// <summary>It costs something else than the caller was shown.</summary>
+    public const string DirectPaymentPriceChanged = "financial.direct_payment.price_changed";
+
+    /// <summary>Whoever offers it cannot be paid here at the moment.</summary>
+    public const string DirectPaymentPayeeUnavailable = "financial.direct_payment.payee_unavailable";
+
+    /// <summary>Things that members pay each other for are not paid for with a payment to Diaspora.</summary>
+    public const string DirectPaymentRequired = "financial.direct_payment.required";
+
+    /// <summary>The same key came with a payment for something else.</summary>
+    public const string DirectPaymentKeyReused = "financial.direct_payment.key_reused";
+
     /// <summary>The method is real, and wrong for what is being paid for.</summary>
     public const string PaymentMethodNotSupported = "financial.payment.method_not_supported";
     public const string PaymentMethodUnsupported = "financial.payment.method_unsupported";

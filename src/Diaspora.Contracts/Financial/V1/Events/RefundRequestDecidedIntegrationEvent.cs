@@ -30,4 +30,19 @@ public sealed record RefundRequestDecidedIntegrationEvent : IntegrationEvent
     public string? DecisionNote { get; init; }
 
     public required DateTimeOffset DecidedAt { get; init; }
+
+    /// <summary>
+    /// What the payment had been: <c>Purchase</c>, <c>Deposit</c> or <c>DirectPayment</c> (1 Jan 2027). Null for a refusal
+    /// and in an event from before.
+    /// </summary>
+    public string? Purpose { get; init; }
+
+    /// <summary>
+    /// How much went back. Less than was asked for when another member's wallet had no more in it. Null for a refusal and
+    /// in an event from before.
+    /// </summary>
+    public long? RefundedMinorUnits { get; init; }
+
+    /// <summary>How many digits of both amounts are behind the point. Null where <see cref="Purpose"/> is.</summary>
+    public int? Exponent { get; init; }
 }

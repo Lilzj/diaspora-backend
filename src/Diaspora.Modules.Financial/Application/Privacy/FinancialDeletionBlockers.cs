@@ -150,6 +150,19 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
                 request.Amount.Amount,
                 request.Currency));
         }
+
+        // Somebody else waits for money that this member was paid. Without them there is no wallet to take it from.
+        foreach (var request in await _refunds.ListOpenAgainstAsync(userId, cancellationToken))
+        {
+            blockers.Add(new AccountDeletionBlocker(
+                Module,
+                AccountDeletionBlockerKind.PendingRefund,
+                $"Somebody who paid you asks for {Words(request.Amount)} back. Give it back, or wait until Diaspora has decided.",
+                request.PaymentIntentId.Value,
+                SubjectName: null,
+                request.Amount.Amount,
+                request.Currency));
+        }
     }
 
     /// <summary>

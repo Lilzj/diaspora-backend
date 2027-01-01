@@ -238,6 +238,11 @@ public sealed class FinancialModule : IPlatformModule
         services.AddScoped<Application.Memberships.MembershipPaymentTerms>();
         services.AddScoped<UndeliveredPayments>();
 
+        // What one member pays another for something, which the module that owns it answers, and what every payment is
+        // looked at for before it is made.
+        services.AddScoped<DirectPaymentTerms>();
+        services.AddScoped<PaymentScreening>();
+
         // Drives a payment through a gateway and writes what happened into the ledger.
         services.AddScoped<PaymentProcessor>();
 

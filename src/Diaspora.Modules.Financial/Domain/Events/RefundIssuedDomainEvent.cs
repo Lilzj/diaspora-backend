@@ -34,4 +34,15 @@ public sealed record RefundIssuedDomainEvent : DomainEvent
     /// <c>RefundIssuedIntegrationEvent.PayeeUserId</c>.
     /// </summary>
     public Guid? PayeeUserId { get; init; }
+
+    public PaymentPurpose Purpose { get; init; }
+
+    /// <summary>How many digits of the amount are behind the point.</summary>
+    public int Exponent { get; init; } = ValueObjects.Money.DefaultExponent;
+
+    /// <summary>What had been paid for, as it reads on a statement.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>Who gave it back. Null when the provider did.</summary>
+    public Guid? IssuedByUserId { get; init; }
 }

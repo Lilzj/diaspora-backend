@@ -75,9 +75,8 @@ public sealed class GetTransactionQueryHandler
         var entries = await _entries.ListByTransactionAsync(transaction.Id, cancellationToken);
         var isStaff = _authorization.Has(FinancialPermissions.WalletReadAny);
 
-        var visible = isStaff
-            ? entries
-            : await MineAsync(caller.Value, entries, cancellationToken);
+        var mine = await MineAsync(caller.Value, entries, cancellationToken);
+        var visible = isStaff ? entries : mine;
 
         // 404 rather than 403 on a transaction with no leg of the caller's, so an identifier cannot
         // be used to discover that a transaction exists.
@@ -91,7 +90,7 @@ public sealed class GetTransactionQueryHandler
 
         return Result.Success(new TransactionDetailResponse
         {
-            Transaction = FinancialMapper.ToResponse(transaction, symbol),
+            Transaction = FinancialMapper.ToResponse(transaction, symbol, mine),
             Entries = [.. visible.Select(entry => FinancialMapper.ToResponse(entry, symbol))]
         });
     }

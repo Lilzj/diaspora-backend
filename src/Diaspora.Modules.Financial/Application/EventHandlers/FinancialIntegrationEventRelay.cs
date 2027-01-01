@@ -169,6 +169,34 @@ public sealed class FinancialIntegrationEventRelay
             cancellationToken);
     }
 
+    /// <summary>Tells both members about a payment from one to the other.</summary>
+    public Task PublishDirectPaymentAsync(
+        PaymentCapturedDomainEvent domainEvent, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        return PublishSafelyAsync(
+            new DirectPaymentMadeIntegrationEvent
+            {
+                PaymentIntentId = domainEvent.PaymentIntentId.Value,
+                PayerUserId = domainEvent.PayerUserId,
+                PayeeUserId = domainEvent.Payee is { OwnerType: Domain.Enums.FinancialAccountType.Personal } payee
+                    ? payee.OwnerId
+                    : null,
+                AmountMinorUnits = domainEvent.AmountMinorUnits,
+                Currency = domainEvent.Currency,
+                Exponent = domainEvent.Exponent,
+                SubjectType = domainEvent.SubjectType?.ToString(),
+                SubjectId = domainEvent.SubjectId,
+                Description = domainEvent.Description ?? string.Empty,
+                PaidAt = domainEvent.CapturedAt
+            },
+            cancellationToken);
+    }
+
+    private static Guid? PayeeOf(Domain.Payments.PaymentIntent? payment) =>
+        payment?.Payee is { OwnerType: Domain.Enums.FinancialAccountType.Personal } payee ? payee.OwnerId : null;
+
     public Task PublishAsync(
         PaymentFailedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
@@ -207,7 +235,12 @@ public sealed class FinancialIntegrationEventRelay
                 SubjectType = domainEvent.SubjectType?.ToString(),
                 SubjectId = domainEvent.SubjectId,
                 IssuedAt = domainEvent.IssuedAt,
-                PayeeUserId = domainEvent.PayeeUserId
+                PayeeUserId = domainEvent.PayeeUserId,
+                Purpose = domainEvent.Purpose.ToString(),
+                Description = domainEvent.Description,
+                IsGivenBackByPayee = domainEvent.PayeeUserId is not null
+                    && domainEvent.PayeeUserId == domainEvent.IssuedByUserId,
+                Exponent = domainEvent.Exponent
             },
             cancellationToken);
     }
@@ -544,6 +577,8 @@ public sealed class FinancialIntegrationEventRelay
     public Task PublishAsync(
         Domain.Payments.RefundRequest request,
         bool isDecision,
+        Domain.Payments.PaymentIntent? payment = null,
+        Domain.ValueObjects.Money? refunded = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -559,7 +594,10 @@ public sealed class FinancialIntegrationEventRelay
                     AmountMinorUnits = request.AmountMinorUnits,
                     Currency = request.Currency,
                     Reason = request.Reason.ToString(),
-                    RequestedAt = request.RequestedAt
+                    RequestedAt = request.RequestedAt,
+                    PayeeUserId = PayeeOf(payment),
+                    Description = PayeeOf(payment) is null ? null : payment!.Description,
+                    Exponent = PayeeOf(payment) is null ? null : request.Exponent
                 },
                 cancellationToken);
         }
@@ -574,7 +612,10 @@ public sealed class FinancialIntegrationEventRelay
                 AmountMinorUnits = request.AmountMinorUnits,
                 Currency = request.Currency,
                 DecisionNote = request.DecisionNote,
-                DecidedAt = request.DecidedAt ?? request.RequestedAt
+                DecidedAt = request.DecidedAt ?? request.RequestedAt,
+                Purpose = payment?.Purpose.ToString(),
+                RefundedMinorUnits = refunded?.MinorUnits,
+                Exponent = refunded?.Exponent
             },
             cancellationToken);
     }

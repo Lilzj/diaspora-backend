@@ -11,6 +11,12 @@ public sealed record TransactionResponse
 
     public required MoneyResponse Amount { get; init; }
 
+    /// <summary>
+    /// What it did to the caller's own wallets: <c>Credit</c> when money came in, <c>Debit</c> when it went out. Null when
+    /// it did neither, as for something that was paid for by card.
+    /// </summary>
+    public string? Direction { get; init; }
+
     public required string Description { get; init; }
 
     public required string Reason { get; init; }
@@ -18,6 +24,9 @@ public sealed record TransactionResponse
     public string? SubjectType { get; init; }
 
     public Guid? SubjectId { get; init; }
+
+    /// <summary>The payment that this was the taking of. Null for everything else.</summary>
+    public Guid? PaymentIntentId { get; init; }
 
     public string? CountryCode { get; init; }
 

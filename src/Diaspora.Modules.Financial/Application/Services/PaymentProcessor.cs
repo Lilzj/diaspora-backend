@@ -37,6 +37,9 @@ namespace Diaspora.Modules.Financial.Application.Services;
 /// </summary>
 public sealed class PaymentProcessor
 {
+    /// <summary>What the taking of a payment is called in the ledger, before the payment's own identifier.</summary>
+    internal const string CaptureReference = "capture:";
+
     private readonly IPaymentGatewayRegistry _gateways;
     private readonly ILedgerPostingService _ledger;
     private readonly FinancialIdentityService _identities;
@@ -584,6 +587,7 @@ public sealed class PaymentProcessor
         RefundReason reason,
         Guid? issuedByUserId,
         string? note,
+        Guid? refundId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(intent);
@@ -606,7 +610,7 @@ public sealed class PaymentProcessor
         }
 
         var record = intent.BeginRefund(
-            _guids.NewSequentialGuid(), amount, reason, _clock.UtcNow, issuedByUserId, note);
+            refundId ?? _guids.NewSequentialGuid(), amount, reason, _clock.UtcNow, issuedByUserId, note);
 
         _intents.Update(intent);
 
@@ -705,6 +709,25 @@ public sealed class PaymentProcessor
         _intents.Update(intent);
 
         return Result.Success(refund);
+    }
+
+    /// <summary>
+    /// How much of a sum can come back out of the wallet that a payment went into: as much as is left of the payment, and
+    /// as much as is left in there.
+    /// </summary>
+    public async Task<Money> ReturnableAsync(
+        PaymentIntent intent, Money wanted, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        ArgumentNullException.ThrowIfNull(wanted);
+
+        var wallet = await CounterpartyAsync(intent, intent.Currency, cancellationToken);
+        var there = wallet.IsSuccess ? Math.Max(0, wallet.Value.AvailableMinorUnits) : 0;
+
+        return Money.FromMinorUnits(
+            Math.Min(Math.Min(wanted.MinorUnits, intent.RefundableRemaining.MinorUnits), there),
+            intent.Currency,
+            intent.Exponent);
     }
 
     private static Money AmountOf(PaymentIntent intent, RefundRecord refund) =>
@@ -840,7 +863,7 @@ public sealed class PaymentProcessor
                 Legs = legs.Value,
                 Subject = intent.Subject,
                 InitiatedByUserId = intent.PayerUserId,
-                Reference = $"capture:{intent.Id.Value:N}",
+                Reference = $"{CaptureReference}{intent.Id.Value:N}",
                 CountryCode = intent.CountryCode
             },
             cancellationToken);
@@ -854,8 +877,8 @@ public sealed class PaymentProcessor
     /// A refund debits the counterparty the capture credited, so the payee is that wallet's owner
     /// when the wallet is a person's: the depositor, for a deposit. The platform's revenue wallet has
     /// no person behind it, and the answer is null. Resolved here, where the debit is decided, rather
-    /// than guessed later from the payer: the two are the same person today only because a deposit is
-    /// the one purpose that credits a member.
+    /// than guessed later from the payer: they are one person for a deposit and two for a direct
+    /// payment.
     /// </para>
     /// </summary>
     private async Task<Guid?> PayeeAsync(
@@ -903,7 +926,9 @@ public sealed class PaymentProcessor
         var posting = await _ledger.PostAsync(
             new LedgerPostingRequest
             {
-                TransactionType = TransactionType.Refund,
+                TransactionType = intent.Purpose == PaymentPurpose.DirectPayment
+                    ? TransactionType.DirectPaymentRefund
+                    : TransactionType.Refund,
                 Amount = amount,
                 Description = $"Refund: {intent.Description}",
                 Audit = AuditStamp.Create(
@@ -927,12 +952,25 @@ public sealed class PaymentProcessor
     /// A purchase credits the platform's revenue wallet. A deposit credits the primary wallet on the
     /// <em>intent's own account</em>, which was resolved from the payer when the intent was created.
     /// There is no path from a client field to a wallet identifier, which is why deposit is an enum
-    /// member rather than a destination.
+    /// member rather than a destination. A direct payment credits the primary wallet on the account
+    /// that was written on the intent when it was created.
     /// </para>
     /// </summary>
     private async Task<Result<Wallet>> CounterpartyAsync(
         PaymentIntent intent, string currency, CancellationToken cancellationToken)
     {
+        if (intent.Purpose == PaymentPurpose.DirectPayment)
+        {
+            var payeeWallet = intent.PayeeAccountId is { } payee
+                ? await _identities.PrimaryWalletAsync(payee, currency, cancellationToken)
+                : null;
+
+            return payeeWallet is null
+                ? Result.Failure<Wallet>(Error.Unexpected(
+                    FinancialErrorCodes.WalletNotFound, "Whoever this payment goes to has no wallet to receive it."))
+                : Result.Success(payeeWallet);
+        }
+
         if (intent.Purpose == PaymentPurpose.Deposit)
         {
             var payerWallet = await _identities.PrimaryWalletAsync(
@@ -956,11 +994,19 @@ public sealed class PaymentProcessor
             : Result.Success(revenue);
     }
 
-    private static TransactionType TransactionTypeFor(PaymentPurpose purpose) =>
-        purpose == PaymentPurpose.Deposit ? TransactionType.Deposit : TransactionType.Payment;
+    private static TransactionType TransactionTypeFor(PaymentPurpose purpose) => purpose switch
+    {
+        PaymentPurpose.Deposit => TransactionType.Deposit,
+        PaymentPurpose.DirectPayment => TransactionType.DirectPayment,
+        _ => TransactionType.Payment
+    };
 
-    private static LedgerEntryType EntryTypeFor(PaymentPurpose purpose) =>
-        purpose == PaymentPurpose.Deposit ? LedgerEntryType.Deposit : LedgerEntryType.Payment;
+    private static LedgerEntryType EntryTypeFor(PaymentPurpose purpose) => purpose switch
+    {
+        PaymentPurpose.Deposit => LedgerEntryType.Deposit,
+        PaymentPurpose.DirectPayment => LedgerEntryType.DirectPayment,
+        _ => LedgerEntryType.Payment
+    };
 
     /// <summary>
     /// The two legs every external movement has.

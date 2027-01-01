@@ -1,4 +1,5 @@
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Ledgers;
 using Diaspora.Modules.Financial.Domain.Transactions;
 using Diaspora.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -80,8 +81,13 @@ public sealed class FinancialTransactionRepository : IFinancialTransactionReposi
 
         if (query.UserId is { } userId)
         {
-            transactions = transactions.Where(
-                transaction => transaction.InitiatedByUserId == userId);
+            var wallets = query.WalletIds.ToList();
+
+            transactions = wallets.Count == 0
+                ? transactions.Where(transaction => transaction.InitiatedByUserId == userId)
+                : transactions.Where(transaction => transaction.InitiatedByUserId == userId
+                    || _dbContext.Set<LedgerEntry>().Any(entry =>
+                        entry.TransactionId == transaction.Id && wallets.Contains(entry.WalletId)));
         }
 
         if (query.TransactionType is { } transactionType)

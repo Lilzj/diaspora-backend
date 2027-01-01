@@ -11,5 +11,8 @@ public enum RefundReason
     /// <summary>A policy said so — a placement cancelled inside its refund window.</summary>
     PolicyRule = 5,
 
-    Goodwill = 6
+    Goodwill = 6,
+
+    /// <summary>Whoever was paid gave it back of their own accord.</summary>
+    GivenBack = 7
 }

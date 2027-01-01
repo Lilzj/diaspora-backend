@@ -27,6 +27,7 @@ public sealed class FinancialEndpointContributor : IEndpointContributor
 
         WalletEndpoints.Map(group);
         PaymentEndpoints.Map(group);
+        DirectPaymentEndpoints.Map(group);
         CatalogEndpoints.Map(group);
         SubscriptionEndpoints.Map(group);
         GivingEndpoints.Map(group);

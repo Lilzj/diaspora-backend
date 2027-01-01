@@ -32,6 +32,17 @@ public interface IRefundRequestRepository
     Task<IReadOnlyList<RefundRequest>> ListUnsettledForUserAsync(
         Guid userId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Requests for money that went to this member, which nobody has answered. Every one, unpaged, like
+    /// <see cref="ListUnsettledForUserAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<RefundRequest>> ListOpenAgainstAsync(
+        Guid payeeUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>The last request for each of these payments that has one.</summary>
+    Task<IReadOnlyDictionary<Guid, RefundRequest>> FindLatestAsync(
+        IReadOnlyCollection<PaymentIntentId> paymentIntentIds, CancellationToken cancellationToken = default);
+
     /// <summary>Everything waiting for somebody to answer, oldest first. The staff queue.</summary>
     Task<IReadOnlyList<RefundRequest>> ListByStatusAsync(
         RefundRequestStatus status, int take, CancellationToken cancellationToken = default);

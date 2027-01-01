@@ -66,6 +66,7 @@ public sealed class RefundIssuer
     /// Makes a new refund. Once it is made the caller saves, together with whatever else it decided.
     /// </summary>
     /// <param name="request">The member's request that this refund answers, if there is one.</param>
+    /// <param name="refundId">What the refund is called, for somebody who may ask for it twice.</param>
     public async Task<Result<RefundRecord>> IssueAsync(
         PaymentIntent intent,
         Money amount,
@@ -73,12 +74,13 @@ public sealed class RefundIssuer
         Guid? issuedByUserId,
         string? note,
         RefundRequest? request = null,
+        Guid? refundId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(intent);
 
         var begun = await _payments.BeginRefundAsync(
-            intent, amount, reason, issuedByUserId, note, cancellationToken);
+            intent, amount, reason, issuedByUserId, note, refundId, cancellationToken);
 
         if (begun.IsFailure)
         {

@@ -1,6 +1,7 @@
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -150,11 +151,70 @@ public sealed class PaymentIntentRepository : IPaymentIntentRepository
         DateTimeOffset capturedBefore, int take, CancellationToken cancellationToken = default) =>
         await Intents
             .Where(intent => intent.Status == PaymentIntentStatus.Captured
+                && intent.MethodKind != PaymentMethodKind.Wallet
                 && intent.CapturedAt != null
                 && intent.CapturedAt <= capturedBefore)
             .OrderBy(intent => intent.CapturedAt)
             .Take(Math.Max(1, take))
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<PaymentIntent>> ListReceivedAsync(
+        Guid payeeUserId,
+        DateTimeOffset? before,
+        IReadOnlyList<Guid> excludeIds,
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        var intents = Intents.Where(intent => intent.PayeeOwnerId == payeeUserId
+            && intent.PayeeOwnerType == FinancialAccountType.Personal);
+
+        if (before is { } boundary)
+        {
+            intents = intents.Where(intent => intent.CreatedAt <= boundary);
+        }
+
+        if (excludeIds is { Count: > 0 })
+        {
+            var excluded = excludeIds.Select(PaymentIntentId.From).ToList();
+
+            intents = intents.Where(intent => !excluded.Contains(intent.Id));
+        }
+
+        return await intents
+            .OrderByDescending(intent => intent.CreatedAt)
+            .Take(Math.Clamp(take, 1, Domain.Policies.FinancialLimits.MaxLedgerPageSize))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<PaymentIntent?> FindStandingDirectPaymentAsync(
+        Guid payerUserId,
+        SubjectReference subject,
+        DateTimeOffset? since,
+        CancellationToken cancellationToken = default) =>
+        await StandingDirectPayments(Intents, subject, since)
+            .Where(intent => intent.PayerUserId == payerUserId)
+            .OrderByDescending(intent => intent.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<int> CountStandingDirectPaymentsAsync(
+        SubjectReference subject, DateTimeOffset? since, CancellationToken cancellationToken = default) =>
+        await StandingDirectPayments(_dbContext.Set<PaymentIntent>(), subject, since)
+            .CountAsync(cancellationToken);
+
+    private static IQueryable<PaymentIntent> StandingDirectPayments(
+        IQueryable<PaymentIntent> intents, SubjectReference subject, DateTimeOffset? since)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+
+        var (type, id) = (subject.SubjectType, subject.SubjectId);
+
+        var standing = intents.Where(intent => intent.Purpose == PaymentPurpose.DirectPayment
+            && intent.SubjectType == type
+            && intent.SubjectId == id
+            && (intent.Status == PaymentIntentStatus.Captured || intent.Status == PaymentIntentStatus.Settled));
+
+        return since is { } from ? standing.Where(intent => intent.CreatedAt >= from) : standing;
+    }
 
     public async Task<IReadOnlyList<PaymentIntent>> ListExpiredAsync(
         DateTimeOffset asOf, int take, CancellationToken cancellationToken = default) =>

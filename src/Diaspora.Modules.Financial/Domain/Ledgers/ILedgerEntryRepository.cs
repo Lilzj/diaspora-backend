@@ -30,6 +30,12 @@ public interface ILedgerEntryRepository
     Task<IReadOnlyList<LedgerEntry>> ListByTransactionAsync(
         TransactionId transactionId, CancellationToken cancellationToken = default);
 
+    /// <summary>What some transactions did to some wallets.</summary>
+    Task<IReadOnlyList<LedgerEntry>> ListByTransactionsAsync(
+        IReadOnlyCollection<TransactionId> transactionIds,
+        IReadOnlyCollection<WalletId> walletIds,
+        CancellationToken cancellationToken = default);
+
     Task<long> CountForWalletAsync(
         WalletId walletId, CancellationToken cancellationToken = default);
 

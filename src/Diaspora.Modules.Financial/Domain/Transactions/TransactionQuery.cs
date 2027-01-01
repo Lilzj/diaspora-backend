@@ -8,6 +8,12 @@ public sealed record TransactionQuery
     /// <summary>Whose history. Null on a staff query across everybody.</summary>
     public Guid? UserId { get; init; }
 
+    /// <summary>
+    /// Their wallets. With these, what came into one of them belongs to the history as well, whoever started it: without,
+    /// a member who was paid had a balance that nothing in their history explained (1 Jan 2027).
+    /// </summary>
+    public IReadOnlyList<Identifiers.WalletId> WalletIds { get; init; } = [];
+
     public TransactionType? TransactionType { get; init; }
 
     public TransactionStatus? Status { get; init; }
