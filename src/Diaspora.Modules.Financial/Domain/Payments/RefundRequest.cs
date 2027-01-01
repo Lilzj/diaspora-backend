@@ -16,9 +16,9 @@ namespace Diaspora.Modules.Financial.Domain.Payments;
 /// member states a case, a staff member answers, and only an approval reaches the money.
 /// </para>
 /// <para>
-/// <b>An approval does not move money either.</b> The refund itself is a separate, later fact, because
-/// a provider can still refuse a refund the platform has agreed to — and a member told "approved" who
-/// never sees the money needs the platform to know which of those two things it is missing.
+/// <b>It is approved once the money is on its way.</b> The provider is asked first, because it can still refuse a
+/// refund the platform has agreed to. Until it has answered, <see cref="RefundId"/> names the refund it was asked
+/// for, and the request can be neither turned down nor withdrawn: the money may have left.
 /// </para>
 /// <para>
 /// <b>One open request per payment.</b> Enforced by a filtered unique index rather than by a
@@ -93,7 +93,7 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
 
     public DateTimeOffset? DecidedAt { get; private set; }
 
-    /// <summary>The refund that resulted, once one was actually issued.</summary>
+    /// <summary>The refund that a provider was asked for because of this request. See the class summary.</summary>
     public Guid? RefundId { get; private set; }
 
     /// <summary>
@@ -151,7 +151,7 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
             requestedAt);
     }
 
-    /// <summary>A staff member agreed. Money has still not moved.</summary>
+    /// <summary>A staff member agreed, and the provider has made the refund.</summary>
     public void Approve(Guid decidedByUserId, string? decisionNote, DateTimeOffset now)
     {
         Require(RefundRequestStatus.Requested);
@@ -163,6 +163,7 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
     public void Reject(Guid decidedByUserId, string? decisionNote, DateTimeOffset now)
     {
         Require(RefundRequestStatus.Requested);
+        RequireNoRefund();
 
         Status = RefundRequestStatus.Rejected;
         Settle(decidedByUserId, decisionNote, now);
@@ -172,6 +173,7 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
     public void Withdraw(DateTimeOffset now)
     {
         Require(RefundRequestStatus.Requested);
+        RequireNoRefund();
 
         Status = RefundRequestStatus.Withdrawn;
         Settle(decidedByUserId: null, decisionNote: null, now);
@@ -204,10 +206,22 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
     /// <summary>Whether this person turned the request down before an appeal reopened it.</summary>
     public bool WasRefusedBy(Guid userId) => PreviousDecidedByUserId == userId;
 
-    /// <summary>Records which refund an approval eventually produced.</summary>
+    /// <summary>Records which refund a provider is about to be asked for because of this request.</summary>
     public void AttachRefund(Guid refundId, DateTimeOffset now)
     {
+        Require(RefundRequestStatus.Requested);
+
         RefundId = refundId;
+        Revision++;
+        ModifiedAt = now;
+    }
+
+    /// <summary>The provider refused, so the request is as open as it was before anybody asked.</summary>
+    public void DetachRefund(DateTimeOffset now)
+    {
+        Require(RefundRequestStatus.Requested);
+
+        RefundId = null;
         Revision++;
         ModifiedAt = now;
     }
@@ -231,6 +245,16 @@ public sealed class RefundRequest : AggregateRoot<RefundRequestId>, IAuditableEn
             throw new DomainException(
                 $"A refund request in '{Status}' has already been answered.",
                 FinancialErrorCodes.RefundRequestNotDecidable);
+        }
+    }
+
+    private void RequireNoRefund()
+    {
+        if (RefundId is not null)
+        {
+            throw new DomainException(
+                "The provider has been asked for this refund, so the request can only be approved now.",
+                FinancialErrorCodes.RefundUnderWay);
         }
     }
 

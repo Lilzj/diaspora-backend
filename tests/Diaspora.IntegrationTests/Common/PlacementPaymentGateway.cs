@@ -30,6 +30,9 @@ public sealed class PlacementPaymentGateway : IPaymentGateway
 {
     private readonly SimulatedPaymentGateway _simulated = new(NullLogger<SimulatedPaymentGateway>.Instance);
     private readonly ConcurrentDictionary<Guid, MoneyAtProvider> _money = new();
+    private readonly ConcurrentQueue<PaymentGatewayRequest> _captures = new();
+    private readonly ConcurrentQueue<PaymentGatewayRequest> _refunds = new();
+    private readonly ConcurrentDictionary<Guid, ConcurrentQueue<Func<Task<PaymentGatewayResult>>>> _answers = new();
 
     public string Provider => _simulated.Provider;
 
@@ -42,19 +45,41 @@ public sealed class PlacementPaymentGateway : IPaymentGateway
     /// <summary>For every payment that a test says nothing about, the provider holds the money.</summary>
     public void Has(Guid payment, MoneyAtProvider money) => _money[payment] = money;
 
+    /// <summary>What it was asked to take for a payment, in the order it was asked.</summary>
+    public IReadOnlyList<PaymentGatewayRequest> CapturesOf(Guid payment) =>
+        [.. _captures.Where(request => request.PaymentIntentId == payment)];
+
+    /// <summary>What it was asked to give back of a payment, in the order it was asked.</summary>
+    public IReadOnlyList<PaymentGatewayRequest> RefundsOf(Guid payment) =>
+        [.. _refunds.Where(request => request.PaymentIntentId == payment)];
+
+    /// <summary>
+    /// What it does the next time it is asked for some of a payment back. It gives the money back, and says so, for
+    /// every one that a test says nothing about.
+    /// </summary>
+    public void AnswersNextRefund(Guid payment, Func<Task<PaymentGatewayResult>> answer) =>
+        _answers.GetOrAdd(payment, _ => new()).Enqueue(answer);
+
+    public void AnswersNextRefund(Guid payment, PaymentGatewayResult answer) =>
+        AnswersNextRefund(payment, () => Task.FromResult(answer));
+
     public Task<PaymentGatewayResult> AuthorizeAsync(
         PaymentGatewayRequest request, CancellationToken cancellationToken = default) =>
         _simulated.AuthorizeAsync(request, cancellationToken);
 
     /// <summary>One that has taken the money says so again, and does not take it twice.</summary>
     public Task<PaymentGatewayResult> CaptureAsync(
-        PaymentGatewayRequest request, CancellationToken cancellationToken = default) =>
-        MoneyFor(request) switch
+        PaymentGatewayRequest request, CancellationToken cancellationToken = default)
+    {
+        _captures.Enqueue(request);
+
+        return MoneyFor(request) switch
         {
             MoneyAtProvider.Lapsed => Refused(),
             MoneyAtProvider.Unknown => Silent(),
             _ => _simulated.CaptureAsync(request, cancellationToken)
         };
+    }
 
     public Task<PaymentGatewayResult> CancelAsync(
         PaymentGatewayRequest request, CancellationToken cancellationToken = default) =>
@@ -66,8 +91,16 @@ public sealed class PlacementPaymentGateway : IPaymentGateway
         };
 
     public Task<PaymentGatewayResult> RefundAsync(
-        PaymentGatewayRequest request, CancellationToken cancellationToken = default) =>
-        _simulated.RefundAsync(request, cancellationToken);
+        PaymentGatewayRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        _refunds.Enqueue(request);
+
+        return _answers.TryGetValue(request.PaymentIntentId, out var answers) && answers.TryDequeue(out var answer)
+            ? answer()
+            : _simulated.RefundAsync(request, cancellationToken);
+    }
 
     private MoneyAtProvider MoneyFor(PaymentGatewayRequest request)
     {

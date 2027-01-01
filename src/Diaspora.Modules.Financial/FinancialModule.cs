@@ -235,6 +235,9 @@ public sealed class FinancialModule : IPlatformModule
         // Drives a payment through a gateway and writes what happened into the ledger.
         services.AddScoped<PaymentProcessor>();
 
+        // Gives money back, once per refund: written down, then asked for, then booked.
+        services.AddScoped<RefundIssuer>();
+
         // The single translation point where a domain fact becomes a published contract.
         services.AddScoped<FinancialIntegrationEventRelay>();
 

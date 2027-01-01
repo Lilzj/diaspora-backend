@@ -19,8 +19,8 @@ namespace Diaspora.Modules.Financial.Application.Payments;
 /// <summary>
 /// Raises, withdraws, lists and decides member refund requests.
 /// <para>
-/// <b>Nothing here moves money except the approval branch, and that branch calls the same processor
-/// the staff refund route already used.</b> There is one refund path on this platform; this adds a
+/// <b>Nothing here moves money except the approval branch, and that branch calls the same service
+/// the staff refund route uses.</b> There is one refund path on this platform; this adds a
 /// way to ask for one, not a second way to perform one.
 /// </para>
 /// <para>
@@ -43,7 +43,7 @@ public sealed class RefundRequestHandlers
 
     private readonly IRefundRequestRepository _requests;
     private readonly IPaymentIntentRepository _intents;
-    private readonly PaymentProcessor _processor;
+    private readonly RefundIssuer _refunds;
     private readonly FinancialAuthorizationService _authorization;
     private readonly FinancialIntegrationEventRelay _relay;
     private readonly CurrencyCatalog _currencies;
@@ -55,7 +55,7 @@ public sealed class RefundRequestHandlers
     public RefundRequestHandlers(
         IRefundRequestRepository requests,
         IPaymentIntentRepository intents,
-        PaymentProcessor processor,
+        RefundIssuer refunds,
         FinancialAuthorizationService authorization,
         FinancialIntegrationEventRelay relay,
         CurrencyCatalog currencies,
@@ -68,7 +68,7 @@ public sealed class RefundRequestHandlers
 
         _requests = requests;
         _intents = intents;
-        _processor = processor;
+        _refunds = refunds;
         _authorization = authorization;
         _relay = relay;
         _currencies = currencies;
@@ -214,9 +214,13 @@ public sealed class RefundRequestHandlers
     /// <summary>
     /// Answers a request, and issues the refund when the answer is yes.
     /// <para>
-    /// The refund goes through the same processor as the staff route, which calls the gateway and
-    /// posts the reverse legs. A provider that refuses fails the whole command — the request stays
-    /// open, which is the right state, because nobody has actually been refunded.
+    /// The refund goes through the same service as the staff route, which asks the provider and
+    /// posts the reverse legs. A provider that refuses, or does not answer, leaves the request
+    /// open, which is the right state, because nobody is known to have been refunded.
+    /// </para>
+    /// <para>
+    /// The notice is staged before the save, so that both are written together: there is no transaction around this
+    /// command that would save it afterwards.
     /// </para>
     /// </summary>
     public async Task<Result<RefundRequestResponse>> Handle(
@@ -277,10 +281,18 @@ public sealed class RefundRequestHandlers
 
             _requests.Update(request);
 
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
             await _relay.PublishAsync(request, isDecision: true, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return Result.Success(FinancialMapperExtensions.ToResponse(request, symbol));
+        }
+
+        // Asked before the provider is, because it does as it is told.
+        if (request.Status != RefundRequestStatus.Requested)
+        {
+            return Result.Failure<RefundRequestResponse>(Error.Conflict(
+                FinancialErrorCodes.RefundRequestNotDecidable,
+                $"A refund request in '{request.Status}' has already been answered."));
         }
 
         var intent = await _intents.FindAsync(request.PaymentIntentId, cancellationToken);
@@ -294,6 +306,13 @@ public sealed class RefundRequestHandlers
 
         try
         {
+            var refunded = await RefundAsync(intent, request, caller.Value, command.DecisionNote, cancellationToken);
+
+            if (refunded.IsFailure)
+            {
+                return Result.Failure<RefundRequestResponse>(refunded.Error);
+            }
+
             request.Approve(caller.Value, command.DecisionNote, _clock.UtcNow);
         }
         catch (DomainException exception)
@@ -302,40 +321,34 @@ public sealed class RefundRequestHandlers
                 Error.Conflict(exception.Code, exception.Message));
         }
 
-        Result<PaymentIntent> refunded;
-
-        try
-        {
-            refunded = await _processor.RefundAsync(
-                intent,
-                request.Amount,
-                request.Reason,
-                caller.Value,
-                command.DecisionNote,
-                cancellationToken);
-        }
-        catch (DomainException exception)
-        {
-            return Result.Failure<RefundRequestResponse>(
-                Error.Conflict(exception.Code, exception.Message));
-        }
-
-        if (refunded.IsFailure)
-        {
-            return Result.Failure<RefundRequestResponse>(refunded.Error);
-        }
-
-        if (refunded.Value.Refunds.Count > 0)
-        {
-            request.AttachRefund(refunded.Value.Refunds[^1].RefundId, _clock.UtcNow);
-        }
-
         _requests.Update(request);
 
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
         await _relay.PublishAsync(request, isDecision: true, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(FinancialMapperExtensions.ToResponse(request, symbol));
+    }
+
+    /// <summary>
+    /// The refund that a request is about. One that somebody asked the provider for before is asked for again, and
+    /// one that the provider has told of meanwhile is made already.
+    /// </summary>
+    private async Task<Result<RefundRecord>> RefundAsync(
+        PaymentIntent intent,
+        RefundRequest request,
+        Guid approvedBy,
+        string? note,
+        CancellationToken cancellationToken)
+    {
+        var asked = intent.Refunds.FirstOrDefault(refund => refund.RefundId == request.RefundId);
+
+        return asked?.Status switch
+        {
+            RefundStatus.Succeeded => Result.Success(asked),
+            RefundStatus.Pending => await _refunds.AskAgainAsync(intent, asked, cancellationToken),
+            _ => await _refunds.IssueAsync(
+                intent, request.Amount, request.Reason, approvedBy, note, request, cancellationToken)
+        };
     }
 }
 

@@ -23,6 +23,7 @@ using Diaspora.Modules.Media.Extensibility.Storage;
 using Diaspora.Modules.Media.Options;
 using Diaspora.Modules.Trust.Application.Moderation;
 using Diaspora.Modules.Trust.Domain;
+using Diaspora.Modules.Trust.Extensibility.Handlers;
 using Diaspora.Modules.Trust.Infrastructure.Hosting;
 using Diaspora.Modules.Trust.Infrastructure.Privacy;
 using Diaspora.Modules.Trust.Persistence;
@@ -820,6 +821,11 @@ public sealed class TrustPrivacyTests : TrustOutcomeTestBase
             UpheldAt = now
         });
         await Factory.DrainOutboxAsync();
+
+        // A badge that a rule gave, which names the rule. Nobody who joins after 2026 gets this one.
+        await Factory.ChangeAsync(async db => (await db.Set<TrustProfile>().Include(row => row.Badges)
+            .SingleAsync(row => row.UserId == UserId.From(member.Id)))
+            .AwardBadge(BadgeType.EarlyMember, null, nameof(EarlyMemberBadgeRule), now));
 
         var download = (await Factory.ExportModuleAsync(Module, member.Id)).AllValues();
         var before = await WordsAsync(member.Id);

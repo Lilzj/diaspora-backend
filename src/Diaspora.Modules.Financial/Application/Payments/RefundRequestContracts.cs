@@ -45,13 +45,16 @@ public sealed record GetMyRefundRequestsQuery : IQuery<IReadOnlyList<RefundReque
 /// <summary>
 /// Answers a member's refund request. Staff.
 /// <para>
-/// <b>An approval issues the refund in the same unit of work.</b> Approving without refunding would
-/// leave a member told "approved" with no money and nothing scheduled to fix it; the two are one
-/// change or neither happens.
+/// <b>An approval is saved together with the refund it is about.</b> Approving without refunding would
+/// leave a member told "approved" with no money and nothing scheduled to fix it. So the provider is asked first,
+/// and the request stays open until it has answered.
+/// </para>
+/// <para>
+/// <b>Not one transaction, on purpose.</b> That the provider is being asked is saved before it is, and that must stay
+/// when no answer comes. Approving again asks for the same refund. See <c>RefundIssuer</c>.
 /// </para>
 /// </summary>
 [RequirePermission(FinancialPermissions.PaymentsManageAny)]
-[Transactional(Reason = "An approval and the refund it produces are one change or neither.")]
 [Auditable(Action = "financial.refund_request.decide")]
 public sealed record DecideRefundRequestCommand : ICommand<RefundRequestResponse>
 {
