@@ -365,7 +365,7 @@ public sealed class CreatePollCommandHandler
         // attribute already checked, and nothing more: there is no body to hold a role in.
         if (command.Request.OrganizationId is { } organizationId)
         {
-            var permitted = await _access.RequireCapabilityAsync(
+            var permitted = await _access.RequireCapabilityForNewAsync(
                 organizationId, OrganizationCapability.ManagePolls, cancellationToken);
 
             if (permitted.IsFailure)
@@ -532,7 +532,8 @@ public sealed class ActOnPollCommandHandler
             return Result.Failure<CommunityPollResponse>(CommunityProgrammeErrors.PollNotFound);
         }
 
-        var permitted = await RequireManageAsync(poll, cancellationToken);
+        var permitted = await RequireManageAsync(
+            poll, opens: command.Action.Equals("publish", StringComparison.OrdinalIgnoreCase), cancellationToken);
 
         if (permitted.IsFailure)
         {
@@ -572,18 +573,22 @@ public sealed class ActOnPollCommandHandler
     /// <summary>
     /// Whether the caller may run this poll.
     /// <para>
-    /// An organization poll asks the capability. A poll with no organization is the creator's own,
+    /// An organization poll asks the capability, and to open one the organization has to be open too. A
+    /// poll with no organization is the creator's own,
     /// and only they may move it — the platform permission on the command says they may run polls
     /// somewhere, and this says which ones.
     /// </para>
     /// </summary>
     private async Task<Result> RequireManageAsync(
-        CommunityPoll poll, CancellationToken cancellationToken)
+        CommunityPoll poll, bool opens, CancellationToken cancellationToken)
     {
         if (poll.OrganizationId is { } organizationId)
         {
-            return await _access.RequireCapabilityAsync(
-                organizationId, OrganizationCapability.ManagePolls, cancellationToken);
+            return opens
+                ? await _access.RequireCapabilityForNewAsync(
+                    organizationId, OrganizationCapability.ManagePolls, cancellationToken)
+                : await _access.RequireCapabilityAsync(
+                    organizationId, OrganizationCapability.ManagePolls, cancellationToken);
         }
 
         return poll.CreatedByUserId == _access.CallerId

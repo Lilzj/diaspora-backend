@@ -46,6 +46,9 @@ public static class CommunityLifeErrorCodes
     public const string OrganizationNotPublishable = Prefix + ".organization.not-publishable";
     public const string OrganizationNotArchived = Prefix + ".organization.not-archived";
     public const string OrganizationArchivedImmutable = Prefix + ".organization.archived-immutable";
+    public const string OrganizationUnsettled = Prefix + ".organization.unsettled";
+    public const string OrganizationNotPublished = Prefix + ".organization.not-published";
+    public const string OrganizationArchived = Prefix + ".organization.archived";
     public const string OrganizationSuspended = Prefix + ".organization.suspended";
 
     /// <summary>21 Oct 2026. The host may not post an event into the community they named.</summary>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -22,12 +23,17 @@ namespace Diaspora.IntegrationTests.Modules;
 /// organization begins as a draft. The list did not say so, and a form that offered all of them learned it from
 /// the refusal, after everything had been filled in.
 /// </para>
+/// <para>
+/// A suspended or archived one takes nothing else that is new either (1 Jan 2027): no poll, no volunteer opportunity,
+/// no announcement and no fundraiser. What it already has can still be ended.
+/// </para>
 /// </summary>
 [Collection(CommunityCollection.Name)]
 public sealed class MyOrganizationsEventsTests : PooledIdentityTestBase
 {
     private const string Mine = "/api/v1/communities/organizations/me";
     private const string CommunityLife = "/api/v1/community-life";
+    private const string Communities = "/api/v1/communities";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -93,7 +99,217 @@ public sealed class MyOrganizationsEventsTests : PooledIdentityTestBase
         theirs.Capabilities.CanManageEvents.Should().BeFalse("that is why they are not told");
     }
 
+    /// <summary>The refusal names the state it is really in. All of them used to read that it was suspended.</summary>
+    [Theory]
+    [InlineData("draft", "community-life.organization.not-published")]
+    [InlineData("waiting for review", "community-life.organization.not-published")]
+    [InlineData("hidden by a moderator", "community-life.organization.suspended")]
+    [InlineData("archived", "community-life.organization.archived")]
+    public async Task An_event_is_refused_for_what_it_is(string state, string code)
+    {
+        var owner = await PersonAsync();
+        var stranger = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, state);
+
+        foreach (var make in new[] { MakeSeriesAsync, MakeEventAsync })
+        {
+            (await CodeAsync(await make(owner, organizationId))).Should().Be(code);
+            (await CodeAsync(await make(stranger, organizationId))).Should().Be(
+                "community-life.organization.not-member", "why is for the people who run it");
+        }
+    }
+
+    /// <summary>Everything that is new, for every state an organization can be in. A draft is being put together.</summary>
+    [Theory]
+    [InlineData("draft", null)]
+    [InlineData("published", null)]
+    [InlineData("hidden by a moderator", "suspended")]
+    [InlineData("suspended", "suspended")]
+    [InlineData("archived", "archived")]
+    public async Task Nothing_new_is_made_for_one_that_is_away(string state, string? blockedBy)
+    {
+        var owner = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, state);
+
+        foreach (var (what, make) in Things)
+        {
+            var made = await make(owner, organizationId);
+
+            if (blockedBy is null)
+            {
+                made.IsSuccessStatusCode.Should().BeTrue("{0}: {1}", what, await made.Content.ReadAsStringAsync());
+                continue;
+            }
+
+            made.StatusCode.Should().Be(HttpStatusCode.Conflict, "{0}", what);
+            (await CodeAsync(made)).Should().Be(
+                what == "a fundraiser"
+                    ? "financial.campaign.organization_closed"
+                    : $"communities.organization.{blockedBy}",
+                "{0}", what);
+        }
+    }
+
+    /// <summary>What was drafted before it went away is not published while it is, and what runs can be ended.</summary>
+    [Fact]
+    public async Task What_it_has_can_be_ended_and_not_started()
+    {
+        var owner = await PersonAsync();
+        var organizationId = await OrganizationAsync(owner, "published");
+        var (poll, openPoll) = (await PollAsync(publish: false), await PollAsync(publish: true));
+        var (shift, openShift) = (await OpportunityAsync(publish: false), await OpportunityAsync(publish: true));
+        var (fundraiser, openFundraiser) = (await IdAsync("campaignId", MakeFundraiserAsync), await IdAsync("campaignId", MakeFundraiserAsync));
+        var waiting = await IdAsync("campaignId", MakeFundraiserAsync);
+        await DoneAsync($"campaigns/{openFundraiser}/submit");
+        await DoneAsync($"campaigns/{openFundraiser}/publish");
+        await DoneAsync($"campaigns/{waiting}/submit");
+
+        (await owner.PostAsJsonAsync($"{CommunityLife}/organizations/{organizationId}/archive", new { }))
+            .EnsureSuccessStatusCode();
+
+        await RefusedAsync($"polls/{poll}/publish");
+        await RefusedAsync($"volunteer/opportunities/{shift}/publish");
+        await RefusedAsync($"campaigns/{fundraiser}/submit");
+        await RefusedAsync($"campaigns/{waiting}/publish");
+
+        await DoneAsync($"polls/{openPoll}/close");
+        await DoneAsync($"polls/{openPoll}/publish-results");
+        await DoneAsync($"polls/{poll}/cancel");
+        await DoneAsync($"volunteer/opportunities/{openShift}/close");
+        await DoneAsync($"volunteer/opportunities/{shift}/cancel");
+        await DoneAsync($"campaigns/{openFundraiser}/pause");
+        await RefusedAsync($"campaigns/{openFundraiser}/resume");
+        await DoneAsync($"campaigns/{openFundraiser}/close");
+        await DoneAsync($"campaigns/{fundraiser}/cancel");
+
+        (await owner.PostAsJsonAsync($"{CommunityLife}/organizations/{organizationId}/restore", new { }))
+            .EnsureSuccessStatusCode();
+
+        (await MakePollAsync(owner, organizationId)).IsSuccessStatusCode.Should().BeTrue("it is back");
+
+        Task<Guid> PollAsync(bool publish) =>
+            IdAsync("pollId", (person, id) => MakePollAsync(person, id, publish));
+        Task<Guid> OpportunityAsync(bool publish) =>
+            IdAsync("opportunityId", (person, id) => MakeOpportunityAsync(person, id, publish));
+        async Task<Guid> IdAsync(string name, Func<HttpClient, Guid, Task<HttpResponseMessage>> make) =>
+            (await ReadDataAsync<JsonElement>(await make(owner, organizationId))).GetProperty(name).GetGuid();
+        async Task DoneAsync(string path)
+        {
+            var done = await owner.PostAsJsonAsync($"{Communities}/{path}", new { });
+            done.IsSuccessStatusCode.Should().BeTrue("{0}: {1}", path, await done.Content.ReadAsStringAsync());
+        }
+        async Task RefusedAsync(string path) =>
+            (await owner.PostAsJsonAsync($"{Communities}/{path}", new { })).StatusCode
+            .Should().Be(HttpStatusCode.Conflict, path);
+    }
+
+    /// <summary>Somebody who may not make a poll hears that, and not what became of the organization.</summary>
+    [Fact]
+    public async Task Whoever_may_make_none_of_it_hears_only_that()
+    {
+        var owner = await PersonAsync();
+        var moderator = await PersonAsync();
+        var member = await PersonAsync();
+
+        var organizationId = await OrganizationAsync(owner, "published");
+        await GiveRoleAsync(owner, organizationId, await JoinAsync(moderator, organizationId), "Moderator");
+        await JoinAsync(member, organizationId);
+        (await owner.PostAsJsonAsync($"{CommunityLife}/organizations/{organizationId}/archive", new { }))
+            .EnsureSuccessStatusCode();
+
+        (await MakePollAsync(member, organizationId)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // A moderator makes polls and no events, and learns beforehand why there can be none.
+        (await MakePollAsync(moderator, organizationId)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await RowAsync(moderator, organizationId)).EventsBlockedBy.Should().Be("Archived");
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────
+
+    private static readonly (string What, Func<HttpClient, Guid, Task<HttpResponseMessage>> Make)[] Things =
+    [
+        ("a poll", (person, id) => MakePollAsync(person, id)),
+        ("a volunteer opportunity", (person, id) => MakeOpportunityAsync(person, id)),
+        ("an announcement", MakeAnnouncementAsync),
+        ("a fundraiser", MakeFundraiserAsync)
+    ];
+
+    private static Task<HttpResponseMessage> MakePollAsync(HttpClient person, Guid organizationId, bool publish = true) =>
+        person.PostAsJsonAsync($"{Communities}/polls", new
+        {
+            question = "Should we move the meeting?",
+            votingType = "SingleChoice",
+            audience = "OrganizationMembers",
+            organizationId,
+            options = new[] { new { label = "Yes" }, new { label = "No" } },
+            showResultsBeforeClose = true,
+            publish
+        });
+
+    private static Task<HttpResponseMessage> MakeOpportunityAsync(
+        HttpClient person, Guid organizationId, bool publish = true) =>
+        person.PostAsJsonAsync($"{Communities}/volunteer/opportunities", new
+        {
+            organizationId,
+            title = "Foodbank stewards",
+            description = "Help us run the foodbank.",
+            cause = "Food poverty",
+            countryCode = "GB",
+            cityName = "London",
+            startsAt = DateTimeOffset.UtcNow.AddDays(14),
+            endsAt = DateTimeOffset.UtcNow.AddDays(14).AddHours(4),
+            publish
+        });
+
+    private static Task<HttpResponseMessage> MakeAnnouncementAsync(HttpClient person, Guid organizationId) =>
+        person.PostAsJsonAsync($"{Communities}/announcements", new
+        {
+            scope = "Organization",
+            scopeId = organizationId,
+            title = "Annual general meeting",
+            body = "Saturday, in the hall."
+        });
+
+    private static Task<HttpResponseMessage> MakeFundraiserAsync(HttpClient person, Guid organizationId) =>
+        person.PostAsJsonAsync($"{Communities}/campaigns", new
+        {
+            title = "A roof before the rains",
+            summary = "The storm took it.",
+            story = "The whole story, at length.",
+            category = "Emergency",
+            targetAmount = 100m,
+            currency = "GBP",
+            deadline = DateTimeOffset.UtcNow.AddDays(90),
+            beneficiaryType = "Member",
+            beneficiaryName = "Kofi Boateng",
+            organizationId,
+            countryCode = "GB",
+            acceptedTerms = true
+        });
+
+    private static Task<HttpResponseMessage> MakeEventAsync(HttpClient person, Guid organizationId) =>
+        person.PostAsJsonAsync($"{CommunityLife}/events", new
+        {
+            title = $"Gathering {Guid.NewGuid():N}",
+            summary = "A gathering for the list of organizations.",
+            categoryKey = "community-meeting",
+            organizationId,
+            startsAt = DateTimeOffset.UtcNow.AddDays(14),
+            endsAt = DateTimeOffset.UtcNow.AddDays(14).AddHours(3),
+            countryCode = "GB",
+            cityName = "London",
+            venue = new { name = "Community Hall", addressLine1 = "1 High Street" }
+        });
+
+    private static async Task<string?> CodeAsync(HttpResponseMessage refused)
+    {
+        var body = await refused.Content.ReadAsStringAsync();
+        refused.IsSuccessStatusCode.Should().BeFalse(body);
+
+        using var document = JsonDocument.Parse(body);
+
+        return document.RootElement.GetProperty("code").GetString();
+    }
 
     private async Task<HttpClient> PersonAsync()
     {

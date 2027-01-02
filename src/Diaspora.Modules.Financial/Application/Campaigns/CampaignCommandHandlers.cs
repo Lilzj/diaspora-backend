@@ -192,6 +192,7 @@ public sealed class UpdateCampaignCommandHandler
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
     private readonly CampaignAccessService _access;
+    private readonly RestingFundraisers _resting;
     private readonly FundraiserPictureClaimer _pictures;
     private readonly CurrencyCatalog _currencies;
     private readonly IClock _clock;
@@ -201,6 +202,7 @@ public sealed class UpdateCampaignCommandHandler
         ICampaignRepository campaigns,
         IDonationCauseRepository causes,
         CampaignAccessService access,
+        RestingFundraisers resting,
         FundraiserPictureClaimer pictures,
         CurrencyCatalog currencies,
         IClock clock,
@@ -209,6 +211,7 @@ public sealed class UpdateCampaignCommandHandler
         _campaigns = campaigns;
         _causes = causes;
         _access = access;
+        _resting = resting;
         _pictures = pictures;
         _currencies = currencies;
         _clock = clock;
@@ -303,8 +306,10 @@ public sealed class UpdateCampaignCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(CampaignMapper.ToResponse(
-            campaign, cause, true, now, facts.Symbol, _access.CanDecideReview()));
+        var response = CampaignMapper.ToResponse(
+            campaign, cause, true, now, facts.Symbol, _access.CanDecideReview());
+
+        return Result.Success(await _resting.ShowAsync(campaign, response, cancellationToken));
     }
 
     private static IReadOnlyList<ContributionKind>? ParseKinds(IReadOnlyList<string>? kinds) =>
@@ -352,6 +357,7 @@ public sealed class TransitionCampaignCommandHandler
     private readonly ICampaignRepository _campaigns;
     private readonly IDonationCauseRepository _causes;
     private readonly CampaignAccessService _access;
+    private readonly RestingFundraisers _resting;
     private readonly CurrencyCatalog _currencies;
     private readonly IGuidGenerator _guids;
     private readonly IClock _clock;
@@ -361,6 +367,7 @@ public sealed class TransitionCampaignCommandHandler
         ICampaignRepository campaigns,
         IDonationCauseRepository causes,
         CampaignAccessService access,
+        RestingFundraisers resting,
         CurrencyCatalog currencies,
         IGuidGenerator guids,
         IClock clock,
@@ -369,6 +376,7 @@ public sealed class TransitionCampaignCommandHandler
         _campaigns = campaigns;
         _causes = causes;
         _access = access;
+        _resting = resting;
         _currencies = currencies;
         _guids = guids;
         _clock = clock;
@@ -437,6 +445,16 @@ public sealed class TransitionCampaignCommandHandler
                     : "A campaign is suspended by Diaspora's moderators, not by its organiser."));
         }
 
+        if (target is CampaignStatus.PendingReview or CampaignStatus.Published or CampaignStatus.Active)
+        {
+            var open = await _access.RequireOpenAsync(campaign.OrganizationId, cancellationToken);
+
+            if (open.IsFailure)
+            {
+                return Result.Failure<CampaignResponse>(open.Error);
+            }
+        }
+
         var now = _clock.UtcNow;
         var facts = await _currencies.FactsAsync(campaign.Currency, cancellationToken);
 
@@ -487,8 +505,10 @@ public sealed class TransitionCampaignCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(CampaignMapper.ToResponse(
-            campaign, cause, canManage, now, facts.Symbol, _access.CanDecideReview()));
+        var response = CampaignMapper.ToResponse(
+            campaign, cause, canManage, now, facts.Symbol, _access.CanDecideReview());
+
+        return Result.Success(await _resting.ShowAsync(campaign, response, cancellationToken));
     }
 
     /// <summary>

@@ -1,8 +1,11 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Domain.Abstractions;
+using Diaspora.Modules.Financial.Application.Campaigns;
 using Diaspora.Modules.Financial.Application.Mapping;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Contracts.V1.Responses;
+using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Platform.Services.Abstractions;
@@ -15,6 +18,9 @@ public sealed class AuthorizePaymentCommandHandler
     : ICommandHandler<AuthorizePaymentCommand, PaymentIntentResponse>
 {
     private readonly IPaymentIntentRepository _intents;
+    private readonly IDonationRepository _donations;
+    private readonly IDonationCauseRepository _causes;
+    private readonly RestingFundraisers _resting;
     private readonly PaymentProcessor _processor;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
@@ -23,6 +29,9 @@ public sealed class AuthorizePaymentCommandHandler
 
     public AuthorizePaymentCommandHandler(
         IPaymentIntentRepository intents,
+        IDonationRepository donations,
+        IDonationCauseRepository causes,
+        RestingFundraisers resting,
         PaymentProcessor processor,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
@@ -30,6 +39,9 @@ public sealed class AuthorizePaymentCommandHandler
         IUnitOfWork unitOfWork)
     {
         _intents = intents;
+        _donations = donations;
+        _causes = causes;
+        _resting = resting;
         _processor = processor;
         _authorization = authorization;
         _currencies = currencies;
@@ -64,6 +76,12 @@ public sealed class AuthorizePaymentCommandHandler
                 FinancialErrorCodes.PaymentIntentExpired, "That payment has expired. Start again."));
         }
 
+        if (!await IsStillWantedAsync(intent, cancellationToken))
+        {
+            return Result.Failure<PaymentIntentResponse>(Error.Conflict(
+                FinancialErrorCodes.CauseInactive, "That cause is no longer taking support."));
+        }
+
         Result<PaymentIntent> authorized;
 
         try
@@ -91,5 +109,22 @@ public sealed class AuthorizePaymentCommandHandler
         var symbol = await _currencies.SymbolAsync(intent.Currency, cancellationToken);
 
         return Result.Success(FinancialMapper.ToResponse(authorized.Value, symbol));
+    }
+
+    /// <summary>
+    /// Whether the cause a gift is for still takes any (1 Jan 2027). A gift can be paid days after it was offered, and
+    /// the fundraiser can have paused or closed since. Any other payment is wanted as far as this knows, and so is one
+    /// that the money was already taken or reserved for.
+    /// </summary>
+    private async Task<bool> IsStillWantedAsync(PaymentIntent intent, CancellationToken cancellationToken)
+    {
+        if (intent.Status is not (PaymentIntentStatus.Draft or PaymentIntentStatus.Pending)
+            || await _donations.FindByPaymentIntentAsync(intent.Id, cancellationToken) is not { CauseId: { } causeId }
+            || await _causes.FindAsync(causeId, cancellationToken) is not { } cause)
+        {
+            return true;
+        }
+
+        return cause.IsActive && !await _resting.RestsAsync(cause, cancellationToken);
     }
 }

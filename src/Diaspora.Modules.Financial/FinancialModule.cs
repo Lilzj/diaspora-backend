@@ -194,6 +194,10 @@ public sealed class FinancialModule : IPlatformModule
         services.AddScoped<Platform.Operations.Privacy.IAccountDeletionBlockerProvider,
             Application.Privacy.FinancialDeletionBlockers>();
 
+        // 1 Jan 2027. And the same before an organization is deleted.
+        services.AddScoped<Platform.Services.Abstractions.IOrganizationDeletionHold,
+            Application.Privacy.OrganizationMoneyHold>();
+
         // 23 Dec 2026. The pictures a fundraiser shows, asked for before Media deletes what nothing holds.
         services.AddScoped<Platform.Operations.Privacy.IFilesInUse, Persistence.FundraiserPicturesInUse>();
 
@@ -470,7 +474,7 @@ public sealed class FinancialModule : IPlatformModule
             Infrastructure.Memberships.UnknownMembershipSubjectAuthority>();
 
         services.AddScoped<Application.Campaigns.CampaignAccessService>();
-        services.AddScoped<Application.Campaigns.LeavingFundraisers>();
+        services.AddScoped<Application.Campaigns.RestingFundraisers>();
 
         // The pictures on fundraisers and their updates (23 Dec 2026): kept with what shows them, and opened by whoever
         // may open that. Both through the platform, because Media is a module and this one uses none.

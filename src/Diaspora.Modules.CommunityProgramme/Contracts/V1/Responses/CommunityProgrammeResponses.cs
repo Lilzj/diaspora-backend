@@ -106,7 +106,11 @@ public sealed record MyOrganizationResponse
     /// <c>Suspended</c> or <c>Archived</c>. Null when nothing does.
     /// <para>
     /// Making one is refused then whatever the caller's role, so a form can say it before it is filled in. Null as
-    /// well for a caller who does not manage its events, whom its page does not tell either.
+    /// well for a caller who may make nothing in it, whom its page does not tell either.
+    /// </para>
+    /// <para>
+    /// <c>Suspended</c> and <c>Archived</c> stop a poll, a volunteer opportunity, an announcement and a fundraiser too
+    /// (1 Jan 2027). The other two do not.
     /// </para>
     /// </summary>
     public string? EventsBlockedBy { get; init; }

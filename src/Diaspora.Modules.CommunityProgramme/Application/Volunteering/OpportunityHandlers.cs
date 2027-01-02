@@ -367,7 +367,7 @@ public sealed class CreateOpportunityCommandHandler
             return Result.Failure<VolunteerOpportunityResponse>(caller.Error);
         }
 
-        var permitted = await _access.RequireCapabilityAsync(
+        var permitted = await _access.RequireCapabilityForNewAsync(
             command.Request.OrganizationId,
             OrganizationCapability.ManageVolunteers,
             cancellationToken);
@@ -698,6 +698,17 @@ public sealed class ActOnOpportunityCommandHandler
             return Result.Failure<VolunteerOpportunityResponse>(
                 CommunityProgrammeErrors.Validation(
                     $"'{command.Action}' is not something you can do to an opportunity."));
+        }
+
+        if (status == VolunteerOpportunityStatus.Published)
+        {
+            var open = await _access.RequireCapabilityForNewAsync(
+                opportunity.OrganizationId, OrganizationCapability.ManageVolunteers, cancellationToken);
+
+            if (open.IsFailure)
+            {
+                return Result.Failure<VolunteerOpportunityResponse>(open.Error);
+            }
         }
 
         var moved = opportunity.MoveTo(status, _clock.UtcNow);

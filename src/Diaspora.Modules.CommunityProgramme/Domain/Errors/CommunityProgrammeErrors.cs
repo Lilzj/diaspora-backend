@@ -23,6 +23,14 @@ public static class CommunityProgrammeErrors
     public static readonly Error OrganizationNotFound = Error.NotFound(
         CommunityProgrammeErrorCodes.OrganizationNotFound, "There is no such organization.");
 
+    public static readonly Error OrganizationSuspended = Error.Conflict(
+        CommunityProgrammeErrorCodes.OrganizationSuspended,
+        "This organization is suspended, so nothing new can be added to it.");
+
+    public static readonly Error OrganizationArchived = Error.Conflict(
+        CommunityProgrammeErrorCodes.OrganizationArchived,
+        "This organization is archived. Restore it before you add anything new to it.");
+
     public static readonly Error ProgrammeNotFound = Error.NotFound(
         CommunityProgrammeErrorCodes.ProgrammeNotFound,
         "This organization does not run a membership programme.");

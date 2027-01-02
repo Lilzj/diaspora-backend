@@ -249,6 +249,22 @@ public sealed class Organization
             or CommunityLifeModerationState.Suspended);
 
     /// <summary>
+    /// What <see cref="AcceptsEvents"/> refuses it for, or null when it does not. What a moderator decided comes first:
+    /// a draft that was taken down cannot be published, so its owner has to hear about that.
+    /// </summary>
+    public OrganizationStatus? WhyNoEvents()
+    {
+        if (AcceptsEvents)
+        {
+            return null;
+        }
+
+        return ModerationState is CommunityLifeModerationState.Hidden or CommunityLifeModerationState.Suspended
+            ? OrganizationStatus.Suspended
+            : Status;
+    }
+
+    /// <summary>
     /// Whether it may take money. A draft may, because it can have members before its page is out; one that is
     /// suspended, archived or deleted may not.
     /// </summary>

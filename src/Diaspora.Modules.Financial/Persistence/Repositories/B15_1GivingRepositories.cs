@@ -155,6 +155,41 @@ public sealed class CampaignRepository : ICampaignRepository
         return causes.Select(cause => cause.Value).ToHashSet();
     }
 
+    public async Task<IReadOnlyDictionary<Guid, Guid>> FindOrganizationsOfAsync(
+        IReadOnlyCollection<DonationCauseId> causes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(causes);
+
+        if (causes.Count == 0)
+        {
+            return new Dictionary<Guid, Guid>();
+        }
+
+        var wanted = causes.ToList();
+
+        var found = await Campaigns
+            .Where(campaign => campaign.OrganizationId != null
+                && campaign.CauseId != null
+                && wanted.Contains(campaign.CauseId))
+            .Select(campaign => new { Cause = campaign.CauseId!, Organization = campaign.OrganizationId!.Value })
+            .ToListAsync(cancellationToken);
+
+        return found.ToDictionary(row => row.Cause.Value, row => row.Organization);
+    }
+
+    public async Task<IReadOnlyList<Campaign>> ListUnfinishedOfAsync(
+        Guid organizationId, CancellationToken cancellationToken = default) =>
+        // The states CampaignTransitions.IsTerminal names, spelled out because EF cannot translate a call into it.
+        await Campaigns
+            .AsNoTracking()
+            .Where(campaign => campaign.OrganizationId == organizationId
+                && campaign.CauseId != null
+                && campaign.Status != CampaignStatus.Completed
+                && campaign.Status != CampaignStatus.Cancelled
+                && campaign.Status != CampaignStatus.Closed)
+            .OrderByDescending(campaign => campaign.CreatedAt)
+            .ToListAsync(cancellationToken);
+
     /// <summary>
     /// Searches campaigns, newest first.
     /// <para>

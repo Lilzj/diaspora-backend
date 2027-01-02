@@ -147,6 +147,36 @@ public sealed class CommunityProgrammeAccessService
             : Result.Failure(CommunityProgrammeErrors.CapabilityRequired(Describe(capability)));
     }
 
+    /// <summary>
+    /// The same for something new: refused as well while the organization is suspended or archived (1 Jan 2027).
+    /// <para>
+    /// A draft may have it, because an organization is put together before its page is out. Whatever only ends
+    /// something asks <see cref="RequireCapabilityAsync"/> and no more, so a poll still closes and a volunteer still
+    /// gets an answer.
+    /// </para>
+    /// </summary>
+    public async Task<Result> RequireCapabilityForNewAsync(
+        Guid organizationId,
+        OrganizationCapability capability,
+        CancellationToken cancellationToken = default)
+    {
+        // The role first: what became of an organization is for the people who run it.
+        var permitted = await RequireCapabilityAsync(organizationId, capability, cancellationToken);
+
+        if (permitted.IsFailure)
+        {
+            return permitted;
+        }
+
+        return await FindOrganizationAsync(organizationId, cancellationToken) switch
+        {
+            null => Result.Failure(CommunityProgrammeErrors.OrganizationNotFound),
+            { EventsBlockedBy: "Suspended" } => Result.Failure(CommunityProgrammeErrors.OrganizationSuspended),
+            { EventsBlockedBy: "Archived" } => Result.Failure(CommunityProgrammeErrors.OrganizationArchived),
+            _ => Result.Success()
+        };
+    }
+
     /// <summary>Whether the caller holds a capability, without producing a failure.</summary>
     public async Task<bool> HoldsAsync(
         Guid organizationId,
