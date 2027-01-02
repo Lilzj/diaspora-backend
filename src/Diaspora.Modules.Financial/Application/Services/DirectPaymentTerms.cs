@@ -80,7 +80,7 @@ public sealed class DirectPaymentTerms
     {
         ArgumentNullException.ThrowIfNull(offer);
 
-        if (offer.Subject.PayeeUserId == payerUserId)
+        if (offer.PayeeType == FinancialAccountType.Personal && offer.PayeeId == payerUserId)
         {
             return Error.Conflict(
                 FinancialErrorCodes.DirectPaymentOwnSubject, "This is yours, so there is nobody to pay.");
@@ -102,7 +102,9 @@ public sealed class DirectPaymentTerms
         {
             PayableStanding.Over => SubjectOver,
             PayableStanding.Open => await WhyNotPayerAsync(payerUserId, price, cancellationToken)
-                ?? await WhyNotPayeeAsync(offer.Subject.PayeeUserId, price, cancellationToken),
+                ?? await WhyNotPayeeAsync(offer, price, cancellationToken),
+            PayableStanding.PlaceFirst => Error.Conflict(
+                FinancialErrorCodes.DirectPaymentPlaceFirst, "You need a place first. Say that you are going, then pay."),
             _ => Error.Conflict(
                 FinancialErrorCodes.DirectPaymentNotNow, "This cannot be paid for at the moment.")
         };
@@ -170,9 +172,10 @@ public sealed class DirectPaymentTerms
     /// A wallet that staff have frozen still takes money in, so that a refund can reach it. Nobody is to pay into one:
     /// they could not get it back.
     /// </summary>
-    private async Task<Error?> WhyNotPayeeAsync(Guid payeeUserId, Money price, CancellationToken cancellationToken)
+    private async Task<Error?> WhyNotPayeeAsync(
+        DirectPaymentOffer offer, Money price, CancellationToken cancellationToken)
     {
-        var account = await _accounts.FindByOwnerAsync(payeeUserId, FinancialAccountType.Personal, cancellationToken);
+        var account = await _accounts.FindByOwnerAsync(offer.PayeeId, offer.PayeeType, cancellationToken);
 
         return account is not null
             && (!MayMoveMoney(account)
@@ -192,8 +195,12 @@ public sealed class DirectPaymentTerms
     /// <summary>
     /// An account that waits for its first check is not held back from anything but taking money out.
     /// </summary>
-    private static bool MayMoveMoney(FinancialAccount account) =>
-        account.Status is FinancialAccountStatus.Active or FinancialAccountStatus.Pending;
+    public static bool MayMoveMoney(FinancialAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        return account.Status is FinancialAccountStatus.Active or FinancialAccountStatus.Pending;
+    }
 
     private Task<Wallet?> WalletAsync(FinancialAccount account, Money price, CancellationToken cancellationToken) =>
         _wallets.FindByAccountAsync(account.Id, WalletType.Primary, price.Currency, cancellationToken);
@@ -216,4 +223,11 @@ public sealed class DirectPaymentTerms
 /// <summary>Something that can be paid for, with whoever answers for it.</summary>
 /// <param name="Price">What one payment for it is, or null when it has no price that is paid here.</param>
 public sealed record DirectPaymentOffer(
-    IPayableSubjectSource Source, SubjectReference Reference, PayableSubject Subject, Money? Price);
+    IPayableSubjectSource Source, SubjectReference Reference, PayableSubject Subject, Money? Price)
+{
+    /// <summary>Whoever gets the money, by the kind of account they have.</summary>
+    public FinancialAccountType PayeeType =>
+        Subject.PayeeOrganizationId is null ? FinancialAccountType.Personal : FinancialAccountType.Organization;
+
+    public Guid PayeeId => Subject.PayeeOrganizationId ?? Subject.PayeeUserId;
+}

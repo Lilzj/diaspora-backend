@@ -78,6 +78,9 @@ public static class CommunityLifeErrorCodes
     public const string TimeZoneInvalid = Prefix + ".timezone.invalid";
     public const string VenueRequired = Prefix + ".venue.required";
     public const string VenueNotPermitted = Prefix + ".venue.not-permitted";
+    public const string EntryPriceInvalid = Prefix + ".entry-price.invalid";
+    public const string EntryPriceOnFreeEvent = Prefix + ".entry-price.free-event";
+    public const string EntryCurrencyInvalid = Prefix + ".entry-currency.invalid";
     public const string CapacityInvalid = Prefix + ".capacity.invalid";
     public const string CapacityBelowCommitted = Prefix + ".capacity.below-committed";
     public const string CapacityConflict = Prefix + ".capacity.conflict";

@@ -90,6 +90,16 @@ public interface IOrganizationDirectory
         Guid userId, int limit = 20, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Everybody who runs an organization, longest-standing first: its administrators and owners (1 Jan 2027).
+    /// <para>
+    /// For whoever has to tell them something. Who they are is on the organization's own pages, for those who may see it,
+    /// so a consumer does not pass this on.
+    /// </para>
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FindPeopleWhoRunAsync(
+        Guid organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The organizations this member alone owns that are not archived, by identifier, with their
     /// names (21 Dec 2026).
     /// <para>

@@ -71,7 +71,17 @@ public sealed record CreateEventSeriesRequest
 
     public bool IsStudentFocused { get; init; }
 
+    /// <summary>Whether there is nothing to pay.</summary>
     public bool IsFree { get; init; } = true;
+
+    /// <summary>
+    /// What one person pays to come to one date of it, in whole units of <see cref="EntryCurrency"/>. Without it a series
+    /// that is not free is paid for at the door.
+    /// </summary>
+    public decimal? EntryPrice { get; init; }
+
+    /// <summary>ISO 4217. Needed with <see cref="EntryPrice"/>.</summary>
+    public string? EntryCurrency { get; init; }
 
     public string? DressCode { get; init; }
 

@@ -50,6 +50,7 @@ public sealed class GiveBackPaymentCommandHandler : ICommandHandler<GiveBackPaym
     private readonly IPaymentIntentRepository _intents;
     private readonly IRefundRequestRepository _requests;
     private readonly RefundIssuer _refunds;
+    private readonly PaymentParties _parties;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
     private readonly IClock _clock;
@@ -59,6 +60,7 @@ public sealed class GiveBackPaymentCommandHandler : ICommandHandler<GiveBackPaym
         IPaymentIntentRepository intents,
         IRefundRequestRepository requests,
         RefundIssuer refunds,
+        PaymentParties parties,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
         IClock clock,
@@ -67,6 +69,7 @@ public sealed class GiveBackPaymentCommandHandler : ICommandHandler<GiveBackPaym
         _intents = intents;
         _requests = requests;
         _refunds = refunds;
+        _parties = parties;
         _authorization = authorization;
         _currencies = currencies;
         _clock = clock;
@@ -87,10 +90,17 @@ public sealed class GiveBackPaymentCommandHandler : ICommandHandler<GiveBackPaym
 
         var intent = await _intents.FindAsync(PaymentIntentId.From(command.PaymentIntentId), cancellationToken);
 
-        if (intent is null || !intent.WentTo(caller.Value))
+        if (intent is null || !await _parties.WasPaidAsync(intent, caller.Value, cancellationToken))
         {
             return Result.Failure<PaymentIntentResponse>(Error.NotFound(
                 FinancialErrorCodes.PaymentIntentNotFound, "That payment does not exist."));
+        }
+
+        if (await _parties.WouldPayThemselvesAsync(intent, caller.Value, cancellationToken))
+        {
+            return Result.Failure<PaymentIntentResponse>(Error.Forbidden(
+                FinancialErrorCodes.RefundOfOwnPayment,
+                "You made this payment, so somebody else who runs the organisation has to give it back."));
         }
 
         if (!intent.Refunds.Any(refund =>
@@ -165,7 +175,9 @@ public sealed class GiveBackPaymentCommandHandler : ICommandHandler<GiveBackPaym
                 return Result.Failure(refund.Error.Code == FinancialErrorCodes.InsufficientFunds
                     ? Error.Conflict(
                         refund.Error.Code,
-                        "There is not enough left in your wallet to give this back. Add money to it first.")
+                        intent.PayeeOrganizationId is null
+                            ? "There is not enough left in your wallet to give this back. Add money to it first."
+                            : "There is not enough left in the organisation's wallet to give this back.")
                     : refund.Error);
             }
 

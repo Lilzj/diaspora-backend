@@ -1,4 +1,6 @@
 using Diaspora.Application.Abstractions;
+using Diaspora.Contracts.Financial.V1.Events;
+using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
@@ -6,6 +8,7 @@ using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.Purchases;
 using Diaspora.Modules.Financial.Domain.Subscriptions;
 using Diaspora.Modules.Financial.Domain.Transactions;
+using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Platform.Services.Abstractions;
 
 namespace Diaspora.Modules.Financial.Application.EventHandlers;
@@ -46,6 +49,7 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
     private readonly IFinancialTransactionRepository _transactions;
     private readonly FinancialIntegrationEventRelay _relay;
     private readonly Services.FinancialIdentityService _identities;
+    private readonly Services.PaymentParties _parties;
     private readonly IClock _clock;
 
     public PaymentCapturedEventHandler(
@@ -62,6 +66,7 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         IFinancialTransactionRepository transactions,
         FinancialIntegrationEventRelay relay,
         Services.FinancialIdentityService identities,
+        Services.PaymentParties parties,
         IClock clock)
     {
         _settlement = settlement;
@@ -77,6 +82,7 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         _transactions = transactions;
         _relay = relay;
         _identities = identities;
+        _parties = parties;
         _clock = clock;
     }
 
@@ -108,6 +114,23 @@ public sealed class PaymentCapturedEventHandler : DomainEventHandler<PaymentCapt
         if (domainEvent.Purpose == Domain.Enums.PaymentPurpose.DirectPayment)
         {
             await _relay.PublishDirectPaymentAsync(domainEvent, cancellationToken);
+        }
+
+        if (domainEvent.Payee is { OwnerType: FinancialAccountType.Organization } organization)
+        {
+            await _parties.TellOrganizationAsync(
+                organization.OwnerId,
+                new Services.OrganizationMoneyNews(
+                    OrganizationWalletNoticeKinds.Received,
+                    intentId.Value,
+                    Money.FromMinorUnits(domainEvent.AmountMinorUnits, domainEvent.Currency, domainEvent.Exponent),
+                    domainEvent.Description,
+                    domainEvent.CapturedAt,
+                    domainEvent.PayerUserId)
+                {
+                    PaymentIntentId = intentId.Value
+                },
+                cancellationToken);
         }
     }
 

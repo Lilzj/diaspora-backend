@@ -363,6 +363,16 @@ public static class NotificationTemplateKeys
     /// <summary>Staff turned down a request for money that this member was paid.</summary>
     public const string DirectPaymentKept = "billing.direct-payment.kept";
 
+    // ── What happens to an organization's money (1 Jan 2027) ─────────────
+
+    public const string OrganizationWalletReceived = "billing.organization-wallet.received";
+    public const string OrganizationWalletAskedBack = "billing.organization-wallet.asked-back";
+    public const string OrganizationWalletKept = "billing.organization-wallet.kept";
+    public const string OrganizationWalletGivenBack = "billing.organization-wallet.given-back";
+    public const string OrganizationWalletTakenBack = "billing.organization-wallet.taken-back";
+    public const string OrganizationWalletTakenOut = "billing.organization-wallet.taken-out";
+    public const string OrganizationWalletStatus = "billing.organization-wallet.status";
+
     // ── Money security (BSEC-007, 10 Nov 2026) ───────────────────────────
     //
     // Filed under security, not billing, and that is the point of them. Billing can be muted; these

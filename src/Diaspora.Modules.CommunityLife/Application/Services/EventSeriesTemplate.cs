@@ -89,15 +89,7 @@ internal static class EventSeriesTemplate
     {
         ArgumentNullException.ThrowIfNull(series);
 
-        var source = series.Audience;
-
-        return EventAudience.Create(
-            source.IsFamilyFriendly,
-            source.IsChildFriendly,
-            source.IsStudentFocused,
-            source.IsFree,
-            source.DressCode,
-            source.AccessibilityNotes).Value;
+        return series.Audience.Copy();
     }
 
     public static ContactDetails Contact(EventSeries series)

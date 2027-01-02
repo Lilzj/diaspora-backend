@@ -10,7 +10,8 @@ public sealed record TransactionQuery
 
     /// <summary>
     /// Their wallets. With these, what came into one of them belongs to the history as well, whoever started it: without,
-    /// a member who was paid had a balance that nothing in their history explained (1 Jan 2027).
+    /// a member who was paid had a balance that nothing in their history explained (1 Jan 2027). Without a user, only what
+    /// moved money in these wallets.
     /// </summary>
     public IReadOnlyList<Identifiers.WalletId> WalletIds { get; init; } = [];
 

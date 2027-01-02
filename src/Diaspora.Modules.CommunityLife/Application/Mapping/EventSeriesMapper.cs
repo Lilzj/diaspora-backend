@@ -72,6 +72,8 @@ public static class EventSeriesMapper
             RequiresRsvp = series.RequiresRsvp,
             IsAttendeeListPublic = series.IsAttendeeListPublic,
             IsFree = series.Audience.IsFree,
+            EntryPrice = series.Audience.EntryPrice,
+            EntryCurrency = series.Audience.EntryCurrency,
             IsFamilyFriendly = series.Audience.IsFamilyFriendly,
             IsChildFriendly = series.Audience.IsChildFriendly,
             IsStudentFocused = series.Audience.IsStudentFocused,
@@ -157,6 +159,9 @@ public static class EventSeriesMapper
                 occurrence.Location, occurrence.Venue.Latitude, occurrence.Venue.Longitude),
             VenueName = occurrence.Venue.Name,
             Capacity = CommunityEventMapper.ToResponse(occurrence, viewerIsOrganizer),
+            IsFree = occurrence.Audience.IsFree,
+            EntryPrice = occurrence.Audience.EntryPrice,
+            EntryCurrency = occurrence.Audience.EntryCurrency,
             ViewerRsvpStatus = viewerRsvpStatus,
             IsNext = isNext,
             Revision = occurrence.Revision

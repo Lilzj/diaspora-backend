@@ -72,19 +72,43 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
     {
         var blockers = new List<AccountDeletionBlocker>();
 
-        await AddWalletsAsync(userId, blockers, cancellationToken);
+        var runByNobodyElse = await _organizations.FindRunByNobodyElseAsync(userId, cancellationToken);
+
+        await AddWalletsAsync(userId, runByNobodyElse, blockers, cancellationToken);
         await AddWithdrawalsAsync(userId, blockers, cancellationToken);
-        await AddRefundsAsync(userId, blockers, cancellationToken);
-        await AddCampaignsAsync(userId, blockers, cancellationToken);
+        await AddRefundsAsync(userId, runByNobodyElse, blockers, cancellationToken);
+        await AddCampaignsAsync(userId, runByNobodyElse, blockers, cancellationToken);
 
         return blockers;
     }
 
-    /// <summary>A member's wallets are keyed by their own identifier: their account's owner is them.</summary>
+    /// <summary>
+    /// A member's wallets are keyed by their own identifier: their account's owner is them. An organization's are keyed by
+    /// its own, and nobody would be left to take the money out of one that only this member runs.
+    /// </summary>
     private async Task AddWalletsAsync(
-        Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+        Guid userId,
+        IReadOnlySet<Guid> runByNobodyElse,
+        List<AccountDeletionBlocker> blockers,
+        CancellationToken cancellationToken)
     {
-        foreach (var wallet in await _wallets.ListByOwnerAsync(userId, cancellationToken))
+        await AddWalletsOfAsync(userId, "Your", "Withdraw or spend it first.", blockers, cancellationToken);
+
+        foreach (var organization in runByNobodyElse)
+        {
+            await AddWalletsOfAsync(
+                organization, "Your organisation’s", "Take it out first.", blockers, cancellationToken);
+        }
+    }
+
+    private async Task AddWalletsOfAsync(
+        Guid ownerId,
+        string whose,
+        string whatToDo,
+        List<AccountDeletionBlocker> blockers,
+        CancellationToken cancellationToken)
+    {
+        foreach (var wallet in await _wallets.ListByOwnerAsync(ownerId, cancellationToken))
         {
             if (wallet.WalletType != WalletType.Primary)
             {
@@ -102,7 +126,7 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
             blockers.Add(new AccountDeletionBlocker(
                 Module,
                 AccountDeletionBlockerKind.WalletBalance,
-                $"Your {wallet.Currency} wallet holds {Words(amount)}. Withdraw or spend it first.",
+                $"{whose} {wallet.Currency} wallet holds {Words(amount)}. {whatToDo}",
                 wallet.Id.Value,
                 SubjectName: null,
                 amount.Amount,
@@ -135,7 +159,10 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
     }
 
     private async Task AddRefundsAsync(
-        Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+        Guid userId,
+        IReadOnlySet<Guid> runByNobodyElse,
+        List<AccountDeletionBlocker> blockers,
+        CancellationToken cancellationToken)
     {
         foreach (var request in await _refunds.ListUnsettledForUserAsync(userId, cancellationToken))
         {
@@ -152,12 +179,28 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
         }
 
         // Somebody else waits for money that this member was paid. Without them there is no wallet to take it from.
-        foreach (var request in await _refunds.ListOpenAgainstAsync(userId, cancellationToken))
+        await AddAskedBackAsync(userId, FinancialAccountType.Personal, "paid you", blockers, cancellationToken);
+
+        foreach (var organization in runByNobodyElse)
+        {
+            await AddAskedBackAsync(
+                organization, FinancialAccountType.Organization, "paid your organisation", blockers, cancellationToken);
+        }
+    }
+
+    private async Task AddAskedBackAsync(
+        Guid payeeId,
+        FinancialAccountType payeeType,
+        string whom,
+        List<AccountDeletionBlocker> blockers,
+        CancellationToken cancellationToken)
+    {
+        foreach (var request in await _refunds.ListOpenAgainstAsync(payeeId, payeeType, cancellationToken))
         {
             blockers.Add(new AccountDeletionBlocker(
                 Module,
                 AccountDeletionBlockerKind.PendingRefund,
-                $"Somebody who paid you asks for {Words(request.Amount)} back. Give it back, or wait until Diaspora has decided.",
+                $"Somebody who {whom} asks for {Words(request.Amount)} back. Give it back, or wait until Diaspora has decided.",
                 request.PaymentIntentId.Value,
                 SubjectName: null,
                 request.Amount.Amount,
@@ -175,7 +218,10 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
     /// </para>
     /// </summary>
     private async Task AddCampaignsAsync(
-        Guid userId, List<AccountDeletionBlocker> blockers, CancellationToken cancellationToken)
+        Guid userId,
+        IReadOnlySet<Guid> runByNobodyElse,
+        List<AccountDeletionBlocker> blockers,
+        CancellationToken cancellationToken)
     {
         await foreach (var campaign in WalkAsync(
             new CampaignFilter { ViewerUserId = userId, OrganizedByViewerOnly = true }, cancellationToken))
@@ -185,8 +231,6 @@ public sealed class FinancialDeletionBlockers : IAccountDeletionBlockerProvider
                 await AddCampaignAsync(campaign, "Your fundraiser", blockers, cancellationToken);
             }
         }
-
-        var runByNobodyElse = await _organizations.FindRunByNobodyElseAsync(userId, cancellationToken);
 
         foreach (var organization in runByNobodyElse)
         {

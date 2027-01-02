@@ -195,7 +195,7 @@ public sealed class FinancialDeletionBlockersTests
 
         var refunds = Substitute.For<IRefundRequestRepository>();
         refunds.ListUnsettledForUserAsync(_member, Arg.Any<CancellationToken>()).Returns(_refunds.ToList());
-        refunds.ListOpenAgainstAsync(_member, Arg.Any<CancellationToken>()).Returns(_askedBack.ToList());
+        refunds.ListOpenAgainstAsync(_member, FinancialAccountType.Personal, Arg.Any<CancellationToken>()).Returns(_askedBack.ToList());
 
         var campaigns = Substitute.For<ICampaignRepository>();
         campaigns.SearchAsync(default!, default).ReturnsForAnyArgs(call => Search(call.ArgAt<CampaignFilter>(0)));

@@ -45,6 +45,9 @@ public sealed record PaymentIntentResponse
     /// <summary>The member a direct payment went to. Null for any other payment.</summary>
     public Guid? PayeeUserId { get; init; }
 
+    /// <summary>The organization a direct payment went to. Null when it went to a member.</summary>
+    public Guid? PayeeOrganizationId { get; init; }
+
     public required string Description { get; init; }
 
     public string? SubjectType { get; init; }

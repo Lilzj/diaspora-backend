@@ -19,6 +19,7 @@ public sealed class IssueRefundCommandHandler
 {
     private readonly IPaymentIntentRepository _intents;
     private readonly RefundIssuer _refunds;
+    private readonly PaymentParties _parties;
     private readonly FinancialAuthorizationService _authorization;
     private readonly CurrencyCatalog _currencies;
     private readonly IUnitOfWork _unitOfWork;
@@ -26,12 +27,14 @@ public sealed class IssueRefundCommandHandler
     public IssueRefundCommandHandler(
         IPaymentIntentRepository intents,
         RefundIssuer refunds,
+        PaymentParties parties,
         FinancialAuthorizationService authorization,
         CurrencyCatalog currencies,
         IUnitOfWork unitOfWork)
     {
         _intents = intents;
         _refunds = refunds;
+        _parties = parties;
         _authorization = authorization;
         _currencies = currencies;
         _unitOfWork = unitOfWork;
@@ -51,7 +54,8 @@ public sealed class IssueRefundCommandHandler
                 FinancialErrorCodes.PaymentIntentNotFound, "That payment does not exist."));
         }
 
-        if (_authorization.UserIdOrNull() is { } staff && intent.IsBetween(staff))
+        if (_authorization.UserIdOrNull() is { } staff
+            && await _parties.IsBetweenAsync(intent, staff, cancellationToken))
         {
             return Result.Failure<PaymentIntentResponse>(Error.Forbidden(
                 FinancialErrorCodes.RefundOfOwnPayment,

@@ -44,6 +44,9 @@ public sealed class AccountMailTests
     [InlineData("trust.verification.more-information")]
     [InlineData("organizations.ownership.offered")]
     [InlineData("communities.ownership.offered")]
+    [InlineData("billing.organization-wallet.asked-back")]
+    [InlineData("billing.organization-wallet.taken-back")]
+    [InlineData("billing.organization-wallet.status")]
     public async Task What_a_member_has_to_answer_or_was_waiting_for_is_emailed_with_email_switched_off(string ruleKey)
     {
         var email = await EmailPlanAsync(ruleKey, NewMember());

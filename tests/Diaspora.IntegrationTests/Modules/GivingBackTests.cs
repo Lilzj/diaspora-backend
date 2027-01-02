@@ -46,6 +46,13 @@ public sealed class GivingBackTests : DirectPaymentTestBase
 
         (await LinesOfAsync(buyer)).Where(line => line.EntryType == LedgerEntryType.Refund).Should().HaveCount(2)
             .And.OnlyContain(line => line.AmountMinorUnits == 750_000, "the two wallets, and no other");
+        foreach (var person in new[] { buyer, seller })
+        {
+            (await person.GetAsync($"{Financial}/wallets/me/transactions")).EnumerateArray()
+                .Select(line => line.GetProperty("transactionType").GetString()).First()
+                .Should().Be("DirectPaymentRefund", "a refund from Diaspora has another name in the history");
+        }
+
         (await HeardAsync(buyer)).Should().Equal("You paid 7,500.00 MUR", "7,500.00 MUR is back in your wallet");
         (await HeardAsync(seller)).Should().Equal(["You were paid 7,500.00 MUR"], "they know what they did themselves");
     }

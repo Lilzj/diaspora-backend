@@ -227,6 +227,34 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
             };
     }
 
+    /// <summary>
+    /// One contract carries everything that happens to an organisation's money, so each kind has a rule of its own. Two
+    /// payments within the hour are two messages, and so is a wallet that is frozen, opened and frozen again.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(WalletNotices))]
+    public async Task Everything_about_an_organisations_money_is_told_once(string kind)
+    {
+        var organization = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var (first, second) = (Notice(), Notice());
+
+        await DeliverAsync<OrganizationWalletNoticeConsumer>(first, first, second);
+
+        (await MessagesForAsync(owner)).Should().HaveCount(2);
+
+        OrganizationWalletNoticeIntegrationEvent Notice() =>
+            Sample<OrganizationWalletNoticeIntegrationEvent>() with
+            {
+                Kind = kind,
+                OrganizationId = organization,
+                RecipientUserId = owner
+            };
+    }
+
+    public static TheoryData<string> WalletNotices() =>
+        new(typeof(OrganizationWalletNoticeKinds).GetFields().Select(kind => (string)kind.GetRawConstantValue()!));
+
     /// <summary>An automation that tells its owner two things in one run says both.</summary>
     [Fact]
     public async Task A_second_message_from_an_automation_run_is_a_second_entry()
@@ -612,6 +640,7 @@ public sealed class NotificationRedeliveryTests : PooledIdentityTestBase
         ModerationActionTakenIntegrationEvent action => action with { Outcome = "Remove" },
         OfferAnsweredIntegrationEvent answer => answer with { Status = "Withdrawn" },
         OfferRejectedIntegrationEvent offer => offer with { Status = "Withdrawn" },
+        OrganizationWalletNoticeIntegrationEvent notice => notice with { Kind = OrganizationWalletNoticeKinds.Received },
         PlacementActivatedIntegrationEvent placement => placement with { IsRenewal = false },
         ProgrammeMembershipStatusChangedIntegrationEvent membership => membership with { CurrentStatus = "Approved" },
         RefundRequestDecidedIntegrationEvent decision => decision with { Decision = "Approved" },

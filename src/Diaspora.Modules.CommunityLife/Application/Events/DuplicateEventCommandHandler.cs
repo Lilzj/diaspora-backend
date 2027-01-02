@@ -224,6 +224,15 @@ public sealed class DuplicateEventCommandHandler
             copy.Value.SetCapacity(maximum, baseRevision: null);
         }
 
+        // Who it is for and what it costs (1 Jan 2027). Without this the copy of a paid event was a free one.
+        var described = copy.Value.UpdateContent(
+            baseRevision: null, changedBy: caller.Value, audience: source.Audience.Copy());
+
+        if (described.IsFailure)
+        {
+            return Result.Failure<EventResponse>(described.Error);
+        }
+
         await _events.AddAsync(copy.Value, cancellationToken);
 
         await _analytics.AddAsync(

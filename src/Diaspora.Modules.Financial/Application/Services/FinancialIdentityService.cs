@@ -191,7 +191,9 @@ public sealed class FinancialIdentityService
         var wanted = _provisioning.WalletsFor(account.AccountType, normalized);
         var opened = new List<Wallet>(wanted.Count);
 
-        foreach (var walletType in wanted)
+        // Whoever opens them writes them in the order of the policy. Two people can pay somebody for the first time at the
+        // same moment, and the second then waits for the first. See NewSequentialGuids.
+        foreach (var (walletType, id) in wanted.Zip(_guids.NewSequentialGuids(wanted.Count)))
         {
             var existing = await _wallets.FindByAccountAsync(
                 account.Id, walletType, normalized, cancellationToken);
@@ -209,7 +211,7 @@ public sealed class FinancialIdentityService
             }
 
             var wallet = Wallet.Open(
-                WalletId.From(_guids.NewSequentialGuid()),
+                WalletId.From(id),
                 account.Id,
                 account.OwnerId,
                 account.AccountType,

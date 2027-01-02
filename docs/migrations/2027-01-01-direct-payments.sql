@@ -1,4 +1,4 @@
-﻿-- Who a payment from one member to another went to (1 Jan 2027).
+-- Who a payment from one member to another went to (1 Jan 2027).
 --
 -- Run this before the backend that goes with it is deployed. Without it nobody can pay, or read a payment of any kind,
 -- because the new backend asks for columns that are not there yet. The backend that is running now goes on as before.

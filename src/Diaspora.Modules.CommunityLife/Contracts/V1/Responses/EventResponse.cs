@@ -78,6 +78,12 @@ public sealed record EventResponse
 
     public required bool IsFree { get; init; }
 
+    /// <summary>What one person pays here to come. Null when it is free, and when it is paid for at the door.</summary>
+    public decimal? EntryPrice { get; init; }
+
+    /// <summary>The currency of <see cref="EntryPrice"/>, and null without one.</summary>
+    public string? EntryCurrency { get; init; }
+
     public required bool IsFamilyFriendly { get; init; }
 
     public required bool IsChildFriendly { get; init; }

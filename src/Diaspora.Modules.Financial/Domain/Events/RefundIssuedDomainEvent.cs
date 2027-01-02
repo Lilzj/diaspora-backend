@@ -35,6 +35,9 @@ public sealed record RefundIssuedDomainEvent : DomainEvent
     /// </summary>
     public Guid? PayeeUserId { get; init; }
 
+    /// <summary>The organization that it was taken back from, for a payment that went to one.</summary>
+    public Guid? PayeeOrganizationId { get; init; }
+
     public PaymentPurpose Purpose { get; init; }
 
     /// <summary>How many digits of the amount are behind the point.</summary>

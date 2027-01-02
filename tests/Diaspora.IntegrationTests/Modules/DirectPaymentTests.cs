@@ -4,14 +4,18 @@ using Diaspora.IntegrationTests.Common;
 using Diaspora.Modules.Financial;
 using Diaspora.Modules.Financial.Domain.Accounts;
 using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Ledgers;
 using Diaspora.Modules.Financial.Domain.Payments;
+using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Options;
 using Diaspora.Modules.Housing.Domain.Identifiers;
 using Diaspora.Modules.Housing.Domain.Listings;
 using Diaspora.Modules.Marketplace.Domain.Enums;
 using Diaspora.Modules.Marketplace.Domain.Listings;
+using Diaspora.Modules.Marketplace.Domain.Sellers;
+using Diaspora.SharedKernel.Identity;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -193,12 +197,16 @@ public sealed class DirectPaymentTests : DirectPaymentTestBase
         var seller = await BuyerAsync();
         await seller.SellerAsync("Amara");
         var draft = await seller.ItemAsync("Bicycle", publish: false);
+        var (_, hidden) = await LandlordWithHomeAsync();
+        await Factory.ChangeAsync(async db =>
+            (await db.Set<HousingListing>().SingleAsync(home => home.Id == HousingListingId.From(hidden)))
+            .Hide("Somebody looks into it.", moderatorId: null, DateTimeOffset.UtcNow));
         var buyer = await WithMoneyAsync(10_000m);
 
-        foreach (var what in new[] { draft, Guid.NewGuid() })
+        foreach (var (kind, what) in new[] { (Item, draft), (Home, hidden), (Item, Guid.NewGuid()) })
         {
             await ShouldBeRefusedAsync(
-                await PayForAsync(buyer, Item, what, Price),
+                await PayForAsync(buyer, kind, what, Price),
                 HttpStatusCode.NotFound,
                 FinancialErrorCodes.DirectPaymentSubjectNotFound);
         }
@@ -333,6 +341,94 @@ public sealed class DirectPaymentTests : DirectPaymentTestBase
 
         (await BalanceAsync(buyer)).Should().Be(10_000m);
         (await StatusOfAsync(item)).Should().Be(ListingStatus.Active);
+    }
+
+    [Fact]
+    public async Task Nothing_is_paid_for_what_somebody_else_bought_in_the_meantime()
+    {
+        var seller = await BuyerAsync();
+        await FillWalletAsync(seller, 1m);
+        var buyer = await WithMoneyAsync(10_000m);
+        Factory.SoldMeanwhile.Seller = seller.Id;
+
+        await ShouldBeRefusedAsync(
+            await PayForAsync(buyer, SoldMeanwhileSource.Kind, Guid.NewGuid(), Price),
+            HttpStatusCode.Conflict,
+            FinancialErrorCodes.DirectPaymentSubjectOver);
+
+        (await BalanceAsync(buyer)).Should().Be(10_000m);
+        (await BalanceAsync(seller)).Should().Be(1m);
+        (await Factory.ReadAsync(db => db.Set<PaymentIntent>().CountAsync(payment => payment.PayerUserId == buyer.Id)))
+            .Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Nobody_pays_a_seller_whom_staff_have_suspended()
+    {
+        var (seller, item) = await SellerWithItemAsync();
+        var buyer = await WithMoneyAsync(10_000m);
+        var owner = UserId.From(seller.Id);
+        await Factory.ChangeAsync(async db =>
+            (await db.Set<SellerProfile>().SingleAsync(profile => profile.OwnerUserId == owner))
+            .Suspend("Somebody looks into it.", UserId.New(), DateTimeOffset.UtcNow).IsSuccess.Should().BeTrue());
+
+        await ShouldBeRefusedAsync(
+            await PayForAsync(buyer, Item, item, Price), HttpStatusCode.Conflict, FinancialErrorCodes.DirectPaymentNotNow);
+
+        (await BalanceAsync(buyer)).Should().Be(10_000m);
+    }
+
+    [Fact]
+    public async Task Nobody_pays_while_staff_have_restricted_their_money()
+    {
+        var (_, item) = await SellerWithItemAsync();
+        var buyer = await WithMoneyAsync(10_000m);
+        await Factory.ChangeAsync(async db =>
+            (await db.Set<FinancialAccount>().SingleAsync(account =>
+                account.OwnerId == buyer.Id && account.AccountType == FinancialAccountType.Personal))
+            .Restrict("Somebody looks into it.", DateTimeOffset.UtcNow));
+
+        await ShouldBeRefusedAsync(
+            await PayForAsync(buyer, Item, item, Price), HttpStatusCode.Forbidden, FinancialErrorCodes.AccountRestricted);
+
+        (await BalanceAsync(buyer)).Should().Be(10_000m);
+        (await StatusOfAsync(item)).Should().Be(ListingStatus.Active);
+    }
+
+    [Fact]
+    public async Task A_payment_that_the_fraud_check_refuses_is_not_made()
+    {
+        var (_, item) = await SellerWithItemAsync();
+        var buyer = await WithMoneyAsync(10_000m);
+        Factory.Fraud.Refuse(buyer.Id);
+
+        await ShouldBeRefusedAsync(
+            await PayForAsync(buyer, Item, item, Price), HttpStatusCode.Forbidden, FinancialErrorCodes.FraudRefused);
+
+        (await BalanceAsync(buyer)).Should().Be(10_000m);
+        (await StatusOfAsync(item)).Should().Be(ListingStatus.Active);
+    }
+
+    /// <summary>What they paid Diaspora about the same item is not what they pay for the item.</summary>
+    [Fact]
+    public async Task The_key_of_a_payment_to_Diaspora_does_not_answer_for_one_to_a_member()
+    {
+        var (_, item) = await SellerWithItemAsync();
+        var buyer = await WithMoneyAsync(10_000m);
+        var key = Guid.NewGuid();
+        await Factory.ChangeAsync(async db =>
+        {
+            var account = await db.Set<FinancialAccount>().SingleAsync(row =>
+                row.OwnerId == buyer.Id && row.AccountType == FinancialAccountType.Personal);
+
+            db.Add(PaymentIntent.Create(
+                PaymentIntentId.From(Guid.NewGuid()), buyer.Id, account.Id, Money.FromAmount(Price, "MUR", 2),
+                PaymentMethodKind.Wallet, "Bicycle", DateTimeOffset.UtcNow,
+                SubjectReference.Create(MonetizationSubjectType.MarketplaceListing, item), key.ToString("N")));
+        });
+
+        await ShouldBeRefusedAsync(
+            await PayForAsync(buyer, Item, item, Price, key), HttpStatusCode.Conflict, FinancialErrorCodes.DirectPaymentKeyReused);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.SharedKernel.Primitives;
 using Diaspora.SharedKernel.Results;
@@ -27,7 +28,9 @@ public sealed class EventAudience : ValueObject
         bool isStudentFocused,
         bool isFree,
         string? dressCode,
-        string? accessibilityNotes)
+        string? accessibilityNotes,
+        decimal? entryPrice,
+        string? entryCurrency)
     {
         IsFamilyFriendly = isFamilyFriendly;
         IsChildFriendly = isChildFriendly;
@@ -35,12 +38,14 @@ public sealed class EventAudience : ValueObject
         IsFree = isFree;
         DressCode = dressCode;
         AccessibilityNotes = accessibilityNotes;
+        EntryPrice = entryPrice;
+        EntryCurrency = entryCurrency;
     }
 
     private EventAudience() { }
 
     /// <summary>The default: free, open to all, nothing said about dress or access.</summary>
-    public static EventAudience Default => new(false, false, false, true, null, null);
+    public static EventAudience Default => new(false, false, false, true, null, null, null, null);
 
     public bool IsFamilyFriendly { get; private set; }
 
@@ -53,15 +58,18 @@ public sealed class EventAudience : ValueObject
     public bool IsStudentFocused { get; private set; }
 
     /// <summary>
-    /// Whether there is anything to pay at the door.
-    /// <para>
-    /// <b>A flag, not a price.</b> The brief puts ticket payments and paid events explicitly out of
-    /// scope, and a price field would be the first half of a payment system nobody asked for. What
-    /// members need to filter on is "free events", which this answers, and what an organizer needs
-    /// to say about a contribution belongs in the description until a commerce module exists.
-    /// </para>
+    /// Whether there is nothing to pay. What members filter on.
     /// </summary>
     public bool IsFree { get; private set; }
+
+    /// <summary>
+    /// What one person pays to come, from their wallet into the organizer's (1 Jan 2027). Null for an event that is free,
+    /// and for one that is paid for at the door.
+    /// </summary>
+    public decimal? EntryPrice { get; private set; }
+
+    /// <summary>Upper-case ISO 4217. There whenever <see cref="EntryPrice"/> is.</summary>
+    public string? EntryCurrency { get; private set; }
 
     public string? DressCode { get; private set; }
 
@@ -73,14 +81,51 @@ public sealed class EventAudience : ValueObject
         bool isStudentFocused = false,
         bool isFree = true,
         string? dressCode = null,
-        string? accessibilityNotes = null) =>
-        Result.Success(new EventAudience(
+        string? accessibilityNotes = null,
+        decimal? entryPrice = null,
+        string? entryCurrency = null)
+    {
+        // Nought is no price, like none at all.
+        var price = entryPrice is 0m ? null : entryPrice;
+
+        if (price is < 0m or > CommunityLifeLimits.MaxEntryPrice)
+        {
+            return Result.Failure<EventAudience>(CommunityLifeErrors.EntryPriceInvalid);
+        }
+
+        if (price is not null && isFree)
+        {
+            return Result.Failure<EventAudience>(CommunityLifeErrors.EntryPriceOnFreeEvent);
+        }
+
+        var currency = entryCurrency?.Trim().ToUpperInvariant();
+
+        if (price is not null && !(currency is { Length: 3 } && currency.All(char.IsAsciiLetterUpper)))
+        {
+            return Result.Failure<EventAudience>(CommunityLifeErrors.EntryCurrencyInvalid);
+        }
+
+        return Result.Success(new EventAudience(
             isFamilyFriendly || isChildFriendly,
             isChildFriendly,
             isStudentFocused,
             isFree,
             Clip(dressCode, CommunityLifeLimits.MaxDressCode),
-            Clip(accessibilityNotes, CommunityLifeLimits.MaxAccessibilityNotes)));
+            Clip(accessibilityNotes, CommunityLifeLimits.MaxAccessibilityNotes),
+            price,
+            price is null ? null : currency));
+    }
+
+    /// <summary>The same, as one of its own: an owned value cannot belong to two events.</summary>
+    public EventAudience Copy() => new(
+        IsFamilyFriendly,
+        IsChildFriendly,
+        IsStudentFocused,
+        IsFree,
+        DressCode,
+        AccessibilityNotes,
+        EntryPrice,
+        EntryCurrency);
 
     private static string? Clip(string? value, int max)
     {
@@ -102,5 +147,7 @@ public sealed class EventAudience : ValueObject
         yield return IsFree;
         yield return DressCode;
         yield return AccessibilityNotes;
+        yield return EntryPrice;
+        yield return EntryCurrency;
     }
 }
