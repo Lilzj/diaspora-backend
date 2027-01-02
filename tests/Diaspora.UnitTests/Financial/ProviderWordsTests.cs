@@ -3,6 +3,8 @@ using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.Policies;
+using Diaspora.Modules.Financial.Domain.Purchases;
+using Diaspora.Modules.Financial.Domain.Transactions;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Webhooks;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
@@ -18,6 +20,8 @@ namespace Diaspora.UnitTests.Financial;
 public sealed class ProviderWordsTests
 {
     private static readonly DateTimeOffset Now = new(2026, 8, 10, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly Money Pounds = Money.FromAmount(10m, "GBP");
 
     private static readonly string Long = string.Concat(Enumerable.Repeat("no such account ", 200));
 
@@ -70,6 +74,66 @@ public sealed class ProviderWordsTests
 
         Fits(attempt.FailureCode, FinancialLimits.MaxCodeLength);
         Fits(attempt.FailureMessage, FinancialLimits.MaxReasonLength);
+    }
+
+    [Fact]
+    public void Everything_that_was_to_be_paid_keeps_what_fits()
+    {
+        var payment = PaymentIntent.Create(
+            PaymentIntentId.New(), Guid.NewGuid(), FinancialAccountId.New(), Pounds, PaymentMethodKind.Card, "A test", Now);
+        payment.Fail(Guid.NewGuid(), Long, Long, isRetryable: false, Now);
+        Fits(payment.FailureCode, FinancialLimits.MaxCodeLength);
+        Fits(payment.FailureMessage, FinancialLimits.MaxReasonLength);
+
+        var gift = Donation.Pledge(
+            DonationId.New(), Guid.NewGuid(), isAnonymous: false, BeneficiaryType.Community, Pounds, "DON-1", Now);
+        gift.Fail(Long, Now);
+
+        var contribution = CommunityContribution.Monetary(
+            CommunityContributionId.New(), ContributionFundId.New(), "roof", Guid.NewGuid(), isAnonymous: false, Pounds,
+            "CON-1", Now);
+        contribution.Fail(Long, Now);
+
+        var purchase = MonetizationPurchase.Record(
+            MonetizationPurchaseId.New(), Guid.NewGuid(), FinancialAccountId.New(), MonetizationProductId.New(),
+            "marketplace.listing.boost.7d", MonetizationProductCategory.BoostedListing,
+            SubjectReference.Create(MonetizationSubjectType.MarketplaceListing, Guid.NewGuid()), Pounds, Pounds, Now);
+        purchase.Fail(Long, Now);
+
+        var transaction = FinancialTransaction.Begin(
+            TransactionId.New(), TransactionType.Payment, Pounds, "A test",
+            AuditStamp.Create(FinancialActor.System("tests"), FinancialSource.System, "A test."), Now);
+        transaction.Fail(Long, Now);
+
+        foreach (var reason in new[]
+                 {
+                     gift.FailureReason, contribution.FailureReason, purchase.FailureReason, transaction.FailureReason
+                 })
+        {
+            Fits(reason, FinancialLimits.MaxReasonLength);
+        }
+    }
+
+    [Fact]
+    public void A_standing_gift_keeps_what_fits()
+    {
+        var cause = DonationCause.Open(
+            DonationCauseId.New(), "travel", "Help Ada travel home", "Why.", BeneficiaryType.Member, "Ada", "GBP", Now);
+        var gift = RecurringDonation.Schedule(
+            RecurringDonationId.New(), Guid.NewGuid(), cause, Pounds, 1, Now).Value;
+        gift.RecordFailure(Long, 3, Now);
+
+        Fits(gift.LastFailureReason, FinancialLimits.MaxReasonLength);
+    }
+
+    [Fact]
+    public void Nothing_said_still_reads_as_a_failure()
+    {
+        var gift = Donation.Pledge(
+            DonationId.New(), Guid.NewGuid(), isAnonymous: false, BeneficiaryType.Community, Pounds, "DON-2", Now);
+        gift.Fail("  ", Now);
+
+        gift.FailureReason.Should().Be("Failed.");
     }
 
     [Fact]
