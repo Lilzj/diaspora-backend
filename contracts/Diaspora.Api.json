@@ -89626,6 +89626,12 @@
               "string"
             ]
           },
+          "cannotRsvpReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isNext": {
             "type": "boolean"
           },
@@ -89820,6 +89826,12 @@
           },
           "acceptsRsvp": {
             "type": "boolean"
+          },
+          "cannotRsvpReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "acceptsCheckIn": {
             "type": "boolean"
@@ -104005,6 +104017,12 @@
           },
           "myStatus": {
             "type": "string"
+          },
+          "cannotApplyReason": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "myMembershipId": {
             "type": [

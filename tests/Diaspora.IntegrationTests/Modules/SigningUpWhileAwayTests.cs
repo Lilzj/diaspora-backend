@@ -73,6 +73,9 @@ public sealed class SigningUpWhileAwayTests : OrganizationAwayTestBase
 
             var whole = await DataAsync(await member.GetAsync($"{Events}/series/{series}"));
             Said(whole.GetProperty("nextOccurrence"), "cannotRsvpReason").Should().Be(why);
+
+            var found = (await DataAsync(await member.GetAsync($"{Events}/series?organizationId={organization}"))).GetProperty("items");
+            Said(found.EnumerateArray().Single().GetProperty("nextOccurrence"), "cannotRsvpReason").Should().Be(why);
         }
     }
 
