@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Trust.V1.Events;
+using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Application.Consumers.Trust;
 using Diaspora.Modules.Financial.Application.Services;
@@ -40,6 +41,19 @@ public sealed class ApprovedCheckAccountTests
         account.RestrictionReason.Should().Be(lifted ? null : "The passport was altered.");
     }
 
+    /// <summary>It can be heard after the last check has gone (2 Jan 2027).</summary>
+    [Fact]
+    public async Task An_approval_lifts_nothing_once_no_check_stands()
+    {
+        var account = Opened();
+        account.Restrict("The passport was altered.", Now);
+
+        await ApproveAsync(account, verifies: true, standsNow: false);
+
+        account.CanDebit.Should().BeFalse();
+        account.RestrictionReason.Should().Be("The passport was altered.");
+    }
+
     /// <summary>A confirmed phone number opens most of them, and it verifies nobody.</summary>
     [Theory]
     [InlineData(true)]
@@ -49,7 +63,7 @@ public sealed class ApprovedCheckAccountTests
     {
         var account = Opened();
 
-        await ApproveAsync(account, verifies);
+        await ApproveAsync(account, verifies, standsNow: false);
 
         account.CanDebit.Should().BeTrue();
     }
@@ -58,7 +72,7 @@ public sealed class ApprovedCheckAccountTests
         FinancialAccount.Open(
             FinancialAccountId.New(), Owner, FinancialAccountType.Personal, "GBP", "A member", Now);
 
-    private static async Task ApproveAsync(FinancialAccount account, bool? verifies)
+    private static async Task ApproveAsync(FinancialAccount account, bool? verifies, bool standsNow = true)
     {
         var accounts = Substitute.For<IFinancialAccountRepository>();
         accounts.FindByOwnerAsync(Owner, FinancialAccountType.Personal, Arg.Any<CancellationToken>())
@@ -79,7 +93,10 @@ public sealed class ApprovedCheckAccountTests
             clock,
             Microsoft.Extensions.Options.Options.Create(new FinancialOptions()));
 
-        await new VerificationApprovedConsumer(accounts, identities, Substitute.For<IUnitOfWork>()).Handle(
+        var checks = Substitute.For<IMemberVerificationReader>();
+        checks.IsVerifiedAsync(Owner, Arg.Any<CancellationToken>()).Returns(standsNow);
+
+        await new VerificationApprovedConsumer(accounts, identities, checks, Substitute.For<IUnitOfWork>()).Handle(
             new IntegrationEventNotification<VerificationApprovedIntegrationEvent>(
                 new VerificationApprovedIntegrationEvent
                 {

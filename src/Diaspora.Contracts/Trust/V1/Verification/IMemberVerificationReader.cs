@@ -33,6 +33,18 @@ public interface IMemberVerificationReader
         Guid memberUserId, string verificationType, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether an approved check that verifies the member as a person stands now. Which kinds do is Trust's to decide, so
+    /// it answers and nobody else keeps a list (2 Jan 2027).
+    /// <para>
+    /// For whoever hears that one was approved or withdrawn. The news of two checks can arrive in either order, and each
+    /// message tells how things were when it was written.
+    /// </para>
+    /// </summary>
+    /// <param name="memberUserId">The member.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    Task<bool> IsVerifiedAsync(Guid memberUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The approved check on this page, whoever asked for it, or null when none stands. Of several, the one that will
     /// stand longest, and of two that last as long, the one decided last. Never one on its name alone, which says nothing
     /// about who is behind the page: <see cref="IPageNameChecks"/> answers for that.

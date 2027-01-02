@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Trust.V1.Events;
+using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Application.Consumers.Trust;
 using Diaspora.Modules.Financial.Domain.Accounts;
@@ -40,11 +41,45 @@ public sealed class WithdrawnCheckAccountTests
         account.RestrictionReason.Should().Be("The passport was altered.");
     }
 
-    private static async Task<FinancialAccount> WithdrawAsync(bool? ended)
+    /// <summary>
+    /// What stands now decides, because another check can be approved before this is heard (2 Jan 2027). Null keeps the
+    /// stricter reading here too.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(null, false)]
+    public async Task A_check_that_stands_by_now_keeps_the_account_open(bool? ended, bool open)
+    {
+        var account = await WithdrawAsync(ended, standsNow: true);
+
+        account.CanDebit.Should().Be(open);
+    }
+
+    /// <summary>It belonged to somebody who has gone.</summary>
+    [Fact]
+    public async Task A_closed_account_stays_closed()
+    {
+        var account = await WithdrawAsync(ended: true, closed: true);
+
+        account.Status.Should().Be(FinancialAccountStatus.Closed);
+        account.RestrictionReason.Should().BeNull();
+    }
+
+    private static async Task<FinancialAccount> WithdrawAsync(
+        bool? ended, bool standsNow = false, bool closed = false)
     {
         var account = FinancialAccount.Open(
             FinancialAccountId.New(), Owner, FinancialAccountType.Personal, "GBP", "A member", Now);
         account.Activate(Now);
+
+        if (closed)
+        {
+            account.Close(Now);
+        }
+
+        var checks = Substitute.For<IMemberVerificationReader>();
+        checks.IsVerifiedAsync(Owner, Arg.Any<CancellationToken>()).Returns(standsNow);
 
         var accounts = Substitute.For<IFinancialAccountRepository>();
         accounts.FindByOwnerAsync(Owner, FinancialAccountType.Personal, Arg.Any<CancellationToken>())
@@ -53,7 +88,7 @@ public sealed class WithdrawnCheckAccountTests
         var clock = Substitute.For<IClock>();
         clock.UtcNow.Returns(Now);
 
-        await new VerificationRevokedConsumer(accounts, Substitute.For<IUnitOfWork>(), clock).Handle(
+        await new VerificationRevokedConsumer(accounts, checks, Substitute.For<IUnitOfWork>(), clock).Handle(
             new IntegrationEventNotification<VerificationRevokedIntegrationEvent>(
                 new VerificationRevokedIntegrationEvent
                 {

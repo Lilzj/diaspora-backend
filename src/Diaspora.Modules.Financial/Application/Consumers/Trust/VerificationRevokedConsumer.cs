@@ -1,5 +1,6 @@
 using Diaspora.Application.Abstractions;
 using Diaspora.Contracts.Trust.V1.Events;
+using Diaspora.Contracts.Trust.V1.Verification;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Domain.Accounts;
 using Diaspora.Modules.Financial.Domain.Enums;
@@ -11,7 +12,12 @@ namespace Diaspora.Modules.Financial.Application.Consumers.Trust;
 /// Restricts a financial identity when a withdrawn check ends the member's own verification.
 /// <para>
 /// <b>Only then.</b> Until 22 Dec 2026 any withdrawal did it, so a landlord whose company check was withdrawn
-/// could not spend their own money. Trust says which withdrawals end it, because this module may not ask.
+/// could not spend their own money. Trust says which withdrawals end it.
+/// </para>
+/// <para>
+/// <b>And only if nothing verifies them by now (2 Jan 2027).</b> The news of two checks can arrive in either order. One
+/// approved after this withdrawal may have been heard before it, when the account was still open and there was nothing
+/// to lift.
 /// </para>
 /// <para>
 /// <b>Restricted, not closed, and the difference is the point.</b> A restricted account keeps every
@@ -23,13 +29,18 @@ public sealed class VerificationRevokedConsumer
     : IntegrationEventHandler<VerificationRevokedIntegrationEvent>
 {
     private readonly IFinancialAccountRepository _accounts;
+    private readonly IMemberVerificationReader _checks;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
 
     public VerificationRevokedConsumer(
-        IFinancialAccountRepository accounts, IUnitOfWork unitOfWork, IClock clock)
+        IFinancialAccountRepository accounts,
+        IMemberVerificationReader checks,
+        IUnitOfWork unitOfWork,
+        IClock clock)
     {
         _accounts = accounts;
+        _checks = checks;
         _unitOfWork = unitOfWork;
         _clock = clock;
     }
@@ -40,7 +51,7 @@ public sealed class VerificationRevokedConsumer
         ArgumentNullException.ThrowIfNull(integrationEvent);
 
         // False, and not merely "not true". A message written before Trust said so carries null, and with money
-        // the unknown case keeps the stricter reading.
+        // the unknown case keeps the stricter reading, here and below.
         if (integrationEvent.EndedMemberVerification == false)
         {
             return;
@@ -53,6 +64,12 @@ public sealed class VerificationRevokedConsumer
         // reason would be something new written about them (22 Dec 2026, PR 6).
         if (account is null
             || account.Status is FinancialAccountStatus.Restricted or FinancialAccountStatus.Closed)
+        {
+            return;
+        }
+
+        if (integrationEvent.EndedMemberVerification == true
+            && await _checks.IsVerifiedAsync(integrationEvent.UserId, cancellationToken))
         {
             return;
         }
