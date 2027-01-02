@@ -146,11 +146,17 @@ public sealed class FakeSettlementProvider : ISettlementProvider
     /// <summary>True to model a provider that throws rather than answering.</summary>
     public bool Throws { get; set; }
 
+    /// <summary>What it says when it refuses, in place of its usual words.</summary>
+    public string? Refusal { get; set; }
+
+    /// <summary>Runs while it has the instruction: a callback of its own can arrive before its answer does.</summary>
+    public Func<SettlementInstruction, Task>? Meanwhile { get; set; }
+
     public IReadOnlyList<SettlementInstruction> Submitted => _submitted;
 
     public Money? LastAmount => _submitted.Count == 0 ? null : _submitted[^1].Amount;
 
-    public Task<SettlementOutcome> SubmitAsync(
+    public async Task<SettlementOutcome> SubmitAsync(
         SettlementInstruction instruction, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
@@ -162,15 +168,19 @@ public sealed class FakeSettlementProvider : ISettlementProvider
 
         _submitted.Add(instruction);
 
-        if (Unresolved)
+        if (Meanwhile is { } meanwhile)
         {
-            return Task.FromResult(
-                SettlementOutcome.Unresolved("test.unknown", "The provider did not say."));
+            await meanwhile(instruction);
         }
 
-        return Task.FromResult(Accepts
+        if (Unresolved)
+        {
+            return SettlementOutcome.Unresolved("test.unknown", "The provider did not say.");
+        }
+
+        return Accepts
             ? SettlementOutcome.Accepted("test-transfer")
-            : SettlementOutcome.Refused("test.refused", "The provider refused it."));
+            : SettlementOutcome.Refused("test.refused", Refusal ?? "The provider refused it.");
     }
 
     public void Reset()
@@ -179,6 +189,8 @@ public sealed class FakeSettlementProvider : ISettlementProvider
         Accepts = true;
         Throws = false;
         Unresolved = false;
+        Refusal = null;
+        Meanwhile = null;
     }
 }
 

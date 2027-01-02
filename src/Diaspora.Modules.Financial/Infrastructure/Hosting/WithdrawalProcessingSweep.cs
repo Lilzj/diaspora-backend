@@ -3,6 +3,8 @@ using Diaspora.Modules.Financial.Application.EventHandlers;
 using Diaspora.Modules.Financial.Application.Services;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
 using Diaspora.Modules.Financial.Domain.Accounts;
+using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Extensibility.Payouts;
 using Diaspora.Modules.Financial.Extensibility.Settlement;
 using Diaspora.Modules.Financial.Infrastructure.Payouts;
@@ -78,94 +80,153 @@ public sealed class WithdrawalProcessingSweep : FinancialSweep
 
     public override async Task<int> RunOnceAsync(CancellationToken cancellationToken = default)
     {
-        using var scope = Scopes.CreateScope();
+        IReadOnlyList<WithdrawalId> unresolved = [];
 
-        var providers = scope.ServiceProvider.GetServices<ISettlementProvider>().ToList();
-
-        if (providers.Count == 0)
+        using (var scope = Scopes.CreateScope())
         {
-            return 0;
-        }
+            var services = scope.ServiceProvider;
 
-        var resolver = scope.ServiceProvider.GetRequiredService<PayoutRouteResolver>();
-        var destinations = scope.ServiceProvider.GetRequiredService<IPayoutDestinationRepository>();
-        var accounts = scope.ServiceProvider.GetRequiredService<IFinancialAccountRepository>();
-        var withdrawals = scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>();
-        var processor = scope.ServiceProvider.GetRequiredService<WithdrawalProcessor>();
-        var relay = scope.ServiceProvider.GetRequiredService<FinancialIntegrationEventRelay>();
-        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-
-        var handled = await ResolveUnknownOutcomesAsync(scope, cancellationToken);
-
-        var pending = await withdrawals.ListPendingAsync(Options.SweepBatchSize, cancellationToken);
-
-        foreach (var withdrawal in pending)
-        {
-            var now = clock.UtcNow;
-
-            var routed = await ResolveAsync(
-                withdrawal, resolver, destinations, accounts, providers, cancellationToken);
-
-            if (routed is null)
+            if (!services.GetServices<ISettlementProvider>().Any())
             {
-                // Nothing can carry it any more. Fail it and give the money back rather than leaving
-                // a hold nobody will ever release; the member can ask again once a route exists.
-                const string Reason = "No payout provider can carry this any more.";
-
-                withdrawal.MarkFailed(
-                    FinancialErrorCodes.PayoutNotSupported, Reason, clock.UtcNow);
-
-                var releasedUnroutable = await processor.ReleaseAsync(
-                    withdrawal, Reason, cancellationToken);
-
-                if (releasedUnroutable.IsFailure)
-                {
-                    Logger.LogError(
-                        "Withdrawal {WithdrawalId} became unroutable and its hold could not be "
-                        + "released: {Code}.",
-                        withdrawal.Id.Value,
-                        releasedUnroutable.Error.Code);
-                }
-
-                withdrawals.Update(withdrawal);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                await relay.PublishAsync(withdrawal, cancellationToken);
-
-                FinancialTelemetry.WalletMovements.Add(
-                    1,
-                    new KeyValuePair<string, object?>("operation", "withdrawal"),
-                    new KeyValuePair<string, object?>("outcome", withdrawal.Status.ToString()));
-
-                handled++;
-                continue;
+                return 0;
             }
 
+            // Guessing at an unknown outcome is the failure this whole path exists to avoid, so without somewhere to ask
+            // they are left alone.
+            if (services.GetServices<ISettlementStatusProvider>().Any())
+            {
+                var grace = TimeSpan.FromMinutes(Math.Max(1, Options.WithdrawalResolutionGraceMinutes));
+                var found = await services.GetRequiredService<IWithdrawalRepository>().ListUnresolvedAsync(
+                    services.GetRequiredService<IClock>().UtcNow - grace, Options.SweepBatchSize, cancellationToken);
+
+                unresolved = [.. found.Select(withdrawal => withdrawal.Id)];
+            }
+        }
+
+        var handled = await EachAsync(unresolved, ResolveUnknownOutcomeAsync, cancellationToken);
+
+        IReadOnlyList<WithdrawalId> pending;
+
+        using (var scope = Scopes.CreateScope())
+        {
+            var found = await scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>()
+                .ListPendingAsync(Options.SweepBatchSize, cancellationToken);
+
+            pending = [.. found.Select(withdrawal => withdrawal.Id)];
+        }
+
+        return handled + await EachAsync(pending, CarryAsync, cancellationToken);
+    }
+
+    /// <summary>
+    /// Does the work for each of them, one member's withdrawal apart from the next (2 Jan 2027).
+    /// <para>
+    /// A scope each, as the standing gifts have, because a save that fails stays in its context and would fail the saves
+    /// after it. One that the database refuses, or that a callback settled in the meantime, is logged and the pass goes
+    /// on. It is asked about again on a later one.
+    /// </para>
+    /// </summary>
+    private async Task<int> EachAsync(
+        IReadOnlyList<WithdrawalId> ids,
+        Func<IServiceProvider, Withdrawal, CancellationToken, Task<bool>> work,
+        CancellationToken cancellationToken)
+    {
+        var handled = 0;
+
+        foreach (var id in ids)
+        {
+            using var scope = Scopes.CreateScope();
+
+            try
+            {
+                var withdrawal = await scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>()
+                    .FindAsync(id, cancellationToken);
+
+                if (withdrawal is not null && await work(scope.ServiceProvider, withdrawal, cancellationToken))
+                {
+                    handled++;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+#pragma warning disable CA1031
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                Logger.LogError(
+                    exception, "Withdrawal {WithdrawalId} was left as it is on this pass; the others go on.", id.Value);
+            }
+        }
+
+        return handled;
+    }
+
+    /// <summary>Hands one withdrawal to the provider its route names, or gives the money back when there is none.</summary>
+    private async Task<bool> CarryAsync(
+        IServiceProvider services, Withdrawal withdrawal, CancellationToken cancellationToken)
+    {
+        // Taken back by the member, or picked up by another instance, since the list was read.
+        if (withdrawal.Status != WithdrawalStatus.Requested)
+        {
+            return false;
+        }
+
+        var withdrawals = services.GetRequiredService<IWithdrawalRepository>();
+        var processor = services.GetRequiredService<WithdrawalProcessor>();
+        var relay = services.GetRequiredService<FinancialIntegrationEventRelay>();
+        var unitOfWork = services.GetRequiredService<IUnitOfWork>();
+        var clock = services.GetRequiredService<IClock>();
+
+        var routed = await ResolveAsync(services, withdrawal, cancellationToken);
+
+        if (routed is null)
+        {
+            // Nothing can carry it any more. Fail it and give the money back rather than leaving
+            // a hold nobody will ever release; the member can ask again once a route exists.
+            const string Reason = "No payout provider can carry this any more.";
+
+            withdrawal.MarkFailed(
+                FinancialErrorCodes.PayoutNotSupported, Reason, clock.UtcNow);
+
+            var releasedUnroutable = await processor.ReleaseAsync(
+                withdrawal, Reason, cancellationToken);
+
+            if (releasedUnroutable.IsFailure)
+            {
+                Logger.LogError(
+                    "Withdrawal {WithdrawalId} became unroutable and its hold could not be "
+                    + "released: {Code}.",
+                    withdrawal.Id.Value,
+                    releasedUnroutable.Error.Code);
+            }
+        }
+        else
+        {
             var (settlement, destination) = routed.Value;
 
             // Recorded before the call. See the class summary: a submitted instruction whose response
             // was lost must not be submitted again.
-            withdrawal.MarkProcessing(settlement.Provider, settlementReference: null, now);
+            withdrawal.MarkProcessing(settlement.Provider, settlementReference: null, clock.UtcNow);
             withdrawals.Update(withdrawal);
             await unitOfWork.SaveChangesAsync(cancellationToken);
 
             var outcome = await SubmitAsync(settlement, withdrawal, destination, cancellationToken);
 
             await ApplyAsync(withdrawal, outcome, processor, clock, cancellationToken);
-
-            withdrawals.Update(withdrawal);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await relay.PublishAsync(withdrawal, cancellationToken);
-
-            FinancialTelemetry.WalletMovements.Add(
-                1,
-                new KeyValuePair<string, object?>("operation", "withdrawal"),
-                new KeyValuePair<string, object?>("outcome", withdrawal.Status.ToString()));
-
-            handled++;
         }
 
-        return handled;
+        withdrawals.Update(withdrawal);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await relay.PublishAsync(withdrawal, cancellationToken);
+
+        FinancialTelemetry.WalletMovements.Add(
+            1,
+            new KeyValuePair<string, object?>("operation", "withdrawal"),
+            new KeyValuePair<string, object?>("outcome", withdrawal.Status.ToString()));
+
+        return true;
     }
 
     /// <summary>
@@ -178,14 +239,10 @@ public sealed class WithdrawalProcessingSweep : FinancialSweep
     /// </para>
     /// </summary>
     private async Task<(ISettlementProvider Provider, PayoutDestination Destination)?> ResolveAsync(
-        Withdrawal withdrawal,
-        PayoutRouteResolver resolver,
-        IPayoutDestinationRepository destinations,
-        IFinancialAccountRepository accounts,
-        IReadOnlyList<ISettlementProvider> providers,
-        CancellationToken cancellationToken)
+        IServiceProvider services, Withdrawal withdrawal, CancellationToken cancellationToken)
     {
-        var destination = await destinations.FindAsync(withdrawal.DestinationId, cancellationToken);
+        var destination = await services.GetRequiredService<IPayoutDestinationRepository>()
+            .FindAsync(withdrawal.DestinationId, cancellationToken);
 
         if (destination is null || destination.IsRemoved)
         {
@@ -196,9 +253,10 @@ public sealed class WithdrawalProcessingSweep : FinancialSweep
             return null;
         }
 
-        var account = await accounts.FindAsync(withdrawal.AccountId, cancellationToken);
+        var account = await services.GetRequiredService<IFinancialAccountRepository>()
+            .FindAsync(withdrawal.AccountId, cancellationToken);
 
-        var route = await resolver.ResolveAsync(
+        var route = await services.GetRequiredService<PayoutRouteResolver>().ResolveAsync(
             new PayoutRouteRequest
             {
                 Country = destination.CountryCode ?? string.Empty,
@@ -226,7 +284,7 @@ public sealed class WithdrawalProcessingSweep : FinancialSweep
             return null;
         }
 
-        var settlement = providers.FirstOrDefault(provider =>
+        var settlement = services.GetServices<ISettlementProvider>().FirstOrDefault(provider =>
             string.Equals(provider.Provider, route.Provider, StringComparison.OrdinalIgnoreCase));
 
         if (settlement is null)
@@ -367,76 +425,60 @@ public sealed class WithdrawalProcessingSweep : FinancialSweep
     }
 
     /// <summary>
-    /// Asks a status provider what became of the withdrawals whose outcome nobody knows.
+    /// Asks a status provider what became of a withdrawal whose outcome nobody knows.
     /// <para>
-    /// Does nothing without a registered <c>ISettlementStatusProvider</c>, which is honest rather
-    /// than limiting: guessing at an unknown outcome is the failure this whole path exists to avoid.
-    /// Instructions submitted within the grace window are left alone — a provider asked about a
-    /// transfer it is still creating answers "not found", and that is not an answer.
+    /// Does nothing without one for the provider that took it. Instructions submitted within the grace window are not
+    /// in the list: a provider asked about a transfer it is still creating answers "not found", and that is not an
+    /// answer.
     /// </para>
     /// </summary>
-    private async Task<int> ResolveUnknownOutcomesAsync(
-        IServiceScope scope, CancellationToken cancellationToken)
+    private async Task<bool> ResolveUnknownOutcomeAsync(
+        IServiceProvider services, Withdrawal withdrawal, CancellationToken cancellationToken)
     {
-        var statusProviders = scope.ServiceProvider.GetServices<ISettlementStatusProvider>().ToList();
-
-        if (statusProviders.Count == 0)
+        // Settled by a callback since the list was read.
+        if (withdrawal.Status != WithdrawalStatus.Processing)
         {
-            return 0;
+            return false;
         }
 
-        var withdrawals = scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>();
-        var processor = scope.ServiceProvider.GetRequiredService<WithdrawalProcessor>();
-        var relay = scope.ServiceProvider.GetRequiredService<FinancialIntegrationEventRelay>();
-        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+        var status = services.GetServices<ISettlementStatusProvider>().FirstOrDefault(candidate => string.Equals(
+            candidate.Provider, withdrawal.SettlementProvider, StringComparison.OrdinalIgnoreCase));
 
-        var grace = TimeSpan.FromMinutes(Math.Max(1, Options.WithdrawalResolutionGraceMinutes));
-
-        var unresolved = await withdrawals.ListUnresolvedAsync(
-            clock.UtcNow - grace, Options.SweepBatchSize, cancellationToken);
-
-        var resolved = 0;
-
-        foreach (var withdrawal in unresolved)
+        // Nothing registered can answer for the provider that took this one. It stays held.
+        if (status is null)
         {
-            var status = statusProviders.FirstOrDefault(candidate => string.Equals(
-                candidate.Provider, withdrawal.SettlementProvider, StringComparison.OrdinalIgnoreCase));
+            return false;
+        }
 
-            // Nothing registered can answer for the provider that took this one. It stays held.
-            if (status is null)
-            {
-                continue;
-            }
+        var withdrawals = services.GetRequiredService<IWithdrawalRepository>();
+        var unitOfWork = services.GetRequiredService<IUnitOfWork>();
+        var clock = services.GetRequiredService<IClock>();
+        var outcome = await AskAsync(status, withdrawal, cancellationToken);
 
-            var outcome = await AskAsync(status, withdrawal, cancellationToken);
-
-            if (outcome.Disposition == SettlementDisposition.Unknown)
-            {
-                withdrawal.RecordUnresolvedOutcome(
-                    outcome.Code ?? "settlement.unknown", outcome.Message, clock.UtcNow);
-
-                withdrawals.Update(withdrawal);
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-
-                continue;
-            }
-
-            await ApplyAsync(withdrawal, outcome, processor, clock, cancellationToken);
+        if (outcome.Disposition == SettlementDisposition.Unknown)
+        {
+            withdrawal.RecordUnresolvedOutcome(
+                outcome.Code ?? "settlement.unknown", outcome.Message, clock.UtcNow);
 
             withdrawals.Update(withdrawal);
             await unitOfWork.SaveChangesAsync(cancellationToken);
-            await relay.PublishAsync(withdrawal, cancellationToken);
 
-            FinancialTelemetry.WalletMovements.Add(
-                1,
-                new KeyValuePair<string, object?>("operation", "withdrawal.resolved"),
-                new KeyValuePair<string, object?>("outcome", withdrawal.Status.ToString()));
-
-            resolved++;
+            return false;
         }
 
-        return resolved;
+        await ApplyAsync(
+            withdrawal, outcome, services.GetRequiredService<WithdrawalProcessor>(), clock, cancellationToken);
+
+        withdrawals.Update(withdrawal);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await services.GetRequiredService<FinancialIntegrationEventRelay>().PublishAsync(withdrawal, cancellationToken);
+
+        FinancialTelemetry.WalletMovements.Add(
+            1,
+            new KeyValuePair<string, object?>("operation", "withdrawal.resolved"),
+            new KeyValuePair<string, object?>("outcome", withdrawal.Status.ToString()));
+
+        return true;
     }
 
     private async Task<SettlementOutcome> AskAsync(

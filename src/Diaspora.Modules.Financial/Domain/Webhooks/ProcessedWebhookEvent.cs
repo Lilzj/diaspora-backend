@@ -3,6 +3,7 @@ using System.Text;
 using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.SharedKernel.Primitives;
 
 namespace Diaspora.Modules.Financial.Domain.Webhooks;
@@ -97,7 +98,7 @@ public sealed class ProcessedWebhookEvent : AggregateRoot<WebhookEventId>
             EventKind = Trimmed(eventKind),
             ExternalReference = Trimmed(externalReference),
             PaymentIntentId = paymentIntentId,
-            Detail = Trimmed(detail)
+            Detail = ProviderWords.Kept(detail, FinancialLimits.MaxReasonLength)
         };
     }
 

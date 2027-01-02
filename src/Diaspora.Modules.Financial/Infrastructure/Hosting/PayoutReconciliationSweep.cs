@@ -88,13 +88,7 @@ public sealed class PayoutReconciliationSweep : FinancialSweep
             return 0;
         }
 
-        var withdrawals = scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>();
-        var processor = scope.ServiceProvider.GetRequiredService<WithdrawalProcessor>();
-        var relay = scope.ServiceProvider.GetRequiredService<FinancialIntegrationEventRelay>();
-        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
-
-        var to = clock.UtcNow;
+        var to = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
         var from = to.AddHours(-Math.Max(1, Options.PayoutReconciliationWindowHours));
         var examined = 0;
 
@@ -127,59 +121,93 @@ public sealed class PayoutReconciliationSweep : FinancialSweep
             {
                 examined++;
 
-                var withdrawal = await MatchAsync(record, withdrawals, cancellationToken);
-
-                if (withdrawal is null)
+                try
                 {
-                    // The finding this sweep exists for.
+                    await CompareAsync(record, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+#pragma warning disable CA1031
+                catch (Exception exception)
+#pragma warning restore CA1031
+                {
+                    // One payout that cannot be saved must not stop the others being compared (2 Jan 2027).
                     Logger.LogError(
-                        "{Provider} reports a {Status} payout of {Amount} {Currency} "
-                        + "({ProviderReference}) that no withdrawal accounts for. Nothing has been "
-                        + "applied; this needs a person.",
+                        exception,
+                        "Could not compare {Provider}'s payout {ProviderReference}; the others go on.",
                         record.Provider,
-                        record.Status,
-                        record.AmountMinorUnits,
-                        record.Currency,
                         record.ProviderReference);
-
-                    FinancialTelemetry.ReconciliationMismatches.Add(
-                        1,
-                        new KeyValuePair<string, object?>("provider", record.Provider),
-                        new KeyValuePair<string, object?>("kind", "orphan_payout"));
-
-                    continue;
-                }
-
-                if (!Agrees(record, withdrawal))
-                {
-                    Logger.LogError(
-                        "{Provider} reports withdrawal {WithdrawalId} as {Amount} {Currency}; the "
-                        + "platform holds {Held} {HeldCurrency}. Nothing has been applied.",
-                        record.Provider,
-                        withdrawal.Id.Value,
-                        record.AmountMinorUnits,
-                        record.Currency,
-                        withdrawal.Net.MinorUnits,
-                        withdrawal.Currency);
-
-                    FinancialTelemetry.ReconciliationMismatches.Add(
-                        1,
-                        new KeyValuePair<string, object?>("provider", record.Provider),
-                        new KeyValuePair<string, object?>("kind", "amount_mismatch"));
-
-                    continue;
-                }
-
-                if (await ApplyAsync(record, withdrawal, processor, clock, cancellationToken))
-                {
-                    withdrawals.Update(withdrawal);
-                    await unitOfWork.SaveChangesAsync(cancellationToken);
-                    await relay.PublishAsync(withdrawal, cancellationToken);
                 }
             }
         }
 
         return examined;
+    }
+
+    /// <summary>
+    /// Compares one payout of the provider's with the withdrawal it was for. In a scope of its own, because a save that
+    /// fails stays in its context and would fail the saves after it.
+    /// </summary>
+    private async Task CompareAsync(PayoutReconciliationRecord record, CancellationToken cancellationToken)
+    {
+        using var scope = Scopes.CreateScope();
+
+        var withdrawals = scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>();
+        var withdrawal = await MatchAsync(record, withdrawals, cancellationToken);
+
+        if (withdrawal is null)
+        {
+            // The finding this sweep exists for.
+            Logger.LogError(
+                "{Provider} reports a {Status} payout of {Amount} {Currency} "
+                + "({ProviderReference}) that no withdrawal accounts for. Nothing has been "
+                + "applied; this needs a person.",
+                record.Provider,
+                record.Status,
+                record.AmountMinorUnits,
+                record.Currency,
+                record.ProviderReference);
+
+            FinancialTelemetry.ReconciliationMismatches.Add(
+                1,
+                new KeyValuePair<string, object?>("provider", record.Provider),
+                new KeyValuePair<string, object?>("kind", "orphan_payout"));
+
+            return;
+        }
+
+        if (!Agrees(record, withdrawal))
+        {
+            Logger.LogError(
+                "{Provider} reports withdrawal {WithdrawalId} as {Amount} {Currency}; the "
+                + "platform holds {Held} {HeldCurrency}. Nothing has been applied.",
+                record.Provider,
+                withdrawal.Id.Value,
+                record.AmountMinorUnits,
+                record.Currency,
+                withdrawal.Net.MinorUnits,
+                withdrawal.Currency);
+
+            FinancialTelemetry.ReconciliationMismatches.Add(
+                1,
+                new KeyValuePair<string, object?>("provider", record.Provider),
+                new KeyValuePair<string, object?>("kind", "amount_mismatch"));
+
+            return;
+        }
+
+        var processor = scope.ServiceProvider.GetRequiredService<WithdrawalProcessor>();
+        var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+
+        if (await ApplyAsync(record, withdrawal, processor, clock, cancellationToken))
+        {
+            withdrawals.Update(withdrawal);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<FinancialIntegrationEventRelay>()
+                .PublishAsync(withdrawal, cancellationToken);
+        }
     }
 
     /// <summary>
