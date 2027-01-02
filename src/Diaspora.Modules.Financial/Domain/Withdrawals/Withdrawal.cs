@@ -226,8 +226,8 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
         Require(WithdrawalStatus.Requested);
 
         Status = WithdrawalStatus.Processing;
-        SettlementProvider = Trimmed(provider);
-        SettlementReference = Trimmed(settlementReference);
+        SettlementProvider = Code(provider);
+        SettlementReference = Reference(settlementReference);
         ProcessingStartedAt = now;
         Transition(WithdrawalStatus.Requested, now);
     }
@@ -243,7 +243,7 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
         CompletedAt = now;
         TerminatedAt = now;
 
-        if (Trimmed(settlementReference) is { } reference)
+        if (Reference(settlementReference) is { } reference)
         {
             SettlementReference = reference;
         }
@@ -259,8 +259,8 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
         var previous = Status;
 
         Status = WithdrawalStatus.Failed;
-        FailureCode = Trimmed(failureCode);
-        FailureMessage = Trimmed(failureMessage);
+        FailureCode = Code(failureCode);
+        FailureMessage = Words(failureMessage);
         TerminatedAt = now;
 
         Transition(previous, now);
@@ -283,8 +283,8 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
     {
         Require(WithdrawalStatus.Processing);
 
-        FailureCode = Trimmed(code);
-        FailureMessage = Trimmed(message);
+        FailureCode = Code(code);
+        FailureMessage = Words(message);
         Revision++;
         ModifiedAt = now;
     }
@@ -313,8 +313,8 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
         Require(WithdrawalStatus.Completed);
 
         Status = WithdrawalStatus.Reversed;
-        FailureCode = Trimmed(failureCode);
-        FailureMessage = Trimmed(failureMessage);
+        FailureCode = Code(failureCode);
+        FailureMessage = Words(failureMessage);
         TerminatedAt = now;
 
         Transition(WithdrawalStatus.Completed, now);
@@ -329,7 +329,7 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
     /// erasure the database refused would be refused every time.
     /// </summary>
     private string? FailureWithoutTheAddress =>
-        FailureMessage is null ? null : Clipped(DestinationLabels.WithoutTheAddress(FailureMessage));
+        FailureMessage is null ? null : Words(DestinationLabels.WithoutTheAddress(FailureMessage));
 
     /// <summary>
     /// Whether the label, or what a provider answered, says something about the person rather than about the payout.
@@ -371,11 +371,12 @@ public sealed class Withdrawal : AggregateRoot<WithdrawalId>, IAuditableEntity
         ModifiedBy = userId;
     }
 
-    private static string? Trimmed(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? Code(string? code) => ProviderWords.Kept(code, FinancialLimits.MaxCodeLength);
 
-    private static string Clipped(string words) =>
-        words.Length <= FinancialLimits.MaxReasonLength ? words : words[..FinancialLimits.MaxReasonLength];
+    private static string? Reference(string? reference) =>
+        ProviderWords.Kept(reference, FinancialLimits.MaxReferenceLength);
+
+    private static string? Words(string? words) => ProviderWords.Kept(words, FinancialLimits.MaxReasonLength);
 
     private void Require(params WithdrawalStatus[] allowed)
     {

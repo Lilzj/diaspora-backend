@@ -1,5 +1,6 @@
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Ledgers;
+using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
 using Diaspora.SharedKernel.Results;
@@ -86,7 +87,7 @@ public sealed class WithdrawalProcessor
         return await PostAsync(
             withdrawal,
             TransactionType.Reversal,
-            $"Withdrawal released: {DestinationLabels.WithoutTheAddress(reason)}",
+            Line("Withdrawal released", reason),
             $"withdrawal-release:{withdrawal.Id.Value:N}",
             [
                 Leg(withdrawal, LedgerDirection.Debit, LedgerBucket.Reserved, LedgerEntryType.Release),
@@ -195,7 +196,7 @@ public sealed class WithdrawalProcessor
         return await PostAsync(
             withdrawal,
             TransactionType.Reversal,
-            $"Withdrawal reversed: {DestinationLabels.WithoutTheAddress(reason)}",
+            Line("Withdrawal reversed", reason),
             $"withdrawal-reversal:{withdrawal.Id.Value:N}",
             [
                 new LedgerPostingLeg
@@ -216,6 +217,10 @@ public sealed class WithdrawalProcessor
             ],
             cancellationToken);
     }
+
+    /// <summary>What happened and why, without the address it was for and no longer than a line of the ledger.</summary>
+    private static string Line(string what, string reason) =>
+        ProviderWords.Kept($"{what}: {DestinationLabels.WithoutTheAddress(reason)}", FinancialLimits.MaxReasonLength)!;
 
     private static LedgerPostingLeg Leg(
         Withdrawal withdrawal,

@@ -513,8 +513,8 @@ public sealed class PaymentIntent : AggregateRoot<PaymentIntentId>, IAuditableEn
         }
 
         Status = PaymentIntentStatus.Failed;
-        FailureCode = string.IsNullOrWhiteSpace(failureCode) ? null : failureCode.Trim();
-        FailureMessage = string.IsNullOrWhiteSpace(failureMessage) ? null : failureMessage.Trim();
+        FailureCode = ProviderWords.Kept(failureCode, FinancialLimits.MaxCodeLength);
+        FailureMessage = ProviderWords.Kept(failureMessage, FinancialLimits.MaxReasonLength);
         TerminatedAt = now;
         NextActionPayload = null;
         _attempts.Add(PaymentAttempt.Record(

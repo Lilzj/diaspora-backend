@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.SharedKernel.Primitives;
 
@@ -187,7 +188,7 @@ public sealed class Donation : AggregateRoot<DonationId>, IAuditableEntity
     public void Fail(string reason, DateTimeOffset now)
     {
         Status = GivingStatus.Failed;
-        FailureReason = string.IsNullOrWhiteSpace(reason) ? "Failed." : reason.Trim();
+        FailureReason = ProviderWords.Kept(reason, FinancialLimits.MaxReasonLength) ?? "Failed.";
         Touch(now);
     }
 

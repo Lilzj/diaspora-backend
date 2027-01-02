@@ -2,6 +2,7 @@ using Diaspora.Domain.Abstractions;
 using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Events;
 using Diaspora.Modules.Financial.Domain.Identifiers;
+using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.SharedKernel.Primitives;
 using Diaspora.SharedKernel.Results;
@@ -271,7 +272,7 @@ public sealed class RecurringDonation : AggregateRoot<RecurringDonationId>, IAud
     public void RecordFailure(string reason, int retryDays, DateTimeOffset now)
     {
         ConsecutiveFailures++;
-        LastFailureReason = string.IsNullOrWhiteSpace(reason) ? "The charge failed." : reason.Trim();
+        LastFailureReason = ProviderWords.Kept(reason, FinancialLimits.MaxReasonLength) ?? "The charge failed.";
 
         var willRetry = ConsecutiveFailures < MaxConsecutiveFailures;
 

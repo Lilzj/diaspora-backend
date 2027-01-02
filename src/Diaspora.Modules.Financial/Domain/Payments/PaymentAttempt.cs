@@ -1,4 +1,5 @@
 using Diaspora.Modules.Financial.Domain.Enums;
+using Diaspora.Modules.Financial.Domain.Policies;
 using Diaspora.SharedKernel.Primitives;
 
 namespace Diaspora.Modules.Financial.Domain.Payments;
@@ -74,8 +75,8 @@ public sealed class PaymentAttempt : ValueObject
             status,
             Trim(provider),
             Trim(externalReference),
-            Trim(failureCode),
-            Trim(failureMessage),
+            ProviderWords.Kept(failureCode, FinancialLimits.MaxCodeLength),
+            ProviderWords.Kept(failureMessage, FinancialLimits.MaxReasonLength),
             attemptedAt);
 
     private static string? Trim(string? value) =>
