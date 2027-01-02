@@ -161,6 +161,13 @@ public sealed class SubmitMembershipApplicationCommandHandler
                 CommunityProgrammeErrors.ProgrammeClosed);
         }
 
+        // Whoever holds one keeps it, and whoever applied before still gets an answer.
+        if (CommunityProgrammeAccessService.IsAway(organization))
+        {
+            return Result.Failure<ProgrammeMembershipResponse>(
+                CommunityProgrammeErrors.NoMembersForNow);
+        }
+
         var tier = programme.FindTier(MembershipTierId.From(command.Request.TierId));
 
         if (tier is null)

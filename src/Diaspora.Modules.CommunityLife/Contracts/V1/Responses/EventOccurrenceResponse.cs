@@ -64,6 +64,9 @@ public sealed record EventOccurrenceResponse
     /// <summary>The caller's own response to this date, when they have one.</summary>
     public string? ViewerRsvpStatus { get; init; }
 
+    /// <summary>Why nobody can answer for now, when it is the organization that stands in the way. Null otherwise.</summary>
+    public string? CannotRsvpReason { get; init; }
+
     /// <summary>True for the soonest date the series still has. Decided here, never by the client.</summary>
     public required bool IsNext { get; init; }
 

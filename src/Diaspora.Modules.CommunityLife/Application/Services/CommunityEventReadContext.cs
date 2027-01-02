@@ -3,6 +3,7 @@ using Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
 using Diaspora.Platform.Operations.Privacy;
 using Diaspora.Platform.Services.Abstractions;
@@ -74,6 +75,8 @@ public sealed class CommunityEventReadContext
         var seesOrganizerFigures = _authorization.CallerId is { } caller
             && (communityEvent.OrganizerUserId == caller || _authorization.IsStaff);
 
+        var now = _clock.UtcNow;
+
         var response = CommunityEventMapper.ToResponse(
             communityEvent,
             category.IsSuccess ? category.Value : null,
@@ -82,7 +85,8 @@ public sealed class CommunityEventReadContext
             organization?.TrustMark.IsVerified ?? false,
             viewerRsvp,
             seesOrganizerFigures,
-            _clock.UtcNow);
+            now,
+            EventHostPolicy.WhyNoSignUpsAt(communityEvent, organization, now));
 
         var leaving = await _leaving.ListAsync(cancellationToken);
 

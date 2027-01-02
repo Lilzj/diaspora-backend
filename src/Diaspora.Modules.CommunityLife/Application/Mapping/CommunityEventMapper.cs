@@ -67,7 +67,8 @@ public static class CommunityEventMapper
         bool isOrganizerVerified = false,
         EventRsvp? viewerRsvp = null,
         bool viewerIsOrganizer = false,
-        DateTimeOffset? now = null)
+        DateTimeOffset? now = null,
+        string? cannotRsvpReason = null)
     {
         ArgumentNullException.ThrowIfNull(communityEvent);
 
@@ -192,7 +193,8 @@ public static class CommunityEventMapper
             Visibility = communityEvent.Visibility.ToString(),
             ModerationState = communityEvent.ModerationState.ToString(),
             RequiresRsvp = communityEvent.RequiresRsvp,
-            AcceptsRsvp = communityEvent.AcceptsRsvpAt(moment),
+            AcceptsRsvp = cannotRsvpReason is null && communityEvent.AcceptsRsvpAt(moment),
+            CannotRsvpReason = cannotRsvpReason,
             AcceptsCheckIn = communityEvent.AcceptsCheckInAt(moment),
             IsAttendeeListPublic = communityEvent.IsAttendeeListPublic,
             IsFree = communityEvent.Audience.IsFree,

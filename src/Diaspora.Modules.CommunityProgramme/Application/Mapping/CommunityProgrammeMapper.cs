@@ -1,9 +1,11 @@
 using Diaspora.Platform.Services.Abstractions;
 using Diaspora.Modules.CommunityLife.Integration;
+using Diaspora.Modules.CommunityProgramme.Application.Services;
 using Diaspora.Modules.CommunityProgramme.Contracts.V1.Responses;
 using Diaspora.Modules.CommunityProgramme.Domain.Announcements;
 using Diaspora.Modules.CommunityProgramme.Domain.Capabilities;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
+using Diaspora.Modules.CommunityProgramme.Domain.Errors;
 using Diaspora.Modules.CommunityProgramme.Domain.Memberships;
 using Diaspora.Modules.CommunityProgramme.Domain.Polls;
 using Diaspora.Modules.CommunityProgramme.Domain.ValueObjects;
@@ -158,6 +160,13 @@ public static class CommunityProgrammeMapper
             CountryCode = organization.CountryCode,
             CityName = organization.CityName,
             MyStatus = myStatus.ToString(),
+            CannotApplyReason = programme.IsOpen
+                && myStatus is ProgrammeMembershipStatus.NotAMember
+                    or ProgrammeMembershipStatus.Eligible
+                    or ProgrammeMembershipStatus.Ineligible
+                && CommunityProgrammeAccessService.IsAway(organization)
+                    ? CommunityProgrammeErrors.NoMembersForNow.Description
+                    : null,
             MyMembershipId = myMembershipId
         };
     }
