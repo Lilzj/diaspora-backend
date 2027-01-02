@@ -1,4 +1,5 @@
-﻿using System.Net.Http.Json;
+﻿using Diaspora.Application.Identity.Commands.StepUp;
+using System.Net.Http.Json;
 using Diaspora.Application.Identity.Abstractions;
 using Diaspora.Contracts.Identity.V1.Requests;
 using FluentAssertions;
@@ -337,7 +338,7 @@ public abstract class IdentityTestCore<TFactory> : IDisposable
             "a signed-in member must always be able to ask for a step-up code — it is the only "
             + "route past the refusal");
 
-        var code = Factory.OtpCodes.LatestFor(phoneNumber, OtpPurpose.StepUpAuthentication);
+        var code = Factory.OtpCodes.LatestFor(phoneNumber, StepUpPurposes.For(scope));
 
         var verified = await HttpClient.PostAsJsonAsync(
             new Uri("/api/v1/auth/step-up/verify", UriKind.Relative), new { scope, code });

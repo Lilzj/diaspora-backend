@@ -214,10 +214,11 @@ public sealed class RoutedSmsOtpDeliveryService : IOtpDeliveryService
         var minutes = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
 
         var template = _messages.GetFor(IdentityMessageKeys.OtpSmsBody, request.Language);
+        var act = _messages.GetFor(IdentityMessageKeys.OtpActFor(request.Purpose), request.Language);
 
         try
         {
-            return string.Format(CultureInfo.InvariantCulture, template, request.Code, minutes);
+            return string.Format(CultureInfo.InvariantCulture, template, request.Code, minutes, act);
         }
         catch (FormatException)
         {

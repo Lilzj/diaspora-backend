@@ -1,3 +1,5 @@
+using Diaspora.Domain.Identity.Verification;
+
 namespace Diaspora.Application.Identity.Validation;
 
 /// <summary>
@@ -51,10 +53,43 @@ public static class IdentityMessageKeys
     /// <para>
     /// In the catalogue rather than in the SMS adapter because it is the one string in that path
     /// a member actually reads, and the adapter is a vendor wire that should not own copy. Takes
-    /// the code and the minutes it lasts, in that order.
+    /// the code, the minutes it lasts and what it is for (<see cref="OtpActFor"/>), in that order.
     /// </para>
     /// </summary>
     public const string OtpSmsBody = "identity.otp.smsBody";
+
+    public const string OtpToConfirmPhone = "identity.otp.to.confirmPhone";
+
+    public const string OtpToResetPassword = "identity.otp.to.resetPassword";
+
+    public const string OtpToRecoverAccount = "identity.otp.to.recoverAccount";
+
+    public const string OtpToWithdraw = "identity.otp.to.withdraw";
+
+    public const string OtpToSignIn = "identity.otp.to.signIn";
+
+    public const string OtpToChangePhone = "identity.otp.to.changePhone";
+
+    public const string OtpToChangePayout = "identity.otp.to.changePayout";
+
+    /// <summary>
+    /// What a code is for, in words that fit into the middle of the sentence that carries it.
+    /// <para>
+    /// Somebody who is asked to read a code out over the phone can see what it would do. The same text for every code
+    /// could not tell them.
+    /// </para>
+    /// </summary>
+    public static string OtpActFor(OtpPurpose purpose) => purpose switch
+    {
+        OtpPurpose.PhoneVerification => OtpToConfirmPhone,
+        OtpPurpose.PasswordReset => OtpToResetPassword,
+        OtpPurpose.AccountRecovery => OtpToRecoverAccount,
+        OtpPurpose.Withdrawal => OtpToWithdraw,
+        OtpPurpose.SignIn => OtpToSignIn,
+        OtpPurpose.PhoneChange => OtpToChangePhone,
+        OtpPurpose.PayoutDestination => OtpToChangePayout,
+        _ => throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "A code has to say what it is for.")
+    };
 
     /// <summary>Subject line of the email carrying a one-time code.</summary>
     /// <remarks>

@@ -3,9 +3,8 @@ namespace Diaspora.Contracts.Identity.V1.Requests;
 /// <summary>
 /// Redeems a step-up code and binds the grant it earns to the calling session (BSEC-007).
 /// <para>
-/// The scope is named again here, and this is the one that matters: it is what the grant will
-/// authorise. A code is proof of possession and nothing more — what that proof is spent on is
-/// decided at this call, which is why a grant earned for one scope can never satisfy another.
+/// The scope is the one the code was asked for. Its text names what it is for, and it confirms that
+/// and nothing else; what it earns is a grant for that scope.
 /// </para>
 /// </summary>
 public sealed record CompleteStepUpRequest

@@ -91,11 +91,18 @@ public static class IdentityMessageCatalog
             [IdentityMessageKeys.OtpFormat] = "The verification code must be {0} digits.",
             [IdentityMessageKeys.OtpPurposeUnknown] = "That verification purpose is not recognised.",
             [IdentityMessageKeys.StepUpScopeUnknown] = "That is not something we ask you to confirm.",
+            [IdentityMessageKeys.OtpToConfirmPhone] = "to confirm this number",
+            [IdentityMessageKeys.OtpToResetPassword] = "to set a new password",
+            [IdentityMessageKeys.OtpToRecoverAccount] = "to unlock your account",
+            [IdentityMessageKeys.OtpToWithdraw] = "to withdraw money",
+            [IdentityMessageKeys.OtpToSignIn] = "to sign in",
+            [IdentityMessageKeys.OtpToChangePhone] = "to use this number for your account",
+            [IdentityMessageKeys.OtpToChangePayout] = "to change where your money is paid out",
             [IdentityMessageKeys.OtpSmsBody] =
-                "Your Diaspora code is {0}. It expires in {1} minutes. Never share it with anyone.",
+                "Your Diaspora code {2} is {0}. It expires in {1} minutes. Never share it with anyone.",
             [IdentityMessageKeys.OtpEmailSubject] = "Your Diaspora verification code",
             [IdentityMessageKeys.OtpEmailBody] =
-                "Your Diaspora code is {0}. It expires in {1} minutes. Never share it "
+                "Your Diaspora code {2} is {0}. It expires in {1} minutes. Never share it "
                 + "with anyone.\n\nIf you did not request this code, you can ignore "
                 + "this message. Your password has not been changed.",
             [IdentityMessageKeys.OtpEmailFooter] =
@@ -171,11 +178,18 @@ public static class IdentityMessageCatalog
             [IdentityMessageKeys.OtpFormat] = "Le code de vérification doit comporter {0} chiffres.",
             [IdentityMessageKeys.OtpPurposeUnknown] = "Ce type de vérification n'est pas reconnu.",
             [IdentityMessageKeys.StepUpScopeUnknown] = "Ce n'est pas une opération que nous vous demandons de confirmer.",
+            [IdentityMessageKeys.OtpToConfirmPhone] = "pour confirmer ce numéro",
+            [IdentityMessageKeys.OtpToResetPassword] = "pour choisir un nouveau mot de passe",
+            [IdentityMessageKeys.OtpToRecoverAccount] = "pour débloquer votre compte",
+            [IdentityMessageKeys.OtpToWithdraw] = "pour retirer de l'argent",
+            [IdentityMessageKeys.OtpToSignIn] = "pour vous connecter",
+            [IdentityMessageKeys.OtpToChangePhone] = "pour utiliser ce numéro avec votre compte",
+            [IdentityMessageKeys.OtpToChangePayout] = "pour modifier où votre argent est versé",
             [IdentityMessageKeys.OtpSmsBody] =
-                "Votre code Diaspora est {0}. Il expire dans {1} minutes. Ne le partagez avec personne.",
+                "Votre code Diaspora {2} est {0}. Il expire dans {1} minutes. Ne le partagez avec personne.",
             [IdentityMessageKeys.OtpEmailSubject] = "Votre code de vérification Diaspora",
             [IdentityMessageKeys.OtpEmailBody] =
-                "Votre code Diaspora est {0}. Il expire dans {1} minutes. Ne le partagez "
+                "Votre code Diaspora {2} est {0}. Il expire dans {1} minutes. Ne le partagez "
                 + "avec personne.\n\nSi vous n'avez pas demandé ce code, vous "
                 + "pouvez ignorer ce message. Votre mot de passe n'a pas été modifié.",
             [IdentityMessageKeys.OtpEmailFooter] =
@@ -252,11 +266,18 @@ public static class IdentityMessageCatalog
             [IdentityMessageKeys.OtpFormat] = "O código de verificação deve ter {0} dígitos.",
             [IdentityMessageKeys.OtpPurposeUnknown] = "Esse tipo de verificação não é reconhecido.",
             [IdentityMessageKeys.StepUpScopeUnknown] = "Isso não é algo que pedimos para você confirmar.",
+            [IdentityMessageKeys.OtpToConfirmPhone] = "para confirmar este número",
+            [IdentityMessageKeys.OtpToResetPassword] = "para definir uma nova palavra-passe",
+            [IdentityMessageKeys.OtpToRecoverAccount] = "para desbloquear a sua conta",
+            [IdentityMessageKeys.OtpToWithdraw] = "para levantar dinheiro",
+            [IdentityMessageKeys.OtpToSignIn] = "para iniciar sessão",
+            [IdentityMessageKeys.OtpToChangePhone] = "para usar este número na sua conta",
+            [IdentityMessageKeys.OtpToChangePayout] = "para alterar a conta que recebe o seu dinheiro",
             [IdentityMessageKeys.OtpSmsBody] =
-                "O seu código Diaspora é {0}. Expira em {1} minutos. Nunca o partilhe com ninguém.",
+                "O seu código Diaspora {2} é {0}. Expira em {1} minutos. Nunca o partilhe com ninguém.",
             [IdentityMessageKeys.OtpEmailSubject] = "O seu código de verificação Diaspora",
             [IdentityMessageKeys.OtpEmailBody] =
-                "O seu código Diaspora é {0}. Expira em {1} minutos. Nunca o partilhe "
+                "O seu código Diaspora {2} é {0}. Expira em {1} minutos. Nunca o partilhe "
                 + "com ninguém.\n\nSe não solicitou este código, pode ignorar esta "
                 + "mensagem. A sua palavra-passe não foi alterada.",
             [IdentityMessageKeys.OtpEmailFooter] =
@@ -333,11 +354,18 @@ public static class IdentityMessageCatalog
             [IdentityMessageKeys.OtpFormat] = "يجب أن يتكون رمز التحقق من {0} أرقام.",
             [IdentityMessageKeys.OtpPurposeUnknown] = "غرض التحقق هذا غير معروف.",
             [IdentityMessageKeys.StepUpScopeUnknown] = "هذا ليس إجراءً نطلب منك تأكيده.",
+            [IdentityMessageKeys.OtpToConfirmPhone] = "لتأكيد هذا الرقم",
+            [IdentityMessageKeys.OtpToResetPassword] = "لتعيين كلمة مرور جديدة",
+            [IdentityMessageKeys.OtpToRecoverAccount] = "لإلغاء قفل حسابك",
+            [IdentityMessageKeys.OtpToWithdraw] = "لسحب المال",
+            [IdentityMessageKeys.OtpToSignIn] = "لتسجيل الدخول",
+            [IdentityMessageKeys.OtpToChangePhone] = "لاستخدام هذا الرقم في حسابك",
+            [IdentityMessageKeys.OtpToChangePayout] = "لتغيير الحساب الذي يستلم أموالك",
             [IdentityMessageKeys.OtpSmsBody] =
-                "رمز Diaspora الخاص بك هو {0}. تنتهي صلاحيته خلال {1} دقيقة. لا تشاركه مع أحد.",
+                "رمز Diaspora {2} هو {0}. تنتهي صلاحيته خلال {1} دقيقة. لا تشاركه مع أحد.",
             [IdentityMessageKeys.OtpEmailSubject] = "رمز التحقق الخاص بك في Diaspora",
             [IdentityMessageKeys.OtpEmailBody] =
-                "رمز Diaspora الخاص بك هو {0}. تنتهي صلاحيته خلال {1} دقيقة. لا تشاركه مع أحد.\n\n"
+                "رمز Diaspora {2} هو {0}. تنتهي صلاحيته خلال {1} دقيقة. لا تشاركه مع أحد.\n\n"
                 + "إذا لم تطلب هذا الرمز، يمكنك تجاهل هذه الرسالة. لم يتم تغيير كلمة المرور الخاصة بك.",
             [IdentityMessageKeys.OtpEmailFooter] =
                 "إذا لم تطلب إعادة تعيين كلمة المرور، فلا حاجة لأي إجراء ولم تتغير كلمة المرور الخاصة بك.",

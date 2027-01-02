@@ -15,8 +15,14 @@ public enum OtpPurpose
     /// <summary>Authorises recovery of a hard-locked account.</summary>
     AccountRecovery = 2,
 
-    /// <summary>Re-confirms identity before a sensitive action. Reserved for a future step-up flow.</summary>
-    StepUpAuthentication = 3,
+    /// <summary>
+    /// Confirms that a signed-in member is taking money out.
+    /// <para>
+    /// This and <see cref="PayoutDestination"/> were one purpose, so a code could not say what it was for. Each has its
+    /// own now: the text names it, and the code confirms that and nothing else.
+    /// </para>
+    /// </summary>
+    Withdrawal = 3,
 
     /// <summary>
     /// Authorises a passwordless sign-in. The frontend's primary sign-in is a code sent to
@@ -35,5 +41,8 @@ public enum OtpPurpose
     /// can be spent as the other. Stored by name, like every purpose, so the number is for order.
     /// </para>
     /// </summary>
-    PhoneChange = 5
+    PhoneChange = 5,
+
+    /// <summary>Confirms that a signed-in member is changing where their money is paid out.</summary>
+    PayoutDestination = 6
 }

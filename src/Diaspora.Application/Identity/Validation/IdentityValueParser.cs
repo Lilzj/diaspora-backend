@@ -61,10 +61,6 @@ public static class IdentityValueParser
             case "account_recovery":
                 purpose = OtpPurpose.AccountRecovery;
                 return true;
-            case "stepupauthentication":
-            case "step_up":
-                purpose = OtpPurpose.StepUpAuthentication;
-                return true;
             default:
                 purpose = OtpPurpose.PhoneVerification;
                 return false;
