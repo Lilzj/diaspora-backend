@@ -50,6 +50,7 @@ public static class CommunityLifeErrorCodes
     public const string OrganizationNotPublished = Prefix + ".organization.not-published";
     public const string OrganizationArchived = Prefix + ".organization.archived";
     public const string OrganizationSuspended = Prefix + ".organization.suspended";
+    public const string OrganizationNotActive = Prefix + ".organization.not-active";
 
     /// <summary>21 Oct 2026. The host may not post an event into the community they named.</summary>
     public const string CommunityPostingForbidden = Prefix + ".event.community-forbidden";

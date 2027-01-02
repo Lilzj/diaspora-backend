@@ -160,6 +160,14 @@ public static class CommunityLifeErrors
         "That organization is suspended.");
 
     /// <summary>
+    /// For whoever would sign up. It does not say what became of the organization, because that is for the people who
+    /// run it.
+    /// </summary>
+    public static readonly Error NoSignUpsForNow = Error.Conflict(
+        CommunityLifeErrorCodes.OrganizationNotActive,
+        "This organization is not active at the moment, so nobody can sign up for its events.");
+
+    /// <summary>
     /// The same answer for a community that does not exist and one the host may not post in, so a
     /// refusal never confirms that a private community is there.
     /// </summary>

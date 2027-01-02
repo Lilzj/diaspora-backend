@@ -178,8 +178,8 @@ public sealed class CommunityProgrammeAccessService
     }
 
     /// <summary>
-    /// Whether an organization is suspended, archived or deleted, so that nobody votes in its polls or applies to help
-    /// it (2 Jan 2027). Both start again when it comes back.
+    /// Whether an organization is suspended, archived or deleted, so that nobody votes in its polls, applies to help it
+    /// or applies for its membership (2 Jan 2027). All three start again when it comes back.
     /// </summary>
     public static bool IsAway(OrganizationSummary? organization) =>
         organization is null or { EventsBlockedBy: "Suspended" or "Archived" };

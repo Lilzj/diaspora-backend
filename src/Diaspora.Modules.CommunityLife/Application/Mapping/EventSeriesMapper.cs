@@ -127,12 +127,14 @@ public static class EventSeriesMapper
     /// Whether this is the soonest date the series still has. Decided by the caller, which knows the
     /// whole page; a mapper looking at one row could not tell.
     /// </param>
+    /// <param name="cannotRsvpReason">What its organization makes of answers to it. Supplied by whoever read that.</param>
     public static EventOccurrenceResponse ToOccurrence(
         CommunityEvent occurrence,
         SeriesSchedule schedule,
         bool viewerIsOrganizer = false,
         string? viewerRsvpStatus = null,
-        bool isNext = false)
+        bool isNext = false,
+        string? cannotRsvpReason = null)
     {
         ArgumentNullException.ThrowIfNull(occurrence);
         ArgumentNullException.ThrowIfNull(schedule);
@@ -163,6 +165,7 @@ public static class EventSeriesMapper
             EntryPrice = occurrence.Audience.EntryPrice,
             EntryCurrency = occurrence.Audience.EntryCurrency,
             ViewerRsvpStatus = viewerRsvpStatus,
+            CannotRsvpReason = cannotRsvpReason,
             IsNext = isNext,
             Revision = occurrence.Revision
         };

@@ -8,6 +8,8 @@ using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Enums;
 using Diaspora.Modules.CommunityLife.Domain.Errors;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
+using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
 using Diaspora.Modules.CommunityLife.Observability;
 using Diaspora.Modules.CommunityLife.Options;
@@ -36,10 +38,14 @@ namespace Diaspora.Modules.CommunityLife.Application.Rsvps;
 /// race is actually resolved — the check here is what turns the loser into a waitlist entry rather
 /// than an error.
 /// </para>
+/// <para>
+/// <b>Refused while the organization is away</b>, a changed answer included. See <see cref="EventHostPolicy"/>.
+/// </para>
 /// </summary>
 public sealed class SubmitRsvpCommandHandler : ICommandHandler<SubmitRsvpCommand, RsvpResponse>
 {
     private readonly ICommunityEventRepository _events;
+    private readonly IOrganizationRepository _organizations;
     private readonly IEventRsvpRepository _rsvps;
     private readonly IEventRsvpSearch _rsvpSearch;
     private readonly IEventRsvpFacts _rsvpFacts;
@@ -52,6 +58,7 @@ public sealed class SubmitRsvpCommandHandler : ICommandHandler<SubmitRsvpCommand
 
     public SubmitRsvpCommandHandler(
         ICommunityEventRepository events,
+        IOrganizationRepository organizations,
         IEventRsvpRepository rsvps,
         IEventRsvpSearch rsvpSearch,
         IEventRsvpFacts rsvpFacts,
@@ -63,6 +70,7 @@ public sealed class SubmitRsvpCommandHandler : ICommandHandler<SubmitRsvpCommand
         IClock clock)
     {
         _events = events;
+        _organizations = organizations;
         _rsvps = rsvps;
     _rsvpSearch = rsvpSearch;
     _rsvpFacts = rsvpFacts;
@@ -107,6 +115,15 @@ public sealed class SubmitRsvpCommandHandler : ICommandHandler<SubmitRsvpCommand
         if (!communityEvent.AcceptsRsvpAt(now))
         {
             return Result.Failure<RsvpResponse>(CommunityLifeErrors.RsvpClosed);
+        }
+
+        var host = communityEvent.OrganizationId is { } organizationId
+            ? await _organizations.GetAsync(organizationId, cancellationToken)
+            : null;
+
+        if (EventHostPolicy.WhyNoSignUps(communityEvent, host) is { } refusal)
+        {
+            return Result.Failure<RsvpResponse>(refusal);
         }
 
         if (CommunityLifeSharedMapper.ParseEnum<RsvpStatus>(command.Request.Status)
