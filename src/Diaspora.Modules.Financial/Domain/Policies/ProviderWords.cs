@@ -3,8 +3,9 @@ namespace Diaspora.Modules.Financial.Domain.Policies;
 /// <summary>
 /// What a payment or payout provider said, kept to the length of the column it goes into (2 Jan 2027).
 /// <para>
-/// A provider writes as much as it likes, and an error page can arrive in place of an answer. A text the database
-/// refuses fails the whole save, and with it what the answer was about: money that should have gone back to somebody.
+/// A provider writes as much as it likes, and one that lists every field it objects to writes a lot. A text the
+/// database refuses fails the whole save, and with it what the answer was about: money that should have gone back to
+/// somebody.
 /// </para>
 /// </summary>
 public static class ProviderWords

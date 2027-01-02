@@ -34,7 +34,7 @@ public sealed class PayoutAnswersPostgresTests : IdentityTestBase<PostgresWebApp
     private const long Funds = 10_000;
     private const long Asked = 1_000;
 
-    /// <summary>An error page in place of an answer, and longer than any column that takes it.</summary>
+    /// <summary>Longer than any column that takes it.</summary>
     private static readonly string Long = "The bank answered: " + new string('x', 3_000);
 
     public PayoutAnswersPostgresTests(PostgresWebApplicationFactory factory) : base(factory)
@@ -270,9 +270,9 @@ public sealed class PayoutAnswersPostgresTests : IdentityTestBase<PostgresWebApp
         return await db.SaveChangesAsync();
     });
 
-    private Task PassAsync() => PassAsync<WithdrawalProcessingSweep>();
+    private Task<int> PassAsync() => PassAsync<WithdrawalProcessingSweep>();
 
-    private Task PassAsync<TSweep>() where TSweep : FinancialSweep =>
+    private Task<int> PassAsync<TSweep>() where TSweep : FinancialSweep =>
         Factory.Services.GetServices<IHostedService>().OfType<TSweep>().Single().RunOnceAsync();
 
     /// <summary>Does the work while the database refuses to complete one withdrawal.</summary>
