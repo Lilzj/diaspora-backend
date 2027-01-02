@@ -52,8 +52,44 @@ public sealed class ProgrammeEligibilityTests
 
     [Fact]
     public void Somebody_who_withdrew_can_apply_again() =>
-        new VolunteerEligibilityService(Verified(), new FakeClock(Now))
-            .Refusal(Work(), Application(VolunteerApplicationStatus.Withdrawn), Member).Should().BeNull();
+        new VolunteerEligibilityService(Subject(verified: true), new FakeClock(Now))
+            .Refusal(Work(), Organizations.Called(null), Application(VolunteerApplicationStatus.Withdrawn), Member)
+            .Should().BeNull();
+
+    /// <summary>It does not say which of them it is, and comes after what the opportunity itself says.</summary>
+    [Theory]
+    [InlineData("Suspended")]
+    [InlineData("Archived")]
+    [InlineData("Deleted")]
+    public void Nobody_applies_while_the_organization_is_away(string state)
+    {
+        ShouldRefuse(
+            Work(minimumAge: 18),
+            null,
+            CommunityProgrammeErrorCodes.OrganizationNotActive,
+            "This organization is not active at the moment, so nobody can apply to help it.",
+            state,
+            verified: false);
+        ShouldRefuse(
+            Work(VolunteerOpportunityStatus.Closed),
+            null,
+            CommunityProgrammeErrorCodes.OpportunityNotOpen,
+            "This opportunity has closed to new applications.",
+            state);
+        ShouldRefuse(
+            Work(),
+            Application(VolunteerApplicationStatus.Pending),
+            CommunityProgrammeErrorCodes.AlreadyApplied,
+            "You have already applied.",
+            state);
+    }
+
+    [Theory]
+    [InlineData("Draft")]
+    [InlineData("Submitted")]
+    public void One_that_is_being_put_together_takes_them(string state) =>
+        new VolunteerEligibilityService(Subject(verified: true), new FakeClock(Now))
+            .Refusal(Work(), Organizations.Called(state), null, Member).Should().BeNull();
 
     /// <summary>What the member already has is not something they still need.</summary>
     [Fact]
@@ -75,7 +111,7 @@ public sealed class ProgrammeEligibilityTests
                 Requirement("A home in London", MembershipRequirementKind.Residency, 2)
             ]);
 
-        var unmet = new MembershipEligibilityEvaluator(Verified()).Unmet(tier, holdsInvitation: false);
+        var unmet = new MembershipEligibilityEvaluator(Subject(verified: true)).Unmet(tier, holdsInvitation: false);
 
         CommunityProgrammeErrors.RequirementsNotMet(unmet.Select(requirement => requirement.Label))
             .Description.Should().Be(
@@ -83,31 +119,38 @@ public sealed class ProgrammeEligibilityTests
     }
 
     private static void ShouldRefuse(
-        VolunteerOpportunity work, VolunteerApplication? application, string code, string words)
+        VolunteerOpportunity work,
+        VolunteerApplication? application,
+        string code,
+        string words,
+        string? state = null,
+        bool verified = true)
     {
-        var refusal = new VolunteerEligibilityService(Verified(), new FakeClock(Now))
-            .Refusal(work, application, Member);
+        var refusal = new VolunteerEligibilityService(Subject(verified), new FakeClock(Now))
+            .Refusal(work, Organizations.Called(state), application, Member);
 
         refusal!.Code.Should().Be(code);
         refusal.Description.Should().Be(words);
     }
 
-    private static IAuthorizationSubjectAccessor Verified()
+    private static IAuthorizationSubjectAccessor Subject(bool verified)
     {
         var subjects = Substitute.For<IAuthorizationSubjectAccessor>();
-        subjects.Current.Returns(
-            new AuthorizationSubject(AccessTier.Verified, "CommunityUser", IsStaff: false, IsRestricted: false));
+        subjects.Current.Returns(new AuthorizationSubject(
+            verified ? AccessTier.Verified : AccessTier.Limited, "CommunityUser", IsStaff: false, IsRestricted: false));
 
         return subjects;
     }
 
     private static VolunteerOpportunity Work(
-        VolunteerOpportunityStatus status = VolunteerOpportunityStatus.Published, DateTimeOffset? deadline = null)
+        VolunteerOpportunityStatus status = VolunteerOpportunityStatus.Published,
+        DateTimeOffset? deadline = null,
+        int? minimumAge = null)
     {
         var work = VolunteerOpportunity.Draft(
             VolunteerOpportunityId.New(), Guid.NewGuid(), UserId.New(), "Foodbank stewards", null, null, Now).Value;
 
-        work.Describe(null, null, null, null, null, null, null, null, null, deadline, null, null, Now);
+        work.Describe(null, null, null, null, null, null, null, null, null, deadline, minimumAge, null, Now);
 
         if (status != VolunteerOpportunityStatus.Draft)
         {

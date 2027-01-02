@@ -133,7 +133,9 @@ public sealed class SubmitVolunteerApplicationCommandHandler
         var existing = await _applications.FindForVolunteerAsync(
             opportunity.Id, caller.Value, cancellationToken);
 
-        if (_eligibility.Refusal(opportunity, existing, caller.Value) is { } refusal)
+        var organization = await _access.FindOrganizationAsync(opportunity.OrganizationId, cancellationToken);
+
+        if (_eligibility.Refusal(opportunity, organization, existing, caller.Value) is { } refusal)
         {
             return Result.Failure<VolunteerApplicationResponse>(refusal);
         }

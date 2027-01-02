@@ -3,6 +3,7 @@ using Diaspora.Modules.Financial.Domain.Enums;
 using Diaspora.Modules.Financial.Domain.Giving;
 using Diaspora.Modules.Financial.Domain.Identifiers;
 using Diaspora.Modules.Financial.Domain.Ledgers;
+using Diaspora.Modules.Financial.Domain.Payments;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.UnitTests.Financial.TestData;
@@ -19,6 +20,7 @@ public sealed class OrganizationMoneyHoldTests
 
     private readonly Guid _organization = Guid.NewGuid();
     private readonly List<Wallet> _wallets = [];
+    private readonly List<RefundRequest> _askedBack = [];
 
     [Fact]
     public async Task Nothing_held_is_nothing_in_the_way()
@@ -46,6 +48,19 @@ public sealed class OrganizationMoneyHoldTests
         (await FindAsync()).Should().BeNull();
     }
 
+    /// <summary>Said before what the wallet holds: whoever empties that first has nothing left to give back.</summary>
+    [Fact]
+    public async Task Somebody_who_waits_for_their_money_is_answered_before_that()
+    {
+        _wallets.Add(Holding(WalletType.Primary, held: 2500));
+        _askedBack.Add(RefundRequest.Raise(
+            RefundRequestId.New(), PaymentIntentId.New(), Guid.NewGuid(), Money.FromAmount(12.50m, "GBP"),
+            RefundReason.NotDelivered, "Nobody was at the door.", Now));
+
+        (await FindAsync()).Should().Be(
+            "Somebody who paid your organisation asks for 12.50 GBP back. Give it back, or wait until Diaspora has decided.");
+    }
+
     private Task<string?> FindAsync()
     {
         var wallets = Substitute.For<IWalletRepository>();
@@ -54,7 +69,12 @@ public sealed class OrganizationMoneyHoldTests
         var fundraisers = Substitute.For<ICampaignRepository>();
         fundraisers.ListUnfinishedOfAsync(default, default).ReturnsForAnyArgs(new List<Campaign>());
 
-        return new OrganizationMoneyHold(fundraisers, Substitute.For<IDonationCauseRepository>(), wallets)
+        var refunds = Substitute.For<IRefundRequestRepository>();
+        refunds.ListOpenAgainstAsync(default, default, default).ReturnsForAnyArgs(new List<RefundRequest>());
+        refunds.ListOpenAgainstAsync(_organization, FinancialAccountType.Organization, Arg.Any<CancellationToken>())
+            .Returns(_askedBack.ToList());
+
+        return new OrganizationMoneyHold(fundraisers, Substitute.For<IDonationCauseRepository>(), wallets, refunds)
             .FindAsync(_organization);
     }
 

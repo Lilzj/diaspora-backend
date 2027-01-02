@@ -31,6 +31,19 @@ public static class CommunityProgrammeErrors
         CommunityProgrammeErrorCodes.OrganizationArchived,
         "This organization is archived. Restore it before you add anything new to it.");
 
+    /// <summary>
+    /// For whoever would vote or apply. It does not say what became of the organization, because that is for the people
+    /// who run it, and they have the two above.
+    /// </summary>
+    public static readonly Error NoVotesForNow = Error.Conflict(
+        CommunityProgrammeErrorCodes.OrganizationNotActive,
+        "This organization is not active at the moment, so nobody can vote in its polls.");
+
+    /// <inheritdoc cref="NoVotesForNow"/>
+    public static readonly Error NoVolunteersForNow = Error.Conflict(
+        CommunityProgrammeErrorCodes.OrganizationNotActive,
+        "This organization is not active at the moment, so nobody can apply to help it.");
+
     public static readonly Error ProgrammeNotFound = Error.NotFound(
         CommunityProgrammeErrorCodes.ProgrammeNotFound,
         "This organization does not run a membership programme.");

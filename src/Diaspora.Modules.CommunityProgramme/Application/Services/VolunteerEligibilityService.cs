@@ -1,3 +1,4 @@
+using Diaspora.Modules.CommunityLife.Integration;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
 using Diaspora.Modules.CommunityProgramme.Domain.Errors;
 using Diaspora.Modules.CommunityProgramme.Domain.Volunteering;
@@ -51,6 +52,7 @@ public sealed class VolunteerEligibilityService
     /// </summary>
     public Error? Refusal(
         VolunteerOpportunity opportunity,
+        OrganizationSummary? organization,
         VolunteerApplication? existing,
         UserId? caller)
     {
@@ -94,6 +96,12 @@ public sealed class VolunteerEligibilityService
         if (opportunity.ApplicationDeadline is { } deadline && deadline <= _clock.UtcNow)
         {
             return CommunityProgrammeErrors.ApplicationDeadlinePassed;
+        }
+
+        // Before the age, so nobody is sent to verify their account for work that they cannot apply for.
+        if (CommunityProgrammeAccessService.IsAway(organization))
+        {
+            return CommunityProgrammeErrors.NoVolunteersForNow;
         }
 
         // A minimum age is a fact about a member the platform does not hold: nothing on this platform

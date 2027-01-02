@@ -25,7 +25,8 @@ namespace Diaspora.Modules.CommunityProgramme.Application.Polls;
 /// <para>
 /// <b>Four refusals, and each is one the register names.</b> 403 outside the audience, 409 on a
 /// repeat where changes are disallowed, 409 on a closed poll, 400 on too many selections. Every one
-/// of them is decided here, because one-member-one-vote is unenforceable on a device.
+/// of them is decided here, because one-member-one-vote is unenforceable on a device. A fifth came on
+/// 2 Jan 2027: 409 while the poll's organization is suspended or archived.
 /// </para>
 /// <para>
 /// <b>The uniqueness guarantee is the index, not this handler.</b> The lookup below catches the
@@ -156,13 +157,21 @@ public sealed class SubmitPollResponseCommandHandler
 
         var existing = await _responses.FindResponseAsync(poll.Id, fingerprint, cancellationToken);
 
+        if (existing is not null && !poll.AllowsChange)
+        {
+            return Result.Failure<PollResultResponse>(CommunityProgrammeErrors.AlreadyVoted);
+        }
+
+        // Last, in the order of CannotVoteReasonAsync, so the page and this route give the same reason.
+        if (poll.OrganizationId is { } organizationId
+            && PollAudienceResolver.IsResting(
+                poll, await _access.FindOrganizationAsync(organizationId, cancellationToken)))
+        {
+            return Result.Failure<PollResultResponse>(CommunityProgrammeErrors.NoVotesForNow);
+        }
+
         if (existing is not null)
         {
-            if (!poll.AllowsChange)
-            {
-                return Result.Failure<PollResultResponse>(CommunityProgrammeErrors.AlreadyVoted);
-            }
-
             // A changed vote is one vote that changed, not a second vote. The counter does not move.
             existing.Recast(selections, command.Request.OpenResponse, _clock.UtcNow);
 

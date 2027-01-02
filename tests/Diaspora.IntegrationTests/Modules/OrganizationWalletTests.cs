@@ -390,6 +390,34 @@ public sealed class OrganizationWalletTests : DirectPaymentTestBase
             title => title.StartsWith("Diaspora had ", StringComparison.Ordinal));
     }
 
+    /// <summary>Nobody can open a deleted organisation, so nobody could answer or take anything out afterwards.</summary>
+    [Fact]
+    public async Task It_is_not_deleted_while_somebody_asks_for_money_back_or_any_is_left()
+    {
+        var club = await ClubAsync();
+        var guest = await GoingAsync(club);
+        var payment = await PaidForAsync(guest, Event, club.Supper, Entry);
+
+        await ShouldBeUnsettledAsync("Your organisation’s MUR wallet holds 500.00 MUR. Take it out first.");
+
+        await DataAsync(await guest.PostAsync(
+            $"{Financial}/payment-intents/{payment}/refund-requests",
+            new { reason = "NotDelivered", note = "Nobody was at the door." }));
+        await ShouldBeUnsettledAsync(
+            "Somebody who paid your organisation asks for 500.00 MUR back. Give it back, or wait until Diaspora has decided.");
+
+        await DataAsync(await GiveBackAsync(club.Owner, payment));
+        var deleted = await club.Owner.Client.DeleteAsync($"{Organizations}/{club.Id}");
+        deleted.IsSuccessStatusCode.Should().BeTrue(await deleted.Content.ReadAsStringAsync());
+
+        async Task ShouldBeUnsettledAsync(string why)
+        {
+            var refused = await club.Owner.Client.DeleteAsync($"{Organizations}/{club.Id}");
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString().Should().Be(why);
+        }
+    }
+
     // ── When staff freeze it, and when the last person goes ─────────────────────────────────────
 
     [Fact]

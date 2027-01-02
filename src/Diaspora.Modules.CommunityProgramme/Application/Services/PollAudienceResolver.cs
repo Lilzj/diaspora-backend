@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Diaspora.Modules.CommunityLife.Integration;
 using Diaspora.Modules.CommunityProgramme.Domain.Capabilities;
 using Diaspora.Modules.CommunityProgramme.Domain.Enums;
 using Diaspora.Modules.CommunityProgramme.Domain.Errors;
@@ -105,6 +106,14 @@ public sealed class PollAudienceResolver
         };
     }
 
+    /// <summary>Whether a poll takes no votes because its organization is away. One that has no organization never does.</summary>
+    public static bool IsResting(CommunityPoll poll, OrganizationSummary? organization)
+    {
+        ArgumentNullException.ThrowIfNull(poll);
+
+        return poll.OrganizationId is not null && CommunityProgrammeAccessService.IsAway(organization);
+    }
+
     /// <summary>
     /// Why the caller cannot vote, or null when they can.
     /// <para>
@@ -115,6 +124,7 @@ public sealed class PollAudienceResolver
     /// </summary>
     public async Task<string?> CannotVoteReasonAsync(
         CommunityPoll poll,
+        OrganizationSummary? organization,
         UserId? caller,
         bool hasVoted,
         CancellationToken cancellationToken = default)
@@ -147,7 +157,7 @@ public sealed class PollAudienceResolver
             return "You have already voted.";
         }
 
-        return null;
+        return IsResting(poll, organization) ? CommunityProgrammeErrors.NoVotesForNow.Description : null;
     }
 
     /// <summary>
