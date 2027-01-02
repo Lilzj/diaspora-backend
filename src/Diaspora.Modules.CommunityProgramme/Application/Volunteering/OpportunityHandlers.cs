@@ -131,11 +131,12 @@ public sealed class ListOpportunitiesQueryHandler
         {
             mine.TryGetValue(opportunity.Id, out var application);
 
-            var refusal = _eligibility.Refusal(opportunity, application, caller);
+            var organization = organizations.GetValueOrDefault(opportunity.OrganizationId);
+            var refusal = _eligibility.Refusal(opportunity, organization, application, caller);
 
             rows.Add(CommunityProgrammeMapper.ToResponse(
                 opportunity,
-                organizations.GetValueOrDefault(opportunity.OrganizationId),
+                organization,
                 application,
                 canApply: refusal is null,
                 cannotApplyReason: refusal?.Description,
@@ -219,7 +220,7 @@ public sealed class GetOpportunityQueryHandler
             ? null
             : await _applications.FindForVolunteerAsync(opportunity.Id, caller, cancellationToken);
 
-        var refusal = _eligibility.Refusal(opportunity, application, caller);
+        var refusal = _eligibility.Refusal(opportunity, organization, application, caller);
 
         return Result.Success(CommunityProgrammeMapper.ToResponse(
             opportunity, organization, application, refusal is null, refusal?.Description, canManage));

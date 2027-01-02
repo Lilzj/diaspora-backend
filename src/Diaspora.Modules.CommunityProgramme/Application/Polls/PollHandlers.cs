@@ -120,14 +120,16 @@ public sealed class ListPollsQueryHandler
         {
             var myResponse = await FindMyResponseAsync(poll, cancellationToken);
 
+            var organization = poll.OrganizationId is { } organizationId
+                ? organizations.GetValueOrDefault(organizationId)
+                : null;
+
             var reason = await _audience.CannotVoteReasonAsync(
-                poll, _access.CallerId, myResponse is not null, cancellationToken);
+                poll, organization, _access.CallerId, myResponse is not null, cancellationToken);
 
             rows.Add(CommunityProgrammeMapper.ToResponse(
                 poll,
-                poll.OrganizationId is { } organizationId
-                    ? organizations.GetValueOrDefault(organizationId)
-                    : null,
+                organization,
                 myResponse,
                 reason,
                 poll.OrganizationId is { } id && managed.Contains(id)));
@@ -224,7 +226,7 @@ public sealed class GetPollQueryHandler : IQueryHandler<GetPollQuery, CommunityP
             : null;
 
         var reason = await _audience.CannotVoteReasonAsync(
-            poll, _access.CallerId, myResponse is not null, cancellationToken);
+            poll, organization, _access.CallerId, myResponse is not null, cancellationToken);
 
         return Result.Success(CommunityProgrammeMapper.ToResponse(
             poll, organization, myResponse, reason, canManage: readable.Value));
@@ -470,7 +472,7 @@ public sealed class CreatePollCommandHandler
             : null;
 
         var reason = await _audience.CannotVoteReasonAsync(
-            poll, caller.Value, hasVoted: false, cancellationToken);
+            poll, organization, caller.Value, hasVoted: false, cancellationToken);
 
         return Result.Success(CommunityProgrammeMapper.ToResponse(
             poll, organization, myResponse: null, reason, canManage: true));
@@ -564,7 +566,7 @@ public sealed class ActOnPollCommandHandler
             : null;
 
         var reason = await _audience.CannotVoteReasonAsync(
-            poll, caller.Value, hasVoted: false, cancellationToken);
+            poll, organization, caller.Value, hasVoted: false, cancellationToken);
 
         return Result.Success(CommunityProgrammeMapper.ToResponse(
             poll, organization, myResponse: null, reason, canManage: true));

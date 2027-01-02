@@ -177,6 +177,13 @@ public sealed class CommunityProgrammeAccessService
         };
     }
 
+    /// <summary>
+    /// Whether an organization is suspended, archived or deleted, so that nobody votes in its polls or applies to help
+    /// it (2 Jan 2027). Both start again when it comes back.
+    /// </summary>
+    public static bool IsAway(OrganizationSummary? organization) =>
+        organization is null or { EventsBlockedBy: "Suspended" or "Archived" };
+
     /// <summary>Whether the caller holds a capability, without producing a failure.</summary>
     public async Task<bool> HoldsAsync(
         Guid organizationId,
