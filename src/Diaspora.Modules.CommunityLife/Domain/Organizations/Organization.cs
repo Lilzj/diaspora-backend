@@ -264,15 +264,14 @@ public sealed class Organization
             : Status;
     }
 
-    /// <summary>
-    /// Whether it may take money. A draft may, because it can have members before its page is out; one that is
-    /// suspended, archived or deleted may not.
-    /// </summary>
-    public bool AcceptsPayments =>
-        !IsDeleted
-        && Status is not (OrganizationStatus.Suspended or OrganizationStatus.Archived)
-        && ModerationState is not (CommunityLifeModerationState.Hidden
-            or CommunityLifeModerationState.Suspended);
+    /// <summary>Whether it is suspended, archived or deleted. Nobody signs up for its events then (2 Jan 2027).</summary>
+    public bool IsAway =>
+        IsDeleted
+        || Status is OrganizationStatus.Suspended or OrganizationStatus.Archived
+        || ModerationState is CommunityLifeModerationState.Hidden or CommunityLifeModerationState.Suspended;
+
+    /// <summary>Whether it may take money. A draft may, because it can have members before its page is out.</summary>
+    public bool AcceptsPayments => !IsAway;
 
     /// <summary>Whether the page has the minimum somebody needs to judge it.</summary>
     public bool IsPublishable =>

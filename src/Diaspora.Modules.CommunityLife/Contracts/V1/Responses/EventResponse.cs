@@ -72,6 +72,9 @@ public sealed record EventResponse
     /// <summary>Derived from the deadline, the capacity and the clock — never a stored status.</summary>
     public required bool AcceptsRsvp { get; init; }
 
+    /// <summary>Why nobody can answer for now, when it is the organization that stands in the way. Null otherwise.</summary>
+    public string? CannotRsvpReason { get; init; }
+
     public required bool AcceptsCheckIn { get; init; }
 
     public required bool IsAttendeeListPublic { get; init; }

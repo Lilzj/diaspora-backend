@@ -3,6 +3,7 @@ using Diaspora.Modules.CommunityLife.Contracts.V1.Responses;
 using Diaspora.Modules.CommunityLife.Domain.CommunityEvents;
 using Diaspora.Modules.CommunityLife.Domain.Identifiers;
 using Diaspora.Modules.CommunityLife.Domain.Organizations;
+using Diaspora.Modules.CommunityLife.Domain.Policies;
 using Diaspora.Modules.CommunityLife.Domain.Rsvps;
 using Diaspora.Modules.CommunityLife.Domain.Series;
 using Diaspora.Platform.Services.Abstractions;
@@ -63,8 +64,9 @@ public sealed class EventSeriesReadContext
             ? await _organizations.GetAsync(organizationId, cancellationToken)
             : null;
 
-        var next = await _events.FindNextOccurrenceAsync(
-            series.Id, _clock.UtcNow, cancellationToken);
+        var now = _clock.UtcNow;
+
+        var next = await _events.FindNextOccurrenceAsync(series.Id, now, cancellationToken);
 
         // The organizer, and staff reviewing the series, see the checked-in figure. A read detail
         // only: staff cannot manage the series.
@@ -78,7 +80,8 @@ public sealed class EventSeriesReadContext
                 series.Schedule,
                 seesOrganizerFigures,
                 await ViewerStatusAsync(next.Id, cancellationToken),
-                isNext: true);
+                isNext: true,
+                EventHostPolicy.WhyNoSignUpsAt(next, organization, now));
 
         return EventSeriesMapper.ToResponse(
             series,
@@ -116,8 +119,10 @@ public sealed class EventSeriesReadContext
         // avoids, and a page of twenty series would otherwise be sixty round trips.
         var categories = await _catalog.CategoryLookupAsync(cancellationToken);
 
+        var now = _clock.UtcNow;
+
         var nextOccurrences = await _events.FindNextOccurrencesAsync(
-            [.. pages.Select(series => series.Id)], _clock.UtcNow, cancellationToken);
+            [.. pages.Select(series => series.Id)], now, cancellationToken);
 
         return
         [
@@ -138,7 +143,11 @@ public sealed class EventSeriesReadContext
                     next is null
                         ? null
                         : EventSeriesMapper.ToOccurrence(
-                            next, series.Schedule, viewerIsOrganizer: false, isNext: true));
+                            next,
+                            series.Schedule,
+                            viewerIsOrganizer: false,
+                            isNext: true,
+                            cannotRsvpReason: EventHostPolicy.WhyNoSignUpsAt(next, host, now)));
             })
         ];
     }
@@ -171,6 +180,12 @@ public sealed class EventSeriesReadContext
 
         var viewerStatuses = await ViewerStatusesAsync(occurrences, cancellationToken);
 
+        var host = series.OrganizationId is { } organizationId
+            ? await _organizations.GetAsync(organizationId, cancellationToken)
+            : null;
+
+        var now = _clock.UtcNow;
+
         return
         [
             .. occurrences.Select(occurrence => EventSeriesMapper.ToOccurrence(
@@ -178,7 +193,8 @@ public sealed class EventSeriesReadContext
                 series.Schedule,
                 seesOrganizerFigures,
                 viewerStatuses.GetValueOrDefault(occurrence.Id),
-                nextOccurrenceId is not null && occurrence.Id == nextOccurrenceId))
+                nextOccurrenceId is not null && occurrence.Id == nextOccurrenceId,
+                EventHostPolicy.WhyNoSignUpsAt(occurrence, host, now)))
         ];
     }
 

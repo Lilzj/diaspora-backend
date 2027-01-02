@@ -264,6 +264,13 @@ public sealed record MembershipProgrammeResponse
     /// <summary>The caller's own state. One of the fourteen, including the three never stored.</summary>
     public required string MyStatus { get; init; }
 
+    /// <summary>
+    /// Why an open programme takes no application from somebody who holds no membership, when it is the organization
+    /// that stands in the way. Null otherwise. <see cref="IsOpen"/> stays as it was set, because whoever runs the
+    /// programme edits it from here.
+    /// </summary>
+    public string? CannotApplyReason { get; init; }
+
     public Guid? MyMembershipId { get; init; }
 }
 
