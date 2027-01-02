@@ -648,6 +648,41 @@ public sealed class MemberVerificationOutcomeTests : TrustOutcomeTestBase
         standing.Recommended.Should().Be("unverified", "nobody has checked who they are since");
     }
 
+    /// <summary>
+    /// The news of two checks travels apart, and a delivery that fails is tried again later. Their money goes by what
+    /// stands when it hears, and not by what stood when the message was written (2 Jan 2027).
+    /// </summary>
+    [Fact]
+    public async Task A_withdrawal_heard_after_a_new_approval_leaves_their_money_open()
+    {
+        var person = await NewcomerAsync();
+        var first = await AskAboutThemselvesAsync(person);
+        await DecideAsync(first, Approve);
+
+        await DecideAsync(first, Withdraw, meanwhile: async () =>
+            await DecideAsync(await AskAboutThemselvesAsync(person), Approve));
+
+        (await StandingAsync(person)).Should().Be(Verified, "the second check stands");
+    }
+
+    /// <summary>The same the other way round: an approval that is heard late gives back nothing that is gone by then.</summary>
+    [Fact]
+    public async Task An_approval_heard_after_the_last_check_went_lifts_nothing()
+    {
+        var person = await NewcomerAsync();
+        var passport = await AskAboutThemselvesAsync(person);
+        var country = await AskAboutACountryAsync(person, "GB");
+        await DecideAsync(passport, Approve);
+
+        await DecideAsync(country, Approve, meanwhile: async () =>
+        {
+            await DecideAsync(country, Withdraw);
+            await DecideAsync(passport, Withdraw);
+        });
+
+        (await StandingAsync(person)).Should().Be(Dropped, "no check stands");
+    }
+
     // ── Bringing somebody back ───────────────────────────────────
 
     [Fact]

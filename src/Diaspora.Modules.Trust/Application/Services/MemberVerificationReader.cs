@@ -47,6 +47,16 @@ public sealed class MemberVerificationReader : IMemberVerificationReader
         return granted.OnTheMember(type).LongestStanding()?.AsStanding();
     }
 
+    public async Task<bool> IsVerifiedAsync(Guid memberUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(memberUserId, Guid.Empty);
+
+        var granted = await _verifications.ListGrantedAsync(
+            UserId.From(memberUserId), _clock.UtcNow, cancellationToken);
+
+        return granted.Any(check => check.Type.VerifiesTheMember());
+    }
+
     public async Task<StandingVerification?> FindStandingOnPageAsync(
         Guid subjectId, CancellationToken cancellationToken = default)
     {
