@@ -8,6 +8,7 @@ using Diaspora.Modules.Financial.Domain.Ledgers;
 using Diaspora.Modules.Financial.Domain.ValueObjects;
 using Diaspora.Modules.Financial.Domain.Wallets;
 using Diaspora.Modules.Financial.Domain.Withdrawals;
+using Diaspora.Modules.Financial.Extensibility.Payouts;
 using Diaspora.Modules.Financial.Extensibility.Settlement;
 using Diaspora.Modules.Financial.Infrastructure.Hosting;
 using Diaspora.Persistence;
@@ -41,6 +42,7 @@ public sealed class PayoutAnswersPostgresTests : IdentityTestBase<PostgresWebApp
         factory.EnsureDatabaseCreated();
         factory.Settlement.Reset();
         factory.Status.Reset();
+        factory.Reconciliation.Reset();
     }
 
     [PostgresFact]
@@ -111,6 +113,65 @@ public sealed class PayoutAnswersPostgresTests : IdentityTestBase<PostgresWebApp
             var wallet = await WalletAsync(withdrawal);
             (wallet.ReservedMinorUnits, wallet.AvailableMinorUnits).Should().Be((0, Funds - Asked), "it was paid once");
         }
+    }
+
+    [PostgresFact]
+    public async Task One_that_was_taken_back_meanwhile_is_not_sent()
+    {
+        var (first, second) = (await AskAsync(), await AskAsync());
+        Factory.Settlement.Meanwhile = async instruction =>
+        {
+            if (instruction.Reference == first.ToString("N"))
+            {
+                await TakeBackAsync(second);
+            }
+        };
+
+        await PassAsync();
+
+        Factory.Settlement.Submitted.Should().ContainSingle().Which.Reference.Should().Be(first.ToString("N"));
+        (await ReadAsync(second)).Status.Should().Be(WithdrawalStatus.Cancelled);
+        var wallet = await WalletAsync(second);
+        (wallet.ReservedMinorUnits, wallet.AvailableMinorUnits).Should().Be((0, Funds), "all of it is theirs again");
+    }
+
+    /// <summary>
+    /// The same for the list of what the provider paid: one line of it that cannot be saved leaves the others to be
+    /// compared. The database refuses the first one here, whatever it is that refuses it in earnest.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_line_of_the_providers_list_that_cannot_be_saved_does_not_hold_up_the_next()
+    {
+        var (first, second) = (await AskAsync(), await AskAsync());
+        Factory.Settlement.Unresolved = true;
+        await PassAsync();
+
+        foreach (var withdrawal in new[] { first, second })
+        {
+            Factory.Reconciliation.Add(new PayoutReconciliationRecord
+            {
+                Provider = FakeSettlementProvider.ProviderName,
+                ProviderReference = Long,
+                Reference = withdrawal.ToString("N"),
+                AmountMinorUnits = Asked,
+                Currency = "GBP",
+                Status = "paid",
+                OccurredAt = DateTimeOffset.UtcNow
+            });
+        }
+
+        await RefusingAsync(first, () => PassAsync<PayoutReconciliationSweep>());
+
+        (await ReadAsync(first)).Status.Should().Be(WithdrawalStatus.Processing, "it is compared again next time");
+        (await WalletAsync(first)).ReservedMinorUnits.Should().Be(Asked);
+
+        var paid = await ReadAsync(second);
+        paid.Status.Should().Be(WithdrawalStatus.Completed);
+        paid.SettlementReference.Should().StartWith("The bank answered: ");
+        (await WalletAsync(second)).ReservedMinorUnits.Should().Be(0);
+
+        await PassAsync<PayoutReconciliationSweep>();
+        (await ReadAsync(first)).Status.Should().Be(WithdrawalStatus.Completed);
     }
 
     private async Task GaveBackAsync(Guid id)
@@ -187,6 +248,18 @@ public sealed class PayoutAnswersPostgresTests : IdentityTestBase<PostgresWebApp
         return await services.GetRequiredService<IUnitOfWork>().SaveChangesAsync() > 0;
     });
 
+    private Task<bool> TakeBackAsync(Guid id) => InScopeAsync(async services =>
+    {
+        var withdrawals = services.GetRequiredService<IWithdrawalRepository>();
+        var withdrawal = (await withdrawals.FindAsync(WithdrawalId.From(id)))!;
+        withdrawal.Cancel(DateTimeOffset.UtcNow);
+        (await services.GetRequiredService<WithdrawalProcessor>().ReleaseAsync(withdrawal, "Taken back."))
+            .IsSuccess.Should().BeTrue();
+        withdrawals.Update(withdrawal);
+
+        return await services.GetRequiredService<IUnitOfWork>().SaveChangesAsync() > 0;
+    });
+
     private Task<int> AnHourLaterAsync(Guid id) => InScopeAsync(async services =>
     {
         var db = services.GetRequiredService<DiasporaDbContext>();
@@ -197,8 +270,37 @@ public sealed class PayoutAnswersPostgresTests : IdentityTestBase<PostgresWebApp
         return await db.SaveChangesAsync();
     });
 
-    private Task PassAsync() =>
-        Factory.Services.GetServices<IHostedService>().OfType<WithdrawalProcessingSweep>().Single().RunOnceAsync();
+    private Task PassAsync() => PassAsync<WithdrawalProcessingSweep>();
+
+    private Task PassAsync<TSweep>() where TSweep : FinancialSweep =>
+        Factory.Services.GetServices<IHostedService>().OfType<TSweep>().Single().RunOnceAsync();
+
+    /// <summary>Does the work while the database refuses to complete one withdrawal.</summary>
+    private async Task RefusingAsync(Guid id, Func<Task> work)
+    {
+        var table = await InScopeAsync(services =>
+        {
+            var type = services.GetRequiredService<DiasporaDbContext>().Model.FindEntityType(typeof(Withdrawal))!;
+
+            return Task.FromResult($"\"{type.GetSchema()}\".\"{type.GetTableName()}\"");
+        });
+
+        await RunSqlAsync(
+            $"ALTER TABLE {table} ADD CONSTRAINT refused_in_a_test "
+            + $"CHECK (\"Id\" <> '{id}' OR \"Status\" <> '{WithdrawalStatus.Completed}')");
+
+        try
+        {
+            await work();
+        }
+        finally
+        {
+            await RunSqlAsync($"ALTER TABLE {table} DROP CONSTRAINT refused_in_a_test");
+        }
+    }
+
+    private Task<int> RunSqlAsync(string sql) => InScopeAsync(services =>
+        services.GetRequiredService<DiasporaDbContext>().Database.ExecuteSqlRawAsync(sql));
 
     private Task<Withdrawal> ReadAsync(Guid id) => InScopeAsync(services =>
         services.GetRequiredService<DiasporaDbContext>().Set<Withdrawal>().AsNoTracking()
