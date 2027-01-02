@@ -30,7 +30,7 @@ namespace Diaspora.Application.Identity.Commands.StepUp;
 /// <b>Purpose isolation comes from the OTP service, not from here.</b> Lookups are scoped by
 /// <see cref="OtpPurpose"/>, so a code minted for password reset or phone verification is not
 /// merely rejected — it is never even considered, because the challenge fetched is the latest one
-/// for <see cref="OtpPurpose.StepUpAuthentication"/> and nothing else.
+/// for the purpose that belongs to the scope (<see cref="StepUpPurposes"/>) and nothing else.
 /// </para>
 /// </summary>
 public sealed class CompleteStepUpCommandHandler
@@ -76,7 +76,7 @@ public sealed class CompleteStepUpCommandHandler
         }
 
         var verification = await _otpChallenges.VerifyAsync(
-            user, OtpPurpose.StepUpAuthentication, request.Code, cancellationToken);
+            user, StepUpPurposes.For(request.Scope), request.Code, cancellationToken);
 
         if (verification.IsFailure)
         {

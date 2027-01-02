@@ -47,6 +47,19 @@ public sealed class SmsOtpDeliveryTests
         delivered.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(OtpPurpose.Withdrawal, "en", "Your Diaspora code to withdraw money is 482913. It expires in 10 minutes. Never share it with anyone.")]
+    [InlineData(OtpPurpose.PayoutDestination, "en", "Your Diaspora code to change where your money is paid out is 482913. It expires in 10 minutes. Never share it with anyone.")]
+    [InlineData(OtpPurpose.Withdrawal, "fr", "Votre code Diaspora pour retirer de l'argent est 482913. Il expire dans 10 minutes. Ne le partagez avec personne.")]
+    public async Task The_text_says_what_the_code_is_for(OtpPurpose purpose, string language, string says)
+    {
+        var twilio = Gateway(SmsProviderNames.Twilio);
+
+        await Deliver(Options(SmsProviderNames.Twilio), twilio: twilio, purpose: purpose, language: language);
+
+        twilio.LastMessage!.Body.Should().Be(says);
+    }
+
     [Fact]
     public async Task An_accepted_message_reports_success()
     {
@@ -152,7 +165,9 @@ public sealed class SmsOtpDeliveryTests
     private static async Task<bool> Deliver(
         SmsOptions options,
         RecordingGateway? twilio = null,
-        RecordingGateway? africasTalking = null)
+        RecordingGateway? africasTalking = null,
+        OtpPurpose purpose = OtpPurpose.SignIn,
+        string language = "en")
     {
         var gateways = new List<ISmsGateway>();
         if (twilio is not null) gateways.Add(twilio);
@@ -179,8 +194,8 @@ public sealed class SmsOtpDeliveryTests
             NullLogger<ResilienceExecutor>.Instance);
 
         var messages = Substitute.For<ILocalizedMessageProvider>();
-        messages.GetFor(IdentityMessageKeys.OtpSmsBody, Arg.Any<string?>())
-            .Returns("Your Diaspora code is {0}. It expires in {1} minutes.");
+        messages.GetFor(Arg.Any<string>(), Arg.Any<string?>())
+            .Returns(call => IdentityMessageCatalog.Resolve(call.ArgAt<string>(0), call.ArgAt<string?>(1)));
 
         var service = new RoutedSmsOtpDeliveryService(
             router, executor, messages, clock, NullLogger<RoutedSmsOtpDeliveryService>.Instance);
@@ -189,8 +204,8 @@ public sealed class SmsOtpDeliveryTests
         {
             PhoneNumber = Nigerian,
             Code = "482913",
-            Purpose = OtpPurpose.SignIn,
-            Language = "en",
+            Purpose = purpose,
+            Language = language,
             ExpiresAt = DateTimeOffset.UnixEpoch.AddMinutes(10)
         });
     }

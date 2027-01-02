@@ -401,7 +401,7 @@ public sealed class PhoneChangeTests : PooledIdentityTestBase
         var (phone, auth) = await SignedInMemberWithConfirmedEmailAsync();
         (await HttpClient.PostAsJsonAsync("/api/v1/auth/step-up", new { scope = "withdrawal" }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
-        var stepUpCode = Factory.OtpCodes.LatestFor(phone, OtpPurpose.StepUpAuthentication);
+        var stepUpCode = Factory.OtpCodes.LatestFor(phone, OtpPurpose.Withdrawal);
 
         var response = await Confirm(NextPhoneNumber(), stepUpCode);
 

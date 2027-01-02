@@ -145,8 +145,9 @@ public sealed class EmailOtpDeliveryService : IOtpDeliveryService
     /// number as the one being claimed.
     /// </para>
     /// <para>
-    /// <see cref="OtpPurpose.StepUpAuthentication"/> and <see cref="OtpPurpose.SignIn"/> are
-    /// excluded for a different reason. Both are second factors behind a password, and an emailed
+    /// <see cref="OtpPurpose.Withdrawal"/>, <see cref="OtpPurpose.PayoutDestination"/> and
+    /// <see cref="OtpPurpose.SignIn"/> are
+    /// excluded for a different reason. They are second factors behind a password, and an emailed
     /// code is not a second factor when the mailbox is where a password reset would also land —
     /// whoever holds the mailbox holds both. SMS is a genuinely separate channel; email is not.
     /// </para>
@@ -208,10 +209,11 @@ public sealed class EmailOtpDeliveryService : IOtpDeliveryService
     private string Body(OtpDeliveryRequest request, int minutes)
     {
         var template = _messages.GetFor(IdentityMessageKeys.OtpEmailBody, request.Language);
+        var act = _messages.GetFor(IdentityMessageKeys.OtpActFor(request.Purpose), request.Language);
 
         try
         {
-            return string.Format(CultureInfo.InvariantCulture, template, request.Code, minutes);
+            return string.Format(CultureInfo.InvariantCulture, template, request.Code, minutes, act);
         }
         catch (FormatException)
         {

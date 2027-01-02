@@ -94,7 +94,8 @@ public sealed class EmailOtpDeliveryTests
     }
 
     [Theory]
-    [InlineData(OtpPurpose.StepUpAuthentication)]
+    [InlineData(OtpPurpose.Withdrawal)]
+    [InlineData(OtpPurpose.PayoutDestination)]
     [InlineData(OtpPurpose.SignIn)]
     public async Task A_second_factor_is_left_to_the_sms_transport(OtpPurpose purpose)
     {
@@ -279,7 +280,7 @@ public sealed class EmailOtpDeliveryTests
         var messages = Substitute.For<ILocalizedMessageProvider>();
         messages.GetFor(IdentityMessageKeys.OtpEmailSubject, Arg.Any<string?>()).Returns("Code");
         messages.GetFor(IdentityMessageKeys.OtpEmailBody, Arg.Any<string?>())
-            .Returns("Votre code est {0} et {2} n'existe pas");
+            .Returns("Votre code est {0} et {3} n'existe pas");
 
         await Service(gateway, new RecordingInner(), messages: messages)
             .SendAsync(Request(OtpPurpose.PasswordReset));
@@ -288,6 +289,27 @@ public sealed class EmailOtpDeliveryTests
         // containment check rather than equality — what matters is that the member can read the
         // code, not that the sentence around it was lost.
         gateway.Sent[0].TextBody.Should().Contain("482913");
+    }
+
+    [Theory]
+    [InlineData(OtpPurpose.PasswordReset, "Your Diaspora code to set a new password is 482913.")]
+    [InlineData(OtpPurpose.AccountRecovery, "Your Diaspora code to unlock your account is 482913.")]
+    public async Task The_mail_says_what_the_code_is_for(OtpPurpose purpose, string says)
+    {
+        var gateway = new RecordingGateway();
+
+        await Service(gateway, new RecordingInner(), messages: RealWords()).SendAsync(Request(purpose));
+
+        gateway.Sent[0].TextBody.Should().Contain(says);
+    }
+
+    private static ILocalizedMessageProvider RealWords()
+    {
+        var messages = Substitute.For<ILocalizedMessageProvider>();
+        messages.GetFor(Arg.Any<string>(), Arg.Any<string?>())
+            .Returns(call => IdentityMessageCatalog.Resolve(call.ArgAt<string>(0), call.ArgAt<string?>(1)));
+
+        return messages;
     }
 
     // ── What recovery is told to say ────────────────────────────────────────

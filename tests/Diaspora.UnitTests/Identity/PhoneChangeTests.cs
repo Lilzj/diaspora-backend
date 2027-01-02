@@ -298,7 +298,7 @@ public sealed class PhoneChangeTests
         // A step-up code to the member's own phone, then a change code to the new number.
         var harness = new Harness();
         harness.Codes.Next("111111", SentCode);
-        (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.StepUpAuthentication)).IsSuccess.Should().BeTrue();
+        (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.Withdrawal)).IsSuccess.Should().BeTrue();
         await harness.RequestAsync(FreeNumber);
 
         var result = await harness.ConfirmAsync(FreeNumber, "111111");
@@ -312,7 +312,7 @@ public sealed class PhoneChangeTests
     {
         var harness = new Harness();
         harness.Codes.Next("111111");
-        (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.StepUpAuthentication)).IsSuccess.Should().BeTrue();
+        (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.Withdrawal)).IsSuccess.Should().BeTrue();
 
         var result = await harness.ConfirmAsync(FreeNumber, "111111");
 
@@ -416,7 +416,7 @@ public sealed class PhoneChangeTests
     {
         var harness = new Harness();
         harness.Codes.Next("111111", SentCode);
-        var stepUp = (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.StepUpAuthentication)).Value;
+        var stepUp = (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.Withdrawal)).Value;
 
         await harness.RequestAsync(FreeNumber);
         (await harness.ConfirmAsync(FreeNumber, SentCode)).IsSuccess.Should().BeTrue();
@@ -424,7 +424,7 @@ public sealed class PhoneChangeTests
         stepUp.Status.Should().Be(OtpChallengeStatus.Superseded);
 
         // And the next code asked for goes to the new number.
-        (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.StepUpAuthentication)).IsSuccess.Should().BeTrue();
+        (await harness.Otp.IssueAsync(harness.Member, OtpPurpose.Withdrawal)).IsSuccess.Should().BeTrue();
         harness.Texts.Sent[^1].PhoneNumber.Should().Be(FreeNumber);
     }
 

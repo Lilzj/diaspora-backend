@@ -17,7 +17,7 @@ namespace Diaspora.Application.Identity.Commands.StepUp;
 /// Issues a step-up code to the signed-in member's registered phone.
 /// <para>
 /// <b>To the phone, never to the email, and that is not this handler's choice.</b>
-/// <c>EmailOtpDeliveryService</c> excludes <see cref="OtpPurpose.StepUpAuthentication"/> from email
+/// <c>EmailOtpDeliveryService</c> leaves every purpose in <see cref="StepUpPurposes"/> out of email
 /// for a reason worth repeating: a code sent to the mailbox that would also receive a password
 /// reset is not a second factor, because whoever holds the mailbox holds both. BSEC-007's
 /// remediation offers "phone or email"; the platform is right and the finding is not.
@@ -76,7 +76,7 @@ public sealed class RequestStepUpCommandHandler
         }
 
         var challenge = await _otpChallenges.IssueAsync(
-            user, OtpPurpose.StepUpAuthentication, cancellationToken);
+            user, StepUpPurposes.For(request.Scope), cancellationToken);
 
         if (challenge.IsFailure)
         {
